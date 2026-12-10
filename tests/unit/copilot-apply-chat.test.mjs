@@ -13,6 +13,7 @@ import { openJournal } from '../../changes.js';
 
 const require = createRequire(import.meta.url);
 const apply = require('../../addons/copilot/apply.cjs');
+const chat = require('../../addons/copilot/apply-chat.cjs');
 
 const made = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -308,4 +309,29 @@ test('Undo of a delete that never happened (the page reloaded during Apply) writ
     const u = await apply.undoChange(s.api, r.change);
     assert.equal(u.ok, true, u.error || JSON.stringify(u)); assert.equal(u.how, 'nothing to undo');
     assert.equal(s.lines().length, 1 + 8, 'no copies put in');
+});
+
+// ---- Batch 1 (co-pilot 2): several new messages in one reply ----
+
+const add = (after, text) => ({ op: 'add_message', after, isUser: false, text, why: 'x' });
+
+test('an add pointing at a message an earlier add makes is chained to it', () => {
+    // a 20-message chat (0..19): "after 19" then "after 20" (message 20 doesn't exist yet)
+    assert.deepEqual(chat.chainAdds([add(19, 'X'), add(20, 'Y')], 20), [null, 0]);
+    // two adds after the same message: the second goes after the first
+    assert.deepEqual(chat.chainAdds([add(19, 'X'), add(19, 'Y')], 20), [null, 0]);
+    // an add after an existing message is not chained
+    assert.deepEqual(chat.chainAdds([add(5, 'X'), add(6, 'Y')], 20), [null, null]);
+    // other proposals in between are skipped
+    assert.deepEqual(chat.chainAdds([add(19, 'X'), { op: 'edit_message', index: 3, set: 'z', why: 'x' }, add(20, 'Y'), add(21, 'Z')], 20), [null, null, 0, 2]);
+});
+
+test('Apply all order: highest anchor first, each chain in reply order', () => {
+    const ps = [
+        { id: 'a', op: 'add_message', after: 5 },
+        { id: 'b', op: 'add_message', after: 19 },
+        { id: 'c', op: 'add_message', after: 19, chainTo: 'b' },
+        { id: 'd', op: 'add_message', after: 20, chainTo: 'c' },
+    ];
+    assert.deepEqual(chat.addOrder(ps), ['b', 'c', 'd', 'a']);
 });

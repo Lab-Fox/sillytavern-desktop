@@ -34,8 +34,9 @@ function trimPreset(p) {
 async function defaults(page) {
     const c = await page('context');
     const items = [];
-    if (c.chatId) items.push({ id: newId(), kind: 'messages', ref: { chatId: c.chatId, last: DEFAULT_LAST }, label: `Last ${DEFAULT_LAST} messages of this chat`, on: true });
-    if (c.characterAvatar && !c.groupId) items.push({ id: newId(), kind: 'card', ref: { avatar: c.characterAvatar }, label: c.characterName || c.characterAvatar, on: true });
+    // These follow what is open: after the user opens another chat, they read that one.
+    if (c.chatId) items.push({ id: newId(), kind: 'messages', ref: { follow: true, last: DEFAULT_LAST }, label: `Last ${DEFAULT_LAST} messages of the open chat`, on: true });
+    if (c.characterAvatar && !c.groupId) items.push({ id: newId(), kind: 'card', ref: { follow: true }, label: "The open character's card", on: true });
     items.push({ id: newId(), kind: 'persona', ref: { avatar: null }, label: 'Persona in use', on: true });
     return items;
 }
@@ -49,7 +50,7 @@ async function itemFrom(page, spec = {}) {
         if (!c.chatId) throw new Error('Open a chat first.');
         if (spec.last != null) {
             const last = Math.max(1, Math.min(MAX_LAST, Math.floor(Number(spec.last)) || DEFAULT_LAST));
-            return { id: newId(), kind, ref: { chatId: c.chatId, last }, label: `Last ${last} messages of this chat`, on: true };
+            return { id: newId(), kind, ref: { follow: true, last }, label: `Last ${last} messages of the open chat`, on: true };
         }
         const from = Math.max(0, Math.floor(Number(spec.from)) || 0);
         const to = Math.max(from, Math.floor(Number(spec.to)) || from);
@@ -94,7 +95,9 @@ async function parts(page, item, ctx) {
     const r = item.ref || {};
     if (item.kind === 'messages') {
         const c = ctx || await page('context');
-        if (c.chatId !== r.chatId) throw new Error('Not the open chat any more.');
+        if (r.follow && !c.chatId) throw new Error('No chat is open.');
+        const chatId = r.follow ? c.chatId : r.chatId;
+        if (c.chatId !== chatId) throw new Error('Not the open chat any more.');
         const from = r.last != null ? Math.max(0, c.messageCount - r.last) : r.from;
         const to = r.last != null ? c.messageCount - 1 : Math.min(r.to, c.messageCount - 1);
         if (from > to) throw new Error('This chat has no messages in that range.');
@@ -102,7 +105,7 @@ async function parts(page, item, ctx) {
         for (let a = from; a <= to; a += 500) {
             const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499) });
             // Another chat opened meanwhile: nothing of it goes under this label.
-            if (got.chatId !== r.chatId) throw new Error('Not the open chat any more.');
+            if (got.chatId !== chatId) throw new Error('Not the open chat any more.');
             // A message's later lines are indented (every kind of line break), and a name stays on
             // one line: a message can't start a line that looks like another message.
             const BREAKS = /\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/g;
@@ -110,7 +113,16 @@ async function parts(page, item, ctx) {
         }
         return { head: head('messages', `${c.characterName || 'chat'}: messages ${from}–${to}`), pieces };
     }
-    if (item.kind === 'card') { const ch = await page('character', { avatar: r.avatar }); return { head: head('card', ch.name), pieces: [json(ch)] }; }
+    if (item.kind === 'card') {
+        let avatar = r.avatar;
+        if (r.follow) {
+            const c = ctx || await page('context');
+            if (!c.characterAvatar || c.groupId) throw new Error('No character is open.');
+            avatar = c.characterAvatar;
+        }
+        const ch = await page('character', { avatar });
+        return { head: head('card', ch.name), pieces: [json(ch)] };
+    }
     if (item.kind === 'persona') { const p = await page('persona', { avatar: r.avatar ?? null }); return { head: head('persona', p.name), pieces: [json(p)] }; }
     if (item.kind === 'preset') { const p = await page('preset', { name: r.name }); return { head: head('preset', p.name), pieces: [json({ name: p.name, ...trimPreset(p.preset) })] }; }
     if (item.kind === 'lorebook') { const b = await page('lorebook', { name: r.name }); return { head: head('lorebook', b.name), pieces: [json(b)] }; }
@@ -143,6 +155,11 @@ async function measure(page, item, count, ctx) {
     return { block: assemble(p), tokens: n.reduce((a, b) => a + b, 0) };
 }
 
+// An item that couldn't be read: the model is told, instead of silently missing it.
+const noteBlock = (item, err) => `${head('note', item.label)}
+The item "${attr(item.label)}" couldn't be read: ${fence(err?.message || err)}
+</data>`;
+
 const material = blocks => (blocks.length ? `${MATERIAL_RULE}\n\n${blocks.join('\n\n')}` : '');
 
-module.exports = { KINDS, defaults, itemFrom, choices, resolve, measure, counter, material, trimPreset, MATERIAL_RULE };
+module.exports = { KINDS, defaults, itemFrom, choices, resolve, measure, counter, material, noteBlock, trimPreset, MATERIAL_RULE };

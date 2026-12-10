@@ -98,3 +98,4 @@ textarea { flex: 1; resize: none; padding: 6px 8px; min-height: 44px; max-height
 #changesBox .keep input { width: 64px; }
 #changesNote { font-size: 12px; color: var(--muted); }
 #changesNote.err, #changesList .change .err { color: var(--bad); }
+.steady { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; opacity: .85; }

@@ -118,3 +118,51 @@ test('named fields and message numbers narrow it; a card\'s system prompt and po
     assert.ok(guard.outside({ op: 'add_message', after: 5, isUser: false, text: 'x', why: 'x', shown }, c2('Fix the typo in message 5.')));
     assert.equal(guard.outside({ op: 'add_message', after: 5, isUser: false, text: 'x', why: 'x', shown }, c2('Add a message after message 5.')), null);
 });
+
+// ---- Batch 1 (co-pilot 2): holes found in the audit ----
+
+test('a persona description request does not ask for the card description', () => {
+    const card = { op: 'edit_card', avatar: 'kit.png', field: 'description', set: 'x', why: 'x' };
+    const persona = { op: 'edit_persona', avatar: null, set: 'x', why: 'x' };
+    assert.ok(guard.outside(card, ctx('Make my persona description more detailed.')));
+    assert.ok(guard.outside(card, ctx('Make my description more detailed.')));
+    assert.equal(guard.outside(persona, ctx('Make my persona description more detailed.')), null);
+});
+
+test('"make X nicer" is not a request to create something', () => {
+    const mk = op => ({ op, name: 'Whatever', why: 'x' });
+    assert.ok(guard.outside({ ...mk('create_card'), fields: {} }, ctx('Make this character\'s greeting nicer.')));
+    assert.ok(guard.outside(mk('create_preset'), ctx('Make the preset temperature lower.')));
+    assert.ok(guard.outside(mk('create_lorebook'), ctx('Make the lore entry about the castle shorter.')));
+    assert.ok(guard.outside({ op: 'create_persona', name: 'X', description: 'y', why: 'x' }, ctx('Make my persona description longer.')));
+    assert.ok(guard.outside({ ...mk('create_card'), fields: {} }, ctx('Write a new first message for Kit.')));
+});
+
+test('a real request to make something still counts', () => {
+    assert.equal(guard.outside({ op: 'create_card', name: 'Mira', fields: {}, why: 'x' }, ctx('Make a new character called Mira.')), null);
+    assert.equal(guard.outside({ op: 'create_preset', name: 'Calm', why: 'x' }, ctx('Create a preset for calm stories.')), null);
+    assert.equal(guard.outside({ op: 'create_lorebook', name: 'Harbor', why: 'x' }, ctx('Can you make me a lorebook for the harbor town?')), null);
+    assert.equal(guard.outside({ op: 'create_persona', name: 'Wren', description: 'y', why: 'x' }, ctx('I need a new persona: a sailor.')), null);
+});
+
+test('hyphen ranges cover every message in them', () => {
+    assert.deepEqual(guard.numbersIn('hide messages 3-10'.toLowerCase()).sort((a, b) => a - b), [3, 4, 5, 6, 7, 8, 9, 10]);
+    const p = { op: 'hide_messages', indexes: [3, 4, 5, 6, 7, 8, 9, 10], why: 'x' };
+    assert.equal(guard.outside(p, ctx('Hide messages 3-10.')), null);
+});
+
+test('a typed answer to the co-pilot\'s question is read with the request it answers', () => {
+    const msgs = [
+        { role: 'user', content: 'Fix the typos in the description.' },
+        { role: 'assistant', content: 'Grammar too?', ask: { question: 'Fix grammar too?', choices: [] } },
+        { role: 'user', content: 'yes' },
+    ];
+    const text = guard.askedText(msgs);
+    assert.match(text, /description/);
+    assert.match(text, /yes/);
+    assert.equal(guard.outside({ op: 'edit_card', avatar: 'kit.png', field: 'description', find: 'teh', replace: 'the', why: 'x' }, ctx(text)), null);
+    // without a question in between, only the last typed message counts
+    assert.equal(guard.askedText([{ role: 'user', content: 'one' }, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'two' }]), 'two');
+    // a picked choice doesn't count as typed
+    assert.equal(guard.askedText([{ role: 'user', content: 'Fix Kit' }, { role: 'assistant', content: '?', ask: { question: 'Q', choices: ['A'] } }, { role: 'user', content: '(My answer)', answer: true }]), 'Fix Kit');
+});

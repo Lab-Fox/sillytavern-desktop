@@ -76,3 +76,30 @@ test('a message can\'t start a line that looks like another message', async () =
     const heads = String(all).split(/\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/).filter(l => /^#\d+ /.test(l)).map(l => l.match(/^#(\d+)/)[1]);
     assert.deepEqual(heads, ['0', '1', '2'], String(all));
 });
+
+// ---- Batch 1 (co-pilot 2): items that follow what is open ----
+
+test('a new session\'s messages and card follow the chat and character open now', async () => {
+    const { page, state } = fakePage({ messages: 30 });
+    const items = await ctx.defaults(page);
+    const msgs = items.find(i => i.kind === 'messages');
+    assert.equal(msgs.ref.follow, true);
+    assert.equal(items.find(i => i.kind === 'card').ref.follow, true);
+    state.chatId = 'chat-b';
+    state.messages = 5;
+    const block = await ctx.resolve(page, msgs);
+    assert.match(block, /messages 0–4/);
+});
+
+test('a follow item with nothing open says so', async () => {
+    const { page, state } = fakePage();
+    state.chatId = null;
+    await assert.rejects(() => ctx.resolve(page, { id: 'x', kind: 'messages', ref: { follow: true, last: 20 }, label: 'x', on: true }), /no chat is open/i);
+});
+
+test('an unreadable item becomes a note for the model', () => {
+    const block = ctx.noteBlock({ label: 'Lorebook: Harbor' }, new Error('No such lorebook.'));
+    assert.match(block, /^<data kind="note"/);
+    assert.match(block, /Harbor/);
+    assert.match(block, /No such lorebook/);
+});

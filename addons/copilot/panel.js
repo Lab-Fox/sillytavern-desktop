@@ -59,15 +59,21 @@ function render() {
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
     const items = msgs.map((m, i) => message(m, false, i === lastAsk));
-    if (st.busy && st.busy.sessionId === st.current?.id) items.push(message({ role: 'assistant', content: st.busy.text }, true));
+    const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text }, true));
+    // Another session is answering: say which; Stop is only offered there.
+    if (st.busy && !busyHere) {
+        const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
+        items.push(el('div', 'note', `Answering in "${other?.name || 'another session'}"…`));
+    }
     if (!items.length) items.push(el('div', 'empty', 'Ask about a preset, a card, a persona, a lorebook or a chat.'));
     log.replaceChildren(...items);
     log.scrollTop = log.scrollHeight;
     // Send / Stop
     const b = $('#btnSend');
-    b.dataset.mode = st.busy ? 'stop' : 'send';
-    b.textContent = st.busy ? 'Stop' : 'Send';
-    b.disabled = !st.busy && !st.available;
+    b.dataset.mode = busyHere ? 'stop' : 'send';
+    b.textContent = busyHere ? 'Stop' : 'Send';
+    b.disabled = st.busy ? !busyHere : !st.available;
     $('#input').disabled = !st.available;
 }
 
@@ -318,15 +324,20 @@ $('#btnDeleteYes').addEventListener('click', () => {
     if (target) act(() => P.invoke('sessionDelete', target, tab));
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
+// Steady settings are kept per profile.
+const loadSteady = () => P.invoke('steady').then(on => { $('#steadyBox').checked = !!on; }).catch(() => {});
 $('#profileSel').addEventListener('change', async e => {
     renderWhere();
-    try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; } catch (err) { showError(err); }
+    try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; loadSteady(); } catch (err) { showError(err); }
 });
+$('#steadyBox').addEventListener('change', e => P.invoke('setSteady', e.target.checked).catch(showError));
+loadSteady();
 
 let sending = false; // a second Send while the first is on its way does nothing
 async function sendOrStop({ fromKey = false } = {}) {
     if (st?.busy) {
-        if (!fromKey) await P.invoke('stop').catch(showError); // Enter never stops a reply
+        // Enter never stops a reply, and Stop only stops this session's.
+        if (!fromKey && st.busy.sessionId === st.current?.id) await P.invoke('stop', st.busy.sessionId).catch(showError);
         return;
     }
     const input = $('#input');

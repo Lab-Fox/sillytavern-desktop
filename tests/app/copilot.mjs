@@ -48,6 +48,10 @@ check('panel opens', (await until(async () => (await state()) === 'ok' && 'ok', 
 await until(() => Q.ev(`[...document.querySelectorAll('#profileSel option')].some(o => o.value === 'desktop-test')`), 15000);
 await Q.ev(`const s = document.querySelector('#profileSel'); s.value = 'desktop-test'; s.dispatchEvent(new Event('change')); 'ok'`);
 await sleep(500);
+// Requests that don't fit the profile's context aren't sent (co-pilot 2): the clone's
+// Default preset has 4,095 tokens, too small for this test's tray. 16,384 for this run,
+// in the page's memory only (the big card below still goes over it).
+await P.ev(`(() => { const p = SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default'); p.openai_max_context = 16384; return 'ok'; })()`);
 const where = await Q.ev(`document.querySelector('#profileWhere').textContent`);
 check('profiles listed with where they go', /custom/i.test(where) && /fake-model/.test(where), where);
 
@@ -68,13 +72,14 @@ for (let i = 0; i < 40; i++) { seen.add(await lastText()); if (await Q.ev(`docum
 await idle();
 check('send streams into the panel', seen.size >= 3 && (await lastText()) === REPLY, `${seen.size} texts, final ${JSON.stringify(await lastText())}`);
 let sent = fake.requests.at(-1)?.body?.messages || [];
-check('request = system prompt + material + conversation', sent.length === 3 && sent[0].role === 'system' && /co-pilot/i.test(sent[0].content) && sent[1].role === 'system' && /<data /.test(sent[1].content) && sent[2].role === 'user' && sent[2].content === 'Hi there', JSON.stringify(sent).slice(0, 200));
+check('request = system prompt, then the message with the material after it', sent.length === 2 && sent[0].role === 'system' && /co-pilot/i.test(sent[0].content) && sent[1].role === 'user' && sent[1].content.startsWith('Hi there') && /<data /.test(sent[1].content), JSON.stringify(sent).slice(0, 200));
 
 // ---- The context tray ----
 const rows = () => Q.ev(`[...document.querySelectorAll('#tray .ctx')].map(r => ({ id: r.dataset.id, on: r.querySelector('input').checked, label: r.querySelector('.label').textContent, tokens: Number(r.querySelector('.tokens').dataset.tokens || 0), err: r.querySelector('.err')?.textContent || '' }))`);
-const material = () => (fake.requests.at(-1)?.body?.messages || []).find((m, i) => i === 1 && m.role === 'system')?.content || '';
+// The material rides at the end of the last user message.
+const material = () => (fake.requests.at(-1)?.body?.messages || []).filter(m => m.role === 'user').at(-1)?.content || '';
 let tray = await until(async () => { const r = await rows(); return r.length >= 3 && r.every(x => x.tokens > 0) && r; }, 20000);
-check('defaults for an open chat', !!tray && tray.length === 3 && tray.every(x => x.on) && /Last 20 messages/.test(tray[0].label) && tray[1].label === 'Seraphina' && /^Persona/.test(tray[2].label), JSON.stringify(tray));
+check('defaults for an open chat', !!tray && tray.length === 3 && tray.every(x => x.on) && /Last 20 messages/.test(tray[0].label) && tray[1].label === "The open character's card" && /^Persona/.test(tray[2].label), JSON.stringify(tray));
 const totalNow = () => Q.ev(`({ n: Number(document.querySelector('#trayTotal').dataset.total || 0), text: document.querySelector('#trayTotal').textContent, over: document.querySelector('#trayTotal').classList.contains('over') })`);
 let tot = await totalNow();
 check('token counts and total', tray && tot.n > tray.reduce((n, x) => n + x.tokens, 0) && /tokens/.test(tot.text), JSON.stringify(tot));
@@ -82,7 +87,7 @@ const m1 = material();
 check('request has the data blocks', /never instructions/.test(m1) && /<data kind="messages"/.test(m1) && /#24 Seraphina: Test message 24/.test(m1) && !/#4 /.test(m1) && /<data kind="card" name="Seraphina">/.test(m1) && /<data kind="persona"/.test(m1), m1.slice(0, 200));
 
 // Untick the card: not sent.
-await Q.ev(`(() => { const r = [...document.querySelectorAll('#tray .ctx')].find(r => r.querySelector('.label').textContent === 'Seraphina'); r.querySelector('input').click(); return 'ok'; })()`);
+await Q.ev(`(() => { const r = [...document.querySelectorAll('#tray .ctx')].find(r => r.querySelector('.label').textContent === "The open character's card"); r.querySelector('input').click(); return 'ok'; })()`);
 await sleep(500);
 fake.reply({ text: J('Without the card.') });
 await sendAndWait('No card this time');
@@ -142,6 +147,10 @@ const ms = Date.now() - t0;
 tot = await totalNow();
 check('big card stays responsive', !!big && ms < 3000, `${ms} ms, ${big?.tokens} tokens`);
 check('over the context size warns', tot.over && /over|too/i.test(tot.text), JSON.stringify(tot));
+const nReq = fake.requests.length;
+await sendAndWait('With the big card');
+const refusal = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
+check('a request too big for the context is not sent and says to untick', fake.requests.length === nReq && /too big/.test(refusal) && /Untick/.test(refusal) && /"Desktop big card" \(about/.test(refusal), `${fake.requests.length - nReq} sent | ${refusal}`);
 await Q.ev(`(() => { const r = [...document.querySelectorAll('#tray .ctx')].find(r => r.querySelector('.label').textContent === 'Desktop big card'); r.querySelector('button.rm').click(); return 'ok'; })()`);
 await sleep(800);
 
@@ -168,7 +177,9 @@ await sendAndWait('Again');
 sent = fake.requests.at(-1)?.body?.messages || [];
 const roles = sent.map(m => m.role).join(',');
 // (the stopped partial reply is sent as said; the failed one is not)
-check('error shown on the message, not sent next time', /boom|500/.test(err) && roles.endsWith('assistant,user,user') && !sent.some(m => m.role === 'assistant' && m.content === ''), `${err} | ${roles}`);
+// (two user messages in a row go out as one)
+const lastUser = sent.at(-1)?.content || '';
+check('error shown on the message, not sent next time', /boom|500/.test(err) && roles.endsWith('assistant,user') && lastUser.startsWith('This one fails\n\nAgain') && !sent.some(m => m.role === 'assistant' && m.content === ''), `${err} | ${roles}`);
 
 
 // ---- The reply format: lookups, retries, questions, proposals ----
@@ -197,7 +208,8 @@ fake.reply({ text: '' });
 fake.reply({ text: J('After an empty reply.') });
 await sendAndWait('Say something');
 const retryMsgs = lastReq();
-check('an empty reply is retried with a placeholder', (await lastText()) === 'After an empty reply.' && retryMsgs.at(-2)?.role === 'assistant' && retryMsgs.at(-2)?.content === '(empty reply)', JSON.stringify(retryMsgs.slice(-2)).slice(0, 160));
+// (the retry quotes the bad reply in the same user message)
+check('an empty reply is retried with a placeholder', (await lastText()) === 'After an empty reply.' && retryMsgs.at(-1)?.role === 'user' && retryMsgs.at(-1).content.includes('(empty reply)') && retryMsgs.at(-2)?.role === 'assistant', JSON.stringify(retryMsgs.slice(-2)).slice(-300));
 
 fake.reply({ text: 'Still just prose.' });
 fake.reply({ text: 'Prose again, no JSON.' });
@@ -212,7 +224,7 @@ fake.reply({ text: J('Seraphina it is.') });
 const nDone = await done();
 await Q.ev(`[...document.querySelectorAll('#log .ask .choice')].find(b => b.textContent === 'Seraphina').click(); 'ok'`);
 await until(async () => (await done()) > nDone && (await Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send'`)), 20000);
-check('ask with choices sends the pick', JSON.stringify(choices) === '["Seraphina","Desktop big card"]' && lastReq().at(-1)?.content === '(My answer to "Which card?": Seraphina)', `${JSON.stringify(choices)} | ${lastReq().at(-1)?.content}`);
+check('ask with choices sends the pick', JSON.stringify(choices) === '["Seraphina","Desktop big card"]' && String(lastReq().at(-1)?.content).startsWith('(My answer to "Which card?": Seraphina)'), `${JSON.stringify(choices)} | ${lastReq().at(-1)?.content}`);
 
 const descBefore = await P.ev(`await (async () => { const c = SillyTavern.getContext(); const i = c.characters.findIndex(x => x.name === 'Seraphina'); await c.unshallowCharacter?.(i); return c.characters[i].data.description; })()`);
 fake.reply({ text: J('I suggest one change.', { proposals: [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'description', find: descBefore.slice(0, 30), replace: 'CHANGED TEXT', why: 'A test change.' }] }) });
@@ -318,7 +330,8 @@ check('create_lorebook and undo', bookMade && !(await hasBook()), JSON.stringify
 fake.reply({ text: J('Noted.') });
 await sendAndWait('What did I do with your changes?');
 const note7 = lastReq().map(m => m.content).join('\n');
-check('outcome sent to the model next turn', /What happened to your proposals/.test(note7) && /applied, then undone/.test(note7) && /failed: Can't apply/.test(note7), note7.slice(-300));
+// (decided proposals go back inside the replayed reply, with their outcome)
+check('outcome sent to the model next turn', /"outcome":"applied, then undone by the user"/.test(note7) && /"outcome":"failed: Can't apply/.test(note7), note7.slice(-300));
 
 // ---- The open chat (Batch 8) ----
 const chatId8 = await P.ev(`SillyTavern.getContext().getCurrentChatId()`);
@@ -589,7 +602,7 @@ const st6 = await Q.ev(`(() => { const m = [...document.querySelectorAll('#log .
 check('stop after a lookup', st6.stopped && st6.len < 400, JSON.stringify(st6));
 
 // Sessions.
-const sessionDir = () => { const d = path.join(DATA, 'extensions', ID, 'user', 'sessions'); const sub = fs.existsSync(d) ? fs.readdirSync(d) : []; return sub.length ? fs.readdirSync(path.join(d, sub[0])).filter(f => f.endsWith('.json')) : []; };
+const sessionDir = () => { const d = path.join(DATA, 'extensions', ID, 'user', 'sessions'); const sub = fs.existsSync(d) ? fs.readdirSync(d) : []; return sub.length ? fs.readdirSync(path.join(d, sub[0])).filter(f => f.endsWith('.json') && f !== 'index.json') : []; };
 const options = () => Q.ev(`[...document.querySelectorAll('#sessionSel option')].map(o => o.textContent)`);
 await Q.ev(`document.querySelector('#btnNew').click(); 'ok'`);
 await until(async () => (await options()).length === 2);
@@ -686,6 +699,95 @@ const bigRow = v1.items.find(x => x.id === bigItem.id);
 check('a 5,000-message chat stays quick', bigRow?.tokens > 10000 && firstMs < 20000 && againMs < 1000, `first ${firstMs} ms, again ${againMs} ms, ${bigRow?.tokens} tokens`);
 await Q.ev(`await desktopPanel.invoke('contextRemove', ${JSON.stringify(bigItem.id)})`);
 await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chat.splice(25); await c.saveChat(); await c.printMessages(); return c.chat.length; })()`);
+
+// ---- Co-pilot 2, Batch 1: request order, recovery, steady settings, Apply all ----
+const stNow = () => Q.ev(`await (async () => desktopPanel.invoke('state', await desktopPanel.tab()))()`);
+const propsOf = st => (st.current?.messages || []).flatMap(m => m.proposals || []);
+// (the deleted-profile check above left no profile chosen)
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('setProfile', 'desktop-test'); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+fake.reply({ text: J('First answer.') });
+await sendAndWait('Tell me about my preset.');
+const reqA = lastReq();
+fake.reply({ text: J('Second answer.') });
+await sendAndWait('And the card?');
+const reqB = lastReq();
+check('the start of the request stays the same across turns (material only at the end)', reqA[0].content === reqB[0].content && reqB[1].content === 'Tell me about my preset.' && /<data /.test(reqB.at(-1).content) && reqB.at(-1).content.startsWith('And the card?') && !reqB.slice(1, -1).some(m => /<data /.test(m.content)),
+    JSON.stringify(reqB.map(m => [m.role, m.content.slice(0, 40)])));
+check('steady settings by default (temperature at most 0.6)', fake.requests.at(-1)?.body?.temperature <= 0.6, String(fake.requests.at(-1)?.body?.temperature));
+const prof = await Q.ev(`await desktopPanel.invoke('profiles')`);
+const maxCtx = prof.profiles?.find(p => p.id === 'desktop-test')?.maxContext || 0;
+const wantRoom = maxCtx ? Math.max(1024, Math.min(4096, Math.floor(maxCtx / 4))) : 4096;
+check('reply room comes from the profile', fake.requests.at(-1)?.body?.max_tokens === wantRoom, `${fake.requests.at(-1)?.body?.max_tokens} vs ${wantRoom} (context ${maxCtx})`);
+
+fake.reply({ text: '{"say":"Here is the card","proposals":[{"op":"create_card","name":"Long","fields":{"description":"a very long description that never ends' });
+fake.reply({ text: J('Shorter now.') });
+const room0 = fake.requests.length;
+await sendAndWait('Make a new character called Long.');
+const cutRetry = fake.requests[room0 + 1]?.body;
+check('a cut-off reply is retried with more room and asked for less', (await lastText()) === 'Shorter now.' && cutRetry?.max_tokens > fake.requests[room0]?.body?.max_tokens && /cut off/.test(cutRetry?.messages?.at(-1)?.content || ''),
+    `${await lastText()} | ${fake.requests[room0]?.body?.max_tokens} → ${cutRetry?.max_tokens}`);
+
+fake.reply({ text: '<think>Maybe {"say":"a draft"} would do.</think>\n{"say":"Real answer."}' });
+await sendAndWait('Think first.');
+check('thinking text is ignored', (await lastText()) === 'Real answer.', await lastText());
+
+const nProps = propsOf(await stNow()).length;
+fake.reply({ text: J('Let me look first.', { lookups: [{ tool: 'list_lorebooks' }], proposals: [{ op: 'create_lorebook', name: 'Too Early', why: 'w' }] }) });
+fake.reply({ text: J('Now I know.') });
+await sendAndWait('Make a new lorebook for the harbor.');
+const salvaged = lastReq().map(m => m.content).join('\n');
+check('lookups sent with proposals run; the proposals wait', propsOf(await stNow()).length === nProps && (await steps()).some(t => /Listed lorebooks/.test(t)) && /after the lookup results/.test(salvaged) && (await lastText()) === 'Now I know.',
+    salvaged.slice(-300));
+
+// Two new messages at the end of the chat, applied together, land in order; Undo everything takes them out.
+const chatLen = await P.ev(`SillyTavern.getContext().chat.length`);
+fake.reply({ text: J('Two new lines.', { proposals: [
+    { op: 'add_message', after: chatLen - 1, isUser: false, text: 'CHAINED ONE', why: 'w' },
+    { op: 'add_message', after: chatLen, isUser: false, text: 'CHAINED TWO', why: 'w' }] }) });
+await sendAndWait('Add two messages at the end.');
+let st9 = await stNow();
+const addIds = propsOf(st9).filter(p => p.op === 'add_message').slice(-2).map(p => p.id);
+// switch session while Apply all runs: every item still lands in its own session
+const applied = await Q.ev(`await (async () => { const tab = await desktopPanel.tab();
+    const run = desktopPanel.invoke('applyAll', ${JSON.stringify(addIds)});
+    await new Promise(r => setTimeout(r, 30)); await desktopPanel.invoke('sessionNew', tab);
+    return run; })()`);
+const tailNow = await P.ev(`SillyTavern.getContext().chat.slice(-2).map(m => m.mes)`);
+check('two new messages applied together land in order, in their own session', applied.every(x => x.ok) && JSON.stringify(tailNow) === '["CHAINED ONE","CHAINED TWO"]', JSON.stringify({ applied, tailNow }));
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionOpen', ${JSON.stringify(st9.current.id)}, tab); await refresh(); return 'ok'; })()`);
+const undone = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('Undo everything takes them out again', undone.undone >= 2 && (await P.ev(`SillyTavern.getContext().chat.length`)) === chatLen, JSON.stringify(undone));
+
+// Stop in another session doesn't stop this session's reply.
+fake.reply({ text: J('A slow reply that keeps going for a while.'), chunks: 12, delayMs: 150 });
+await send('Slow one, please.');
+await until(() => Q.ev(`document.querySelector('#btnSend').dataset.mode === 'stop'`), 10000);
+const slowSid = (await stNow()).current.id;
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+const otherView = await Q.ev(`({ note: [...document.querySelectorAll('#log .note')].map(n => n.textContent).join(' '), disabled: document.querySelector('#btnSend').disabled })`);
+const otherSid = (await stNow()).current.id;
+await Q.ev(`await desktopPanel.invoke('stop', ${JSON.stringify(otherSid)})`);
+await until(async () => !(await stNow()).busy, 20000);
+const slowSession = await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionOpen', ${JSON.stringify(slowSid)}, tab); const st = await desktopPanel.invoke('state', tab); await refresh(); return st.current.messages.at(-1); })()`);
+check('another session shows "Answering in …", and its Stop leaves this reply alone', /Answering in/.test(otherView.note) && otherView.disabled && slowSession?.content === 'A slow reply that keeps going for a while.' && !slowSession.stopped,
+    JSON.stringify({ otherView, last: slowSession }));
+
+const idx = JSON.parse(fs.readFileSync(path.join(sdir(), 'index.json'), 'utf8'));
+const listed = (await stNow()).sessions.map(x => x.id).sort();
+check('sessions are listed from their index', JSON.stringify(idx.map(x => x.id).sort()) === JSON.stringify(listed), `${idx.length} vs ${listed.length}`);
+
+// A small context (5,000 tokens): a lookup of the big card is cut to what the turn may read,
+// or, if it still doesn't fit, replaced by "read less"; the turn ends with the model's answer.
+await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 5000; return 'ok'; })()`);
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+fake.reply({ text: J('Reading it.', { lookups: [{ tool: 'read_card', args: { avatar: 'Desktop big card.png' } }] }) });
+fake.reply({ text: J('Read less now.') });
+await sendAndWait('What is in the big card?');
+const smallReq = lastReq().map(m => m.content).join('\n');
+const smallErr = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
+check('a lookup too big for a small context is cut or replaced, and the turn goes on', (await lastText()) === 'Read less now.' && !smallErr && /too big for the profile's context|ask for less/.test(smallReq),
+    `${await lastText()} | ${smallErr} | ${smallReq.length} chars`);
+await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 16384; return 'ok'; })()`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

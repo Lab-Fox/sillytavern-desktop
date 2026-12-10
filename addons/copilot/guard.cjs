@@ -25,12 +25,18 @@ const KIND_WORDS = {
         'example dialogue', 'examples', 'dialogue', 'creator notes', 'tags', 'tag', 'system prompt', 'post history', 'alternate greetings'],
     lorebook: ['lorebook', 'lorebooks', 'lore', 'world info', 'worldinfo', 'entry', 'entries', 'keyword', 'keywords'],
     chat: ['chat', 'chats', 'message', 'messages', 'conversation', 'swipe', 'swipes'],
-    persona: ['persona', 'personas'],
+    persona: ['persona', 'personas', 'persona description', 'my description'],
     preset: ['preset', 'presets', 'sampler', 'samplers', 'prompt', 'prompts', 'temperature', 'top p', 'top k', 'min p', 'penalty', 'max tokens', 'context size'],
 };
 // Card phrases that hold other kinds' words ("first message", "system prompt").
 const CARD_PHRASES = ['first message', 'system prompt', 'post history', 'example dialogue', 'example messages', 'creator notes'];
-const MAKE_WORDS = ['make', 'create', 'new', 'another', 'build', 'generate'];
+// Phrases about the user's own persona: taken out before card words are looked
+// for ("make my persona description longer" is not about the card's description).
+const PERSONA_PHRASES = ['persona description', 'my description', 'my persona', 'my personas'];
+const MAKE_WORDS = ['make', 'create', 'new', 'another', 'build', 'generate', 'add', 'write', 'start'];
+// "make the preset temperature lower": a determiner after the making word means
+// it changes something that exists.
+const DETERMINERS = ['the', 'this', 'that', 'these', 'those', 'my', 'his', 'her', 'their', 'its', 'your', 'our'];
 const MAKE_KIND = { card: ['card', 'character', 'bot'], lorebook: ['lorebook', 'lore', 'world info'], persona: ['persona'], preset: ['preset'] };
 const ADD_WORDS = ['add', 'insert', 'write', 'new'];
 const FIELDS = {
@@ -42,13 +48,32 @@ const SENSITIVE = ['system_prompt', 'post_history_instructions'];
 const FIELD_LABEL = { first_mes: 'first message', mes_example: 'example dialogue', creator_notes: 'creator notes', alternate_greetings: 'alternate greetings', system_prompt: 'system prompt', post_history_instructions: 'post-history instructions' };
 const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset' };
 
-const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[-_]+/g, ' ');
+// Ranges ("3-10") are kept as "3 to 10" before hyphens become spaces.
+const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordRe = w => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(fold(w).trim()).replace(/\s+/g, '\\s+')}($|[^\\p{L}\\p{N}])`, 'u');
 // A word or phrase on its own in the text ("card" is not in "cardinal").
 const has = (text, word) => fold(word).trim().length >= 2 && wordRe(word).test(text);
 const stem = file => String(file ?? '').replace(/\.[a-z0-9]+$/i, '');
-const withoutCardPhrases = text => CARD_PHRASES.reduce((t, ph) => t.replace(new RegExp(wordRe(ph).source, 'gu'), ' '), text);
+const without = phrases => text => phrases.reduce((t, ph) => t.replace(new RegExp(wordRe(ph).source, 'gu'), ' '), text);
+const withoutCardPhrases = without(CARD_PHRASES);
+const withoutPersonaPhrases = without(PERSONA_PHRASES);
+// A making word that governs one of the kind's words: the kind word comes at
+// most 3 words after it, with no determiner in between, and isn't possessive
+// ("make a new character" yes; "make this character's greeting nicer" no).
+function makes(text, kindWords) {
+    const words = text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+        if (!MAKE_WORDS.includes(words[i])) continue;
+        for (let j = i + 1; j <= i + 4 && j < words.length; j++) {
+            if (DETERMINERS.includes(words[j])) break;
+            const rest = words.slice(j).join(' ');
+            const hit = kindWords.map(fold).find(k => rest === k || rest.startsWith(`${k} `) || rest.startsWith(`${k}'s`));
+            if (hit && !rest.startsWith(`${hit}'s`)) return true;
+        }
+    }
+    return false;
+}
 
 // Message numbers the text names: "message 5", "messages 3-4", "#12", "messages 2, 3 and 7".
 function numbersIn(text) {
@@ -99,11 +124,8 @@ function targetOf(p, { ticked = [], current = {}, names = {} }) {
 function outside(p, c) {
     const raw = fold(c.text);
     const t = targetOf(p, c);
-    const text = t.kind === 'card' ? raw : withoutCardPhrases(raw);
-    if (t.make) {
-        const ok = MAKE_WORDS.some(w => has(raw, w)) && MAKE_KIND[t.kind].some(w => has(text, w));
-        return ok ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
-    }
+    const text = t.kind === 'card' ? withoutPersonaPhrases(raw) : withoutCardPhrases(raw);
+    if (t.make) return makes(text, MAKE_KIND[t.kind]) ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
     const named = t.names.some(n => n && has(text, n));
     const kindNamed = KIND_WORDS[t.kind].some(w => has(text, w)) || (t.words || []).some(w => has(text, w));
     if (!named && !(t.near && kindNamed)) {
@@ -111,7 +133,7 @@ function outside(p, c) {
         return `The ${LABEL[t.kind]} "${t.label}" wasn't part of what you asked.`;
     }
     if (p.op === 'edit_card') {
-        const fieldsNamed = Object.keys(FIELDS).filter(f => FIELDS[f].some(w => has(raw, w)));
+        const fieldsNamed = Object.keys(FIELDS).filter(f => FIELDS[f].some(w => has(text, w)));
         if ((SENSITIVE.includes(p.field) || fieldsNamed.length) && !fieldsNamed.includes(p.field)) return `The card's ${FIELD_LABEL[p.field] || p.field} wasn't part of what you asked.`;
     }
     if (t.kind === 'chat') {
@@ -123,4 +145,22 @@ function outside(p, c) {
     return null;
 }
 
-module.exports = { outside, numbersIn, KIND_WORDS };
+// What the user asked this turn: the last message they typed themselves (a
+// picked choice doesn't count: both the question and its choices were the
+// model's words). A typed reply to the co-pilot's question is read together
+// with the typed request that question was about ("yes" alone names nothing).
+function askedText(messages) {
+    const typed = i => messages[i].role === 'user' && !messages[i].answer;
+    let i = messages.length - 1;
+    while (i >= 0 && !typed(i)) i--;
+    if (i < 0) return '';
+    const text = String(messages[i].content || '');
+    let j = i - 1;
+    while (j >= 0 && messages[j].role !== 'assistant' && !typed(j)) j--;
+    if (j < 0 || messages[j].role !== 'assistant' || !messages[j].ask) return text;
+    let k = j - 1;
+    while (k >= 0 && !typed(k)) k--;
+    return k >= 0 ? `${messages[k].content}\n${text}` : text;
+}
+
+module.exports = { outside, askedText, numbersIn, KIND_WORDS };

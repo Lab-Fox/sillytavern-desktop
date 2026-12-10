@@ -350,6 +350,21 @@ if (ONLY !== 'requests') {
     check('no preset prompts sent', JSON.stringify((sent?.messages || []).map(m => ({ role: m.role, content: m.content }))) === JSON.stringify(MESSAGES) && sent?.stream === true,
         JSON.stringify(sent?.messages)?.slice(0, 240));
 
+    // Steady settings (co-pilot 2, Batch 1): temperature at most 0.6, the preset's when lower;
+    // an override wins; without steady the preset's own value is sent.
+    const presetTemp = (await call('page', 'preset', { name: 'Default' })).ok?.preset?.temperature;
+    fake.reply({ text: 'steady' });
+    r = await call('gen', args({ steady: true }));
+    check('steady: temperature min(preset, 0.6)', typeof presetTemp === 'number' && fake.requests.at(-1)?.body?.temperature === Math.min(presetTemp, 0.6) && r.ok?.result?.mode === 'cc',
+        JSON.stringify({ presetTemp, sent: fake.requests.at(-1)?.body?.temperature, mode: r.ok?.result?.mode }));
+    fake.reply({ text: 'override' });
+    await call('gen', args({ steady: true, overridePayload: { temperature: 0.1 } }));
+    check('an override payload wins', fake.requests.at(-1)?.body?.temperature === 0.1, JSON.stringify(fake.requests.at(-1)?.body?.temperature));
+    fake.reply({ text: 'plain' });
+    r = await call('gen', args());
+    check('without steady the preset\'s temperature is sent', fake.requests.at(-1)?.body?.temperature === presetTemp && typeof r.ok?.result?.reasoningTemplate?.prefix === 'string',
+        JSON.stringify({ sent: fake.requests.at(-1)?.body?.temperature, presetTemp, tmpl: r.ok?.result?.reasoningTemplate }));
+
     fake.reply({ text: 'Plain answer.' });
     r = await call('gen', args({ stream: false }));
     check('not streamed', r.ok?.result?.text === 'Plain answer.' && r.ok.chunks.length === 0, JSON.stringify(r).slice(0, 200));

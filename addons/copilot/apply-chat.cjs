@@ -234,4 +234,32 @@ async function undoChat(api, change, e, { choice } = {}) {
     }
 }
 
-module.exports = { OPS, applyChat, undoChat, currentOf };
+// Several new messages in one reply. An add after the same message as an
+// earlier add, or after a message that doesn't exist yet but the earlier add
+// makes (message count = chat length when the reply was read), goes right
+// after that earlier add's message. Returns, per proposal, the position of
+// the add it is chained to (or null).
+function chainAdds(proposals, messageCount) {
+    let last = null; // { i, after }
+    return proposals.map((p, i) => {
+        if (p.op !== 'add_message') return null;
+        let to = null;
+        if (last && (p.after === last.after || (p.after === last.after + 1 && p.after >= messageCount))) to = last.i;
+        last = { i, after: p.after };
+        return to;
+    });
+}
+
+// The order Apply all takes new messages in: the highest anchor first (an add
+// moves every message after it, so lower anchors stay where the card showed
+// them), each chain in reply order right after its first message.
+function addOrder(proposals) {
+    const adds = proposals.filter(p => p.op === 'add_message');
+    const byId = new Map(adds.map(p => [p.id, p]));
+    const rootOf = p => { let r = p; const seen = new Set(); while (r.chainTo && byId.has(r.chainTo) && !seen.has(r.id)) { seen.add(r.id); r = byId.get(r.chainTo); } return r; };
+    const roots = adds.filter(p => !p.chainTo || !byId.has(p.chainTo));
+    roots.sort((a, b) => b.after - a.after);
+    return roots.flatMap(r => adds.filter(p => rootOf(p) === r).map(p => p.id));
+}
+
+module.exports = { OPS, applyChat, undoChat, currentOf, chainAdds, addOrder };

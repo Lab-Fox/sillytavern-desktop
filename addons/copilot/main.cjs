@@ -10,12 +10,13 @@ const ctx = require('./context.cjs');
 const protocol = require('./protocol.cjs');
 const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
+const applyChat = require('./apply-chat.cjs');
 const guard = require('./guard.cjs');
+const request = require('./request.cjs');
+const budget = require('./budget.cjs');
 
 const SYSTEM_PROMPT = protocol.systemPrompt();
 const MAX_STEPS = 6;
-const READ_BUDGET = 80000; // characters of lookup results in one turn
-const MAX_TOKENS = 2048;
 
 let api = null;
 const page = (name, args) => api.sillytavern.page(name, args);
@@ -36,19 +37,38 @@ function readSession(id, dir = sessionsDir()) {
     if (!s || s.id !== id || typeof s.name !== 'string' || !Array.isArray(s.messages)) return null;
     return s;
 }
+function writeJson(file, value) {
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value));
+    fs.renameSync(`${file}.tmp`, file);
+}
+// A small index of the sessions (id, name, when, how many messages), so the
+// list doesn't read every session file (they hold whole conversations).
+const INDEX = 'index.json';
+const entryOf = s => ({ id: s.id, name: s.name, updatedAt: s.updatedAt, count: s.messages.length });
+function readIndex(dir) {
+    try {
+        const list = JSON.parse(fs.readFileSync(path.join(dir, INDEX), 'utf8'));
+        if (Array.isArray(list) && list.every(e => e && SESSION_ID.test(String(e.id)) && typeof e.name === 'string')) return list;
+    } catch { /* missing or damaged: rebuilt */ }
+    let files = [];
+    try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json') && f !== INDEX); } catch { return []; }
+    const list = files.map(f => readSession(f.slice(0, -5), dir)).filter(Boolean).map(entryOf);
+    try { writeJson(path.join(dir, INDEX), list); } catch { /* next time */ }
+    return list;
+}
+function indexPut(dir, s, remove = false) {
+    const list = readIndex(dir).filter(e => e.id !== s.id);
+    if (!remove) list.push(entryOf(s));
+    writeJson(path.join(dir, INDEX), list);
+}
 function saveSession(s, dir = sessionsDir()) {
     s.updatedAt = Date.now();
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `${s.id}.json`);
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(s));
-    fs.renameSync(`${file}.tmp`, file);
+    writeJson(path.join(dir, `${s.id}.json`), s);
+    indexPut(dir, s);
 }
 function listSessions() {
-    let files = [];
-    try { files = fs.readdirSync(sessionsDir()).filter(f => f.endsWith('.json')); } catch { /* none yet */ }
-    return files.map(f => readSession(f.slice(0, -5))).filter(Boolean)
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .map(s => ({ id: s.id, name: s.name, updatedAt: s.updatedAt, count: s.messages.length }));
+    return readIndex(sessionsDir()).slice().sort((a, b) => b.updatedAt - a.updatedAt);
 }
 // A new session starts with the open chat's items ticked (when SillyTavern's page can tell).
 async function newSession() {
@@ -100,15 +120,44 @@ const push = message => api.sidepanel.send(message);
 // (read fresh), and the conversation. Replies that failed aren't part of it.
 // The conversation as the model sees it (protocol.history: older lookup
 // results only as their summary, failed replies left out).
-const talk = s => protocol.history(s.messages);
-async function requestFor(s, extra = null) {
+// The next request starts a new turn: every lookup so far goes back as a summary.
+const talk = s => protocol.history(s.messages, { current: false });
+// extra: a message being typed (preview). retry: the retry message, sent after
+// the running turn; room: tokens kept for the reply (default replyRoom).
+async function requestFor(s, extra = null, { retry = null, room = null } = {}) {
     const c = await page('context').catch(() => null);
+    const items = (s.context || []).filter(i => i.on);
     const blocks = [];
-    for (const item of (s.context || []).filter(i => i.on)) {
-        try { blocks.push(await ctx.resolve(page, item, c)); } catch { /* shown in the tray; left out */ }
+    for (const item of items) {
+        try { blocks.push(await ctx.resolve(page, item, c)); } catch (e) { blocks.push(ctx.noteBlock(item, e)); }
     }
-    const material = ctx.material(blocks);
-    return [{ role: 'system', content: SYSTEM_PROMPT }, ...(material ? [{ role: 'system', content: material }] : []), ...talk(s), ...(extra ? [{ role: 'user', content: extra }] : [])];
+    // The material changes as the user chats on, so it goes in the tail: the
+    // start of the request (instructions + conversation) stays the same.
+    const tail = ctx.material(blocks);
+    const msgs = [...s.messages, ...(extra ? [{ role: 'user', content: extra }] : [])];
+    let start = msgs.length - 1;
+    while (start > 0 && msgs[start].role !== 'user') start--;
+    const maxContext = await maxContextOf();
+    // Older turns are shortened so the request fits the profile's context
+    // with room left for the reply; nothing is sent that doesn't fit. (Every
+    // lookup before the running turn goes back as a summary.)
+    const running = [...protocol.history(msgs.slice(start)), ...(retry ? [{ role: 'user', content: retry }] : [])];
+    const fitted = await budget.fit({ system: SYSTEM_PROMPT, older: protocol.history(msgs.slice(0, start), { current: false }), running,
+        tail, maxContext, room: room ?? budget.replyRoom(maxContext), count });
+    if (!fitted.ok) {
+        let sizes = [];
+        try { sizes = await count(blocks); } catch { /* sizes unknown */ }
+        throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })))), { tooBig: true });
+    }
+    return request.build({ base: SYSTEM_PROMPT, session: '', history: fitted.history, tail });
+}
+// The chosen profile's context size (0 when unknown).
+async function maxContextOf() {
+    try {
+        const p = await page('profiles');
+        const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
+        return chosen?.maxContext || p.currentMaxContext || 0;
+    } catch { return 0; }
 }
 
 // Token counts through SillyTavern's tokenizer, cached piece by piece (a
@@ -133,14 +182,9 @@ async function contextView() {
     const conversation = turns.reduce((n, x) => n + x, 0);
     const ticked = items.filter(it => it.on && !it.error);
     const total = system + conversation + (ticked.length ? rule + ticked.reduce((n, it) => n + it.tokens, 0) : 0);
-    let maxContext = 0;
-    try {
-        const p = await page('profiles');
-        const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
-        maxContext = chosen?.maxContext || p.currentMaxContext || 0;
-    } catch { /* unknown */ }
+    const maxContext = await maxContextOf();
     // Room is kept for the reply.
-    const value = { items, system, conversation, total, maxContext, over: !!maxContext && total + MAX_TOKENS > maxContext };
+    const value = { items, system, conversation, total, maxContext, over: !!maxContext && total + budget.replyRoom(maxContext) > maxContext };
     view = { key, at: Date.now(), value };
     return value;
 }
@@ -158,17 +202,14 @@ function changeContext(fn) {
 // What the user asked this turn: the last message they typed themselves. The
 // answers they picked to the co-pilot's questions don't add to it: both the
 // question and its choices were written by the model.
-function askedText(messages) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-        const m = messages[i];
-        if (m.role === 'user' && !m.answer) return String(m.content || '');
-    }
-    return '';
-}
+const askedText = guard.askedText;
 // The items the user ticked in the tray, as the guard names them.
-const tickedOf = (context, persona) => (context || []).filter(i => i.on).map(i => ({
+// Items that follow what is open name the chat and character open this turn.
+const tickedOf = (context, turn) => (context || []).filter(i => i.on).map(i => ({
     kind: i.kind,
-    key: i.kind === 'messages' ? i.ref?.chatId : i.kind === 'card' ? i.ref?.avatar : i.kind === 'persona' ? (i.ref?.avatar ?? persona) : i.ref?.name,
+    key: i.kind === 'messages' ? (i.ref?.follow ? turn.chatId : i.ref?.chatId)
+        : i.kind === 'card' ? (i.ref?.follow ? turn.avatar : i.ref?.avatar)
+            : i.kind === 'persona' ? (i.ref?.avatar ?? turn.persona) : i.ref?.name,
 }));
 
 async function send(text, { choice } = {}) {
@@ -200,9 +241,13 @@ async function send(text, { choice } = {}) {
             throw Object.assign(new Error(saveError), { saveFailed: true });
         }
     };
-    const generate = async messages => {
+    // Room for the reply comes from the profile's context (a cut-off reply gets one retry with more).
+    let maxContext = 0;
+    const generate = async (messages, maxTokens = budget.replyRoom(maxContext)) => {
         busy.text = '';
-        return api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens: MAX_TOKENS, stream: true }, {
+        // Steady settings (low temperature, no repetition tricks) unless turned off for this profile.
+        const steady = api.storage.get('steadyOff', {})[perFolder('profile') || ''] !== true;
+        return api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens, stream: true, steady }, {
             signal: ctl.signal,
             onChunk: c => {
                 const say = protocol.partialSay(c.text);
@@ -214,20 +259,45 @@ async function send(text, { choice } = {}) {
         let last = { role: 'assistant', content: '' };
         let read = 0;
         try {
-            try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; } catch { /* no page */ }
+            try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; turn.messageCount = c.messageCount; } catch { /* no page */ }
             try { turn.persona = (await page('personaState', {})).current || null; } catch { /* no page */ }
             try { turn.preset = (await page('presetState', { name: '' })).selected || null; } catch { /* no page */ }
             turn.text = askedText(s.messages);
-            turn.ticked = tickedOf(s.context, turn.persona);
+            turn.ticked = tickedOf(s.context, turn);
+            maxContext = await maxContextOf();
+            const READ_BUDGET = budget.readBudget(maxContext);
             for (let step = 1; step <= MAX_STEPS; step++) {
-                const messages = await requestFor(readSession(s.id, dir) || s);
+                let messages;
+                try { messages = await requestFor(readSession(s.id, dir) || s); } catch (e) {
+                    // The last lookup results don't fit the context: the model is told
+                    // to read less instead (unticking items wouldn't help here).
+                    const latest = readSession(s.id, dir);
+                    const lastMsg = latest?.messages.at(-1);
+                    if (!e.tooBig || lastMsg?.role !== 'lookup' || lastMsg.shrunk) throw e;
+                    lastMsg.content = '<lookup_results>\nERROR: these results were too big for the profile\'s context. Read less at once: one item, or a part of it.\n</lookup_results>';
+                    lastMsg.summary = ['Results too big for the context: asked to read less'];
+                    lastMsg.shrunk = true;
+                    saveSession(latest, dir);
+                    messages = await requestFor(latest);
+                }
                 let r = await generate(messages);
-                let parsed = protocol.parse(r.text);
+                let parsed = protocol.parse(r.text, r.reasoningTemplate);
+                // Only reasoning came back (SillyTavern split it off): the reply ran out while thinking.
+                if (!parsed.ok && !String(r.text || '').trim() && String(r.reasoning || '').trim()) parsed = { ...parsed, cut: true, error: 'The reply was cut off while still thinking, before the JSON object.' };
                 if (!parsed.ok) {
-                    // One more try, told what was wrong; the bad reply isn't kept.
-                    // (an empty reply is sent back as a placeholder: some providers refuse empty messages)
-                    const again = await generate([...messages, { role: 'assistant', content: r.text || '(empty reply)' }, { role: 'user', content: protocol.retryMessage(parsed.error) }]);
-                    const p2 = protocol.parse(again.text);
+                    // One more try, told what was wrong (with the start of the bad
+                    // reply, never all of it); the bad reply isn't kept. It is fitted
+                    // again: the retry message and a cut-off reply's extra room count.
+                    const retry = protocol.retryMessage(parsed.error, r.text || '(empty reply)', { cut: parsed.cut });
+                    let room = parsed.cut ? budget.retryRoom(maxContext, budget.replyRoom(maxContext)) : budget.replyRoom(maxContext);
+                    let retried;
+                    try { retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room }); } catch (e) {
+                        if (!e.tooBig || !parsed.cut) throw e;
+                        room = budget.replyRoom(maxContext);
+                        retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room });
+                    }
+                    const again = await generate(retried, room);
+                    const p2 = protocol.parse(again.text, again.reasoningTemplate);
                     if (!p2.ok) {
                         append({ role: 'assistant', content: '', raw: again.text, invalid: true, error: `The model couldn't produce a valid reply: ${p2.error}`, at: Date.now() });
                         break;
@@ -239,18 +309,26 @@ async function send(text, { choice } = {}) {
                 last = { role: 'assistant', content: say, raw: r.text, at: Date.now() };
                 if (r.fallback) last.fallback = true;
                 if (wanted.length) last.lookups = wanted;
+                // What was left out of the reply goes back to the model next time.
+                if (parsed.dropped?.length) last.dropped = parsed.dropped;
+                if (parsed.notes?.length) last.notes = parsed.notes;
                 // Each proposal gets an id, a state and the value it replaces as
                 // read now (Apply refuses if that changes before the click).
                 // Nothing is applied without a click.
                 // A proposal the user's message doesn't point at gets a note (and stays out of Apply all).
                 let names = { characters: [], personas: [] };
                 if (proposals.length) { try { names = await page('lists'); } catch { /* names unknown: only kinds count */ } }
-                if (proposals.length) last.proposals = await Promise.all(proposals.map(async x => {
+                // New messages that go after another new message of this reply are
+                // chained to it (they are placed when that one is applied).
+                const chains = applyChat.chainAdds(proposals, turn.messageCount ?? Infinity);
+                const ids = proposals.map(() => crypto.randomBytes(4).toString('hex'));
+                if (proposals.length) last.proposals = await Promise.all(proposals.map(async (x, i) => {
                     const fields = proposalFields(x);
-                    const shown = await applier.currentOf(api, fields, turn);
+                    const chainTo = chains[i] != null ? ids[chains[i]] : null;
+                    const shown = await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
                     const out = guard.outside({ ...fields, shown }, { text: turn.text, ticked: turn.ticked, names,
                         current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset } });
-                    return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), id: crypto.randomBytes(4).toString('hex'), state: 'pending' };
+                    return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), ...(chainTo ? { chainTo } : {}), id: ids[i], state: 'pending' };
                 }));
                 if (ask) last.ask = ask;
                 append(last);
@@ -264,7 +342,7 @@ async function send(text, { choice } = {}) {
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
-                    : await lookups.run(api, wanted, ctl.signal);
+                    : await lookups.run(api, wanted, ctl.signal, { limit: READ_BUDGET - read });
                 read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
                 append({ role: 'lookup', content: found.content, summary: found.summary, at: Date.now() });
@@ -291,12 +369,15 @@ let applying = null; // the id of the proposal being applied or undone
 // Where a proposal is: its session, in the folder it was found in. An apply
 // or undo writes its outcome there, even when the user opened another
 // session or switched profile meanwhile.
-function locate(id) {
-    const s = currentSession();
+// at: { sid, dir } found once by Apply all / Undo everything, so a session
+// switch while they run doesn't send later items to another session.
+const here = () => { const s = currentSession(); if (!s) throw new Error('No session.'); return { sid: s.id, dir: sessionsDir() }; };
+function locate(id, at = null) {
+    const s = at ? readSession(at.sid, at.dir) : currentSession();
     if (!s) throw new Error('No session.');
     const p = s.messages.flatMap(m => m.proposals || []).find(x => x.id === id);
     if (!p) throw new Error('That proposal isn\'t in this session.');
-    return { at: { sid: s.id, dir: sessionsDir() }, p: { ...p } };
+    return { at: at || { sid: s.id, dir: sessionsDir() }, p: { ...p }, s };
 }
 // fn changes the proposal; saved right after.
 function withProposal(at, id, fn) {
@@ -314,16 +395,31 @@ async function oneAtATime(id, fn) {
     try { return await fn(); } finally { applying = null; }
 }
 // What the model proposed, without anything only the co-pilot sets.
-const proposalFields = p => { const { id, state, change, error, conflict, undoError, undoNote, shown, outside, ...rest } = p; return rest; };
+const proposalFields = p => { const { id, state, change, error, conflict, undoError, undoNote, shown, outside, chainTo, ...rest } = p; return rest; };
 // Still open: never decided, or failed before anything was written (a
 // failure after writing has a change, which is undone, not applied again).
 const open = p => p.state === 'pending' || (p.state === 'failed' && !p.change);
 
-async function applyOne(id) {
+// A new message chained to another new message goes right after it, once
+// that one is applied: its place and the message it follows are read now.
+async function placeChained(p, s) {
+    const first = s.messages.flatMap(m => m.proposals || []).find(x => x.id === p.chainTo);
+    const index = first?.state === 'applied' ? first.change?.target?.index : null;
+    if (!Number.isInteger(index)) throw new Error('Apply the new message before this one first.');
+    const fields = { ...proposalFields(p), after: index };
+    delete fields.chainTo;
+    const shown = await applier.currentOf(api, fields, { chatId: p.shown?.chatId });
+    const m = shown?.messages?.find(x => x.index === index)?.message;
+    if (!m || (first.change.added && m.mes !== first.change.added.mes)) throw new Error('The message before it changed since: ask the co-pilot again.');
+    return { ...fields, shown };
+}
+async function applyOne(id, where = null) {
     return oneAtATime(id, async () => {
-        const { at, p } = locate(id);
+        const { at, p, s } = locate(id, where);
         if (!open(p)) throw new Error('That proposal was already decided.');
-        const r = await applier.applyProposal(api, { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}) });
+        const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}) };
+        delete ready.chainTo;
+        const r = await applier.applyProposal(api, ready);
         withProposal(at, id, x => {
             x.state = r.ok ? 'applied' : 'failed';
             x.error = r.ok ? '' : r.error;
@@ -358,16 +454,19 @@ function targetKey(p) {
 // messages last: they move the ones after them); a failure doesn't stop the rest.
 async function applyAll(ids) {
     const out = [], seen = new Set(), list = [];
+    const where = here();
     for (const id of (Array.isArray(ids) ? ids : []).map(String)) {
         let p = null, why = null;
-        try { p = locate(id).p; why = leftOut(p); } catch (e) { why = e.message; }
+        try { p = locate(id, where).p; why = leftOut(p); } catch (e) { why = e.message; }
         const key = p && targetKey(p);
         if (!why && key && seen.has(key)) why = 'it changes the same thing as an earlier change: apply it on its own';
         if (key) seen.add(key);
-        if (why) out.push({ id, ok: false, error: why, skipped: true }); else list.push({ id, last: p.op === 'add_message' });
+        if (why) out.push({ id, ok: false, error: why, skipped: true }); else list.push(p);
     }
-    for (const { id } of [...list.filter(x => !x.last), ...list.filter(x => x.last)]) {
-        try { out.push({ id, ...(await applyOne(id)) }); } catch (e) { out.push({ id, ok: false, error: e.message || String(e) }); }
+    // New messages last (they move the ones after them), highest anchor first, chains in order.
+    const order = [...list.filter(p => p.op !== 'add_message').map(p => p.id), ...applyChat.addOrder(list)];
+    for (const id of order) {
+        try { out.push({ id, ...(await applyOne(id, where)) }); } catch (e) { out.push({ id, ok: false, error: e.message || String(e) }); }
     }
     prune();
     return out;
@@ -378,7 +477,8 @@ const madeAt = p => api.changes.get(p.change.journal)?.at || parseInt(String(p.c
 // at the first one that needs the user's choice (its card shows both
 // versions). Changes already waiting for a choice are passed over and counted.
 async function undoAll() {
-    const s = currentSession();
+    const where = here();
+    const s = readSession(where.sid, where.dir);
     if (!s) throw new Error('No session.');
     const all = s.messages.flatMap(m => m.proposals || []).filter(x => x.change && ['applied', 'failed'].includes(x.state));
     const waiting = all.filter(x => x.conflict).length;
@@ -386,7 +486,7 @@ async function undoAll() {
     const done = [], failed = [];
     for (const id of ids) {
         let r;
-        try { r = await undoOne(id); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
+        try { r = await undoOne(id, undefined, where); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
         if (r?.conflict) return { undone: done.length, stopped: id, failed, waiting };
         if (r?.ok) done.push(id); else failed.push({ id, error: r?.error || 'Undo failed.' });
     }
@@ -415,9 +515,9 @@ function rejectOne(id) {
         return { ok: true };
     });
 }
-async function undoOne(id, choice) {
+async function undoOne(id, choice, where = null) {
     return oneAtATime(id, async () => {
-        const { at, p } = locate(id);
+        const { at, p } = locate(id, where);
         if (!p.change || !['applied', 'failed'].includes(p.state)) throw new Error('There is nothing to undo for that proposal.');
         const r = await applier.undoChange(api, p.change, { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined });
         withProposal(at, id, x => {
@@ -446,6 +546,9 @@ module.exports = {
             return { ...r, error: '', profileId: perFolder('profile') };
         });
         h('setProfile', id => { setPerFolder('profile', id ? String(id) : null); return true; });
+        // Steady settings per profile ('' = no profile): on unless turned off.
+        h('steady', () => api.storage.get('steadyOff', {})[perFolder('profile') || ''] !== true);
+        h('setSteady', on => { const m = api.storage.get('steadyOff', {}); m[perFolder('profile') || ''] = !on; api.storage.set('steadyOff', m); return !!on; });
         h('sessionNew', async tab => { await newSession(); return state(tab); });
         h('context', () => contextView());
         h('contextToggle', (id, on) => changeContext(list => list.map(i => (i.id === id ? { ...i, on: !!on } : i))));
@@ -469,7 +572,10 @@ module.exports = {
         });
         h('sessionDelete', (id, tab) => {
             if (busy?.sessionId === id) throw new Error('Stop the reply first.');
-            if (SESSION_ID.test(String(id))) fs.rmSync(path.join(sessionsDir(), `${id}.json`), { force: true });
+            if (SESSION_ID.test(String(id))) {
+                fs.rmSync(path.join(sessionsDir(), `${id}.json`), { force: true });
+                indexPut(sessionsDir(), { id }, true);
+            }
             if (perFolder('openSession') === id) setOpen(null);
             return state(tab);
         });
@@ -490,7 +596,8 @@ module.exports = {
         h('undo', (id, choice) => undoOne(String(id), choice));
         // A click on one of the co-pilot's choices: sent as the user's answer to that question.
         h('answer', (question, choice) => send(protocol.answerText(question, choice), { choice }));
-        h('stop', () => { busy?.ctl.abort(); return true; });
+        // Stop only the reply of the session it was pressed in.
+        h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
         for (const ev of ['server-started', 'server-stopped', 'profile-switched']) api.on(ev, () => push({ type: 'state' }));
     },
     deactivate() { busy?.ctl.abort(); },

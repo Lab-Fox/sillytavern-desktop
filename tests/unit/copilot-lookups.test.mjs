@@ -18,3 +18,14 @@ test('list_chats copes with old date formats and no chats folder', async () => {
     const none = await lookups.run(apiWith({ error: true }), [{ tool: 'list_chats', args: { avatar: 'kit.png' } }]);
     assert.match(none.content, /"count": 0/);
 });
+
+test('review #5: one step reads no more than the turn has left', async () => {
+    const big = { sillytavern: { page: async () => ({ description: 'x'.repeat(30000) }), request: async () => [] } };
+    const two = [{ tool: 'read_card', args: { avatar: 'a.png' } }, { tool: 'read_card', args: { avatar: 'b.png' } }];
+    const r = await lookups.run(big, two, null, { limit: 6000 });
+    assert.ok(r.content.length < 7000, String(r.content.length));
+    assert.match(r.content, /ask for less/);
+    // without a limit each result keeps up to MAX_RESULT
+    const full = await lookups.run(big, two);
+    assert.ok(full.content.length > 2 * lookups.MAX_RESULT - 100);
+});

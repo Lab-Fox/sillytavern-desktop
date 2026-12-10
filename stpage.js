@@ -639,16 +639,40 @@ export const FUNCTIONS = {
     // our messages only). A text completion profile's instruct template only
     // marks the roles (and gives the stop strings), so it is used. No profile, or Connection Manager off: the current
     // Chat Completion connection, said by fallback: true.
-    generate: `async ({ profileId = null, messages = [], maxTokens = 1024, stream = true } = {}, { chunk, signal }) => {
+    // steady: settings for structured answers (temperature at most 0.6, the
+    // preset's when lower; for text completion also no repetition penalty, DRY,
+    // XTC or Mirostat). overridePayload: request fields that win over the
+    // preset's (and over steady's). The answer says the profile's mode and
+    // SillyTavern's reasoning template (prefix/suffix), so callers can strip it.
+    generate: `async ({ profileId = null, messages = [], maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
         const c = SillyTavern.getContext();
         if (!Array.isArray(messages) || !messages.length) throw new Error('No messages to send.');
         const msgs = messages.map(m => ({ role: String(m.role), content: String(m.content ?? '') }));
         const max = Math.max(1, Math.min(Math.floor(Number(maxTokens)) || 1024, 131072));
         const cmOff = c.extensionSettings.disabledExtensions.includes('connection-manager');
+        const given = overridePayload && typeof overridePayload === 'object' && !Array.isArray(overridePayload) ? overridePayload : {};
+        const profile = profileId && !cmOff ? c.extensionSettings.connectionManager?.profiles?.find(p => p.id === String(profileId)) : null;
+        const mode = profile ? (profile.mode === 'tc' ? 'tc' : 'cc') : 'cc';
+        let overrides = { ...given };
+        if (steady) {
+            const num = v => (Number.isFinite(Number(v)) ? Number(v) : null);
+            if (mode === 'tc') {
+                const p = (profile?.preset && c.getPresetManager('textgenerationwebui')?.getCompletionPresetByName?.(profile.preset)) || c.textCompletionSettings || {};
+                const t = num(p.temp);
+                overrides = { temperature: t === null ? 0.6 : Math.min(t, 0.6), repetition_penalty: 1, rep_pen: 1, repeat_penalty: 1, dry_multiplier: 0, xtc_probability: 0, mirostat_mode: 0, mirostat: 0, ...given };
+            } else {
+                const name = profile ? profile.preset : c.getPresetManager('openai')?.getSelectedPresetName?.();
+                const p = (name && c.getPresetManager('openai')?.getCompletionPresetByName?.(name)) || {};
+                const t = num(p.temperature ?? c.chatCompletionSettings?.temp_openai);
+                overrides = { temperature: t === null ? 0.6 : Math.min(t, 0.6), ...given };
+            }
+        }
+        const r = c.powerUserSettings?.reasoning || {};
+        const reasoningTemplate = { prefix: String(r.prefix ?? ''), suffix: String(r.suffix ?? '') };
         let res, fallback = false;
         if (profileId && !cmOff) {
             try {
-                res = await c.ConnectionManagerRequestService.sendRequest(String(profileId), msgs, max, { stream: !!stream, signal, includePreset: true, includeInstruct: true });
+                res = await c.ConnectionManagerRequestService.sendRequest(String(profileId), msgs, max, { stream: !!stream, signal, includePreset: true, includeInstruct: true }, overrides);
             } catch (e) {
                 // SillyTavern says only "API request failed": the provider's own reason is in cause.
                 const why = e?.cause?.message;
@@ -661,7 +685,7 @@ export const FUNCTIONS = {
             res = await c.ChatCompletionService.processRequest({
                 stream: !!stream, messages: msgs, max_tokens: max,
                 model: c.getChatCompletionModel(), chat_completion_source: s.chat_completion_source,
-                custom_url: s.custom_url, reverse_proxy: s.reverse_proxy, proxy_password: s.proxy_password,
+                custom_url: s.custom_url, reverse_proxy: s.reverse_proxy, proxy_password: s.proxy_password, ...overrides,
             }, { presetName: c.getPresetManager('openai')?.getSelectedPresetName?.() }, true, signal);
         }
         if (typeof res === 'function') {
@@ -669,9 +693,9 @@ export const FUNCTIONS = {
             let sent = '';
             // Pieces that add nothing (a provider's closing piece) aren't passed on.
             for await (const part of res()) { last = part; const text = String(part.text ?? ''); if (text !== sent) { sent = text; chunk({ text }); } }
-            return { text: String(last.text ?? ''), reasoning: String(last.state?.reasoning || ''), fallback };
+            return { text: String(last.text ?? ''), reasoning: String(last.state?.reasoning || ''), fallback, mode, reasoningTemplate };
         }
-        return { text: String(res?.content ?? ''), reasoning: String(res?.reasoning || ''), fallback };
+        return { text: String(res?.content ?? ''), reasoning: String(res?.reasoning || ''), fallback, mode, reasoningTemplate };
     }`,
 };
 

@@ -81,14 +81,17 @@ async function runOne(api, tool, a) {
 }
 
 // Runs them in order. Returns { content (the message for the model), summary (lines for the panel) }.
-async function run(api, lookups, signal) {
+// limit: characters this step may read (what the turn has left); each result
+// gets an equal share, at most MAX_RESULT.
+async function run(api, lookups, signal, { limit = Infinity } = {}) {
     const results = [], summary = [];
+    const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
         if (signal?.aborted) break;
         const label = (SUMMARY[tool] || (() => tool))(args);
         try {
             let text = JSON.stringify(await runOne(api, tool, args), null, 1);
-            if (text.length > MAX_RESULT) text = `${text.slice(0, MAX_RESULT)}\n…(cut: ${text.length - MAX_RESULT} more characters; ask for less)`;
+            if (text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
             results.push(`${tool} ${JSON.stringify(args)}:\n${text}`);
             summary.push(label);
         } catch (e) {
