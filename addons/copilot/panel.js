@@ -41,6 +41,8 @@ function el(tag, cls, text) {
 }
 
 function render() {
+    const typing = document.activeElement?.closest?.('.remembered');
+    if (lineEditing && typing) { lineEditing.focus = true; lineEditing.at = document.activeElement.selectionStart ?? undefined; }
     const s = $('#state');
     s.dataset.state = st.available ? 'ok' : st.reason;
     s.hidden = st.available;
@@ -70,12 +72,14 @@ function render() {
     if (!items.length) items.push(el('div', 'empty', 'Ask about a preset, a card, a persona, a lorebook or a chat.'));
     log.replaceChildren(...items);
     log.scrollTop = log.scrollHeight;
+    if (!$('#memoryBox').hidden) renderMemory(); // (a reply may have saved a line)
     // Send / Stop
     const b = $('#btnSend');
     b.dataset.mode = busyHere ? 'stop' : 'send';
     b.textContent = busyHere ? 'Stop' : 'Send';
     b.disabled = st.busy ? !busyHere : !st.available;
     $('#input').disabled = !st.available;
+    $('#trayPrivate').hidden = !st.current?.private;
 }
 
 // How many of a reply's changes never made it to a card. When the model was
@@ -110,6 +114,8 @@ function message(m, pending = false, askable = false, lost = 0) {
     else if (m.again && !m.content) d.querySelector('.text').textContent = 'Checking a change again…';
     for (const p of m.proposals || []) d.append(proposal(p));
     if ((m.proposals || []).length > 1) applyAllRow(d, m.proposals);
+    for (const r of m.remembered || []) d.append(remembered(r));
+    if (m.unsaved) d.append(el('span', 'note unsaved', 'Nothing was saved to memory. To save something yourself, type /remember and what to remember.'));
     if (m.ask) {
         const a = el('div', 'ask');
         a.append(el('div', 'q', m.ask.question));
@@ -130,6 +136,62 @@ function message(m, pending = false, askable = false, lost = 0) {
     if (m.fallback) d.append(el('span', 'note', 'Sent through SillyTavern\'s current connection (no Connection Profile).'));
     if (m.error) d.append(el('span', 'err', m.error));
     return d;
+}
+
+// A line the co-pilot keeps (or wants to keep) in its memory.
+let lineEditing = null; // { key, text, focus }: kept while a reply comes in and the list is drawn again
+const FOR = r => (r.about === 'card' ? ` (about ${r.name || r.avatar})` : r.about === 'setup' ? ' (about this SillyTavern)' : '');
+function remembered(r) {
+    const d = el('div', `remembered ${r.state}`);
+    d.dataset.key = r.key;
+    const held = r.state === 'held', saved = r.state === 'saved';
+    const title = held ? (r.forget ? 'Forget this?' : r.id ? 'Change this in memory?' : 'Remember this?')
+        : saved ? (r.forget ? 'Forgotten' : r.id ? 'Changed in memory' : 'Remembered')
+            : { refused: 'Not remembered', undone: 'Taken back', dismissed: 'Not saved' }[r.state] || r.state;
+    d.append(el('div', 'title', `🧠 ${title}${FOR(r)}`));
+    if (r.was && !r.forget) d.append(el('div', 'was', r.was));
+    if (lineEditing?.key === r.key) {
+        const i = el('input');
+        i.value = lineEditing.text;
+        i.maxLength = 300;
+        i.addEventListener('input', () => { lineEditing.text = i.value; });
+        const done = () => lineAct(r.key, 'rememberEdit', i.value);
+        i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } if (e.key === 'Escape') { lineEditing = null; render(); } });
+        const row = el('div', 'actions'), ok = el('button', 'primary', 'Save'), no = el('button', null, 'Cancel');
+        ok.addEventListener('click', done);
+        no.addEventListener('click', () => { lineEditing = null; render(); });
+        row.append(ok, no);
+        d.append(i, row);
+        // The cursor goes there when Edit is clicked, or was there before the list was drawn again;
+        // never away from where the user types by now.
+        if (lineEditing.focus) { const at = lineEditing.at ?? i.value.length; lineEditing.focus = false; setTimeout(() => { i.focus(); i.setSelectionRange(at, at); }, 0); }
+        return d;
+    }
+    d.append(el('div', 'line', r.forget ? r.was || '' : r.now ?? (r.text || r.was || '')));
+    if (r.gone) d.append(el('div', 'why', 'Deleted from memory since.'));
+    if (held) d.append(el('div', 'why', r.from === 'read' ? 'Asked because it looks like something the co-pilot read, not like your own words.' : r.was ? 'Asked because it changes what is remembered.' : 'Asked because these aren\'t quite your own words.'));
+    if (r.state === 'refused') d.append(el('div', 'why', `Why: ${r.error}.`));
+    if (saved && r.like) d.append(el('div', 'why', `It also remembers: ${r.like.text}`));
+    const row = el('div', 'actions');
+    const button = (label, fn, cls = '') => { const b = el('button', cls, label); b.addEventListener('click', () => { b.disabled = true; fn(); }); row.append(b); };
+    if (saved && r.like) button('Forget that one', () => lineAct(r.key, 'rememberForgetLike'), 'primary');
+    const edit = () => { lineEditing = { key: r.key, text: r.now ?? r.text, focus: true }; render(); };
+    if (held) {
+        button(r.forget ? 'Forget it' : 'Save', () => lineAct(r.key, 'rememberSave'), 'primary');
+        button(r.forget ? 'Keep it' : 'Don\'t', () => lineAct(r.key, 'rememberDismiss'));
+        if (!r.forget) button('Edit', edit);
+    }
+    if (r.gone) return d;
+    if (saved) { if (r.change) button('Undo', () => lineAct(r.key, 'rememberUndo')); if (!r.forget) button('Edit', edit); }
+    if (row.childNodes.length) d.append(row);
+    return d;
+}
+async function lineAct(key, what, text) {
+    let bad = '';
+    try { const r = await P.invoke(what, key, text); if (r?.ok === false) bad = r.error; } catch (e) { bad = String(e.message || e); }
+    if (!bad) lineEditing = null;
+    await refresh();
+    if (bad) showError(`That didn't work: ${bad}.`);
 }
 
 // A proposed change, shown only: applying comes in the next version.
@@ -386,6 +448,7 @@ async function sendOrStop({ fromKey = false } = {}) {
     const input = $('#input');
     const text = input.value.trim();
     if (!text || sending) return;
+    if (await memoryCommand(text)) return;
     sending = true;
     input.value = ''; // taken now: what is typed from here on stays
     const playbook = !noBook;
@@ -451,7 +514,9 @@ $('#trayBook .rm').addEventListener('click', () => {
     i.focus();
 });
 const slashOf = () => /^\/([\p{L}\p{N}-]*)$/u.exec($('#input').value)?.[1] ?? null;
-const slashHits = q => bookList.filter(b => !q || b.name.includes(q.toLowerCase()) || b.title.toLowerCase().includes(q.toLowerCase()));
+// Not playbooks: what the panel does itself.
+const COMMANDS = [{ name: 'remember', title: 'Save something to memory: /remember I like short greetings', description: '' }, { name: 'forget', title: 'See what is remembered, and delete lines', description: '' }];
+const slashHits = q => [...COMMANDS, ...bookList].filter(b => !q || b.name.includes(q.toLowerCase()) || b.title.toLowerCase().includes(q.toLowerCase()));
 function hideSlash() { $('#slashList').hidden = true; }
 function renderSlash() {
     const q = slashOf();
@@ -470,6 +535,7 @@ function renderSlash() {
 // What is typed already stays, behind the name.
 function takeSlash(b) {
     const i = $('#input');
+    if (b.name === 'forget' && COMMANDS.includes(b)) { i.value = ''; hideSlash(); openMemory(); return; }
     i.value = `/${b.name} ${i.value.replace(/^\/\S*\s*/, '')}`;
     i.focus();
     i.setSelectionRange(i.value.length, i.value.length);
@@ -559,6 +625,151 @@ $('#bookForm').addEventListener('submit', async e => {
 loadBooks();
 refresh();
 
+// ---- memory and house rules ----
+// "/remember …" saves the line as it is typed, without asking the AI; "/forget" opens the view.
+async function memoryCommand(text) {
+    const m = /^\/(remember|forget)(?:\s+([\s\S]*))?$/i.exec(text);
+    if (!m) return false;
+    const input = $('#input');
+    if (m[1].toLowerCase() === 'forget') { input.value = ''; hideSlash(); openMemory(); return true; }
+    if (!m[2]?.trim()) { showError('Write what to remember after it: /remember I like short greetings'); return true; }
+    let r;
+    try { r = await P.invoke('memoryAdd', { about: 'user', text: m[2] }); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    if (!r.ok) { showError(`Not remembered: ${r.error}.`); return true; }
+    input.value = '';
+    hideSlash();
+    showNote(r.same ? `It remembers that already: ${r.item.text}` : `🧠 Remembered${st?.current?.private ? ' (you asked for it, also in this private session)' : ''}: ${r.item.text}`);
+    loadTray();
+    return true;
+}
+const drafts = new Map(); // lines being written in the view (kept when it is drawn again)
+const memoryNote = (text, bad = false) => { const n = $('#memoryNote'); n.textContent = text; n.classList.toggle('err', bad); };
+async function openMemory() { drafts.clear(); $('#memoryBox').hidden = false; $('#tidyBox').hidden = true; memoryNote(''); await renderMemory({ rules: true }); }
+// rules: also put the saved house rules in the box (not while the user is writing there).
+async function renderMemory({ rules = false } = {}) {
+    let v;
+    try { v = await P.invoke('memory'); } catch (e) { memoryNote(String(e.message || e), true); return; }
+    if (rules) { $('#rulesText').value = v.rules; $('#rulesNote').textContent = ''; $('#btnRulesSave').disabled = true; }
+    $('#rulesText').maxLength = v.rulesMax;
+    Object.assign($('#rulesText').dataset, { max: v.rulesMax, saved: v.rules });
+    rulesSize();
+    $('#memoryOn').checked = v.on;
+    $('#memoryPrivate').checked = v.private;
+    $('#memoryPrivate').disabled = !v.on;
+    // The open character's notes come first, also when there are none yet.
+    const cards = [...(v.open && !v.cards.some(c => c.avatar === v.open.avatar) ? [{ ...v.open, lines: [], used: 0, max: 600 }] : []), ...v.cards].sort((a, b) => (b.avatar === v.open?.avatar) - (a.avatar === v.open?.avatar));
+    const typing = document.activeElement?.dataset?.draft, at = document.activeElement?.selectionStart ?? 0;
+    $('#memoryShelves').classList.toggle('off', !v.on);
+    $('#memoryShelves').replaceChildren(
+        shelf('About you', { about: 'user' }, v.user, 'I like short greetings', v.lineMax),
+        shelf('About this SillyTavern', { about: 'setup' }, v.setup, 'House is the preset for the big model', v.lineMax),
+        ...cards.map(c => shelf(`About ${c.name || c.avatar}`, { about: 'card', avatar: c.avatar, name: c.name }, c, 'Never change the greeting', v.lineMax, `Goes along only while this card is in play (${c.avatar})`)));
+    // (the cursor stays in the line being written)
+    const back = typing && [...document.querySelectorAll('#memoryShelves input')].find(x => x.dataset.draft === typing);
+    if (back) { back.focus(); back.setSelectionRange(at, at); }
+    $('#btnTidy').disabled = !v.on || v.user.lines.length + v.setup.lines.length < 2;
+}
+function shelf(title, where, s, hint, max, about = '') {
+    const d = el('div', 'shelf');
+    Object.assign(d.dataset, { about: where.about, avatar: where.avatar || '' });
+    const h = el('h4', null, `${title} `);
+    h.append(el('span', 'size', `${fmt(s.used)} of ${fmt(s.max)} characters`));
+    if (about) h.title = about;
+    d.append(h);
+    const addKey = `add:${where.about}:${where.avatar || ''}`;
+    const call = async (draft, name, ...args) => {
+        let r;
+        try { r = await P.invoke(name, ...args); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+        memoryNote(r.ok ? (r.same ? 'That is there already.' : '') : `Not saved: ${r.error}.`, !r.ok);
+        if (r.ok) { drafts.delete(draft); renderMemory(); loadTray(); }
+        return r.ok;
+    };
+    for (const x of s.lines) {
+        const row = el('div', 'memline');
+        row.dataset.id = x.id;
+        const line = el('span', 'line', x.text);
+        const edit = el('button', null, 'Edit'), del = el('button', null, 'Delete');
+        del.addEventListener('click', () => {
+            if (del.textContent === 'Delete') { del.textContent = 'Delete it?'; setTimeout(() => { del.textContent = 'Delete'; }, 4000); return; }
+            call(x.id, 'memoryForget', x.id);
+        });
+        const open = focus => {
+            const i = el('input'), ok = el('button', null, 'Save');
+            i.value = drafts.get(x.id) ?? x.text;
+            i.maxLength = max;
+            drafts.set(x.id, i.value);
+            i.addEventListener('input', () => drafts.set(x.id, i.value));
+            const save = () => call(x.id, 'memoryEdit', x.id, i.value);
+            ok.addEventListener('click', save);
+            i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); } if (e.key === 'Escape') { drafts.delete(x.id); renderMemory(); } });
+            row.replaceChildren(i, ok);
+            i.dataset.draft = x.id;
+            if (focus) i.focus();
+        };
+        edit.addEventListener('click', () => open(true));
+        row.append(line, edit, del);
+        if (drafts.has(x.id)) open(false);
+        d.append(row);
+    }
+    const add = el('form', 'row'), i = el('input'), b = el('button', null, 'Add');
+    i.placeholder = hint;
+    i.maxLength = max;
+    i.value = drafts.get(addKey) ?? '';
+    i.dataset.draft = addKey;
+    i.addEventListener('input', () => drafts.set(addKey, i.value));
+    add.append(i, b);
+    add.addEventListener('submit', e => { e.preventDefault(); if (i.value.trim()) call(addKey, 'memoryAdd', { ...where, text: i.value }); });
+    d.append(add);
+    return d;
+}
+const rulesSize = () => { const r = $('#rulesText'); $('#rulesSize').textContent = `${fmt(r.value.trim().length)} of ${fmt(r.dataset.max)} characters`; $('#btnRulesSave').disabled = r.value.trim() === r.dataset.saved; };
+$('#btnMemory').addEventListener('click', openMemory);
+$('#rulesText').addEventListener('input', () => { $('#rulesNote').textContent = ''; delete $('#rulesNote').dataset.asked; rulesSize(); });
+$('#btnRulesSave').addEventListener('click', async () => {
+    delete $('#rulesNote').dataset.asked;
+    try { await P.invoke('rulesSave', $('#rulesText').value); await renderMemory({ rules: true }); $('#rulesNote').textContent = 'Saved. Followed from your next message on.'; loadTray(); } catch (e) { $('#rulesNote').textContent = String(e.message || e); }
+});
+$('#btnMemoryClose').addEventListener('click', () => {
+    // House rules written but not saved: said once, closed at the second click.
+    if (!$('#btnRulesSave').disabled && $('#rulesNote').dataset.asked !== 'yes') { $('#rulesNote').textContent = 'Not saved yet. Close again to drop the change.'; $('#rulesNote').dataset.asked = 'yes'; return; }
+    delete $('#rulesNote').dataset.asked;
+    $('#memoryBox').hidden = true;
+});
+$('#memoryOn').addEventListener('change', async e => { try { await P.invoke('setOption', 'memory', e.target.checked); } catch (err) { memoryNote(String(err.message || err), true); } renderMemory(); loadTray(); });
+const setPrivate = async on => { try { await P.invoke('setPrivate', on); } catch (e) { showError(e); } await refresh(); };
+$('#memoryPrivate').addEventListener('change', async e => { await setPrivate(e.target.checked); renderMemory(); });
+$('#trayPrivate .rm').addEventListener('click', () => setPrivate(false));
+$('#btnTidy').addEventListener('click', async () => {
+    const b = $('#btnTidy'), box = $('#tidyBox');
+    b.disabled = true;
+    box.hidden = true;
+    memoryNote('Asking the AI…');
+    let plan = null;
+    try { plan = await P.invoke('memoryTidy'); memoryNote(plan.changes.length ? '' : 'Nothing to tidy.'); } catch (e) { memoryNote(String(e.message || e), true); }
+    b.disabled = false;
+    if (!plan?.changes.length) return;
+    const go = el('button', 'primary', 'Make these changes'), no = el('button', null, 'Leave it as it is'), row = el('div', 'row');
+    row.append(go, no);
+    box.replaceChildren(el('div', 'q', 'Tidy it like this?'), ...plan.changes.map(c => { const x = el('div', 'tidy'); x.append(el('div', 'del', c.was)); if (!c.forget) x.append(el('div', 'add', c.text)); return x; }), row);
+    box.hidden = false;
+    no.addEventListener('click', () => { box.hidden = true; });
+    go.addEventListener('click', async () => {
+        go.disabled = true;
+        try {
+            const r = await P.invoke('memoryTidyApply', plan.changes);
+            memoryNote(r.ok ? 'Done. ' : `Nothing was changed: ${r.error}.`, !r.ok);
+            if (r.ok) {
+                const u = el('button', null, 'Undo');
+                u.addEventListener('click', async () => { const b = await P.invoke('memoryTidyUndo').catch(e => ({ ok: false, error: String(e.message || e) })); memoryNote(b.ok ? 'As it was before.' : `Not undone: ${b.error}.`, !b.ok); renderMemory(); loadTray(); });
+                $('#memoryNote').append(u);
+            }
+        } catch (e) { memoryNote(String(e.message || e), true); }
+        box.hidden = true;
+        renderMemory();
+        loadTray();
+    });
+});
+
 // ---- the context tray: what the co-pilot sees ----
 const fmt = n => Number(n || 0).toLocaleString('en-US');
 // One look at a time; asks that come in meanwhile become one more look after it.
@@ -580,7 +791,7 @@ function renderTray(v) {
     const total = $('#trayTotal');
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
-    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
+    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
     $('#trayList').replaceChildren(...v.items.map(it => {
         const row = el('div', `ctx${it.on ? '' : ' off'}`);
         row.dataset.id = it.id;

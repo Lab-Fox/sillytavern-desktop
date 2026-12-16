@@ -14,7 +14,7 @@ const MAX_TEXT = 6000, MIN_TEXT = 40, MAX_ABOUT = 160;
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // The blocks of a request: a playbook can't open or close one.
 // (naming <now> or <setup> is fine: the built-in ones do)
-const OURS = /<\/?(playbook|my_playbooks|data|reminder|lookup_results|earlier_lookups)\b[^>]*>?|<\/(now|setup)\b[^>]*>?/i;
+const OURS = /<\/?(playbook|my_playbooks|data|reminder|lookup_results|earlier_lookups|house_rules|memory|memory_changes|card_notes)\b[^>]*>?|<\/(now|setup)\b[^>]*>?/i;
 
 const one = v => String(v ?? '').replace(/\s+/g, ' ').trim();
 const titleOf = name => { const s = name.replace(/-/g, ' '); return s[0].toUpperCase() + s.slice(1); };

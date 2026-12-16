@@ -13,14 +13,15 @@
       <button id="btnNew" class="icon" title="New session">+</button>
       <button id="btnRename" class="icon" title="Rename">✎</button>
       <button id="btnDelete" class="icon" title="Delete">🗑</button>
-      <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
-      <button id="btnBooks" class="icon" title="Playbooks: guides the co-pilot follows for common jobs">📖</button>
-      <button id="btnOptions" class="icon" title="Options">⚙</button>
     </div>
     <div class="row" id="renameBox" hidden><input id="renameInput" maxlength="80"><button id="btnRenameOk">Save</button></div>
     <div class="row warn" id="deleteBox" hidden><span>Delete this session?</span><button id="btnDeleteYes">Delete</button><button id="btnDeleteNo">Keep</button></div>
     <div class="row">
       <select id="profileSel" title="Connection Profile the co-pilot uses"></select>
+      <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
+      <button id="btnBooks" class="icon" title="Playbooks: guides the co-pilot follows for common jobs">📖</button>
+      <button id="btnMemory" class="icon" title="Memory and house rules">🧠</button>
+      <button id="btnOptions" class="icon" title="Options">⚙</button>
     </div>
     <div class="where" id="profileWhere"></div>
     <div id="optBox" hidden>
@@ -46,6 +47,7 @@
     </div>
     <div id="trayList"></div>
     <div id="trayBook" hidden><span class="label"></span><button class="rm" title="Not for this message">×</button></div>
+    <div id="trayPrivate" hidden><span class="label">🔒 Private session: nothing is remembered</span><button class="rm" title="Not private any more">×</button></div>
     <div id="addBox" hidden>
       <div class="row">
         <select id="addKind">
@@ -99,9 +101,27 @@
       <div class="row"><button type="submit" id="btnBookSave">Save</button><button type="button" id="btnBookCancel">Cancel</button></div>
     </form>
   </div>
+  <div id="memoryBox" hidden>
+    <div class="row"><strong>Memory and house rules</strong><button id="btnMemoryClose">Close</button></div>
+    <section>
+      <h3>House rules <span class="size" id="rulesSize"></span></h3>
+      <div class="where">Standing instructions, followed in every session. What you write in a message wins over them.</div>
+      <textarea id="rulesText" rows="5" placeholder="Cards in third person, past tense.&#10;Never write what {{user}} does."></textarea>
+      <div class="row"><button id="btnRulesSave" disabled>Save house rules</button><span class="where" id="rulesNote"></span></div>
+    </section>
+    <section>
+      <h3>Memory</h3>
+      <div class="where">What the co-pilot keeps between sessions. It saves what you tell it about your wishes by itself and shows each line under its reply. It goes to your AI provider with your messages.</div>
+      <label class="where check"><input type="checkbox" id="memoryOn" checked> Remember things</label>
+      <label class="where check" title="For the open session only. What it remembers already is still used."><input type="checkbox" id="memoryPrivate"> Keep this session private: save nothing from it</label>
+      <div id="memoryShelves"></div>
+      <div class="row"><button id="btnTidy" title="Asks the AI to merge lines that say the same. You see the result before anything changes.">Tidy memory…</button><span class="where" id="memoryNote"></span></div>
+      <div id="tidyBox" hidden></div>
+    </section>
+  </div>
   <div id="slashList" hidden></div>
   <footer>
-    <textarea id="input" rows="3" placeholder="Ask the co-pilot… (/ for playbooks)"></textarea>
+    <textarea id="input" rows="3" placeholder="Ask the co-pilot… (/ for playbooks and /remember)"></textarea>
     <button id="btnSend" data-mode="send">Send</button>
   </footer>
   <script src="panel.js"></script>

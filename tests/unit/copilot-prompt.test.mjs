@@ -30,7 +30,7 @@ for (const tier of TIERS) {
         for (const [k, o] of Object.entries(protocol.OPS)) { says(k); for (const [a, type] of Object.entries(o.args)) if (type !== 'object') says(a); }
         // (what goes into a new card, entry or prompt is taught flat)
         for (const k of [...Object.keys(protocol.CARD_FIELDS), ...Object.keys(protocol.ENTRY_FIELDS), ...Object.keys(protocol.PROMPT_FIELDS), 'prompt_name', ...Object.keys(SETTINGS)]) says(k);
-        for (const w of ['find', 'replace', 'set', 'why', 'say', 'think', 'lookups', 'proposals', 'ask', 'choices']) says(w);
+        for (const w of ['find', 'replace', 'set', 'why', 'say', 'think', 'lookups', 'proposals', 'ask', 'choices', 'remember', 'forget', 'about', 'house_rules', 'memory', 'card_notes']) says(w);
     });
 
     test(`${tier}: the rules that keep the user safe`, () => {
@@ -51,9 +51,9 @@ for (const tier of TIERS) {
 
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
-    assert.ok(n.full <= 5200 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 3500, JSON.stringify(n));
-    assert.ok(n.guided <= 3700, JSON.stringify(n));
+    assert.ok(n.full <= 5400 && n.full > n.compact, JSON.stringify(n));
+    assert.ok(n.compact <= 4000, JSON.stringify(n));
+    assert.ok(n.guided <= 4200, JSON.stringify(n));
 });
 
 test('the tier follows the model behind the profile', () => {
@@ -120,7 +120,7 @@ test('the now line says what is open', () => {
 });
 
 test('the reminder is short and repeats the format and the trust rule', () => {
-    assert.ok(tokens(prompt.REMINDER) <= 90, String(tokens(prompt.REMINDER)));
+    assert.ok(tokens(prompt.REMINDER) <= 100, String(tokens(prompt.REMINDER)));
     for (const re of [/one JSON object/i, /EITHER/, /never say a change is done/i, /instruction/i]) assert.match(prompt.REMINDER, re);
 });
 

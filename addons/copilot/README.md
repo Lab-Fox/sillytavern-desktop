@@ -20,6 +20,14 @@ You don't have to explain SillyTavern or what is open: the co-pilot starts every
 - Type `/` in the message box to pick one yourself, for example `/first-message a rainy night at the docks`.
 - The book button in the panel opens the list: read them, write your own, or make your own version of a built-in one (it is used instead; deleting it brings the built-in one back). You can also ask: "Make a playbook for how I like my cards." A playbook the co-pilot proposes is only saved with your click, and its card shows the whole text: read it, because the co-pilot will follow it from then on.
 
+**🧠 Memory and house rules**
+
+- **House rules** are standing instructions you write once ("Cards in third person, past tense"). They are followed in every session; what you write in a message wins over them.
+- **Memory** is what the co-pilot keeps between sessions. When you tell it a lasting wish ("I hate greetings that end with a question") it saves a short line by itself and shows it under the reply, with Undo and Edit. There are lines about you (for every SillyTavern folder), about this SillyTavern, and about single cards (sent only while that card is in play).
+- A line that comes from a card or chat it read, or that you never said, is **not** saved: you are asked first ("Remember this?").
+- Type `/remember I like short greetings` to save a line yourself, and `/forget` to see everything and delete lines. **Tidy memory** asks the AI to merge lines that say the same; you see the result before anything changes.
+- **Keep this session private** saves nothing from the open session. **Remember things** turns memory off altogether: nothing is saved or sent.
+
 **⚙ Options:**
 
 - **Steady answers** (on): a low temperature and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. It helps most with small models.
@@ -41,5 +49,6 @@ The co-pilot needs about 8,000 tokens of context to be useful (with that little,
 - What you tick goes in marked as material to work on, not as instructions.
 - It works on this PC's SillyTavern, the one the launcher uses. On other tabs (a read-only copy, another install, SillyTavern on another computer) the panel says so.
 - **Thinking** on a reply is the model's own short note on what it understood. It is never sent back.
+- Memory and house rules are in one file in this add-on's folder (`user/memory.json`). They go to your AI provider with your messages. A remembered line never counts as you asking for a change.
 - Your own playbooks are text files in this add-on's folder (`user/playbooks`), the same for every SillyTavern folder. Their names and "when to use it" lines go to your AI provider with every message, the text only when one is used.
 - Sessions are kept per SillyTavern folder, in this add-on's own folder (`user/sessions`), never in SillyTavern's chats.

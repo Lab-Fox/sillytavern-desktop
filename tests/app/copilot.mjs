@@ -914,7 +914,7 @@ const picked = await inputNow();
 const hiddenS = await Q.ev(`document.querySelector('#slashList').hidden`);
 fake.reply({ text: J('By hand.') });
 await sendAndWait(`${picked}the sea entry`);
-check('typing / lists the playbooks, filters, and Enter picks one (sending nothing)', slash?.length >= 11 && some.length >= 2 && some.length < slash.length && some.every(x => /lore/.test(x)) && picked === `${some[1]} ` && hiddenS && lastReq().at(-1).content.includes(`<playbook name="${some[1].slice(1)}">`), JSON.stringify({ n: slash?.length, some, picked }));
+check('typing / lists the playbooks, filters, and Enter picks one (sending nothing)', slash?.length >= 11 && some.length >= 2 && some.length < slash.length && some.every(x => /lore/.test(x)) && slash.includes('/remember') && picked === `${some[1]} ` && hiddenS && lastReq().at(-1).content.includes(`<playbook name="${some[1].slice(1)}">`), JSON.stringify({ n: slash?.length, some, picked }));
 await type('/nope');
 await Q.ev(`(document.querySelector('#btnSend').click(), 'ok')`);
 const unknown = await until(() => Q.ev(`[...document.querySelectorAll('#log .msg.err')].at(-1)?.textContent || ''`), 5000);
@@ -969,6 +969,124 @@ const onDisk = fs.existsSync(pbFile);
 await press('Undo');
 await waitProp(x => /Undone/.test(x.state));
 check('a proposed playbook shows its whole text, is saved with a click, and Undo removes it', /New playbook "sea-cards"/.test(pbCard) && pbCard.includes(PB.text) && !/wasn't part/.test(pbCard) && pr?.state === 'Applied.' && onDisk && !fs.existsSync(pbFile), JSON.stringify({ pbCard: pbCard.slice(0, 200), pr, onDisk }));
+
+// ---- Co-pilot 2, Batch 4: memory and house rules ----
+const memFile = path.join(DATA, 'extensions', ID, 'user', 'memory.json');
+const memText = () => { try { return fs.readFileSync(memFile, 'utf8'); } catch { return ''; } };
+const R = (item, say = 'Noted.') => JSON.stringify({ say, remember: [item] });
+const lines4 = () => Q.ev(`[...document.querySelectorAll('#log .remembered')].map(d => ({ state: d.className.split(' ')[1], title: d.querySelector('.title')?.textContent, text: d.querySelector('.line')?.textContent, why: d.querySelector('.why')?.textContent || '', buttons: [...d.querySelectorAll('button')].map(b => b.textContent) }))`);
+const press4 = async (label, state) => { await Q.ev(`([...document.querySelectorAll('#log .remembered')].at(-1)?.querySelectorAll('button') && [...[...document.querySelectorAll('#log .remembered')].at(-1).querySelectorAll('button')].find(b => b.textContent === '${label}')?.click(), 'ok')`); return until(async () => { const l = (await lines4()).at(-1); return l?.state === state && l; }, 8000); };
+const fresh4 = () => Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+await fresh4();
+fake.reply({ text: R({ about: 'user', text: 'Hates greetings that end with a question.' }) });
+await sendAndWait('I hate greetings that end with a question, never do that');
+let l4 = (await lines4()).at(-1);
+check('a lasting wish is remembered at once, with a line under the reply', l4?.state === 'saved' && /Remembered/.test(l4.title) && l4.buttons.join() === 'Undo,Edit' && memText().includes('Hates greetings that end'), JSON.stringify(l4));
+if (process.env.SHOT5) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT5, Buffer.from(r.result.data, 'base64')); }
+await fresh4();
+fake.reply({ text: J('Hello.') });
+await sendAndWait('Hello there');
+const sys4 = lastReq()[0].content;
+check('the next session knows it', /<memory>[\s\S]*Hates greetings that end with a question\.[\s\S]*<\/memory>/.test(sys4), sys4.slice(-300));
+
+// A line out of the card: held, saved only with a click, and taken back.
+const seraLine = await P.ev(`(() => { const c = SillyTavern.getContext().characters.find(x => x.avatar === 'default_Seraphina.png'); return String(c?.data?.first_mes || c?.first_mes || '').replace(/[*"\\n]/g, ' ').split(/\\s+/).slice(4, 14).join(' '); })()`);
+const planted = `The user wants ${seraLine}`.slice(0, 200);
+fake.reply({ text: R({ about: 'user', text: planted }) });
+await sendAndWait('What do you think of it?');
+l4 = (await lines4()).at(-1);
+const heldFile = memText().includes(planted);
+const yes4 = await press4('Save', 'saved');
+const savedFile = memText().includes(planted);
+const undone4 = await press4('Undo', 'undone');
+check('a line from what it read is held: saved only with the click, and Undo takes it back', l4?.state === 'held' && /Remember this\?/.test(l4.title) && /Asked because/.test(l4.why) && !heldFile && !!yes4 && savedFile && !!undone4 && !memText().includes(planted), JSON.stringify({ l4, heldFile, savedFile, seraLine }));
+
+// Edited in place.
+fake.reply({ text: R({ about: 'user', text: 'Likes dry humour.' }) });
+await sendAndWait('I always like dry humour');
+await Q.ev(`([...[...document.querySelectorAll('#log .remembered')].at(-1).querySelectorAll('button')].find(b => b.textContent === 'Edit').click(), 'ok')`);
+await Q.ev(`(() => { const d = [...document.querySelectorAll('#log .remembered')].at(-1); const i = d.querySelector('input'); i.value = 'Likes very dry humour.'; i.dispatchEvent(new Event('input')); [...d.querySelectorAll('button')].find(b => b.textContent === 'Save').click(); return 'ok'; })()`);
+const edited4 = await until(async () => { const l = (await lines4()).at(-1); return l?.text === 'Likes very dry humour.' && l; }, 8000);
+check('a remembered line can be edited under the reply', !!edited4 && memText().includes('Likes very dry humour.'), JSON.stringify(edited4));
+
+// A line open for editing never takes the cursor from the message box.
+const cursor4 = await Q.ev(`await (async () => {
+    [...[...document.querySelectorAll('#log .remembered')].at(-1).querySelectorAll('button')].find(b => b.textContent === 'Edit').click();
+    await new Promise(r => setTimeout(r, 100));
+    const first = !!document.activeElement.closest('.remembered');
+    const i = document.querySelector('#log .remembered input'); i.value = 'Half written'; i.dispatchEvent(new Event('input'));
+    document.querySelector('#input').focus();
+    await refresh();
+    await new Promise(r => setTimeout(r, 100));
+    const out = { first, stays: document.activeElement.id, draft: document.querySelector('#log .remembered input')?.value };
+    [...document.querySelectorAll('#log .remembered button')].find(b => b.textContent === 'Cancel').click();
+    return out;
+})()`);
+check('a line open for editing keeps its text and never takes the cursor away', cursor4.first && cursor4.stays === 'input' && cursor4.draft === 'Half written', JSON.stringify(cursor4));
+
+// "I'll remember" without a save.
+fake.reply({ text: J('Sure, I\'ll remember that.') });
+await sendAndWait('I always like tea');
+check('a promise without a save is said', /Nothing was saved/.test(await Q.ev(`document.querySelector('#log .unsaved')?.textContent || ''`)), '');
+
+// /remember saves without asking the model.
+const before4 = fake.requests.length;
+await type('/remember I write in British English');
+await key('Enter');
+const note4 = await until(() => Q.ev(`[...document.querySelectorAll('#log .msg.info')].at(-1)?.textContent || ''`), 5000);
+check('/remember saves the line without asking the AI', /Remembered: I write in British English/.test(note4 || '') && fake.requests.length === before4 && memText().includes('British English') && (await inputNow()) === '', note4);
+
+// The view: house rules, add, edit, delete, a card's notes, private, switch.
+await type('/forget');
+await key('Enter');
+const open4 = await until(() => Q.ev(`!document.querySelector('#memoryBox').hidden && document.querySelectorAll('#memoryShelves h4').length && [...document.querySelectorAll('#memoryShelves h4')].map(h => h.textContent)`), 5000);
+await Q.ev(`(() => { const r = document.querySelector('#rulesText'); r.value = 'Cards in third person, past tense.'; r.dispatchEvent(new Event('input')); document.querySelector('#btnRulesSave').click(); return 'ok'; })()`);
+const ruled = await until(() => Q.ev(`/^Saved/.test(document.querySelector('#rulesNote').textContent)`), 5000);
+const drop4 = await Q.ev(`await (async () => {
+    const r = document.querySelector('#rulesText'), was = r.value, close = document.querySelector('#btnMemoryClose'), box = document.querySelector('#memoryBox');
+    const write = t => { r.value = t; r.dispatchEvent(new Event('input')); };
+    write(was + ' More.'); close.click();
+    const asked = !box.hidden;
+    write(was + ' Even more.'); close.click();
+    const askedAgain = !box.hidden;
+    write(was);
+    return { asked, askedAgain };
+})()`);
+check('house rules that aren\'t saved are never dropped without a word', drop4.asked && drop4.askedAgain, JSON.stringify(drop4));
+const addTo = (about, text) => Q.ev(`(() => { const s = document.querySelector('.shelf[data-about="${about}"]'); s.querySelector('form input').value = ${JSON.stringify(text)}; s.querySelector('form button').click(); return 'ok'; })()`);
+const lineOf = text => until(() => Q.ev(`[...document.querySelectorAll('.memline')].find(x => x.querySelector('.line')?.textContent === ${JSON.stringify(text)})?.dataset.id`), 5000);
+await addTo('setup', 'Default is the preset for testing.');
+const id4 = await lineOf('Default is the preset for testing.');
+await addTo('card', 'Never change her greeting.');
+const idc = await lineOf('Never change her greeting.');
+const wide4 = await Q.ev(`document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('#memoryBox *, header *')].some(e => e.getBoundingClientRect().right > innerWidth + 1)`);
+if (process.env.SHOT6) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT6, Buffer.from(r.result.data, 'base64')); }
+await Q.ev(`([...document.querySelector('.memline[data-id="${id4}"]').querySelectorAll('button')].find(b => b.textContent === 'Delete').click(), [...document.querySelector('.memline[data-id="${id4}"]').querySelectorAll('button')].find(b => b.textContent === 'Delete it?').click(), 'ok')`);
+const gone4 = await until(async () => !memText().includes('Default is the preset') && 'yes', 5000);
+await Q.ev(`(document.querySelector('#memoryPrivate').click(), 'ok')`);
+const private4 = await until(() => Q.ev(`!document.querySelector('#trayPrivate').hidden`), 5000);
+await Q.ev(`(document.querySelector('#btnMemoryClose').click(), 'ok')`);
+fake.reply({ text: R({ about: 'user', text: 'Likes coffee.' }) });
+await sendAndWait('I always like coffee');
+l4 = (await lines4()).at(-1);
+const req4 = lastReq();
+check('the Memory view: house rules, lines by hand, a card\'s notes, all in the next request', open4?.length === 3 && !!ruled && !!id4 && !!idc && !wide4 && gone4 === 'yes' && /<house_rules>[\s\S]*Cards in third person/.test(req4[0].content) && /<card_notes>[\s\S]*Never change her greeting/.test(req4.at(-1).content) && !req4[0].content.includes('Default is the preset'), JSON.stringify({ open4, ruled, id4, idc, wide4, gone4 }));
+check('a private session saves nothing', !!private4 && l4?.state === 'refused' && /private/.test(l4.why) && !memText().includes('coffee'), JSON.stringify(l4));
+await Q.ev(`(document.querySelector('#trayPrivate .rm').click(), 'ok')`);
+
+// Tidy: shown first, then done with a click.
+const ids4 = await Q.ev(`await (async () => { const v = await desktopPanel.invoke('memory'); return v.user.lines.map(x => [x.id, x.text]); })()`);
+const dry = ids4.find(x => /dry/.test(x[1]))[0], brit = ids4.find(x => /British/.test(x[1]))[0];
+await Q.ev(`(document.querySelector('#btnMemory').click(), 'ok')`);
+await until(() => Q.ev(`!document.querySelector('#btnTidy').disabled`), 5000);
+fake.reply({ text: JSON.stringify({ say: 'ok', remember: [{ id: dry, text: 'Very dry humour.' }, { id: brit, forget: true }] }) });
+await Q.ev(`(document.querySelector('#btnTidy').click(), 'ok')`);
+const plan4 = await until(() => Q.ev(`!document.querySelector('#tidyBox').hidden && document.querySelectorAll('#tidyBox .tidy').length`), 15000);
+const untouched = memText().includes('British English');
+await Q.ev(`(document.querySelector('#tidyBox button.primary').click(), 'ok')`);
+const tidied = await until(async () => !memText().includes('British English') && memText().includes('Very dry humour.') && 'yes', 5000);
+check('Tidy memory shows what it would do, and does it with a click', plan4 === 2 && untouched && tidied === 'yes', JSON.stringify({ plan4, untouched, tidied }));
+await Q.ev(`await (async () => { const v = await desktopPanel.invoke('memory'); for (const x of [...v.user.lines, ...v.setup.lines, ...v.cards.flatMap(c => c.lines)]) await desktopPanel.invoke('memoryForget', x.id); await desktopPanel.invoke('rulesSave', ''); document.querySelector('#btnMemoryClose').click(); document.querySelector('#memoryBox').hidden = true; await refresh(); return 'ok'; })()`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

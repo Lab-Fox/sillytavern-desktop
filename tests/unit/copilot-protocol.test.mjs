@@ -460,7 +460,7 @@ test('a good lookup runs although another one is wrong', () => {
 test('an answer survives proposals that can\'t be used', () => {
     const r = p.parse(JSON.stringify({ think: 't', say: 'The two prompts contradict each other.', proposals: [{ op: 'make_magic' }], ask: { question: 'Turn one off?' } }));
     assert.equal(r.ok, false, 'asked again first');
-    assert.deepEqual(r.answer, { think: 't', say: 'The two prompts contradict each other.', lookups: [], proposals: [], ask: null });
+    assert.deepEqual(r.answer, { think: 't', say: 'The two prompts contradict each other.', lookups: [], proposals: [], ask: null, remember: [] });
     assert.equal(r.dropped.length, 1);
     assert.equal(p.parse(JSON.stringify({ say: ' ', proposals: [{ op: 'make_magic' }] })).answer, undefined);
     // with lookups, those run
@@ -544,4 +544,52 @@ test('review: objects in prose are not put together; a cut second part is a cut 
     const cut = p.parse('{"say":"Three parts move."}{"proposals":[{"op":"create_lorebook","na');
     assert.deepEqual([cut.ok, cut.cut], [false, true]);
     assert.equal(p.parse('```json\n{"say":"a"}\n```\n```json\n{"ask":{"question":"b?"}}\n```').ok, true);
+});
+
+// ---- remember ----
+const rem = x => p.parse(JSON.stringify({ say: 'ok', remember: x }));
+test('remember: new, changed and forgotten lines', () => {
+    const r = rem([{ about: 'user', text: 'Likes dry humour.' }, { id: 'm3', text: 'Writes in French.' }, { id: 'm4', forget: true }, { about: 'card', avatar: 'kit.png', text: 'Kit never lies.' }]);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.reply.remember, [{ about: 'user', text: 'Likes dry humour.' }, { id: 'm3', text: 'Writes in French.' }, { id: 'm4', forget: true }, { about: 'card', text: 'Kit never lies.', avatar: 'kit.png' }]);
+    assert.deepEqual(p.parse('{"say":"x"}').reply.remember, []);
+});
+
+test('remember: the ways smaller models write it', () => {
+    assert.deepEqual(rem('Likes dry humour.').reply.remember, [{ about: 'user', text: 'Likes dry humour.' }]);
+    assert.deepEqual(rem({ text: 'Likes dry humour.' }).reply.remember, [{ about: 'user', text: 'Likes dry humour.' }]);
+    assert.deepEqual(rem(['Likes dry humour.', { about: 'me', content: 'Writes in French.' }, { about: 'character', text: 'Kit lies.' }, { id: '[m5]', forget: 'true' }]).reply.remember,
+        [{ about: 'user', text: 'Likes dry humour.' }, { about: 'user', text: 'Writes in French.' }, { about: 'card', text: 'Kit lies.' }, { id: 'm5', forget: true }]);
+    assert.deepEqual(rem(null).reply.remember, []);
+});
+
+test('remember: what can\'t be used is left out with a note; the reply stays good', () => {
+    const r = rem([{ about: 'user' }, { id: 'x9', text: 'a b c' }, { about: 'user', text: 'Likes dry humour.' }, 7]);
+    assert.equal(r.ok, true);
+    assert.equal(r.reply.remember.length, 1);
+    assert.equal(r.notes.length, 3);
+    assert.match(r.notes[0], /remember\[0\]/);
+    const many = rem(Array.from({ length: 9 }, (_, i) => ({ about: 'user', text: `Likes number ${i}.` })));
+    assert.equal(many.reply.remember.length, 4);
+    assert.match(many.notes.at(-1), /first 4/);
+});
+
+test('remember goes with lookups and proposals, and alone', () => {
+    assert.equal(p.parse('{"say":"","lookups":[{"tool":"list_presets","args":{}}],"remember":[{"about":"user","text":"Likes dry humour."}]}').reply.remember.length, 1);
+    assert.equal(p.parse('{"remember":[{"about":"user","text":"Likes dry humour."}]}').ok, true);
+});
+
+test('remember is replayed with what happened to it', () => {
+    const h = p.history([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'ok', remembered: [{ key: 'k', state: 'saved', about: 'user', text: 'Likes dry humour.', itemId: 'm4' }, { key: 'l', state: 'held', about: 'user', text: 'Likes fog.' }, { key: 'm', state: 'refused', about: 'user', text: 'x', error: 'it is too short' }, { key: 'n', state: 'undone', about: 'setup', text: 'y z' }] }, { role: 'user', content: 'b' }]);
+    const o = JSON.parse(h[1].content);
+    assert.deepEqual(o.remember.map(x => x.outcome), ['saved as m4', 'the user hasn\'t said yet whether to keep it', 'not saved: it is too short', 'the user took it back: don\'t send it again']);
+    // (never the text: it may have been deleted or changed since; what is kept is in <memory>)
+    assert.ok(!/humour|fog|y z/.test(h[1].content) && !('key' in o.remember[0]));
+    // copied by the model, they are nothing
+    assert.deepEqual(p.parse(h[1].content).reply.remember, []);
+    assert.equal(p.parse(h[1].content).notes.length, 0);
+});
+
+test('review: remember with an id of the model\'s own making is a new line', () => {
+    assert.deepEqual(rem([{ id: 'new', about: 'setup', text: 'House is for GLM.' }, { id: 'm1', about: 'user', text: 'Likes tea.' }]).reply.remember, [{ about: 'setup', text: 'House is for GLM.' }, { id: 'm1', text: 'Likes tea.', about: 'user' }]);
 });
