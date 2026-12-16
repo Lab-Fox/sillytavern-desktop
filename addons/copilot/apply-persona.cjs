@@ -49,7 +49,8 @@ async function applyPersona(api, p) {
         if (!st.exists) return fail(avatar ? `There is no persona ${avatar}.` : 'No persona is in use.');
         if (!st.descriptor) return fail('This persona has no description settings yet: open it once in SillyTavern\'s Persona Management, then try again.');
         const current = String(st.descriptor.description ?? '');
-        if (p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, current)) return fail(CHANGED);
+        // (find and replace depend only on their own passage)
+        if (!('find' in p) && p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, current)) return fail(CHANGED);
         const r = edited(current, p, 'text');
         if (r.error) return fail(r.error);
         if (r.value === current) return fail('It is already like that: nothing to change.');

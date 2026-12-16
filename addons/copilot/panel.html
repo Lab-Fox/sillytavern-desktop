@@ -14,6 +14,7 @@
       <button id="btnRename" class="icon" title="Rename">✎</button>
       <button id="btnDelete" class="icon" title="Delete">🗑</button>
       <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
+      <button id="btnBooks" class="icon" title="Playbooks: guides the co-pilot follows for common jobs">📖</button>
       <button id="btnOptions" class="icon" title="Options">⚙</button>
     </div>
     <div class="row" id="renameBox" hidden><input id="renameInput" maxlength="80"><button id="btnRenameOk">Save</button></div>
@@ -44,6 +45,7 @@
       <button id="btnPreview" title="The exact request the next message sends">Show request</button>
     </div>
     <div id="trayList"></div>
+    <div id="trayBook" hidden><span class="label"></span><button class="rm" title="Not for this message">×</button></div>
     <div id="addBox" hidden>
       <div class="row">
         <select id="addKind">
@@ -83,8 +85,23 @@
       <div class="where" id="keepSize"></div>
     </div>
   </div>
+  <div id="booksBox" hidden>
+    <div class="row"><strong>Playbooks</strong><button id="btnBookNew">+ New</button><button id="btnBooksClose">Close</button></div>
+    <div class="where">Short guides the co-pilot follows for common jobs. Type / in the message box to use one.</div>
+    <label class="where auto"><input type="checkbox" id="autoBookBox" checked> Add the one that fits by itself</label>
+    <div id="booksList"></div>
+    <form id="bookForm" hidden>
+      <label>Name <input id="bookName" maxlength="40" placeholder="my-card-style" spellcheck="false"></label>
+      <label>When to use it <input id="bookAbout" maxlength="160" placeholder="Use when the user wants a new card."></label>
+      <label title="Phrases you would type for this job. Every word of a phrase has to be in your message.">Add it by itself for <input id="bookTriggers" placeholder="new card, my style"></label>
+      <label>How to do it <textarea id="bookText" rows="14"></textarea></label>
+      <div class="err" id="bookErr"></div>
+      <div class="row"><button type="submit" id="btnBookSave">Save</button><button type="button" id="btnBookCancel">Cancel</button></div>
+    </form>
+  </div>
+  <div id="slashList" hidden></div>
   <footer>
-    <textarea id="input" rows="3" placeholder="Ask the co-pilot…"></textarea>
+    <textarea id="input" rows="3" placeholder="Ask the co-pilot… (/ for playbooks)"></textarea>
     <button id="btnSend" data-mode="send">Send</button>
   </footer>
   <script src="panel.js"></script>

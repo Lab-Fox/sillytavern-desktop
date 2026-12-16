@@ -3,12 +3,12 @@
 // error is reported to the model as text, not thrown.
 'use strict';
 const show = require('./material.cjs');
+// None of the request's own blocks can be opened or closed by what was read.
+const { fence } = require('./context.cjs');
 
 const MAX_RESULT = 20000; // characters of one result
 const MAX_LIST = 100;
 const SEARCH_SCAN = 5000; // newest messages a search looks at
-
-const fence = text => String(text).replace(/<\/lookup_results/gi, '<\\/lookup_results');
 
 // What one lookup shows in the panel's step line.
 const SUMMARY = {
@@ -25,10 +25,13 @@ const SUMMARY = {
     read_lorebook: a => `Read the lorebook ${a.name}`,
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
     count_tokens: () => 'Counted tokens',
+    read_playbook: a => `Read the playbook ${a.name}`,
 };
 
 // api: the add-on's api (api.sillytavern.page / request).
-async function runOne(api, tool, a) {
+// playbook(name): attaches one to the running message and says so. Its text
+// doesn't come back here: what is in lookup results is material, a playbook isn't.
+async function runOne(api, tool, a, { playbook = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -48,7 +51,9 @@ async function runOne(api, tool, a) {
         }
         case 'read_messages': {
             const from = Math.max(0, a.from), to = Math.min(a.to, from + 199);
-            return page('chatMessages', { from, to });
+            const got = await page('chatMessages', { from, to });
+            if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
+            return got;
         }
         case 'search_messages': {
             const c = await page('context');
@@ -77,22 +82,29 @@ async function runOne(api, tool, a) {
             return show.entry(e);
         }
         case 'count_tokens': return { count: (await page('tokenCounts', { texts: [a.text] })).counts[0] };
+        case 'read_playbook': if (!playbook) throw new Error('There are no playbooks.'); return playbook(a.name);
         default: throw new Error(`Unknown tool ${tool}.`);
     }
 }
 
 // Runs them in order. Returns { content (the message for the model), summary (lines for the panel) }.
 // limit: characters this step may read (what the turn has left); each result
-// gets an equal share, at most MAX_RESULT.
-async function run(api, lookups, signal, { limit = Infinity } = {}) {
+// gets an equal share, at most MAX_RESULT. seen: what was looked up in this
+// turn already (kept by the caller between steps).
+async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map() } = {}) {
     const results = [], summary = [];
     const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
         if (signal?.aborted) break;
         const label = (SUMMARY[tool] || (() => tool))(args);
+        // (some models ask for the same thing again and again; one that failed may
+        // be tried again, one that was cut when there is more room now)
+        const same = JSON.stringify([tool, args]);
+        if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args);
+            const got = await runOne(api, tool, args, { playbook });
             let text = typeof got === 'string' ? got : JSON.stringify(got, null, 1);
+            seen.set(same, text.length <= each ? Infinity : each);
             if (text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
             results.push(`${tool} ${JSON.stringify(args)}:\n${text}`);
             summary.push(label);

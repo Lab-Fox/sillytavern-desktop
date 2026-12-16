@@ -20,6 +20,7 @@ async function refresh() {
     render();
     if (st.available && (!profiles || profiles.error)) loadProfiles();
     loadTray();
+    if ($('#input').value.trim()) lookForBook(); // (another session, or a reply came in)
 }
 
 // Asked again whenever it failed (SillyTavern's page still loading after a
@@ -122,6 +123,7 @@ function message(m, pending = false, askable = false, lost = 0) {
         d.append(a);
     }
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
+    if (m.playbooks?.length) d.append(el('span', 'guide', `📖 ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
     if (lost) d.append(el('span', 'note', `${lost === 1 ? 'One change was' : `${lost} changes were`} left out: ${lost === 1 ? 'it' : 'they'} didn't fit what is in SillyTavern, or the co-pilot's format.`));
     if (m.stopped) d.append(el('span', 'note', 'Stopped.'));
@@ -132,6 +134,7 @@ function message(m, pending = false, askable = false, lost = 0) {
 
 // A proposed change, shown only: applying comes in the next version.
 const TARGET = {
+    save_playbook: p => (p.shown?.current !== undefined ? `Playbook "${p.name}"` : `New playbook "${p.name}"`),
     edit_card: p => `Card ${p.avatar}: ${p.field}`, create_card: p => `New card "${p.name}"`,
     create_lorebook: p => `New lorebook "${p.name}"`, add_lorebook_entry: p => `Lorebook ${p.book}: new entry`,
     edit_lorebook_entry: p => `Lorebook ${p.book}, entry ${p.uid}: ${p.field}`, delete_lorebook_entry: p => `Lorebook ${p.book}: delete entry ${p.uid}`,
@@ -151,9 +154,10 @@ const isOpen = p => p.state === 'pending' || (p.state === 'failed' && !p.change)
 // what the user asked; it lists them (and what is left out) and asks once.
 // What a change touches (as the main part counts it): a second change to the
 // same thing would find it changed since its card was shown.
-const keyOf = p => ({ edit_card: `card:${p.avatar}:${p.field}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
-    edit_message: `message:${p.index}`, edit_persona: `persona:${p.avatar ?? p.shown?.avatar}`, edit_preset_setting: `preset:${p.name}:${p.key}`,
-    edit_preset_prompt: `prompt:${p.name}:${p.identifier}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
+const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
+const keyOf = p => ({ edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
+    edit_message: `message:${p.index}${passage(p)}`, edit_persona: `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`, edit_preset_setting: `preset:${p.name}:${p.key}`,
+    edit_preset_prompt: `prompt:${p.name}:${p.identifier}${passage(p)}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
 function applyAllRow(d, proposals) {
     const open = proposals.filter(p => p.id && isOpen(p) && APPLIES.has(p.op));
     const seen = new Set();
@@ -161,6 +165,7 @@ function applyAllRow(d, proposals) {
     for (const p of open) {
         const k = keyOf(p);
         if (DELETES.has(p.op)) why.set(p, 'a delete');
+        else if (p.op === 'save_playbook') why.set(p, 'a playbook (read it first)');
         else if (p.outside) why.set(p, 'not part of what you asked');
         else if (k && seen.has(k)) why.set(p, 'changes the same thing as an earlier one');
         if (k) seen.add(k);
@@ -201,7 +206,7 @@ function applyAllRow(d, proposals) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 function proposal(p) {
@@ -222,6 +227,15 @@ function proposal(p) {
         const cut = t => (t.length > 300 ? `${t.slice(0, 300)}…` : t);
         for (const m of p.shown?.messages || []) c.append(el('div', p.op === 'delete_messages' ? 'del' : 'msgline', `#${m.index} ${m.message?.name ?? ''}: ${cut(String(m.message?.mes ?? ''))}`));
         if (!(p.shown?.messages || []).length) c.append(el('div', 'later', 'The messages couldn\'t be read when the reply came.'));
+    }
+    else if (p.op === 'save_playbook') {
+        // An instruction the co-pilot will follow later: shown whole.
+        c.append(el('div', 'msgline', p.description));
+        const on = p.triggers?.length ? p.triggers : p.shown?.triggers || [];
+        if (on.length) c.append(el('div', 'msgline', `Added by itself for: ${on.join(', ')}`));
+        if (p.shown?.builtin) c.append(el('div', 'msgline', 'It will be used instead of the built-in one.'));
+        if (now !== undefined) c.append(el('div', 'del', show(now)));
+        c.append(el('div', 'add', p.text));
     }
     else if (p.text != null) c.append(el('div', 'add', `${p.isUser ? 'You' : (p.name || 'Character')}: ${p.text}`));
     else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', show(p.entry || p.fields || p.prompt)));
@@ -258,7 +272,7 @@ function proposal(p) {
         const MADE = { create_card: 'Delete the card anyway', create_lorebook: 'Delete the lorebook anyway', create_persona: 'Delete the persona anyway', create_preset: 'Delete the preset anyway' };
         const made = Object.hasOwn(MADE, p.op);
         // SillyTavern holds these and saves them whole: only the item can go back.
-        const pageHeld = /_message|_messages|persona|preset/.test(p.op);
+        const pageHeld = /_message|_messages|persona|preset|playbook/.test(p.op);
         const box = el('div', 'conflict');
         box.append(el('div', 'q', 'This changed after the co-pilot\'s change. What should Undo do?'));
         box.append(el('div', 'label', 'Now:'), el('div', 'now', show(p.conflict.current)));
@@ -374,16 +388,21 @@ async function sendOrStop({ fromKey = false } = {}) {
     if (!text || sending) return;
     sending = true;
     input.value = ''; // taken now: what is typed from here on stays
+    const playbook = !noBook;
+    noBook = false;
+    hideSlash();
+    showBook(null);
     try {
-        await P.invoke('send', text);
+        await P.invoke('send', text, { playbook });
         await refresh();
     } catch (e) {
-        if (!input.value) input.value = text;
+        if (!input.value) { input.value = text; lookForBook(); }
         showError(e);
     } finally { sending = false; }
 }
 $('#btnSend').addEventListener('click', sendOrStop);
 $('#input').addEventListener('keydown', e => {
+    if (slashKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendOrStop({ fromKey: true }); }
 });
 
@@ -401,6 +420,143 @@ P.onMessage(m => {
     log.scrollTop = log.scrollHeight;
 });
 P.onTab(() => refresh());
+
+// ---- playbooks: the "/" list, the one the message being typed gets, and the view ----
+let bookList = [];
+let noBook = false;   // the user took it off this message
+let slashAt = 0;      // the highlighted line of the "/" list
+let bookJob = 0, bookTimer = null;
+const loadBooks = () => P.invoke('playbooks').then(list => { bookList = list; return list; }, () => bookList);
+function showBook(b) {
+    const row = $('#trayBook');
+    row.hidden = !b;
+    if (b) row.querySelector('.label').textContent = `📖 ${b.title || b.name}${b.tokens ? ` · ${fmt(b.tokens)}` : ''}`;
+}
+// Asked a moment after the last key; a late answer for an older text is dropped.
+function lookForBook() {
+    clearTimeout(bookTimer);
+    const job = ++bookJob;
+    bookTimer = setTimeout(async () => {
+        const text = $('#input').value.trim();
+        if (!text) noBook = false; // a new message starts over
+        const b = !text || (noBook && !text.startsWith('/')) ? null : await P.invoke('playbookFor', text).catch(() => null);
+        if (job === bookJob && text === $('#input').value.trim()) showBook(b);
+    }, 250);
+}
+$('#trayBook .rm').addEventListener('click', () => {
+    noBook = true;
+    const i = $('#input');
+    if (/^\/\S+/.test(i.value)) i.value = i.value.replace(/^\/\S+\s*/, '');
+    showBook(null);
+    i.focus();
+});
+const slashOf = () => /^\/([\p{L}\p{N}-]*)$/u.exec($('#input').value)?.[1] ?? null;
+const slashHits = q => bookList.filter(b => !q || b.name.includes(q.toLowerCase()) || b.title.toLowerCase().includes(q.toLowerCase()));
+function hideSlash() { $('#slashList').hidden = true; }
+function renderSlash() {
+    const q = slashOf();
+    const hits = q === null ? [] : slashHits(q);
+    $('#slashList').hidden = !hits.length;
+    if (!hits.length) return;
+    slashAt = Math.max(0, Math.min(slashAt, hits.length - 1));
+    $('#slashList').replaceChildren(...hits.map((b, i) => {
+        const x = el('button', i === slashAt ? 'on' : '', `/${b.name}`);
+        x.append(el('span', 'about', b.title));
+        x.addEventListener('mousedown', e => { e.preventDefault(); takeSlash(b); }); // (the box keeps the focus)
+        return x;
+    }));
+    $('#slashList .on')?.scrollIntoView({ block: 'nearest' });
+}
+// What is typed already stays, behind the name.
+function takeSlash(b) {
+    const i = $('#input');
+    i.value = `/${b.name} ${i.value.replace(/^\/\S*\s*/, '')}`;
+    i.focus();
+    i.setSelectionRange(i.value.length, i.value.length);
+    hideSlash();
+    lookForBook();
+}
+// Keys while the list is open: true when the key was for it.
+function slashKey(e) {
+    if ($('#slashList').hidden || e.isComposing) return false;
+    const hits = slashHits(slashOf() ?? '');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') slashAt = (slashAt + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+    else if (e.key === 'Escape') { e.preventDefault(); hideSlash(); return true; }
+    else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); takeSlash(hits[slashAt]); return true; }
+    else return false;
+    e.preventDefault();
+    renderSlash();
+    return true;
+}
+$('#input').addEventListener('input', () => {
+    if (slashOf() === null) hideSlash();
+    else { slashAt = 0; if (slashOf() === '') loadBooks().then(renderSlash); renderSlash(); }
+    lookForBook();
+});
+$('#input').addEventListener('blur', () => setTimeout(hideSlash, 150));
+
+let editing = null; // { was }: the form is open (was: the name of the one being changed)
+function bookForm(b, { was = null } = {}) {
+    editing = { was };
+    $('#booksList').hidden = true;
+    $('#bookForm').hidden = false;
+    $('#bookName').value = b?.name || '';
+    $('#bookAbout').value = b?.description || '';
+    $('#bookTriggers').value = (b?.triggers || []).join(', ');
+    $('#bookText').value = b?.text || '';
+    $('#bookErr').textContent = '';
+    Object.assign($('#bookForm').dataset, { name: b?.name || '', title: b?.title || '' });
+    $('#bookName').focus();
+}
+function closeBookForm() { editing = null; $('#bookForm').hidden = true; $('#booksList').hidden = false; }
+async function renderBooks() {
+    await loadBooks();
+    const order = [...bookList.filter(b => b.own), ...bookList.filter(b => !b.own)];
+    $('#booksList').replaceChildren(...order.map(b => {
+        const d = el('div', 'book');
+        d.dataset.name = b.name;
+        const t = el('div', 'title', `${b.title} `);
+        if (b.own) t.append(el('span', 'tag', b.replaces ? 'yours, instead of the built-in one' : 'yours'));
+        d.append(t, el('div', 'about', b.description));
+        const r = el('div', 'actions');
+        const button = (label, fn, cls = '') => { const x = el('button', cls, label); x.addEventListener('click', fn); r.append(x); return x; };
+        button('Use', () => { $('#booksBox').hidden = true; takeSlash(b); });
+        const read = button('Read', () => {
+            const pre = d.querySelector('pre');
+            if (pre) pre.remove(); else d.insertBefore(el('pre', null, b.text), r);
+            read.textContent = pre ? 'Read' : 'Close';
+        });
+        if (b.own) {
+            button('Edit', () => bookForm(b, { was: b.name }));
+            const del = button('Delete', async () => {
+                if (del.textContent === 'Delete') { del.textContent = 'Delete it?'; del.classList.add('danger'); setTimeout(() => { del.textContent = 'Delete'; del.classList.remove('danger'); }, 4000); return; }
+                try { await P.invoke('playbookDelete', b.name); } catch (e) { showError(e); }
+                renderBooks();
+            });
+        } else button('Make my own version', () => bookForm(b));
+        d.append(r);
+        return d;
+    }));
+    const broken = await P.invoke('playbooksBroken').catch(() => []);
+    for (const x of broken) $('#booksList').append(el('div', 'book err', `${x.file} can't be used: ${x.problem}`));
+}
+$('#btnBooks').addEventListener('click', async () => {
+    if (!editing) closeBookForm(); // (one being written is still there)
+    $('#booksBox').hidden = false;
+    P.invoke('options').then(o => { $('#autoBookBox').checked = !!o.autoPlaybook; }).catch(() => {});
+    renderBooks();
+});
+$('#btnBooksClose').addEventListener('click', () => { $('#booksBox').hidden = true; lookForBook(); });
+$('#autoBookBox').addEventListener('change', e => P.invoke('setOption', 'autoPlaybook', e.target.checked).catch(showError));
+$('#btnBookNew').addEventListener('click', () => bookForm(null));
+$('#btnBookCancel').addEventListener('click', closeBookForm);
+$('#bookForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('#bookName').value.trim().toLowerCase().replace(/\s+/g, '-');
+    const p = { name, title: name === $('#bookForm').dataset.name ? $('#bookForm').dataset.title : '', description: $('#bookAbout').value, triggers: $('#bookTriggers').value.split(/[,、，]/).map(x => x.trim()).filter(Boolean), text: $('#bookText').value };
+    try { await P.invoke('playbookSave', p, editing?.was ?? null); closeBookForm(); renderBooks(); } catch (err) { $('#bookErr').textContent = String(err.message || err); }
+});
+loadBooks();
 refresh();
 
 // ---- the context tray: what the co-pilot sees ----
@@ -510,7 +666,7 @@ $('#btnAddOk').addEventListener('click', async () => {
 // The exact request the next message would send, as text.
 $('#btnPreview').addEventListener('click', async () => {
     try {
-        const msgs = await P.invoke('preview', $('#input').value);
+        const msgs = await P.invoke('preview', $('#input').value, { playbook: !noBook });
         $('#previewText').textContent = msgs.map(m => `[${m.role}]\n${m.content}`).join('\n\n');
         $('#previewBox').hidden = false;
     } catch (e) { showError(e); }

@@ -64,7 +64,9 @@ async function begin(api, p, need, extra = []) {
     for (const i of need) if (!at.has(i)) return { error: `The open chat has no message ${i}.` };
     const shown = new Map((p.shown.messages || []).map(m => [m.index, m.message]));
     for (const i of need) if (!shown.has(i)) return { error: CHANGED };
-    for (const [i, m] of shown) if (!sameMsg(at.get(i), m)) return { error: CHANGED };
+    // (find and replace depend only on their own passage: the same message, whatever else changed in it)
+    const sameOne = (a, m) => !!a && !!m && a.send_date === m.send_date && a.name === m.name && !!a.is_user === !!m.is_user;
+    for (const [i, m] of shown) if (!sameMsg(at.get(i), m) && !('find' in p && sameOne(at.get(i), m))) return { error: CHANGED };
     const rel = `data/${await handleOf(api)}/${st.file}`;
     if (!fs.existsSync(path.join(api.sillytavern.folder(), rel))) return { error: 'This chat\'s file isn\'t in this SillyTavern\'s data folder, so no copy could be kept: nothing was written.' };
     return { st, at, rel };

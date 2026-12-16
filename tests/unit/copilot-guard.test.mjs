@@ -187,3 +187,16 @@ test('what was made: creates of this reply that were asked for, and applied ones
     assert.deepEqual(guard.madeHere([{ op: 'create_lorebook', name: 'OLD' }], [], asked), { lorebook: [], preset: [] });
     assert.deepEqual(guard.madeHere(now, [], { ...asked, names: {} }), { lorebook: [], preset: [] });
 });
+
+test('"yes" to a question asked in plain words is read with the request before it', () => {
+    const msgs = last => [{ role: 'user', content: 'Make a new lorebook about the sea' }, { role: 'assistant', ...last }, { role: 'user', content: 'yes' }];
+    assert.match(guard.askedText(msgs({ content: 'My plan: five entries. Go ahead?' })), /new lorebook/);
+    assert.match(guard.askedText(msgs({ content: '進めてもいいですか？' })), /new lorebook/);
+    assert.equal(guard.askedText(msgs({ content: 'Here is the plan.' })), 'yes');
+});
+
+test('review: long texts are no work', () => {
+    const t0 = Date.now();
+    guard.makes('make new add write start '.repeat(8000), ['card']);
+    assert.ok(Date.now() - t0 < 200, String(Date.now() - t0));
+});

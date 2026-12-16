@@ -333,3 +333,18 @@ test('what to show on a card before it is applied', async () => {
     assert.deepEqual(await apply.currentOf(s.api, { op: 'delete_lorebook_entry', book: 'Saltmarsh', uid: 7 }), { current: { comment: 'Light', content: 'The lighthouse is dark.' } });
     assert.equal(await apply.currentOf(s.api, { op: 'create_lorebook', name: 'X' }), null);
 });
+
+test('several changes to one text can all be applied, one after the other', async () => {
+    const s = fakeSt();
+    const mk = (find, replace) => ({ op: 'edit_card', avatar: 'kit.png', field: 'description', find, replace, why: 'x' });
+    const ps = [mk('ferry pilot', 'sailor'), mk('kind', 'stern')];
+    for (const p of ps) p.shown = await apply.currentOf(s.api, p);
+    for (const p of ps) { const r = await apply.applyProposal(s.api, p); assert.equal(r.ok, true, r.error); }
+    assert.equal(s.readJson(s.cardFile('kit.png')).description, 'Kit is a sailor. She is stern.');
+    // the passage itself is gone: still refused
+    const r = await apply.applyProposal(s.api, ps[0]);
+    assert.equal(r.ok, false);
+    // a whole new text still needs what was shown
+    const set = { op: 'edit_card', avatar: 'kit.png', field: 'description', set: 'New.', why: 'x', shown: { current: 'old' } };
+    assert.match((await apply.applyProposal(s.api, set)).error, /changed since/);
+});

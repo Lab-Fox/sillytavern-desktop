@@ -96,7 +96,9 @@ function entryValues(given) {
 }
 
 const lists = api => api.sillytavern.page('lists');
-const changedSince = (p, now) => p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, now);
+// (find and replace depend only on their own passage, which is looked for when
+// they are written: several of them for one text can all be applied)
+const changedSince = (p, now) => !('find' in p) && p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, now);
 
 // What a card shows before Apply: the value it replaces, or the entry it deletes.
 // absent: it was looked for and isn't there (null: it couldn't be read).

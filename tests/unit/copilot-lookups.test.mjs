@@ -29,3 +29,27 @@ test('review #5: one step reads no more than the turn has left', async () => {
     const full = await lookups.run(big, two);
     assert.ok(full.content.length > 2 * lookups.MAX_RESULT - 100);
 });
+
+test('messages that aren\'t there: says how many the chat has', async () => {
+    const api = { sillytavern: { page: async () => ({ chatId: 'c', total: 10, messages: [] }), request: async () => [] } };
+    const r = await lookups.run(api, [{ tool: 'read_messages', args: { from: 10, to: 11 } }]);
+    assert.match(r.content, /ERROR: The open chat has 10 messages \(0 to 9\)/);
+});
+
+test('a cut result may be asked for again only when there is more room', async () => {
+    const api = { sillytavern: { page: async () => ({ avatar: 'a.png', name: 'A', description: 'x'.repeat(3000) }) } };
+    const look = { tool: 'read_card', args: { avatar: 'a.png' } }, seen = new Map();
+    const go = async limit => (await lookups.run(api, [look], null, { limit, seen })).content;
+    assert.match(await go(1000), /\(cut: /);
+    assert.match(await go(1000), /already in this turn/, 'no more room: the same text again');
+    assert.ok((await go(9000)).includes('x'.repeat(3000)), 'more room: the whole text');
+    assert.match(await go(20000), /already in this turn/, 'it was whole');
+});
+
+test('a lookup that failed may be tried again', async () => {
+    let n = 0;
+    const api = { sillytavern: { page: async () => { if (!n++) throw new Error('SillyTavern is still starting.'); return { avatar: 'a.png', name: 'A', description: 'Tall.' }; } } };
+    const look = { tool: 'read_card', args: { avatar: 'a.png' } }, seen = new Map();
+    assert.match((await lookups.run(api, [look], null, { seen })).content, /still starting/);
+    assert.match((await lookups.run(api, [look], null, { seen })).content, /Tall/);
+});

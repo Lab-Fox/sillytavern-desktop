@@ -26,6 +26,7 @@ const KIND_WORDS = {
     lorebook: ['lorebook', 'lorebooks', 'lore', 'world info', 'worldinfo', 'entry', 'entries', 'keyword', 'keywords'],
     chat: ['chat', 'chats', 'message', 'messages', 'conversation', 'swipe', 'swipes'],
     persona: ['persona', 'personas', 'persona description', 'my description'],
+    playbook: ['playbook', 'playbooks'],
     preset: ['preset', 'presets', 'sampler', 'samplers', 'prompt', 'prompts', 'temperature', 'top p', 'top k', 'min p', 'penalty', 'max tokens', 'context size'],
 };
 // Card phrases that hold other kinds' words ("first message", "system prompt").
@@ -37,7 +38,10 @@ const MAKE_WORDS = ['make', 'create', 'new', 'another', 'build', 'generate', 'ad
 // "make the preset temperature lower": a determiner after the making word means
 // it changes something that exists.
 const DETERMINERS = ['the', 'this', 'that', 'these', 'those', 'my', 'his', 'her', 'their', 'its', 'your', 'our'];
-const MAKE_KIND = { card: ['card', 'character', 'bot'], lorebook: ['lorebook', 'lore', 'world info'], persona: ['persona'], preset: ['preset'] };
+const MAKE_KIND = { card: ['card', 'cards', 'character', 'characters', 'bot', 'bots'], lorebook: ['lorebook', 'lorebooks', 'lore', 'world info'], persona: ['persona', 'personas'], preset: ['preset', 'presets'] };
+// "split the description into lorebook entries", "move the lore into a lorebook":
+// asks for the lorebook too.
+const MOVE_WORDS = ['move', 'split', 'turn', 'convert', 'extract', 'transfer', 'put', 'pull', 'break'];
 const ADD_WORDS = ['add', 'insert', 'write', 'new'];
 const FIELDS = {
     description: ['description'], personality: ['personality'], scenario: ['scenario'], first_mes: ['first message', 'greeting', 'first greeting'],
@@ -46,7 +50,7 @@ const FIELDS = {
 };
 const SENSITIVE = ['system_prompt', 'post_history_instructions'];
 const FIELD_LABEL = { first_mes: 'first message', mes_example: 'example dialogue', creator_notes: 'creator notes', alternate_greetings: 'alternate greetings', system_prompt: 'system prompt', post_history_instructions: 'post-history instructions' };
-const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset' };
+const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset', playbook: 'playbook' };
 
 // Ranges ("3-10") are kept as "3 to 10" before hyphens become spaces.
 const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
@@ -67,7 +71,7 @@ function makes(text, kindWords) {
         if (!MAKE_WORDS.includes(words[i])) continue;
         for (let j = i + 1; j <= i + 4 && j < words.length; j++) {
             if (DETERMINERS.includes(words[j])) break;
-            const rest = words.slice(j).join(' ');
+            const rest = words.slice(j, j + 4).join(' '); // (a kind is at most two words)
             const hit = kindWords.map(fold).find(k => rest === k || rest.startsWith(`${k} `) || rest.startsWith(`${k}'s`));
             if (hit && !rest.startsWith(`${hit}'s`)) return true;
         }
@@ -100,12 +104,15 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
     switch (p.op) {
         case 'edit_card':
             return { kind: 'card', names: [charName(p.avatar), stem(p.avatar)], label: charName(p.avatar) || p.avatar, near: p.avatar === current.avatar || isTicked('card', p.avatar) };
+        // (an instruction the co-pilot will follow later: only when the user says
+        // "playbook"; its name is the model's word)
+        case 'save_playbook': return { kind: 'playbook', names: [], label: p.name, near: true };
         case 'create_card': return { kind: 'card', make: true };
         case 'create_lorebook': return { kind: 'lorebook', make: true };
         case 'create_persona': return { kind: 'persona', make: true };
         case 'create_preset': return { kind: 'preset', make: true };
         case 'add_lorebook_entry': case 'edit_lorebook_entry': case 'delete_lorebook_entry':
-            return { kind: 'lorebook', names: [p.book], label: p.book, near: isTicked('lorebook', p.book) || !!made.lorebook?.includes(p.book) };
+            return { kind: 'lorebook', names: [p.book], label: p.book, near: isTicked('lorebook', p.book) || !!current.lorebooks?.includes(p.book) || !!made.lorebook?.includes(p.book) };
         case 'edit_message': case 'add_message': case 'delete_messages': case 'hide_messages': case 'unhide_messages': {
             const chat = p.shown?.chatId ?? current.chatId;
             return { kind: 'chat', names: [], label: 'the chat', near: !!chat && (chat === current.chatId || isTicked('messages', chat)) };
@@ -127,7 +134,8 @@ function outside(p, c) {
     const raw = fold(c.text);
     const t = targetOf(p, c);
     const text = t.kind === 'card' ? withoutPersonaPhrases(raw) : withoutCardPhrases(raw);
-    if (t.make) return makes(text, MAKE_KIND[t.kind]) ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
+    const moved = t.kind === 'lorebook' && MOVE_WORDS.some(w => has(raw, w)) && MAKE_KIND.lorebook.some(w => has(raw, w));
+    if (t.make) return moved || makes(text, MAKE_KIND[t.kind]) ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
     const named = t.names.some(n => n && has(text, n));
     const kindNamed = KIND_WORDS[t.kind].some(w => has(text, w)) || (t.words || []).some(w => has(text, w));
     if (!named && !(t.near && kindNamed)) {
@@ -167,6 +175,9 @@ function madeHere(proposals, messages, c) {
 // picked choice doesn't count: both the question and its choices were the
 // model's words). A typed reply to the co-pilot's question is read together
 // with the typed request that question was about ("yes" alone names nothing).
+// The co-pilot waits for an answer: its "ask", or a plan that ends with a
+// question in plain words ("Go ahead?").
+const asks = m => m?.role === 'assistant' && (!!m.ask || (!m.proposals?.length && /[?？]\s*$/.test(String(m.content || ''))));
 function askedText(messages) {
     const typed = i => messages[i].role === 'user' && !messages[i].answer;
     let i = messages.length - 1;
@@ -175,10 +186,10 @@ function askedText(messages) {
     const text = String(messages[i].content || '');
     let j = i - 1;
     while (j >= 0 && messages[j].role !== 'assistant' && !typed(j)) j--;
-    if (j < 0 || messages[j].role !== 'assistant' || !messages[j].ask) return text;
+    if (j < 0 || !asks(messages[j])) return text;
     let k = j - 1;
     while (k >= 0 && !typed(k)) k--;
     return k >= 0 ? `${messages[k].content}\n${text}` : text;
 }
 
-module.exports = { outside, madeHere, askedText, numbersIn, KIND_WORDS };
+module.exports = { outside, madeHere, asks, askedText, numbersIn, makes, fold, MAKE_KIND, KIND_WORDS };

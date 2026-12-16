@@ -16,12 +16,15 @@ const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
 const { fitFind, missingTarget, sameChange } = require('./apply-util.cjs');
+const playbooks = require('./playbooks.cjs');
 
 const MAX_STEPS = 6;
 const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
 const IDLE = 60 * 60 * 1000;                       // providers have forgotten a request's start by then
 
 let api = null;
+let books = null; // the playbooks (the user's own are in user/playbooks, for every SillyTavern folder)
+const MAX_BOOKS = 2;
 const page = (name, args) => api.sillytavern.page(name, args);
 let busy = null; // { sessionId, text, ctl }
 
@@ -163,9 +166,25 @@ async function setupOf(s, profile) {
 // of it; older lookup results only as their summary (protocol.history).
 // The next request starts a new turn: every lookup so far goes back as a summary.
 const talk = s => protocol.history(s.messages, { current: false });
+
+// The playbooks for a message: the one named with "/name", else the one that
+// fits what was typed (unless the user said no). An answer to the co-pilot's
+// question carries on with those of the message before.
+const autoBooks = () => api.storage.get('autoPlaybook', true) !== false;
+function booksFor(s, text, { playbook = true, choice } = {}) {
+    const picked = choice === undefined ? books.pick(text, { auto: playbook !== false && autoBooks() }) : null;
+    if (picked?.by === 'user') return [picked];
+    if (playbook === false) return [];
+    // (an answer, or "go on": the job isn't finished; a new wish can add one)
+    const on = guard.asks(s?.messages.at(-1)) || GO_ON.test(text);
+    const before = on ? s?.messages.findLast(m => m.role === 'user')?.playbooks || [] : [];
+    return [...before, ...(picked && !before.some(p => p.name === picked.name) ? [picked] : [])].slice(0, MAX_BOOKS);
+}
+const GO_ON = /^(yes,? )?(please )?(go on|go ahead|continue|keep going|carry on|next|more|the rest|(and|add|do|now) the (rest|others|next)|lanjut(kan)?|続けて|続き|계속|继续|繼續)[\s\p{P}]*(please)?[\s\p{P}]*$/iu;
 // extra: a message being typed (preview). retry: the retry message, sent after
 // the running turn; room: tokens kept for the reply (default replyRoom).
-async function requestFor(s, extra = null, { retry = null, room = null } = {}) {
+// playbooks: those of the message being typed (a sent one keeps its own).
+async function requestFor(s, extra = null, { retry = null, room = null, playbooks: typed = [] } = {}) {
     const c = await page('context').catch(() => null);
     const items = (s.context || []).filter(i => i.on);
     const made = []; // each item's parts, or a note as text
@@ -179,13 +198,16 @@ async function requestFor(s, extra = null, { retry = null, room = null } = {}) {
     const maxContext = profile.maxContext;
     const now = prompt.nowText(await page('now').catch(() => null));
     const said = extra ?? s.messages.findLast(m => m.role === 'user' && !m.answer)?.content;
-    const tailOf = () => [now, ctx.material(blocks), prompt.reminder(said)].filter(Boolean).join('\n\n');
-    let tail = tailOf();
     const base = prompt.base(tierOf(s, profile));
-    const { text: session } = await setupOf(s, profile);
+    const session = [(await setupOf(s, profile)).text, prompt.ownPlaybooks(books.list().filter(p => p.own))].filter(Boolean).join('\n\n');
     const msgs = [...s.messages, ...(extra ? [{ role: 'user', content: extra }] : [])];
     let start = msgs.length - 1;
     while (start > 0 && msgs[start].role !== 'user') start--;
+    // The running message's playbooks, for the whole turn (a deleted one is just gone).
+    let guides = (extra ? typed : msgs[start]?.playbooks || []).map(p => ({ ...books.get(p.name), by: p.by })).filter(p => p.text);
+    let without = []; // playbooks there was no room for
+    const tailOf = () => [now, ctx.material(blocks), ...guides.map(playbooks.block), ...without.map(p => `(The playbook "${p.name}" doesn't fit into this request: go on without it.)`), prompt.reminder(said)].filter(Boolean).join('\n\n');
+    let tail = tailOf();
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
     // lookup before the running turn goes back as a summary.)
@@ -199,6 +221,13 @@ async function requestFor(s, extra = null, { retry = null, room = null } = {}) {
         const shorter = await ctx.shorten(made[i], fitted.over + 40, count);
         if (!shorter) continue;
         blocks[i] = ctx.assemble(shorter);
+        tail = tailOf();
+        fitted = await fit();
+    }
+    // Then the playbooks the user didn't pick.
+    if (!fitted.ok && guides.some(p => p.by !== 'user')) {
+        without = guides.filter(p => p.by !== 'user');
+        guides = guides.filter(p => p.by === 'user');
         tail = tailOf();
         fitted = await fit();
     }
@@ -224,13 +253,14 @@ async function contextView() {
     const c = await page('context').catch(() => null);
     const profile = await profileInfo();
     const tier = tierOf(s, profile);
-    const key = JSON.stringify([s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length]);
+    const mine = prompt.ownPlaybooks(books.list().filter(p => p.own));
+    const key = JSON.stringify([s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length, mine]);
     if (view.key === key && Date.now() - view.at < 30000) return view.value;
     const items = [];
     for (const item of s.context || []) {
         try { const { tokens, spare } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
-    const { text: session } = await setupOf(s, profile);
+    const session = `${(await setupOf(s, profile)).text}${mine}`;
     const now = prompt.nowText(await page('now').catch(() => null));
     const [a, b, d, e, rule, ...turns] = await count([prompt.base(tier), session, now, prompt.REMINDER, ctx.MATERIAL_RULE, ...talk(s).map(m => m.content)]);
     const system = a + b + d + e;
@@ -269,14 +299,26 @@ const tickedOf = (context, turn) => (context || []).filter(i => i.on).map(i => (
             : i.kind === 'persona' ? (i.ref?.avatar ?? turn.persona) : i.ref?.name,
 }));
 
-async function send(text, { choice } = {}) {
+// playbook: false = no playbook for this message (unless it names one).
+// SillyTavern fills {{user}} and {{char}} in when the user sends or edits a
+// message, not later: a message the co-pilot writes gets the real names too.
+function withNames(p, { user, char }) {
+    if (!['add_message', 'edit_message'].includes(p.op)) return p;
+    const real = v => (typeof v !== 'string' ? v : v.replace(/\{\{(user|char)\}\}/gi, (m, k) => (k.toLowerCase() === 'user' ? user : p.name || char) || m));
+    const out = { ...p };
+    for (const k of ['text', 'replace', 'set']) if (k in out) out[k] = real(out[k]);
+    return out;
+}
+
+async function send(text, { choice, playbook = true } = {}) {
     text = String(text || '').trim();
     if (!text) throw new Error('Write a message first.');
     if (busy) throw new Error('The co-pilot is still answering.');
     if (!api.sillytavern.info().running) throw new Error('SillyTavern isn\'t running.');
     const s = currentSession() || await newSession();
+    const guides = booksFor(s, text, { playbook, choice });
     if (!s.messages.length && s.name === 'New session') s.name = text.replace(/\s+/g, ' ').slice(0, 40);
-    s.messages.push({ role: 'user', content: text, at: Date.now(), ...(choice !== undefined ? { answer: true, choice: String(choice) } : {}) });
+    s.messages.push({ role: 'user', content: text, at: Date.now(), ...(choice !== undefined ? { answer: true, choice: String(choice) } : {}), ...(guides.length ? { playbooks: guides } : {}) });
     saveSession(s);
     setOpen(s.id);
     const dir = sessionsDir();
@@ -298,6 +340,20 @@ async function send(text, { choice } = {}) {
             throw Object.assign(new Error(saveError), { saveFailed: true });
         }
     };
+    // A playbook the model asks for goes with the running message.
+    const attach = name => {
+        const p = books.get(name);
+        if (!p) throw new Error(`There is no playbook "${name}".`);
+        const latest = readSession(s.id, dir);
+        const msg = latest?.messages.findLast(m => m.role === 'user');
+        if (!msg) throw new Error('No message to attach it to.');
+        const there = msg.playbooks || [];
+        if (there.some(x => x.name === p.name)) return `The playbook "${p.name}" is already attached: follow its <playbook> block.`;
+        if (there.length >= MAX_BOOKS) throw new Error('This message has two playbooks already: use those.');
+        msg.playbooks = [...there, { name: p.name, title: p.title, by: 'model' }];
+        saveSession(latest, dir);
+        return `The playbook "${p.name}" is attached: follow its <playbook> block.`;
+    };
     // Room for the reply comes from the profile's context (a cut-off reply gets one retry with more).
     let maxContext = 0;
     const generate = async (messages, maxTokens = budget.replyRoom(maxContext)) => {
@@ -315,8 +371,10 @@ async function send(text, { choice } = {}) {
     (async () => {
         let last = { role: 'assistant', content: '' };
         let read = 0, fixed = false, onCards = [];
+        const seen = new Map(); // the turn's lookups
         try {
-            try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; turn.messageCount = c.messageCount; } catch { /* no page */ }
+            try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; turn.messageCount = c.messageCount; turn.user = c.userName; turn.char = c.groupId ? '' : c.characterName; } catch { /* no page */ }
+            try { turn.lorebooks = (await page('now')).lorebooks || []; } catch { /* no page */ }
             try { turn.persona = (await page('personaState', {})).current || null; } catch { /* no page */ }
             try { turn.preset = (await page('presetState', { name: '' })).selected || null; } catch { /* no page */ }
             turn.text = askedText(s.messages);
@@ -339,6 +397,7 @@ async function send(text, { choice } = {}) {
                     lastMsg.content = '<lookup_results>\nERROR: these results were too big for the profile\'s context. Read less at once: one item, or a part of it.\n</lookup_results>';
                     lastMsg.summary = ['Results too big for the context: asked to read less'];
                     lastMsg.shrunk = true;
+                    seen.clear(); // what was read is gone: it may be asked for again
                     saveSession(latest, dir);
                     messages = await requestFor(latest);
                 }
@@ -395,15 +454,15 @@ async function send(text, { choice } = {}) {
                 // chained to it (they are placed when that one is applied).
                 const chains = applyChat.chainAdds(proposals, turn.messageCount ?? Infinity);
                 const ids = proposals.map(() => crypto.randomBytes(4).toString('hex'));
-                const asked = { text: turn.text, ticked: turn.ticked, names, current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset } };
+                const asked = { text: turn.text, ticked: turn.ticked, names, current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset, lorebooks: turn.lorebooks } };
                 asked.made = guard.madeHere(proposals, readSession(s.id, dir)?.messages, asked);
                 // Lorebooks and presets that wait for their click can't be read yet.
                 const making = [...(readSession(s.id, dir)?.messages || []).flatMap(m => m.proposals || []).filter(open), ...proposals].filter(x => ['create_lorebook', 'create_preset'].includes(x.op)).map(x => x.name);
                 const misquoted = [];
                 if (proposals.length) last.proposals = await Promise.all(proposals.map(async (x, i) => {
-                    let fields = proposalFields(x);
+                    let fields = withNames(proposalFields(x), turn);
                     const chainTo = chains[i] != null ? ids[chains[i]] : null;
-                    const shown = await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
+                    const shown = x.op === 'save_playbook' ? books.shown(fields) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
                     // A guessed id or a passage quoted wrong could never be applied: put right
                     // when it's only the quoting, else the model hears it now (once per message).
                     const fit = fitFind(shown?.current, fields);
@@ -435,7 +494,7 @@ async function send(text, { choice } = {}) {
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
-                    : await lookups.run(api, wanted, ctl.signal, { limit: READ_BUDGET - read });
+                    : await lookups.run(api, wanted, ctl.signal, { limit: READ_BUDGET - read, playbook: attach, seen });
                 read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
                 append({ role: 'lookup', content: found.content, summary: found.summary, at: Date.now() });
@@ -512,7 +571,7 @@ async function applyOne(id, where = null) {
         if (!open(p)) throw new Error('That proposal was already decided.');
         const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}) };
         delete ready.chainTo;
-        const r = await applier.applyProposal(api, ready);
+        const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(api, ready);
         withProposal(at, id, x => {
             x.state = r.ok ? 'applied' : 'failed';
             x.error = r.ok ? '' : r.error;
@@ -528,17 +587,19 @@ async function applyOne(id, where = null) {
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.outside ? 'not part of what you asked' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.outside ? 'not part of what you asked' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
+const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
 function targetKey(p) {
     switch (p.op) {
-        case 'edit_card': return `card:${p.avatar}:${p.field}`;
-        case 'edit_lorebook_entry': case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}`;
-        case 'edit_message': return `message:${p.index}`;
-        case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}`;
+        // (find and replace: only its own passage)
+        case 'edit_card': return `card:${p.avatar}:${p.field}${passage(p)}`;
+        case 'edit_lorebook_entry': case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}${passage(p)}`;
+        case 'edit_message': return `message:${p.index}${passage(p)}`;
+        case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
-        case 'edit_preset_prompt': return `prompt:${p.name}:${p.identifier}`;
+        case 'edit_preset_prompt': return `prompt:${p.name}:${p.identifier}${passage(p)}`;
         case 'add_preset_prompt': case 'remove_preset_prompt': case 'reorder_preset_prompts': return `order:${p.name}`;
         default: return null;
     }
@@ -612,7 +673,8 @@ async function undoOne(id, choice, where = null) {
     return oneAtATime(id, async () => {
         const { at, p } = locate(id, where);
         if (!p.change || !['applied', 'failed'].includes(p.state)) throw new Error('There is nothing to undo for that proposal.');
-        const r = await applier.undoChange(api, p.change, { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined });
+        const how = { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined };
+        const r = p.change.op === 'save_playbook' ? books.undo(p.change, how) : await applier.undoChange(api, p.change, how);
         withProposal(at, id, x => {
             if (r.conflict) { x.conflict = { ...r.conflict, noMine: !!r.noMine }; return; }
             delete x.conflict;
@@ -626,6 +688,7 @@ async function undoOne(id, choice, where = null) {
 module.exports = {
     activate(a) {
         api = a;
+        books = playbooks.open(path.join(api.dir, 'user', 'playbooks'));
         count = ctx.counter(page);
         prune();
         const h = (name, fn) => api.sidepanel.handle(name, fn);
@@ -643,13 +706,14 @@ module.exports = {
         // setup snapshot for all. auto: what "Automatic" picks now.
         const options = async () => {
             const profile = await profileInfo();
-            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn() };
+            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn(), autoPlaybook: autoBooks() };
         };
         h('options', options);
         h('setOption', (key, value) => {
             if (key === 'steady') setPerProfile('steadyOff', !value);
             else if (key === 'tier') setPerProfile('tier', prompt.TIERS.includes(value) ? value : null);
             else if (key === 'inventory') api.storage.set('inventory', !!value);
+            else if (key === 'autoPlaybook') api.storage.set('autoPlaybook', !!value);
             else throw new Error('Unknown option.');
             return options();
         });
@@ -668,7 +732,31 @@ module.exports = {
         });
         h('contextChoices', kind => ctx.choices(page, String(kind)));
         // The exact messages the next request would send (with the text being written).
-        h('preview', async text => { const s = currentSession(); return s ? requestFor(s, String(text || '').trim() || null) : []; });
+        h('preview', async (text, opts = {}) => {
+            const s = currentSession(), t = String(text || '').trim() || null;
+            return s ? requestFor(s, t, { playbooks: t ? booksFor(s, t, { playbook: opts?.playbook !== false }) : [] }) : [];
+        });
+        // ---- playbooks ----
+        h('playbooks', () => books.list());
+        // The one a message being typed would get (null: none, or an unknown "/name").
+        h('playbookFor', async text => {
+            let list = [];
+            try { list = booksFor(currentSession(), String(text || '')); } catch { /* an unknown one */ }
+            if (!list.length) return null;
+            const sizes = await count(list.map(p => (books.get(p.name) ? playbooks.block(books.get(p.name)) : ''))).catch(() => []);
+            return { ...list[0], ...(list.length > 1 ? { title: list.map(p => p.title).join(', ') } : {}), tokens: sizes.reduce((n, x) => n + x, 0) };
+        });
+        h('playbooksBroken', () => books.broken());
+        // was: the name it had before (renaming keeps one file).
+        h('playbookSave', (p, was = null) => {
+            const name = String(p?.name ?? '');
+            const there = books.get(name);
+            if (there?.own && name !== was) throw new Error(`There is a playbook "${name}" already.`);
+            const saved = books.save({ name, title: p?.title, description: p?.description, triggers: Array.isArray(p?.triggers) ? p.triggers.map(String) : [], text: p?.text });
+            if (was && was !== name && books.get(was)?.own) books.remove(was);
+            return saved;
+        });
+        h('playbookDelete', name => books.remove(String(name)));
         h('sessionOpen', (id, tab) => { if (readSession(id)) setOpen(id); return state(tab); });
         h('sessionRename', (id, name, tab) => {
             const s = readSession(id);
@@ -685,7 +773,7 @@ module.exports = {
             if (perFolder('openSession') === id) setOpen(null);
             return state(tab);
         });
-        h('send', text => send(text));
+        h('send', (text, opts = {}) => send(text, { playbook: opts?.playbook !== false }));
         h('apply', id => applyOne(String(id)));
         h('applyAll', ids => applyAll(ids));
         h('undoAll', () => undoAll());

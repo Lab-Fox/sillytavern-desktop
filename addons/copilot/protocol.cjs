@@ -28,6 +28,7 @@ const TOOLS = {
     read_lorebook: { args: { name: 'string' }, about: 'a lorebook\'s entries' },
     read_lorebook_entry: { args: { name: 'string', uid: 'int' }, about: 'one lorebook entry' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
+    read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
 const CARD_FIELDS = { description: 'text', personality: 'text', scenario: 'text', first_mes: 'text', mes_example: 'text', creator_notes: 'text', system_prompt: 'text', post_history_instructions: 'text', alternate_greetings: 'list', tags: 'list' };
@@ -58,6 +59,7 @@ const OPS = {
     add_preset_prompt: { args: { name: 'string', prompt: 'object' } },
     remove_preset_prompt: { args: { name: 'string', identifier: 'string' } },
     reorder_preset_prompts: { args: { name: 'string', order: 'string[]' } },
+    save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?' } },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but
@@ -99,6 +101,8 @@ function coerce(v, type) {
     if ((t === 'int' || t === 'number') && /^-?\d+(\.\d+)?$/.test(v.trim())) return Number(v);
     return v;
 }
+// A list written as text ('["a", "b"]').
+const listIn = v => { if (typeof v !== 'string' || !/^\s*\[/.test(v)) return v; try { const l = JSON.parse(v); return Array.isArray(l) ? l : v; } catch { return v; } };
 const settingType = key => { const { SETTINGS } = require('./apply-preset.cjs'); return own(SETTINGS, key) ? { number: 'number', int: 'int', names: 'int', bool: 'bool' }[SETTINGS[key]] || 'string' : 'any'; };
 const coerceAll = (obj, types) => { for (const k of Object.keys(obj)) if (own(types, k)) obj[k] = coerce(obj[k], types[k]); return obj; };
 // What the model wrote → a proposal as it is checked and kept: nested, "why"
@@ -119,7 +123,14 @@ function tidy(x) {
         coerceAll(out[n[0]], n[1]);
     }
     if (x.op === 'edit_preset_setting') out.value = coerce(out.value, settingType(out.key));
-    if ('set' in out && own(OPS[x.op].edit || {}, out.field)) out.set = coerce(out.set, OPS[x.op].edit[out.field]);
+    const kind = own(OPS[x.op].edit || {}, out.field) ? OPS[x.op].edit[out.field] : null;
+    // find and replace on a number, a switch or a list: the new value says enough.
+    if (kind && kind !== 'text' && !('set' in out) && 'replace' in out) {
+        if (kind === 'list') for (const k of ['find', 'replace']) out[k] = listIn(out[k] ?? []);
+        else { out.set = out.replace; delete out.find; delete out.replace; }
+    }
+    if ('set' in out && kind) out.set = kind === 'list' ? listIn(out.set) : coerce(out.set, kind);
+    if (x.op === 'save_playbook' && typeof out.name === 'string') out.name = out.name.trim().toLowerCase().replace(/[\s_]+/g, '-');
     return out;
 }
 
@@ -163,6 +174,7 @@ const OUTLET = '"position" 7 (an outlet) needs an outlet name, which you can\'t 
 const badPosition = v => (v === 7 ? OUTLET : v < 0 || v > 7 ? '"position" must be 0 to 6' : null);
 function checkContents(x, where) {
     if (/^create_/.test(x.op) && !x.name.trim()) return `${where}: "name" is empty.`;
+    if (x.op === 'save_playbook') { const bad = require('./playbooks.cjs').problem(x); return bad ? `${where}: ${bad}` : null; }
     if (x.op === 'create_card') return checkKeys(where, x.op, x.fields, CARD_FIELDS);
     if (x.op === 'add_lorebook_entry') {
         const e = x.entry;
@@ -213,6 +225,8 @@ function checkProposal(x, i) {
     const hasFind = 'find' in x || 'replace' in x, hasSet = 'set' in x;
     if (hasFind === hasSet) return `${where} (${x.op}): give either "find" and "replace", or "set" (not both).`;
     if (hasFind) {
+        // (a list: worked out against the list as it is, see fitFind)
+        if (kind === 'list' && typeOk(x.find, 'string[]') && typeOk(x.replace, 'string[]')) return null;
         if (kind !== 'text') return `${where} (${x.op}): "${fieldName}" can't use "find": give the whole new value as "set".`;
         if (typeof x.find !== 'string' || !x.find || typeof x.replace !== 'string') return `${where} (${x.op}): "find" (not empty) and "replace" must be text.`;
         if (x.find === x.replace) return `${where} (${x.op}): "find" and "replace" are the same, so nothing would change.`;
@@ -237,7 +251,7 @@ function* objectsIn(text, state = {}) {
             else if (ch === '{') depth++;
             else if (ch === '}' && --depth === 0) { end = i; break; }
         }
-        if (end < 0) { state.unclosed = true; return; }
+        if (end < 0) { state.unclosed = true; state.rest = text.slice(start, start + 40); return; }
         yield text.slice(start, end + 1);
         start = text.indexOf('{', end + 1);
     }
@@ -313,8 +327,15 @@ function parse(text, template = {}) {
         try { const o = JSON.parse(candidate); if (isReply(o)) found.push(o); continue; } catch { /* try a repair */ }
         try { const o = JSON.parse(repair(candidate)); if (isReply(o)) { found.push(o); repaired = true; } } catch { /* not a reply */ }
     }
-    if (found.length > 1) return { ok: false, error: 'The reply has more than one JSON object: send exactly one.' };
-    const obj = found[0];
+    // A second part that never ends: the reply was cut off, not finished.
+    if (found.length && /^\{\s*"(think|say|lookups|proposals|ask)"/.test(state.rest || '')) return { ok: false, cut: true, error: 'The reply was cut off before its last JSON object ended.' };
+    // Parts of one reply in objects of their own (the question after the reply)
+    // are put together when nothing else is written around them; two with the
+    // same part leave it unclear which one counts.
+    const parts = found.flatMap(o => Object.keys(o));
+    const alone = () => { let left = raw; for (const c of objectsIn(raw)) left = left.replace(c, () => ' '); return !left.replace(/```(json)?/g, '').replace(/[\s,[\]{}]+/g, ''); };
+    if (found.length > 1 && (new Set(parts).size !== parts.length || !alone())) return { ok: false, error: 'The reply has more than one JSON object: send exactly one.' };
+    const obj = found.length > 1 ? Object.assign({}, ...found) : found[0];
     if (!obj && state.unclosed) return { ok: false, cut: true, error: 'The reply was cut off before the JSON object ended.' };
     if (!obj) return { ok: false, error: 'The reply must be one JSON object with a "say" field (see the format).' };
     if (!('say' in obj)) obj.say = ''; // a question, lookups or proposals alone are fine
@@ -342,6 +363,7 @@ function parse(text, template = {}) {
     if (cleanLookups.length > MAX_LOOKUPS) { cleanLookups.length = MAX_LOOKUPS; notes.push(`(Only the first ${MAX_LOOKUPS} lookups ran: that is the most at once. To find something, read the whole lorebook or search.)`); }
     // A bad proposal among good ones is dropped (its reason goes back to the
     // model); when none is good, the reply is an error as before.
+    const written = new Set();
     const dropped = [], good = [], numbers = []; // numbers: where each good one was in the reply
     for (const [i, x0] of proposals.entries()) {
         // Replayed proposals show "outcome" (decided ones also "target"): a copy of those keys isn't an error.
@@ -352,6 +374,11 @@ function parse(text, template = {}) {
             if ('target' in x && !(own(OPS, x.op) && 'target' in OPS[x.op].args)) { const { target: _t, ...r2 } = x; x = r2; }
         }
         x = tidy(x);
+        // (the same change written twice)
+        const sorted = v => (isObject(v) ? Object.keys(v).sort().map(k => [k, sorted(v[k])]) : v);
+        const twin = JSON.stringify(sorted({ ...x, why: '' }));
+        if (isObject(x) && written.has(twin)) continue;
+        written.add(twin);
         const bad = checkProposal(x, i);
         if (bad) dropped.push({ index: i, error: bad }); else { good.push(x); numbers.push(i); }
     }
@@ -419,6 +446,7 @@ function targetText(x) {
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;
         case 'create_preset': return `new preset "${x.name}"`;
         case 'edit_preset_setting': return `preset "${x.name}" ${x.key}`;
+        case 'save_playbook': return `playbook ${x.name}`;
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }
 }

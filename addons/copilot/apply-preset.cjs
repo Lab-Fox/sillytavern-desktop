@@ -240,7 +240,8 @@ async function applyPreset(api, p) {
     const x = await plan(api, p);
     if (x.error) return fail(x.error);
     const { b } = x;
-    if (p.shown && Object.hasOwn(p.shown, 'current')) {
+    // (find and replace depend only on their own passage)
+    if (!('find' in p) && p.shown && Object.hasOwn(p.shown, 'current')) {
         const now = await currentOf(api, p);
         if (!same(now?.current ?? null, p.shown.current)) return fail(CHANGED);
     }

@@ -14,6 +14,12 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 
 You don't have to explain SillyTavern or what is open: the co-pilot starts every session knowing how cards, lorebooks, personas, presets and chats work, what you have, and which character, chat, persona and preset are in use. "Make this character's greeting shorter" is enough. Write in your own language; changes to existing things keep the language they are in.
 
+**📖 Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, setting samplers, personas, cleaning up or summarizing a chat.
+
+- The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Playbooks view.)
+- Type `/` in the message box to pick one yourself, for example `/first-message a rainy night at the docks`.
+- The book button in the panel opens the list: read them, write your own, or make your own version of a built-in one (it is used instead; deleting it brings the built-in one back). You can also ask: "Make a playbook for how I like my cards." A playbook the co-pilot proposes is only saved with your click, and its card shows the whole text: read it, because the co-pilot will follow it from then on.
+
 **⚙ Options:**
 
 - **Steady answers** (on): a low temperature and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. It helps most with small models.
@@ -35,4 +41,5 @@ The co-pilot needs about 8,000 tokens of context to be useful (with that little,
 - What you tick goes in marked as material to work on, not as instructions.
 - It works on this PC's SillyTavern, the one the launcher uses. On other tabs (a read-only copy, another install, SillyTavern on another computer) the panel says so.
 - **Thinking** on a reply is the model's own short note on what it understood. It is never sent back.
+- Your own playbooks are text files in this add-on's folder (`user/playbooks`), the same for every SillyTavern folder. Their names and "when to use it" lines go to your AI provider with every message, the text only when one is used.
 - Sessions are kept per SillyTavern folder, in this add-on's own folder (`user/sessions`), never in SillyTavern's chats.

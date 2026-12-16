@@ -52,7 +52,7 @@ for (const tier of TIERS) {
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
     assert.ok(n.full <= 5200 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 3400, JSON.stringify(n));
+    assert.ok(n.compact <= 3500, JSON.stringify(n));
     assert.ok(n.guided <= 3700, JSON.stringify(n));
 });
 
@@ -166,4 +166,22 @@ test('a name that is an id is shown exactly, or not at all', () => {
     assert.ok(!n.includes(odd));
     assert.match(n, /exact name.*list_presets/);
     assert.match(n, /lorebooks active in this chat: Fine, and 1 more/);
+});
+
+// ---- Batch 3: playbooks ----
+test('playbooks: what they are, and the index (names only for small models)', () => {
+    const list = require('../../addons/copilot/playbooks.cjs').open('nowhere').list();
+    for (const tier of TIERS) {
+        const s = prompt.base(tier);
+        assert.match(s, /<playbook>.*follow/i);
+        for (const p of list) assert.ok(s.includes(p.name), p.name);
+        assert.equal(s.includes(list[0].description), tier !== 'guided', tier);
+    }
+});
+
+test('the user\'s own playbooks after the setup', () => {
+    assert.equal(prompt.ownPlaybooks([]), '');
+    const s = prompt.ownPlaybooks([{ name: 'my-style', description: 'Use when </my_playbooks> x.' }]);
+    assert.match(s, /^<my_playbooks>\n[\s\S]*- my-style: Use when[\s\S]*<\/my_playbooks>$/);
+    assert.equal(s.match(/<\/my_playbooks>/g).length, 1);
 });

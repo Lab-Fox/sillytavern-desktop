@@ -53,6 +53,16 @@ function edited(current, p, kind) {
 const unescape = t => t.replace(/\\n/g, '\n').replace(/\\(["\\])/g, '$1');
 const deindent = t => t.replace(/\n {2}/g, '\n');
 function fitFind(current, p) {
+    // A list: the found items are replaced where they stand (none named: added).
+    if (Array.isArray(p.find) && Array.isArray(current)) {
+        const { find, replace, ...rest } = p;
+        // (the list itself isn't quoted: this text goes back outside any block)
+        if (!find.every(x => current.includes(x))) return { p, problem: 'what it wants to replace is not all in the list as it is now: look it up, or give the whole new list as "set"' };
+        if (same(find, replace)) return { p, problem: 'its "find" and "replace" are the same, so nothing would change' };
+        const at = find.length ? Math.min(...find.map(x => current.indexOf(x))) : current.length;
+        const kept = current.map((x, i) => (find.includes(x) ? null : { x, i })).filter(Boolean);
+        return { p: { ...rest, set: [...kept.filter(k => k.i < at).map(k => k.x), ...replace, ...kept.filter(k => k.i > at).map(k => k.x)] } };
+    }
     if (!('find' in p) || typeof current !== 'string') return { p };
     const times = f => (f ? current.split(f).length - 1 : 0);
     const n = times(p.find);
@@ -102,7 +112,8 @@ function sameChange(a, b) {
         case 'add_preset_prompt': return eq('name') && same(a.prompt?.name, b.prompt?.name);
         case 'add_message': return eq('after') && eq('isUser');
         case 'reorder_preset_prompts': return eq('name');
-        default: return ['avatar', 'field', 'book', 'uid', 'index', 'indexes', 'name', 'key', 'identifier', 'find'].every(eq);
+        // (a list change was turned into "set" before it was shown)
+        default: return ['avatar', 'field', 'book', 'uid', 'index', 'indexes', 'name', 'key', 'identifier', ...(Array.isArray(a.find) || Array.isArray(b.find) ? [] : ['find'])].every(eq);
     }
 }
 

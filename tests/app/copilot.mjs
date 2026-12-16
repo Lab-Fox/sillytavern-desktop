@@ -282,7 +282,7 @@ await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch
 const hHand = sha(cardPath);
 await press('Apply');
 pr = await waitProp(x => /Not applied/.test(x.state));
-check('the text changed since → failed, nothing written', /changed since/.test(pr?.err || '') && sha(cardPath) === hHand, JSON.stringify(pr));
+check('the text changed since → failed, nothing written', /isn't there \(it changed/.test(pr?.err || '') && sha(cardPath) === hHand, JSON.stringify(pr));
 await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', description: ${JSON.stringify(descBefore)}, data: { description: ${JSON.stringify(descBefore)} } }) }); await c.getCharacters(); return 'ok'; })()`);
 
 const desc0 = (await stCard()).data.description;
@@ -356,7 +356,7 @@ fake.reply({ text: J('Noted.') });
 await sendAndWait('What did I do with your changes?');
 const note7 = lastReq().map(m => m.content).join('\n');
 // (decided proposals go back inside the replayed reply, with their outcome)
-check('outcome sent to the model next turn', /"outcome":"applied, then undone by the user"/.test(note7) && /"outcome":"failed: It changed since/.test(note7), note7.slice(-300));
+check('outcome sent to the model next turn', /"outcome":"applied, then undone by the user"/.test(note7) && /"outcome":"failed: [^"]*isn't there/.test(note7), note7.slice(-300));
 
 // ---- The open chat (Batch 8) ----
 const chatId8 = await P.ev(`SillyTavern.getContext().getCurrentChatId()`);
@@ -877,6 +877,98 @@ const entriesP = fs.existsSync(bookFile) ? Object.values(JSON.parse(fs.readFileS
 const undoneP = await Q.ev(`await desktopPanel.invoke('undoAll')`);
 check('a new lorebook and its entries: none flagged, applied together, undone together', bookP.every(p => !p.outside) && appliedP.every(x => x.ok) && entriesP.length === 2 && undoneP.undone >= 3 && !fs.existsSync(bookFile), JSON.stringify({ flags: bookP.map(p => p.outside || ''), appliedP, n: entriesP.length, undoneP, left: fs.existsSync(bookFile) }));
 await Q.ev(`refresh().then(() => 'ok')`);
+
+// ---- Co-pilot 2, Batch 3: playbooks ----
+const type = text => Q.ev(`(() => { const i = document.querySelector('#input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return 'ok'; })()`);
+const key = k => Q.ev(`(() => { document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true })); return 'ok'; })()`);
+const bookRow = () => Q.ev(`document.querySelector('#trayBook').hidden ? '' : document.querySelector('#trayBook .label').textContent`);
+const inputNow = () => Q.ev(`document.querySelector('#input').value`);
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+await type('Make me a character card about a sailor');
+const rowB = await until(bookRow, 5000);
+fake.reply({ text: J('A sailor, then.') });
+await sendAndWait('Make me a character card about a sailor');
+const reqB3 = lastReq().at(-1).content;
+const sentB = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=user]')].at(-1)?.querySelector('.guide')?.textContent || ''`);
+check('the playbook that fits shows before sending, goes with the request, and is named on the message', /Make a character card/.test(rowB || '') && /<playbook name="make-card">[\s\S]*<\/playbook>\n\n<reminder>/.test(reqB3) && /Make a character card/.test(sentB) && (await bookRow()) === '', JSON.stringify({ rowB, sentB, tail: reqB3.slice(-200) }));
+await type('Make another character card');
+await until(bookRow, 5000);
+await Q.ev(`(document.querySelector('#trayBook .rm').click(), 'ok')`);
+await sleep(500);
+const goneRow = await bookRow();
+fake.reply({ text: J('Without it.') });
+await sendAndWait('Make another character card');
+const noPb = !/<playbook name=/.test(lastReq().at(-1).content);
+await type('Make a third character card');
+check('× leaves it out of this message only', goneRow === '' && noPb && !!(await until(bookRow, 5000)), JSON.stringify({ goneRow, noPb }));
+
+await type('/');
+const slash = await until(() => Q.ev(`!document.querySelector('#slashList').hidden && [...document.querySelectorAll('#slashList button')].map(b => b.firstChild.textContent)`), 5000);
+await type('/lore');
+await sleep(200);
+const some = await Q.ev(`[...document.querySelectorAll('#slashList button')].map(b => b.firstChild.textContent)`);
+if (process.env.SHOT3) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT3, Buffer.from(r.result.data, 'base64')); }
+await key('ArrowDown');
+await key('Enter');
+const picked = await inputNow();
+const hiddenS = await Q.ev(`document.querySelector('#slashList').hidden`);
+fake.reply({ text: J('By hand.') });
+await sendAndWait(`${picked}the sea entry`);
+check('typing / lists the playbooks, filters, and Enter picks one (sending nothing)', slash?.length >= 11 && some.length >= 2 && some.length < slash.length && some.every(x => /lore/.test(x)) && picked === `${some[1]} ` && hiddenS && lastReq().at(-1).content.includes(`<playbook name="${some[1].slice(1)}">`), JSON.stringify({ n: slash?.length, some, picked }));
+await type('/nope');
+await Q.ev(`(document.querySelector('#btnSend').click(), 'ok')`);
+const unknown = await until(() => Q.ev(`[...document.querySelectorAll('#log .msg.err')].at(-1)?.textContent || ''`), 5000);
+check('an unknown /name is said, and the text stays', /no playbook "nope"/.test(unknown || '') && (await inputNow()) === '/nope', unknown);
+// "Use" keeps what is typed, and every built-in one can become the user's own.
+await type('a rainy night at the docks');
+const useKept = await Q.ev(`await (async () => {
+    document.querySelector('#btnBooks').click();
+    await new Promise(r => setTimeout(r, 600));
+    const d = [...document.querySelectorAll('#booksList .book')].find(x => /Write a first message/.test(x.textContent));
+    [...d.querySelectorAll('button')].find(b => b.textContent === 'Use').click();
+    await new Promise(r => setTimeout(r, 200));
+    return document.querySelector('#input').value;
+})()`);
+check('Use puts the name in front of what is typed', useKept === '/first-message a rainy night at the docks', useKept);
+await type('');
+await type('');
+
+// The view: read, an own version, edit, delete.
+await Q.ev(`(document.querySelector('#btnBooks').click(), 'ok')`);
+const inView = await until(() => Q.ev(`document.querySelectorAll('#booksList .book').length`), 5000);
+const press3 = (name, label) => Q.ev(`(() => { const b = [...document.querySelectorAll('#booksList .book[data-name="${name}"] button')].find(x => x.textContent === '${label}'); b?.click(); return !!b; })()`);
+await press3('make-card', 'Read');
+const readIt = await Q.ev(`document.querySelector('#booksList .book[data-name="make-card"] pre')?.textContent || ''`);
+if (process.env.SHOT4) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT4, Buffer.from(r.result.data, 'base64')); }
+await press3('make-card', 'Make my own version');
+const form = await Q.ev(`({ name: document.querySelector('#bookName').value, text: document.querySelector('#bookText').value.length })`);
+await Q.ev(`(() => { document.querySelector('#bookText').value = 'Write cards as a sea shanty, always in four verses, and ask for the ship.'; document.querySelector('#btnBookSave').click(); return 'ok'; })()`);
+const ownTag = await until(() => Q.ev(`document.querySelector('#booksList .book[data-name="make-card"] .tag')?.textContent || ''`), 5000);
+const spill = await Q.ev(`document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('#booksBox *')].some(e => e.getBoundingClientRect().right > innerWidth + 1)`);
+fake.reply({ text: J('Ahoy.') });
+await Q.ev(`(document.querySelector('#btnBooksClose').click(), 'ok')`);
+await sendAndWait('Make a new character card');
+const usedOwn = lastReq();
+await Q.ev(`(document.querySelector('#btnBooks').click(), 'ok')`);
+await until(() => Q.ev(`!!document.querySelector('#booksList .book[data-name="make-card"] .tag')`), 5000);
+await press3('make-card', 'Delete');
+await press3('make-card', 'Delete it?');
+const backAgain = await until(() => Q.ev(`!!document.querySelector('#booksList .book[data-name="make-card"]') && !document.querySelector('#booksList .book[data-name="make-card"] .tag')`), 5000);
+await Q.ev(`(document.querySelector('#btnBooksClose').click(), 'ok')`);
+check('the Playbooks view: read one, save an own version that is used instead, delete it again', inView >= 11 && /first_mes/.test(readIt) && form.name === 'make-card' && form.text > 500 && /yours/.test(ownTag || '') && !spill && /sea shanty/.test(usedOwn.at(-1).content) && /<my_playbooks>/.test(usedOwn[0].content) && backAgain, JSON.stringify({ inView, form, ownTag, spill, backAgain }));
+
+// A playbook the model proposes: its whole text on the card, its own click, Undo.
+const PB = { op: 'save_playbook', name: 'sea-cards', description: 'Use when the user wants a sailor.', triggers: ['sailor card'], text: 'Every sailor has a ship, a debt and a song. Name all three in the description.' };
+fake.reply({ text: J('A playbook for you.', { proposals: [PB] }) });
+await sendAndWait('Make a playbook for my sailor cards');
+const pbCard = await Q.ev(`[...document.querySelectorAll('#log .proposal')].at(-1)?.textContent || ''`);
+const pbFile = path.join(DATA, 'extensions', ID, 'user', 'playbooks', 'sea-cards.md');
+await press('Apply');
+pr = await waitProp(x => /Applied|Not applied/.test(x.state));
+const onDisk = fs.existsSync(pbFile);
+await press('Undo');
+await waitProp(x => /Undone/.test(x.state));
+check('a proposed playbook shows its whole text, is saved with a click, and Undo removes it', /New playbook "sea-cards"/.test(pbCard) && pbCard.includes(PB.text) && !/wasn't part/.test(pbCard) && pr?.state === 'Applied.' && onDisk && !fs.existsSync(pbFile), JSON.stringify({ pbCard: pbCard.slice(0, 200), pr, onDisk }));
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

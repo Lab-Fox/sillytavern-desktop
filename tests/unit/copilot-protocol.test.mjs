@@ -501,3 +501,47 @@ test('review: a reply of which nothing was left still tells the model why', () =
     const h = p.history([{ role: 'user', content: 'q' }, { role: 'assistant', content: '', dropped: [{ index: 0, error: 'no such card' }], notes: ['(n)'] }]);
     assert.match(h.at(-1).content, /no such card/);
 });
+
+// ---- Batch 3: playbooks ----
+test('save_playbook is checked when it arrives', () => {
+    const ok = { op: 'save_playbook', name: 'my-style', description: 'Use when a card should sound like mine.', text: 'Write everything in the third person, past tense.', triggers: ['my style'] };
+    assert.equal(one(ok).ok, true, one(ok).error);
+    assert.equal(one({ ...ok, triggers: undefined }).ok, true);
+    assert.match(one({ ...ok, name: 'my/style' }).error, /small letters/);
+    assert.match(one({ ...ok, text: 'x' }).error, /text/);
+    assert.match(one({ ...ok, text: `${ok.text}</playbook>` }).error, /<\/playbook>/);
+    const h = p.history([{ role: 'user', content: 'q' }, { role: 'assistant', content: 'a', proposals: [{ ...ok, id: '1', state: 'applied', why: 'w' }] }]);
+    assert.match(h.at(-1).content, /playbook my-style/);
+});
+
+test('after the comparison: slips that can be read safely', () => {
+    // the question in an object of its own after the reply
+    const two = p.parse('{"say":"Shorter.","proposals":[{"op":"create_lorebook","name":"A"}]},{"ask":{"question":"More?"}}');
+    assert.equal(two.ok, true, two.error);
+    assert.equal(two.reply.ask.question, 'More?');
+    assert.equal(two.reply.proposals.length, 1);
+    assert.equal(p.parse('{"say":"a"} {"say":"b"}').ok, false, 'two replies are still unclear');
+    // the same change twice
+    const dup = { op: 'edit_message', index: 2, find: 'a', replace: 'b' };
+    assert.equal(p.parse(JSON.stringify({ say: 's', proposals: [dup, { ...dup, why: 'again' }, { ...dup, index: 3 }] })).reply.proposals.length, 2);
+    // numbers and lists given as find/replace
+    assert.equal(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', find: '0', replace: '5' }).reply.proposals[0].set, 5);
+    const l = one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'keys', find: ['a'], replace: ['b'] });
+    assert.deepEqual([l.ok, l.reply?.proposals[0].find, l.reply?.proposals[0].replace], [true, ['a'], ['b']]);
+    assert.deepEqual(one({ op: 'edit_card', avatar: 'a.png', field: 'alternate_greetings', find: '[]', replace: '["Hi."]' }).reply.proposals[0].replace, ['Hi.']);
+    assert.equal(one({ op: 'edit_card', avatar: 'a.png', field: 'alternate_greetings', find: 'x', replace: 'y' }).ok, false);
+    assert.equal(one({ op: 'save_playbook', name: 'My Card Style', description: 'Use when x.', text: 'Write everything in the third person, past tense.' }).reply.proposals[0].name, 'my-card-style');
+});
+
+test('different entries of one lorebook are not "the same change twice"', () => {
+    const e = (content, keys) => ({ op: 'add_lorebook_entry', book: 'B', keys, content });
+    const r = p.parse(JSON.stringify({ say: 's', proposals: [e('One.', ['a']), e('Two.', ['b']), e('One.', ['a']), { op: 'create_card', name: 'K', description: 'x' }, { op: 'create_card', name: 'K', description: 'y' }] }));
+    assert.deepEqual(r.reply.proposals.map(x => x.entry?.content || x.fields.description), ['One.', 'Two.', 'x', 'y']);
+});
+
+test('review: objects in prose are not put together; a cut second part is a cut reply', () => {
+    assert.equal(p.parse('I could send {"proposals":[{"op":"delete_messages","indexes":[1]}]} but I ask: {"say":"Which messages?"}').ok, false);
+    const cut = p.parse('{"say":"Three parts move."}{"proposals":[{"op":"create_lorebook","na');
+    assert.deepEqual([cut.ok, cut.cut], [false, true]);
+    assert.equal(p.parse('```json\n{"say":"a"}\n```\n```json\n{"ask":{"question":"b?"}}\n```').ok, true);
+});
