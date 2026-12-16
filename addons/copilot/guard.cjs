@@ -179,6 +179,14 @@ function outside(p, c) {
     return null;
 }
 
+// The kinds of things a text is about (no target needed): which details the
+// small instructions bring.
+function kindsIn(text) {
+    const raw = plain(fold(text)), card = withoutPersonaPhrases(raw), rest = withoutCardPhrases(raw);
+    const fields = Object.entries(FIELDS).some(([f, words]) => f !== 'lorebook' && words.some(w => has(card, w)));
+    return Object.keys(KIND_WORDS).filter(k => (k === 'card' ? fields || KIND_WORDS.card.some(w => has(card, w)) : KIND_WORDS[k].some(w => has(rest, w))));
+}
+
 // Lorebooks and presets made in this session: the applied ones (the user
 // clicked), and the new ones of this reply when making one was asked for. One
 // that exists already isn't new: calling it new would make changes to the
@@ -202,18 +210,35 @@ function madeHere(proposals, messages, c) {
 // The co-pilot waits for an answer: its "ask", or a plan that ends with a
 // question in plain words ("Go ahead?").
 const asks = m => m?.role === 'assistant' && (!!m.ask || (!m.proposals?.length && /[?？]\s*$/.test(String(m.content || ''))));
+// "Go on" names nothing either: it stands for the request before it.
+const GO_ON = new RegExp(`^(?:(?:ok|okay|oke|yes|sure|ya|はい|うん|네|응|好的?|嗯|是的)[\\s,.、，。!！]*)?(?:please\\s+)?(?:${[
+    'go on', 'go ahead', 'continue', 'keep going', 'carry on', 'proceed', 'more', 'the rest', 'next(?: step| one| part)?', '(?:and|add|do|now) the (?:rest|others|next)(?: step| one| part)?',
+    'lanjut(?:kan)?', 'teruskan', 'berikutnya', 'langkah (?:berikutnya|selanjutnya)',
+    '続け(?:て|てください|て下さい|てくれ|てお願いします)', '続き(?:を|も)?(?:お願い(?:します|いたします)?|やって(?:ください)?)?', '次(?:の(?:ステップ|手順|項目))?(?:へ|に|を)?(?:進んで(?:ください)?|お願いします)?', '進めて(?:ください)?',
+    '계속 ?(?:해|해 ?줘|해 ?주세요|하세요|진행 ?(?:해 ?줘|해 ?주세요)?)?', '다음(?: ?단계)?(?:로|으로)?(?: ?(?:넘어가|진행해) ?(?:줘|주세요)?)?', '이어서(?: ?해)? ?(?:줘|주세요)?',
+    '(?:请|請)?(?:继续|繼續)(?:吧|下去|做|进行|進行)?', '(?:请|請)?(?:做)?下一(?:步|个|個)(?:吧)?', '(?:请|請)?接(?:着|著)(?:来|來|做)?(?:吧)?',
+].join('|')})(?:\\s+(?:please|ya|dong|aja|saja|now))?[\\s\\p{P}]*$`, 'iu');
+const goesOn = text => GO_ON.test(String(text ?? '').trim());
+// Back along the user's own messages: past every "go on" and every answer to a
+// question with choices ("ask"); past a question in plain words only once
+// ("Go ahead?" belongs to a job, "Anything else?" after each one doesn't).
 function askedText(messages) {
     const typed = i => messages[i].role === 'user' && !messages[i].answer;
-    let i = messages.length - 1;
-    while (i >= 0 && !typed(i)) i--;
-    if (i < 0) return '';
-    const text = String(messages[i].content || '');
-    let j = i - 1;
-    while (j >= 0 && messages[j].role !== 'assistant' && !typed(j)) j--;
-    if (j < 0 || !asks(messages[j])) return text;
-    let k = j - 1;
-    while (k >= 0 && !typed(k)) k--;
-    return k >= 0 ? `${messages[k].content}\n${text}` : text;
+    const before = (i, ok) => { let j = i - 1; while (j >= 0 && !ok(j)) j--; return j; };
+    let i = before(messages.length, typed), plain = false;
+    const out = [];
+    while (i >= 0) {
+        const text = String(messages[i].content || '');
+        out.unshift(text);
+        const m = messages[before(i, n => messages[n].role === 'assistant' || typed(n))];
+        if (!m) break;
+        if (!goesOn(text) && !m.ask) {
+            if (plain || !asks(m)) break;
+            plain = true;
+        }
+        i = before(i, typed);
+    }
+    return out.join('\n');
 }
 
-module.exports = { outside, madeHere, asks, askedText, numbersIn, makes, makesA, fold, MAKE_KIND, KIND_WORDS };
+module.exports = { goesOn, kindsIn, outside, madeHere, asks, askedText, numbersIn, makes, makesA, fold, MAKE_KIND, KIND_WORDS };

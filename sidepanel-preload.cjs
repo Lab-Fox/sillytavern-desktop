@@ -37,23 +37,23 @@ window.addEventListener('DOMContentLoaded', () => {
     const grip = root.querySelector('div');
     // The width follows the pointer's move on the screen: the panel's own
     // left edge moves with it, so page coordinates would chase themselves.
-    let dragging = false, startX = 0, startW = 0;
-    const width = e => startW + (startX - e.screenX);
+    let dragging = false, startX = 0;
+    const moved = e => startX - e.screenX;
     grip.addEventListener('pointerdown', e => {
         if (e.button !== 0) return;
         dragging = true;
         startX = e.screenX;
-        startW = window.innerWidth;
+        ipcRenderer.send('sidepanel:grip');
         grip.classList.add('on');
         grip.setPointerCapture(e.pointerId);
         e.preventDefault();
     });
-    grip.addEventListener('pointermove', e => { if (dragging) ipcRenderer.send('sidepanel:resize', width(e), false); });
+    grip.addEventListener('pointermove', e => { if (dragging) ipcRenderer.send('sidepanel:resize', moved(e), false); });
     const end = e => {
         if (!dragging) return;
         dragging = false;
         grip.classList.remove('on');
-        ipcRenderer.send('sidepanel:resize', width(e), true);
+        ipcRenderer.send('sidepanel:resize', moved(e), true);
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);

@@ -618,7 +618,7 @@ const before6 = fake.requests.length;
 for (let i = 0; i < 6; i++) fake.reply({ text: J(`Step ${i}.`, { lookups: [{ tool: 'list_presets' }] }) });
 await sendAndWait('Keep looking');
 const note = await Q.ev(`[...document.querySelectorAll('#log .msg .note')].at(-1)?.textContent || ''`);
-check('step limit', fake.requests.length - before6 === 6 && /Stopped after 6 steps/.test(note), `${fake.requests.length - before6} requests | ${note}`);
+check('step limit', fake.requests.length - before6 === 6 && /Stopped after 6 rounds/.test(note), `${fake.requests.length - before6} requests | ${note}`);
 
 fake.reply({ text: J('Looking.', { lookups: [{ tool: 'list_characters' }] }) });
 fake.reply({ text: J('y'.repeat(400)), chunks: 40, delayMs: 150 });
@@ -1159,6 +1159,135 @@ const pf5 = JSON.parse(fs.readFileSync(presets5, 'utf8')).prompts.find(x => x.id
 const up5 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
 check('a preset prompt off and into the chat, then back byte for byte', ap5.every(x => x.ok) && on5 === !was5 && pf5.injection_position === 1 && pf5.injection_depth === 2 && up5.undone === 3 && sha(presets5) === hp, JSON.stringify({ ap5, on5, was5, up5, same: sha(presets5) === hp }));
 await Q.ev(`(refresh(), 'ok')`);
+
+// ---- Batch 6: plans, Try again, editing, Ask only, sessions, summaries ----
+const shot6 = async name => { if (!process.env.SHOT8) return; const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT8.replace('.png', `-${name}.png`), Buffer.from(r.result.data, 'base64')); };
+const clickText = (text, within = 'body') => Q.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(within)} + ' button')].filter(b => b.textContent.trim() === ${JSON.stringify(text)} && b.offsetParent && !b.disabled).at(-1); if (!b) return 'no button'; b.click(); return 'ok'; })()`);
+const idle6 = () => until(() => Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send' && !document.querySelector('#log .pending')`), 20000);
+const answered6 = async fn => { const n = await done(); await fn(); await until(async () => (await done()) > n, 20000); await idle6(); };
+const plan6 = () => Q.ev(`({ shown: !document.querySelector('#steps').hidden, head: document.querySelector('#stepsHead').textContent, go: !document.querySelector('#btnGoOn').hidden, items: [...document.querySelectorAll('#stepsList li')].map(l => l.className) })`);
+const said6 = () => Q.ev(`[...document.querySelectorAll('#log .msg .text')].map(t => t.textContent)`);
+// (the preset checks above read the file again: its small context is back)
+await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 16384; return 'ok'; })()`);
+await fresh4();
+const tries6 = await Q.ev(`[...document.querySelectorAll('#log .try')].map(b => b.textContent)`);
+await clickText(tries6[0], '#log');
+check('an empty session offers things to try; a click writes one into the box', tries6.length >= 3 && (await Q.ev(`document.querySelector('#input').value`)) === tries6[0], JSON.stringify(tries6));
+await shot6('welcome');
+await Q.ev(`(document.querySelector('#input').value = '', 'ok')`);
+const SAY6 = (say, x) => ({ text: J(say, x) });
+fake.reply(SAY6('Three parts.', { steps: ['Scenario', 'Personality', 'Check'], ask: { question: 'Go ahead?', choices: ['Yes'] } }));
+await sendAndWait('Rewrite the scenario and the personality of this card');
+let pl = await plan6();
+check('a big job shows its steps; no Continue while a question is open', pl.shown && /0 of 3/.test(pl.head) && !pl.go && pl.items.join() === 'todo,todo,todo', JSON.stringify(pl));
+fake.reply(SAY6('The scenario first.', { steps: [{ text: 'Scenario', state: 'doing' }, 'Personality', 'Check'], proposals: [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'scenario', set: 'A foggy morning.', why: 'shorter' }] }));
+await answered6(() => clickText('Yes', '#log'));
+pl = await plan6();
+const was6 = (await stCard()).data.scenario, hs6 = sha(cardPath);
+check('a step waits for the click on its change', pl.items[0] === 'waiting' && !pl.go, JSON.stringify(pl));
+// The text is changed before it is applied; what is typed survives a redraw.
+await clickText('Edit', '#log .proposal');
+await Q.ev(`(() => { const t = document.querySelector('.proposal .edit textarea'); t.value = 'A foggy morning at the ferry.'; t.dispatchEvent(new Event('input')); t.setSelectionRange(3, 3); render(); return 'ok'; })()`);
+const kept6 = await Q.ev(`({ v: document.querySelector('.proposal .edit textarea')?.value, at: document.activeElement.selectionStart, on: document.activeElement.tagName })`);
+await shot6('edit');
+await clickText('Save', '#log .proposal');
+await until(() => Q.ev(`!document.querySelector('.proposal .edit') && /ferry/.test(document.querySelector('#log .proposal .add').textContent)`));
+await clickText('Apply', '#log .proposal');
+await until(async () => /applied/.test((await lastProp())?.cls || ''));
+pl = await plan6();
+check('a proposal\'s text can be changed first; the changed text is applied', kept6.v === 'A foggy morning at the ferry.' && kept6.at === 3 && kept6.on === 'TEXTAREA' && (await stCard()).data.scenario === 'A foggy morning at the ferry.', JSON.stringify({ kept6, s: (await stCard()).data.scenario }));
+check('applied: the step is done, and Continue is there', pl.items.join() === 'done,todo,todo' && pl.go && /1 of 3/.test(pl.head), JSON.stringify(pl));
+check('an applied change keeps its reply: no Try again', (await Q.ev(`document.querySelectorAll('.turnacts .again').length`)) === 0);
+await shot6('steps');
+fake.reply(SAY6('Now the personality.', { proposals: [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'personality', set: 'kind', why: 'shorter' }] }));
+await answered6(() => clickText('Continue', '#steps'));
+const out6 = await Q.ev(`document.querySelector('#log .msg:last-of-type .outside, #log .proposal:last-of-type .outside')?.textContent || ''`);
+pl = await plan6();
+check('Continue goes on with the job; its change counts as asked for', (await said6()).at(-2) === 'Go on.' && out6 === '' && pl.items.join() === 'done,waiting,todo' && /<steps>[\s\S]*1\. \[done\] Scenario/.test(lastReq().at(-1).content), JSON.stringify({ said: (await said6()).slice(-2), out6, pl }));
+// Try again, and changing the message.
+fake.reply(SAY6('Another try.'));
+await clickText('↻ Try again', '#log');
+await until(async () => (await said6()).at(-1) === 'Another try.');
+await idle6();
+const n6 = (await said6()).length;
+await clickText('✎ Edit my message', '#log');
+const edit6 = await Q.ev(`({ v: document.querySelector('#input').value, bar: !document.querySelector('#trayEdit').hidden })`);
+fake.reply(SAY6('To the new one.'));
+await Q.ev(`(document.querySelector('#input').value = 'Go on, but shorter', document.querySelector('#btnSend').click(), 'ok')`);
+await until(async () => (await said6()).at(-1) === 'To the new one.');
+await idle6();
+const s6 = await said6();
+check('Try again replaces the reply; Edit my message replaces both', edit6.v === 'Go on.' && edit6.bar && s6.length === n6 && s6.at(-2) === 'Go on, but shorter' && !s6.includes('Now the personality.') && (await Q.ev(`document.querySelector('#trayEdit').hidden`)), JSON.stringify({ edit6, s6: s6.slice(-3), n6 }));
+// Edit my message, then something else: the message meant is never mixed up, and a draft comes back.
+await Q.ev(`(document.querySelector('#input').value = 'half a thought', 'ok')`);
+await clickText('✎ Edit my message', '#log');
+await clickText('×', '#trayEdit');
+const draft6 = await Q.ev(`document.querySelector('#input').value`);
+await clickText('✎ Edit my message', '#log');
+fake.reply(SAY6('Going on.'));
+await answered6(() => Q.ev(`(goOn(), 'ok')`));
+const after6 = await Q.ev(`({ v: document.querySelector('#input').value, bar: !document.querySelector('#trayEdit').hidden })`);
+check('× brings the draft back; Continue ends the editing', draft6 === 'half a thought' && after6.v === 'half a thought' && !after6.bar, JSON.stringify({ draft6, after6 }));
+const had6 = await said6();
+await clickText('✎ Edit my message', '#log');
+await Q.ev(`(document.querySelector('#input').value = '/typo', document.querySelector('#btnSend').click(), 'ok')`);
+await until(() => Q.ev(`/no playbook "typo"/.test(document.querySelector('#log').textContent)`));
+const typo6 = await Q.ev(`({ v: document.querySelector('#input').value, bar: !document.querySelector('#trayEdit').hidden })`);
+check('an edit that can\'t be sent keeps every message, and the edit', (await Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.length`)) >= had6.length && typo6.v === '/typo' && typo6.bar, JSON.stringify(typo6));
+await clickText('×', '#trayEdit');
+await Q.ev(`(document.querySelector('#input').value = '', await refresh(), 'ok')`);
+// Greetings keep their commas; keys are one line; only what was touched is sent.
+fake.reply(SAY6('A card and an entry.', { proposals: [{ op: 'create_card', name: 'Mio', description: 'A baker.', alternate_greetings: ['こんにちは、旅人さん。', 'Hi, you.'], tags: ['a', 'b'] }, { op: 'add_lorebook_entry', book: LORE, comment: 'Mill', keys: ['mill', 'old mill'], content: 'The mill.' }] }));
+await sendAndWait('Make a new character card and a lorebook entry about the mill in ' + LORE);
+const ids6 = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-2).map(p => p.dataset.id)`);
+const card6 = i => Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.at(-1).proposals[${i}]`);
+const editing6 = async (id, changes) => { await Q.ev(`(document.querySelector('.proposal[data-id="${id}"] .edits').click(), 'ok')`); const n = await Q.ev(`[...document.querySelectorAll('.proposal[data-id="${id}"] .edit [data-part]')].map(i => i.dataset.part + '#' + i.dataset.n)`); for (const [k, v] of Object.entries(changes)) await Q.ev(`(() => { const [p, n] = ${JSON.stringify(k)}.split('#'); const i = document.querySelector('.proposal[data-id="${id}"] .edit [data-part="' + p + '"][data-n="' + n + '"]'); i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('input')); return 'ok'; })()`); await Q.ev(`([...document.querySelectorAll('.proposal[data-id="${id}"] .edit button')].find(b => b.textContent === 'Save').click(), 'ok')`); await until(() => Q.ev(`!document.querySelector('.proposal .edit')`)); return n; };
+const parts6 = await editing6(ids6[0], { 'fields.description#0': 'A baker with flour on her hands.' });
+const c6a = await card6(0);
+await editing6(ids6[0], { 'fields.alternate_greetings#1': 'Hi, you there.' });
+const c6b = await card6(0);
+await editing6(ids6[1], { 'entry.keys#0': 'mill, old mill, 水車、風車' });
+const e6 = await card6(1);
+check('editing a card keeps greetings with commas whole; keys are one line', parts6.filter(x => x.startsWith('fields.alternate_greetings')).length === 2 && c6a.fields.description === 'A baker with flour on her hands.' && JSON.stringify(c6a.fields.alternate_greetings) === JSON.stringify(['こんにちは、旅人さん。', 'Hi, you.']) && JSON.stringify(c6b.fields.alternate_greetings) === JSON.stringify(['こんにちは、旅人さん。', 'Hi, you there.']) && e6.entry.keys.join('|') === 'mill|old mill|水車|風車', JSON.stringify({ parts6, a: c6a.fields, b: c6b.fields.alternate_greetings, k: e6.entry.keys }));
+await clickText('×', '#steps');
+await until(async () => !(await plan6()).shown);
+check('the plan can be dropped', !(await plan6()).shown);
+const ua6 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('and the edited change goes back byte for byte', ua6.undone === 1 && (await stCard()).data.scenario === was6 && sha(cardPath) === hs6, JSON.stringify({ ua6, same: sha(cardPath) === hs6 }));
+await Q.ev(`(await refresh(), 'ok')`);
+// Ask only.
+await Q.ev(`(document.querySelector('#askOnly').click(), 'ok')`);
+await until(() => Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.askOnly === true`));
+fake.reply(SAY6('In words.', { proposals: [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'scenario', set: 'x', why: 'x' }] }));
+const np6 = await Q.ev(`document.querySelectorAll('#log .proposal').length`);
+await sendAndWait('Make the scenario of this card shorter');
+check('Ask only: no change is shown, and it says so', (await Q.ev(`document.querySelectorAll('#log .proposal').length`)) === np6 && /Ask only is on/.test(await Q.ev(`[...document.querySelectorAll('#log .msg')].at(-1).textContent`)) && /Ask only/.test(lastReq().at(-1).content));
+await Q.ev(`(document.querySelector('#askOnly').click(), 'ok')`);
+await until(() => Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.askOnly === false`));
+// A summary on demand: everything stays on screen.
+const seen6 = (await said6()).length;
+fake.reply({ text: '- The scenario was shortened and put back.' });
+await Q.ev(`(() => { const i = document.querySelector('#input'); i.value = '/compact'; document.querySelector('#btnSend').click(); return 'ok'; })()`);
+await until(() => Q.ev(`!!document.querySelector('#log .divider')`));
+await idle6();
+await Q.ev(`(document.querySelector('#log .divider').open = true, 'ok')`);
+const rec6 = await until(() => Q.ev(`document.querySelector('#log .divider pre').textContent`));
+fake.reply(SAY6('ok'));
+await sendAndWait('And now?');
+const req6 = lastReq().map(m => m.content).join('\n');
+check('/compact: all messages stay, the AI gets the record', (await said6()).length === seen6 + 2 && /Rewrite the scenario and the personality of this card/.test(rec6) && /scenario was shortened and put back/.test(rec6) && req6.includes('<session_record>') && !req6.includes('Three parts.'), JSON.stringify({ rec: String(rec6).slice(0, 300) }));
+await shot6('summary');
+// The list of sessions.
+await Q.ev(`(document.querySelector('#btnFind').click(), 'ok')`);
+await until(() => Q.ev(`document.querySelectorAll('#sessionsList button').length > 1`));
+await Q.ev(`(() => { const i = document.querySelector('#sessionSearch'); i.value = 'foggy nonsense'; i.dispatchEvent(new Event('input')); return 'ok'; })()`);
+const none6 = await until(() => Q.ev(`/No session/.test(document.querySelector('#sessionsList').textContent)`));
+await Q.ev(`(() => { const i = document.querySelector('#sessionSearch'); i.value = 'hates greetings'; i.value = 'greetings that end'; i.dispatchEvent(new Event('input')); return 'ok'; })()`);
+const hit6 = await until(() => Q.ev(`(() => { const b = document.querySelector('#sessionsList button'); return b && b.querySelector('.about') && !/No session/.test(b.textContent) && b.textContent; })()`));
+await shot6('sessions');
+await Q.ev(`(document.querySelector('#sessionsList button').click(), 'ok')`);
+const opened6 = await until(() => Q.ev(`document.querySelector('#sessionsBox').hidden && /greetings that end/.test(document.querySelector('#log').textContent)`));
+check('sessions are found by what was said, with their character; a click opens one', none6 === true && /Seraphina/.test(hit6 || '') && opened6 === true, JSON.stringify({ none6, hit6, opened6 }));
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

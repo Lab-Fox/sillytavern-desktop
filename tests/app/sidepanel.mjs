@@ -132,26 +132,32 @@ await openPanel(ID);
 await until(async () => { const x = await views(a); return panelView(x); });
 const Q = await panelPage(`${ID}/panel.html`);
 const panelId = panelView(await views(a)).id;
-// A real mouse stays put on the screen while the panel's edge moves under
-// it; CDP's x is relative to the panel, so it is corrected by how much the
-// panel has grown since the press.
+// CDP places the mouse relative to the panel, and the panel only learns where it
+// is now when the button is up again (a real mouse reports its place on the screen).
+// So each drag makes one move: what counts is how far it went from the press.
+const mouse = (type, x) => Q.send('Input.dispatchMouseEvent', { type, x, y: 200, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+const widthNow = async () => panelView(await views(a))?.width;
 const drag = async (fromX, toX) => {
-    const m = (type, x) => Q.send('Input.dispatchMouseEvent', { type, x, y: 200, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
-    const pw = async () => panelView(await views(a)).width;
-    const start = await pw();
-    await m('mousePressed', fromX);
-    for (let i = 1; i <= 5; i++) { await m('mouseMoved', fromX + (toX - fromX) * i / 5 + (await pw() - start)); await sleep(60); }
-    await m('mouseReleased', toX + (await pw() - start));
+    await mouse('mousePressed', fromX);
+    await mouse('mouseReleased', toX);
     await sleep(500);
 };
 const settingsWidth = () => JSON.parse(fs.readFileSync(path.join(DATA, 'settings.json'), 'utf8')).sidePanelWidth;
-await drag(3, -97);
+// The panel follows while the button is down.
+const w0 = await widthNow();
+await mouse('mousePressed', 3);
+await mouse('mouseMoved', -47);
+const live = await until(async () => (await widthNow()) === w0 + 50, 5000);
+await mouse('mouseReleased', -47);
+await sleep(500);
+check('the panel follows the mouse', live === true, String(await widthNow()));
+await drag(3, 3 + await widthNow() - 480);
 v = await views(a);
 check('resize saves', panelView(v)?.width === 480 && tabView(v)?.width === v.width - 480 && settingsWidth() === 480, `panel ${panelView(v)?.width}, saved ${settingsWidth()}`);
 await drag(3, -3000);
 v = await views(a);
 check('clamped', panelView(v)?.width === Math.round(v.width / 2), `panel ${panelView(v)?.width} of ${v.width}`);
-await drag(3, 3 + panelView(v).width - 400); // back to 400
+await drag(3, 3 + await widthNow() - 400); // back to 400
 v = await views(a);
 const PW = panelView(v)?.width;
 check('resize back', PW === 400, String(PW));

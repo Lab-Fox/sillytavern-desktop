@@ -138,12 +138,17 @@ ipcMain.handle('sidepanel:tab', e => {
     const o = sender(e);
     return o && !o.stWin.isDestroyed() ? host.tabInfo(o.stWin) : { kind: null, url: null, folder: null };
 });
-// The grip on the panel's left edge asks for a width (clamped here).
-ipcMain.on('sidepanel:resize', (e, wanted, done) => {
+// The grip on the panel's left edge: how far it was dragged since it was taken.
+// The width it counts from is the one set here (the page can be a step behind).
+ipcMain.on('sidepanel:grip', e => {
+    const o = sender(e), cur = o && open.get(o.stWin);
+    if (cur && !o.stWin.isDestroyed()) cur.gripped = cur.view.getBounds().width;
+});
+ipcMain.on('sidepanel:resize', (e, moved, done) => {
     const o = sender(e);
     const cur = o && open.get(o.stWin);
-    if (!cur || o.stWin.isDestroyed()) return;
-    const width = clampWidth(o.stWin, wanted);
+    if (!cur?.gripped || o.stWin.isDestroyed()) return;
+    const width = clampWidth(o.stWin, cur.gripped + (Number(moved) || 0));
     o.stWin.setSidePanel(cur.view, width, cur.id);
     if (done) host.saveWidth(width);
 });

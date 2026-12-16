@@ -8,6 +8,7 @@ const F = require('./fields.cjs');
 const MAX_LOOKUPS = 8;
 const MAX_PROPOSALS = 20;
 const MAX_REMEMBER = 4;
+const MAX_PLAN = 12;         // steps of a big job
 const MAX_TEXT = 200000;
 const MAX_RAW = 64 * 1024;   // a reply longer than this isn't read (the main process would stall)
 const MAX_CHOICE = 80;       // a choice is a short answer, never an instruction
@@ -123,7 +124,8 @@ function split(x) {
     if (!more.length) return [x];
     const rest = Object.fromEntries(Object.entries(x).filter(([k]) => !more.includes(k)));
     const { field, find, replace, set, ...base } = rest;
-    return [...(field !== undefined ? [rest] : []), ...more.map(k => ({ ...base, field: k, set: x[k] }))];
+    const own1 = field !== undefined && (find !== undefined || replace !== undefined || set !== undefined || !more.includes(field));
+    return [...(own1 ? [rest] : []), ...more.map(k => ({ ...base, field: k, set: x[k] }))];
 }
 const settingType = key => { const { SETTINGS } = require('./apply-preset.cjs'); return own(SETTINGS, key) ? { number: 'number', int: 'int', names: 'int', bool: 'bool' }[SETTINGS[key]] || 'string' : 'any'; };
 const coerceAll = (obj, types) => { for (const k of Object.keys(obj)) if (own(types, k)) obj[k] = coerce(obj[k], types[k]); return obj; };
@@ -353,7 +355,7 @@ function repair(candidate) {
     return out;
 }
 
-const isReply = o => o && typeof o === 'object' && !Array.isArray(o) && ['say', 'lookups', 'proposals', 'ask', 'remember'].some(k => own(o, k));
+const isReply = o => o && typeof o === 'object' && !Array.isArray(o) && ['say', 'lookups', 'proposals', 'ask', 'remember', 'steps'].some(k => own(o, k));
 
 // "remember": lines for the co-pilot's memory, new ones ({about, text}),
 // changed ones ({id, text}) and forgotten ones ({id, forget}). Whether a line
@@ -387,6 +389,20 @@ function readRemember(v, max = MAX_REMEMBER) {
     return { items, notes };
 }
 
+// "steps": the plan of a big job, as a list of { text, state } (state null: not said).
+// null: none sent.
+const STEP_STATE = { todo: 'todo', pending: 'todo', doing: 'doing', in_progress: 'doing', active: 'doing', done: 'done', completed: 'done', complete: 'done', finished: 'done', dropped: 'dropped', cancelled: 'dropped', canceled: 'dropped', skipped: 'dropped' };
+function readSteps(v) {
+    if (!Array.isArray(v)) return null;
+    const out = v.map(x => (typeof x === 'string' ? { text: x } : isObject(x) ? x : {})).map(x => {
+        const text = [x.text, x.step, x.title, x.content].find(t => typeof t === 'string' && t.trim())?.replace(/\s+/g, ' ').trim() || '';
+        const said = String(x.state ?? x.status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        // ("in_progress" beside "step", as other tools name them, is this one's "doing")
+        return { text: text.length > 120 ? `${text.slice(0, 120)}…` : text, state: own(STEP_STATE, said) ? STEP_STATE[said] : said ? 'todo' : null };
+    }).filter(x => x.text).slice(0, MAX_PLAN);
+    return out.length ? out : null;
+}
+
 // template: SillyTavern's reasoning prefix/suffix, stripped like <think>.
 function parse(text, template = {}, { maxRemember } = {}) {
     const thinking = {};
@@ -403,7 +419,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
         try { if (take(JSON.parse(repair(candidate)))) repaired = true; } catch { /* not a reply */ }
     }
     // A second part that never ends: the reply was cut off, not finished.
-    if (found.length && /^\{\s*"(think|say|lookups|proposals|ask|remember)"/.test(state.rest || '')) return { ok: false, cut: true, error: 'The reply was cut off before its last JSON object ended.' };
+    if (found.length && /^\{\s*"(think|say|lookups|proposals|ask|remember|steps)"/.test(state.rest || '')) return { ok: false, cut: true, error: 'The reply was cut off before its last JSON object ended.' };
     // Parts of one reply in objects of their own (the question after the reply)
     // are put together when nothing else is written around them; two with the
     // same part leave it unclear which one counts.
@@ -424,6 +440,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
     if (proposals.length > MAX_PROPOSALS) return { ok: false, error: `At most ${MAX_PROPOSALS} proposals at once.` };
     // Wrong lookups among good ones are left out, and so are too many: the
     // model hears it with the results.
+    const steps = readSteps(obj.steps);
     const { items: remember, notes: unsaved } = readRemember(obj.remember, maxRemember);
     const cleanLookups = [], badLookups = [], notes = [];
     for (const [i, l] of lookups.entries()) {
@@ -446,7 +463,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
     // A bad proposal among good ones is dropped (its reason goes back to the
     // model); when none is good, the reply is an error as before.
     const written = new Set();
-    const dropped = [], good = [], numbers = []; // numbers: where each good one was in the reply
+    const dropped = [], good = [], numbers = [], stepOf = []; // numbers: where each good one was in the reply; stepOf: the step it names
     for (const [i, x0] of proposals.entries().toArray().flatMap(([i, x]) => split(x).map(y => [i, y]))) {
         // Replayed proposals show "outcome" (decided ones also "target"): a copy of those keys isn't an error.
         let x = x0;
@@ -455,6 +472,8 @@ function parse(text, template = {}, { maxRemember } = {}) {
             x = rest;
             if ('target' in x && !(own(OPS, x.op) && 'target' in OPS[x.op].args)) { const { target: _t, ...r2 } = x; x = r2; }
         }
+        let step = null;
+        if (isObject(x) && 'step' in x) { const { step: n, ...r3 } = x; x = r3; n != null && Number.isInteger(Number(n)) && (step = Number(n)); }
         x = tidy(x);
         // (the same change written twice)
         const sorted = v => (isObject(v) ? Object.keys(v).sort().map(k => [k, sorted(v[k])]) : v);
@@ -462,12 +481,12 @@ function parse(text, template = {}, { maxRemember } = {}) {
         if (isObject(x) && written.has(twin)) continue;
         written.add(twin);
         const bad = checkProposal(x, i);
-        if (bad) dropped.push({ index: i, error: bad }); else { good.push(x); numbers.push(i); }
+        if (bad) dropped.push({ index: i, error: bad }); else { good.push(x); numbers.push(i); stepOf.push(step); }
     }
     if (badLookups.length && !cleanLookups.length && !good.length) return { ok: false, error: badLookups[0] };
     // (answer: what is left to show when asking again doesn't help; without its
     // question: that was about the changes that can't be shown)
-    if (proposals.length && !good.length && !cleanLookups.length) return { ok: false, error: dropped[0].error, dropped, ...(obj.say.trim() ? { answer: { think, say: obj.say, lookups: [], proposals: [], ask: null, remember } } : {}) };
+    if (proposals.length && !good.length && !cleanLookups.length) return { ok: false, error: dropped[0].error, dropped, ...(obj.say.trim() ? { answer: { think, say: obj.say, lookups: [], proposals: [], ask: null, remember, steps } } : {}) };
     let ask = null;
     // An ask without a question (some models write { "question": null }) is no ask.
     if (obj.ask && typeof obj.ask === 'object' && (obj.ask.question == null || obj.ask.question === '')) obj.ask = null;
@@ -481,9 +500,9 @@ function parse(text, template = {}, { maxRemember } = {}) {
     // Lookups with proposals or a question: the lookups run, the rest waits for their results.
     if (cleanLookups.length && (good.length || ask)) {
         notes.push('(Your proposals and question were not shown: send them after the lookup results.)');
-        return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: [], ask: null, remember }, dropped, notes, repaired };
+        return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: [], ask: null, remember, steps }, dropped, notes, repaired };
     }
-    return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: good, ask, remember }, numbers, dropped, notes, repaired };
+    return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: good, ask, remember, steps }, numbers, stepOf, dropped, notes, repaired };
 }
 
 // The "say" text so far, while the reply is still streaming in.
@@ -533,9 +552,9 @@ function targetText(x) {
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }
 }
-const OUTCOME = x => ({ applied: 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
+const OUTCOME = x => ({ applied: x.edited ? 'applied, after the user changed its text' : 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
 // Fields only the co-pilot sets: never sent back to the model.
-const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo']);
+const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited']);
 const EARLIER_ITEM = 200;
 const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.like ? ` (it looks like ${x.like.id}: if it replaces that one, forget ${x.like.id})` : ''}`, held: 'the user hasn\'t said yet whether to keep it', refused: `not saved: ${x.error}`, undone: 'the user took it back: don\'t send it again', dismissed: 'the user doesn\'t want this saved: don\'t send it again' })[x.state] || x.state;
 
@@ -548,7 +567,7 @@ function normalized(m) {
         o.proposals = m.proposals.map(x => {
             if (x.state && x.state !== 'pending') return { op: x.op, target: targetText(x), why: x.why, outcome: OUTCOME(x) };
             const open = Object.fromEntries(Object.entries(x).filter(([k]) => !INTERNAL.has(k)));
-            return { ...flat(open), outcome: 'not decided yet' };
+            return { ...flat(open), outcome: x.edited ? 'not decided yet (the user changed its text)' : 'not decided yet' };
         });
     }
     if (m.ask) o.ask = m.ask;
@@ -594,4 +613,4 @@ function retryMessage(error, badText = '', { cut = false } = {}) {
     return `Your last reply couldn't be used: ${error}${quote}\nReply again with only the JSON object, in the format from the instructions.`;
 }
 
-module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, parse, clean, partialSay, retryMessage, answerText, history };
+module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, outcomeOf: OUTCOME, partialSay, retryMessage, answerText, history };

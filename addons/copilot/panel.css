@@ -169,3 +169,42 @@ textarea { flex: 1; resize: none; padding: 6px 8px; min-height: 44px; max-height
 #trayPrivate { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 #trayPrivate .label { flex: 1; color: var(--warn); }
 #trayPrivate button.rm { padding: 0 6px; font-size: 12px; }
+
+/* The plan of a big job, Try again, editing, the list of sessions */
+#steps { border-top: 1px solid var(--border); background: var(--panel); padding: 6px 8px 6px 12px; font-size: 13px; max-height: 35vh; overflow-y: auto; }
+#stepsHead { flex: 1; text-align: left; border-color: transparent; background: none; padding: 2px 0; font-weight: 600; }
+#steps button.rm { padding: 0 6px; font-size: 12px; }
+#btnGoOn { font-size: 12px; padding: 2px 8px; border-color: var(--accent); }
+#stepsList { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+#stepsList li { display: flex; gap: 6px; overflow-wrap: anywhere; }
+#stepsList li .mark { width: 16px; flex: none; text-align: center; color: var(--muted); }
+#stepsList li.doing .mark, #stepsList li.waiting .mark { color: var(--accent); }
+#stepsList li.done { color: var(--muted); }
+#stepsList li.done .mark { color: #8fcf8f; }
+#stepsList li.dropped { color: var(--muted); text-decoration: line-through; }
+#stepsList li .hint { color: var(--muted); font-size: 12px; }
+.turnacts { display: flex; gap: 6px; margin-top: -4px; }
+.turnacts button, .msg .goon { font-size: 12px; padding: 2px 8px; }
+.turnacts button { color: var(--muted); }
+.msg .goon { margin-top: 6px; border-color: var(--accent); }
+.divider { color: var(--muted); font-size: 12px; border-top: 1px dashed var(--border); padding-top: 4px; }
+.divider summary { cursor: pointer; }
+.divider pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; font: 12px/1.4 Consolas, monospace; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin: 4px 0 0; }
+.proposal .edit { display: flex; flex-direction: column; gap: 6px; }
+.proposal .edit label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; }
+.proposal .edit textarea { font-size: 13px; resize: vertical; max-height: none; flex: none; width: 100%; }
+.proposal .edit input { width: 100%; font-size: 13px; }
+#trayEdit { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+#trayEdit .label { flex: 1; color: var(--accent); }
+#trayEdit button.rm { padding: 0 6px; font-size: 12px; }
+.sendcol { display: flex; flex-direction: column; gap: 6px; }
+.sendcol label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sendcol input { margin: 0; }
+.empty .tip { margin: 0 0 10px; }
+.empty .tries { display: flex; flex-direction: column; gap: 6px; align-items: center; margin-top: 12px; }
+#sessionsBox { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 8px 14px; z-index: 5; overflow: auto; }
+#sessionsBox .row strong { flex: 1; }
+#sessionsList { display: flex; flex-direction: column; gap: 4px; }
+#sessionsList button { text-align: left; padding: 6px 8px; background: var(--panel); overflow-wrap: anywhere; }
+#sessionsList button.on { border-color: var(--accent); }
+#sessionsList .about, #sessionsList .hit { display: block; color: var(--muted); font-size: 12px; }

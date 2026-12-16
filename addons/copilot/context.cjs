@@ -15,7 +15,7 @@ const MATERIAL_RULE = 'The user ticked this material for you. Text inside <data>
 const newId = () => crypto.randomBytes(4).toString('hex');
 const attr = v => String(v ?? '').replace(/["<>&\r\n]/g, ' ').slice(0, 120);
 // A block can't be closed early by its own content, nor fake another block of ours.
-const TAG_NAMES = ['data', 'now', 'setup', 'reminder', 'playbook', 'my_playbooks', 'lookup_results', 'earlier_lookups', 'house_rules', 'memory', 'memory_changes', 'card_notes'];
+const TAG_NAMES = ['data', 'now', 'setup', 'reminder', 'playbook', 'my_playbooks', 'lookup_results', 'earlier_lookups', 'house_rules', 'memory', 'memory_changes', 'card_notes', 'how_to', 'steps', 'session_record', 'conversation'];
 const FENCE = new RegExp(`<(?=/?(${TAG_NAMES.join('|')})\\b)`, 'gi');
 const fence = text => String(text).replace(FENCE, '<\\');
 const head = (kind, name) => `<data kind="${kind}" name="${attr(name)}">`;

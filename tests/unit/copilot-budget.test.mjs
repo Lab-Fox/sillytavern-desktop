@@ -96,3 +96,14 @@ test('a context too small even without ticked items says so, not "untick"', () =
     assert.doesNotMatch(m, /Untick/);
     assert.match(b.tooBigMessage(900, [{ label: 'Card', tokens: 2000 }], 8192), /Untick/);
 });
+
+// ---- Batch 6 (co-pilot 2) ----
+test('a session record stays in front, whatever else has to go', async () => {
+    const record = { role: 'user', content: 'RECORD' }, running = [{ role: 'user', content: 'now' }];
+    const older = [{ role: 'user', content: 'a'.repeat(2000) }, { role: 'assistant', content: 'b'.repeat(2000) }];
+    const r = await b.fit({ system: 'S', pinned: [record], older, running, tail: '', maxContext: 900, room: 300, count });
+    assert.equal(r.ok, true);
+    assert.equal(r.history[0], record);
+    assert.ok(!r.history.some(m => m.content.startsWith('aaa')));
+    assert.ok(r.older >= 1000, 'says how big the older part was');
+});

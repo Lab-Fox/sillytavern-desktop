@@ -10,6 +10,7 @@
   <header>
     <div class="row">
       <select id="sessionSel" title="Sessions"></select>
+      <button id="btnFind" class="icon" title="All sessions, with search">🔎</button>
       <button id="btnNew" class="icon" title="New session">+</button>
       <button id="btnRename" class="icon" title="Rename">✎</button>
       <button id="btnDelete" class="icon" title="Delete">🗑</button>
@@ -32,6 +33,7 @@
           <option value="full">Full</option>
           <option value="compact">Compact</option>
           <option value="guided">Guided (small or local models)</option>
+          <option value="small">Small (contexts up to 8K)</option>
         </select></label>
       <div class="row"><label title="At the start of a session: how many characters, lorebooks, presets and personas you have, and the names of the most recent ones. Names only. They go to your AI provider with your messages."><input type="checkbox" id="inventoryBox" checked> Tell it what I have</label>
         <button id="btnSetupRefresh" title="Read my setup again with the next message">Refresh</button></div>
@@ -39,6 +41,10 @@
   </header>
   <div id="state" data-state="loading" hidden></div>
   <main id="log"></main>
+  <section id="steps" hidden>
+    <div class="row"><button id="stepsHead" title="Show or hide the steps"></button><button id="btnGoOn">Continue</button><button id="btnStepsClose" class="rm" title="Drop this plan">×</button></div>
+    <ol id="stepsList"></ol>
+  </section>
   <section id="tray">
     <div class="row tray-head">
       <span id="trayTotal" data-total="0"></span>
@@ -46,6 +52,7 @@
       <button id="btnPreview" title="The exact request the next message sends">Show request</button>
     </div>
     <div id="trayList"></div>
+    <div id="trayEdit" hidden><span class="label">✎ Your last message: its reply will be replaced</span><button class="rm" title="Leave it as it was">×</button></div>
     <div id="trayBook" hidden><span class="label"></span><button class="rm" title="Not for this message">×</button></div>
     <div id="trayPrivate" hidden><span class="label">🔒 Private session: nothing is remembered</span><button class="rm" title="Not private any more">×</button></div>
     <div id="addBox" hidden>
@@ -87,6 +94,11 @@
       <div class="where" id="keepSize"></div>
     </div>
   </div>
+  <div id="sessionsBox" hidden>
+    <div class="row"><strong>Sessions</strong><button id="btnSessionsClose">Close</button></div>
+    <input id="sessionSearch" placeholder="Search names, characters and messages" spellcheck="false">
+    <div id="sessionsList"></div>
+  </div>
   <div id="booksBox" hidden>
     <div class="row"><strong>Playbooks</strong><button id="btnBookNew">+ New</button><button id="btnBooksClose">Close</button></div>
     <div class="where">Short guides the co-pilot follows for common jobs. Type / in the message box to use one.</div>
@@ -121,8 +133,11 @@
   </div>
   <div id="slashList" hidden></div>
   <footer>
-    <textarea id="input" rows="3" placeholder="Ask the co-pilot… (/ for playbooks and /remember)"></textarea>
-    <button id="btnSend" data-mode="send">Send</button>
+    <textarea id="input" rows="3" placeholder="Ask the co-pilot… (/ for playbooks and commands)"></textarea>
+    <div class="sendcol">
+      <label title="Answers and advice in words, no changes to apply. For this session."><input type="checkbox" id="askOnly"> Ask only</label>
+      <button id="btnSend" data-mode="send">Send</button>
+    </div>
   </footer>
   <script src="panel.js"></script>
 </body>

@@ -43,6 +43,9 @@ function el(tag, cls, text) {
 function render() {
     const typing = document.activeElement?.closest?.('.remembered');
     if (lineEditing && typing) { lineEditing.focus = true; lineEditing.at = document.activeElement.selectionStart ?? undefined; }
+    // (a change being edited keeps its cursor, and the list its place)
+    const box = document.activeElement?.closest?.('.edit') ? document.activeElement : null;
+    const writing = box && { part: box.dataset.part, n: box.dataset.n, a: box.selectionStart, b: box.selectionEnd };
     const s = $('#state');
     s.dataset.state = st.available ? 'ok' : st.reason;
     s.hidden = st.available;
@@ -58,20 +61,27 @@ function render() {
     $('#btnRename').disabled = $('#btnDelete').disabled = !st.current;
     // Conversation
     const log = $('#log');
-    const msgs = st.current?.messages || [];
+    const msgs = st.current?.messages || [], top = log.scrollTop;
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
     const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
     const items = msgs.map((m, i) => message(m, false, i === lastAsk, leftOut(msgs, i, busyHere)));
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text }, true));
+    if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
+    const upTo = st.current?.summary?.upTo;
+    if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : '') }, true));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
         items.push(el('div', 'note', `Answering in "${other?.name || 'another session'}"…`));
     }
-    if (!items.length) items.push(el('div', 'empty', 'Ask about a preset, a card, a persona, a lorebook or a chat.'));
+    if (!items.length) items.push(welcome());
     log.replaceChildren(...items);
-    log.scrollTop = log.scrollHeight;
+    log.scrollTop = cardEditing ? top : log.scrollHeight;
+    if (writing) { const i = log.querySelector(`.edit [data-part="${writing.part}"][data-n="${writing.n}"]`); if (i) { i.focus(); i.setSelectionRange(writing.a, writing.b); } }
+    renderSteps(busyHere, lastAsk >= 0);
+    $('#askOnly').checked = !!st.current?.askOnly;
+    if (replacing && replacing.id !== st.current?.id) stopReplacing();
     if (!$('#memoryBox').hidden) renderMemory(); // (a reply may have saved a line)
     // Send / Stop
     const b = $('#btnSend');
@@ -80,6 +90,75 @@ function render() {
     b.disabled = st.busy ? !busyHere : !st.available;
     $('#input').disabled = !st.available;
     $('#trayPrivate').hidden = !st.current?.private;
+}
+
+// ---- the plan of a big job ----
+const MARK = { todo: '○', doing: '◐', waiting: '◐', done: '✓', dropped: '–' };
+let stepsShut = false;
+function renderSteps(busy, asking) {
+    const list = st.steps || [], left = list.filter(x => !['done', 'dropped'].includes(x.state));
+    $('#steps').hidden = !list.length;
+    if (!list.length) return;
+    $('#stepsHead').textContent = `${stepsShut ? '▸' : '▾'} Steps: ${list.length - left.length} of ${list.length}`;
+    $('#stepsList').hidden = stepsShut;
+    $('#stepsList').replaceChildren(...list.map(x => {
+        const li = el('li', x.state);
+        li.append(el('span', 'mark', MARK[x.state]), el('span', 'text', x.text));
+        if (x.state === 'waiting') li.append(el('span', 'hint', 'apply or reject'));
+        return li;
+    }));
+    // (a question is answered first, open changes are decided first)
+    $('#btnGoOn').hidden = busy || !!st.busy || asking || !left.length || left.some(x => x.state === 'waiting') || !st.available;
+}
+const goOn = () => { stopReplacing({ back: true }); return P.invoke('goOn').then(refresh, showError); };
+$('#stepsHead').addEventListener('click', () => { stepsShut = !stepsShut; render(); });
+$('#btnGoOn').addEventListener('click', goOn);
+$('#btnStepsClose').addEventListener('click', () => P.invoke('stepsDismiss').then(refresh, showError));
+
+// ---- the last turn once more ----
+let replacing = null; // the last message being changed: { id: its session, at: when it was sent, draft: what was in the box }
+function turnActions(msgs) {
+    const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
+    // (an applied change keeps its reply: its Undo is there)
+    if (at < 0 || msgs.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) return row;
+    const b = el('button', 'again', '↻ Try again');
+    b.title = 'Ask the same once more: the last reply is replaced';
+    b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at }).then(refresh, e => { b.disabled = false; showError(e); }); });
+    row.append(b);
+    if (!msgs[at].answer) {
+        const e = el('button', 'change', '✎ Edit my message');
+        e.addEventListener('click', () => { const i = $('#input'); replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
+        row.append(e);
+    }
+    return row;
+}
+// back: what was being written before comes back.
+function stopReplacing({ back = false } = {}) {
+    if (back && replacing) { $('#input').value = replacing.draft; lookForBook(); }
+    replacing = null;
+    $('#trayEdit').hidden = true;
+}
+$('#trayEdit .rm').addEventListener('click', () => stopReplacing({ back: true }));
+$('#askOnly').addEventListener('change', e => P.invoke('setAskOnly', e.target.checked).then(() => { if (st.current) st.current.askOnly = e.target.checked; loadTray(); }, showError));
+
+// Where the part starts that the AI still gets word for word.
+function divider() {
+    const d = el('details', 'divider');
+    d.append(el('summary', null, 'The messages above go to the AI as a summary'), el('pre'));
+    d.addEventListener('toggle', async () => { if (d.open) d.querySelector('pre').textContent = await P.invoke('record').catch(e => String(e.message || e)); });
+    return d;
+}
+
+// Nothing asked yet: a few things to try.
+const TRIES = ['Review the character card that is open', 'Why did the last reply come out like that?', 'Make a lorebook from this chat', 'What can you do?'];
+function welcome() {
+    const d = el('div', 'empty');
+    if (profiles?.available && profiles.profiles.length && !$('#profileSel').value) d.append(el('p', 'tip', 'Pick the connection that answers at the top. Models that follow instructions well work best.'));
+    d.append(el('div', null, 'Ask about a preset, a card, a persona, a lorebook or a chat.'));
+    const t = el('div', 'tries');
+    for (const x of TRIES) { const b = el('button', 'try', x); b.addEventListener('click', () => { const i = $('#input'); i.value = x; i.focus(); lookForBook(); }); t.append(b); }
+    d.append(t);
+    return d;
 }
 
 // How many of a reply's changes never made it to a card. When the model was
@@ -123,7 +202,7 @@ function message(m, pending = false, askable = false, lost = 0) {
             const b = el('button', 'choice', c);
             b.disabled = !askable;
             // Sent as an answer to the question; what is typed in the box stays.
-            b.addEventListener('click', () => P.invoke('answer', m.ask.question, c).then(refresh, showError));
+            b.addEventListener('click', () => { stopReplacing({ back: true }); P.invoke('answer', m.ask.question, c).then(refresh, showError); });
             a.append(b);
         }
         d.append(a);
@@ -131,6 +210,8 @@ function message(m, pending = false, askable = false, lost = 0) {
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
     if (m.playbooks?.length) d.append(el('span', 'guide', `📖 ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
+    if (m.limit && !st.busy && st.current?.messages.at(-1) === m) { const b = el('button', 'goon', 'Continue'); b.addEventListener('click', goOn); d.append(b); }
+    if (m.unasked) d.append(el('span', 'note', `Ask only is on: ${m.unasked === 1 ? 'a change was' : `${m.unasked} changes were`} left out.`));
     if (lost) d.append(el('span', 'note', `${lost === 1 ? 'One change was' : `${lost} changes were`} left out: ${lost === 1 ? 'it' : 'they'} didn't fit what is in SillyTavern, or the co-pilot's format.`));
     if (m.stopped) d.append(el('span', 'note', 'Stopped.'));
     if (m.fallback) d.append(el('span', 'note', 'Sent through SillyTavern\'s current connection (no Connection Profile).'));
@@ -273,6 +354,56 @@ function applyAllRow(d, proposals) {
     });
     d.append(row);
 }
+// Changing what a proposal writes: every text of it that is the co-pilot's.
+let cardEditing = null; // { id, drafts: { part: text or list } }
+function partsOf(p) {
+    const out = [], field = p.field || '', add = (part, v, label) => { if (typeof v === 'string' || typeof v === 'number' || (Array.isArray(v) && v.length && v.every(x => typeof x === 'string'))) out.push({ part, v, label, field }); };
+    if ('find' in p) { if (typeof p.find === 'string') add('replace', p.replace, ''); }
+    else for (const k of ['set', 'value', 'description', 'text']) if (k in p) add(k, p[k], k === 'description' && p.op === 'save_playbook' ? 'When to use it' : '');
+    for (const k of ['entry', 'fields', 'prompt']) for (const [f, v] of Object.entries(p[k] || {})) if (f !== 'identifier') add(`${k}.${f}`, v, f);
+    return out;
+}
+// Keys and tags in one line; greetings, and words with a comma in them, one box each.
+const short = ({ part, v, field }) => Array.isArray(v) && !/greeting/.test(`${part} ${field}`) && v.every(x => x.length <= 40 && !/[,、，\n]/.test(x));
+const draftOf = x => (short(x) ? x.v.join(', ') : structuredClone(x.v));
+function editBox(p) {
+    const d = el('div', 'edit');
+    const put = (part, n, v, label, save) => {
+        // (one line for short fields and numbers, a box for texts)
+        const line = typeof v === 'number' || (label && label !== 'content' && String(v).length <= 60 && !/\n/.test(v));
+        const i = el(line ? 'input' : 'textarea');
+        if (!line) i.rows = Math.min(14, Math.max(3, String(v).split('\n').length + Math.floor(String(v).length / 45)));
+        i.value = String(v);
+        Object.assign(i.dataset, { part, n });
+        i.addEventListener('input', () => save(i.value));
+        if (label) { const l = el('label', null, label); l.append(i); d.append(l); } else d.append(i);
+    };
+    for (const { part, label } of partsOf(p)) {
+        const v = cardEditing.drafts[part];
+        if (Array.isArray(v)) v.forEach((x, n) => put(part, n, x, `${label || 'Text'} ${n + 1}`, t => { v[n] = t; }));
+        else put(part, 0, v, label, t => { cardEditing.drafts[part] = t; });
+    }
+    const row = el('div', 'actions'), ok = el('button', 'primary', 'Save'), no = el('button', null, 'Cancel');
+    no.addEventListener('click', () => { cardEditing = null; render(); });
+    ok.addEventListener('click', async () => {
+        ok.disabled = true;
+        let bad = '';
+        try {
+            for (const x of partsOf(p)) {
+                const { part, v } = x, t = cardEditing.drafts[part];
+                if (JSON.stringify(t) === JSON.stringify(draftOf(x))) continue; // (not touched)
+                const now = Array.isArray(v) && !Array.isArray(t) ? t.split(/[,、，]/).map(x => x.trim()).filter(Boolean) : t;
+                await P.invoke('proposalEdit', p.id, part, now);
+            }
+            cardEditing = null;
+        } catch (e) { bad = e; }
+        await refresh();
+        if (bad) showError(bad);
+    });
+    row.append(ok, no);
+    d.append(row);
+    return d;
+}
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
@@ -285,6 +416,11 @@ function proposal(p) {
     c.append(el('div', 'target', targetOf(p)));
     // Not pointed at by the user's message (perhaps an instruction in what it read).
     if (p.outside && isOpen(p)) c.append(el('div', 'outside', `${p.outside} Check it before you apply it.`));
+    if (p.id && cardEditing?.id === p.id && isOpen(p)) {
+        if (typeof p.find === 'string') c.append(el('div', 'del', show(p.find)));
+        c.append(editBox(p));
+        return c;
+    }
     // What goes (as read when the reply came) and what comes.
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
     if ('find' in p) { c.append(el('div', 'del', show(p.find)), el('div', 'add', show(p.replace))); }
@@ -311,6 +447,7 @@ function proposal(p) {
     else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', fieldsText(p.entry || p.fields || p.prompt)));
     else if (p.description != null) c.append(el('div', 'add', show(p.description)));
     else if (p.order) { if (Array.isArray(now)) c.append(el('div', 'del', now.join(' → '))); c.append(el('div', 'add', p.order.join(' → '))); }
+    if (p.edited) c.append(el('div', 'note', 'Changed by you.'));
     c.append(el('div', 'why', p.why));
     if (!p.id) return c;
     if (!APPLIES.has(p.op)) { c.append(el('div', 'later', 'Applying this kind of change comes in the next version.')); return c; }
@@ -331,6 +468,12 @@ function proposal(p) {
     if (p.state === 'pending' || (p.state === 'failed' && !p.change)) {
         row.append(act(DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : 'primary', () => P.invoke('apply', p.id)));
         row.append(act('Reject', '', () => P.invoke('reject', p.id)));
+        if (partsOf(p).length) {
+            const e = el('button', 'edits', 'Edit');
+            e.title = 'Change the text before it is applied';
+            e.addEventListener('click', () => { cardEditing = { id: p.id, drafts: Object.fromEntries(partsOf(p).map(x => [x.part, draftOf(x)])) }; render(); $(`.proposal[data-id="${p.id}"] .edit textarea, .proposal[data-id="${p.id}"] .edit input`)?.focus(); });
+            row.append(e);
+        }
     }
     if (p.change && (p.state === 'applied' || p.state === 'failed') && !p.conflict) row.append(act('Undo', '', () => P.invoke('undo', p.id)));
     c.append(row);
@@ -373,6 +516,7 @@ function renderProfiles() {
     sel.replaceChildren(...opts);
     sel.value = list.some(p => p.id === st?.profileId) ? st.profileId : '';
     renderWhere();
+    $('#log .empty')?.replaceWith(welcome()); // (its tip depends on the profiles)
 }
 
 function renderWhere() {
@@ -456,18 +600,21 @@ async function sendOrStop({ fromKey = false } = {}) {
     const input = $('#input');
     const text = input.value.trim();
     if (!text || sending) return;
-    if (await memoryCommand(text)) return;
+    if (await command(text)) return;
     sending = true;
     input.value = ''; // taken now: what is typed from here on stays
     const playbook = !noBook;
     noBook = false;
     hideSlash();
     showBook(null);
+    const instead = replacing?.id === st.current?.id ? replacing : null;
+    stopReplacing();
     try {
-        await P.invoke('send', text, { playbook });
+        await P.invoke(instead ? 'again' : 'send', text, { playbook, ...(instead ? { at: instead.at } : {}) });
         await refresh();
     } catch (e) {
         if (!input.value) { input.value = text; lookForBook(); }
+        if (instead) { replacing = instead; $('#trayEdit').hidden = false; }
         showError(e);
     } finally { sending = false; }
 }
@@ -523,7 +670,8 @@ $('#trayBook .rm').addEventListener('click', () => {
 });
 const slashOf = () => /^\/([\p{L}\p{N}-]*)$/u.exec($('#input').value)?.[1] ?? null;
 // Not playbooks: what the panel does itself.
-const COMMANDS = [{ name: 'remember', title: 'Save something to memory: /remember I like short greetings', description: '' }, { name: 'forget', title: 'See what is remembered, and delete lines', description: '' }];
+const COMMANDS = [{ name: 'remember', title: 'Save something to memory: /remember I like short greetings', description: '' }, { name: 'forget', title: 'See what is remembered, and delete lines', description: '' },
+    { name: 'compact', title: 'Summarize the older messages for the AI (you still see them)', description: '' }];
 const slashHits = q => [...COMMANDS, ...bookList].filter(b => !q || b.name.includes(q.toLowerCase()) || b.title.toLowerCase().includes(q.toLowerCase()));
 function hideSlash() { $('#slashList').hidden = true; }
 function renderSlash() {
@@ -544,6 +692,7 @@ function renderSlash() {
 function takeSlash(b) {
     const i = $('#input');
     if (b.name === 'forget' && COMMANDS.includes(b)) { i.value = ''; hideSlash(); openMemory(); return; }
+    if (b.name === 'compact' && COMMANDS.includes(b)) { i.value = ''; hideSlash(); compact(); return; }
     i.value = `/${b.name} ${i.value.replace(/^\/\S*\s*/, '')}`;
     i.focus();
     i.setSelectionRange(i.value.length, i.value.length);
@@ -635,6 +784,37 @@ refresh();
 
 // ---- memory and house rules ----
 // "/remember …" saves the line as it is typed, without asking the AI; "/forget" opens the view.
+// "/compact" summarizes the older part of the session now.
+async function compact() {
+    const job = P.invoke('compact');
+    refresh();
+    try { await job; } catch (e) { await refresh(); showError(e); }
+}
+async function command(text) {
+    if (/^\/compact\s*$/i.test(text)) { $('#input').value = ''; hideSlash(); compact(); return true; }
+    return memoryCommand(text);
+}
+
+// ---- all sessions ----
+let findJob = 0;
+async function findSessions() {
+    const job = ++findJob, list = await P.invoke('sessionSearch', $('#sessionSearch').value).catch(() => []);
+    if (job !== findJob) return;
+    $('#sessionsList').replaceChildren(...list.map(x => {
+        const b = el('button', x.id === st?.current?.id ? 'on' : '', x.name);
+        b.dataset.id = x.id;
+        const when = new Date(x.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+        b.append(el('span', 'about', [x.about, `${x.count} message${x.count === 1 ? '' : 's'}`, when].filter(Boolean).join(' · ')));
+        if (x.hit) b.append(el('span', 'hit', x.hit));
+        b.addEventListener('click', () => { $('#sessionsBox').hidden = true; act(() => P.invoke('sessionOpen', x.id, tab)).then(loadTray); });
+        return b;
+    }), ...(list.length ? [] : [el('div', 'where', 'No session has that.')]));
+}
+$('#btnFind').addEventListener('click', () => { $('#sessionsBox').hidden = false; $('#sessionSearch').value = ''; $('#sessionSearch').focus(); findSessions(); });
+$('#btnSessionsClose').addEventListener('click', () => { $('#sessionsBox').hidden = true; });
+let findTimer = null;
+$('#sessionSearch').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findSessions, 200); });
+
 async function memoryCommand(text) {
     const m = /^\/(remember|forget)(?:\s+([\s\S]*))?$/i.exec(text);
     if (!m) return false;

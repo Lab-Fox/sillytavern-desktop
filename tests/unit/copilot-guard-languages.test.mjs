@@ -191,3 +191,10 @@ test('review: a whole card to rewrite isn\'t narrowed by a field named on the si
     assert.equal(asked('Rewrite the card description', P.first), false);
     assert.equal(asked('Fix the examples in this card', P.desc), false);
 });
+
+// ---- Batch 6: which kinds a message is about (the small instructions) ----
+test('the kinds a message is about, in five languages', () => {
+    const k = t => guard.kindsIn(t).join();
+    for (const [t, want] of [['Shorten the greeting of this card', 'card'], ['buat entri lorebook tentang kincir', 'lorebook'], ['プリセットの温度を下げて', 'preset'], ['채팅의 오타를 고쳐줘', 'chat'], ['把开场白改短', 'card'],
+        ['Move the lore from this card into a lorebook', 'card,lorebook'], ['make my persona description longer', 'persona'], ['把用户设定描述改短', 'persona'], ['Make me a playbook for reviews', 'playbook'], ['Hello there', ''], ['', '']]) assert.equal(k(t), want, t);
+});

@@ -16,6 +16,16 @@ You don't have to explain SillyTavern or what is open: the co-pilot starts every
 
 A few things people ask that it can answer by looking instead of guessing: "Why does this lorebook entry never show up?" (it runs SillyTavern's own lorebook scan without sending anything and tells you the reason), "Which entries would fire now?", "Is there an Author's Note in this chat?", "Where is the old mill in my big lorebook?". It knows about sticky entries and cooldowns, and in a group chat it says which lorebooks count only while one member speaks. With a small context it reads long texts in parts that fit. A card that carries its own lorebook which you haven't imported yet isn't linked to another one (SillyTavern would replace the one inside): import it first with the globe button.
 
+**Big jobs.** For a job with many parts ("a lorebook with 15 entries for this town") it first tells its plan and asks. The steps stay in view above the message box: a step with changes is done when you applied them. **Continue** goes on with the next one, × drops the plan.
+
+**Not quite right?**
+
+- **Try again** replaces the last reply, **Edit my message** replaces your last message and its reply. (Not while a change from that reply is applied: undo it first.)
+- **Edit** on a change lets you rewrite its text before you apply it.
+- **Ask only**, next to the message box, is for advice: it answers in words and shows no changes. It counts for the open session.
+
+**Long sessions** don't run full. When the older messages take too much of the model's context, the AI gets a summary of them instead: your own messages as you wrote them, the changes and what became of them, and a few notes by the AI (one extra request). You still see everything; a line in the conversation shows where the summary ends, and a click on it shows its text. `/compact` does it at once. **🔎** lists all sessions and finds them by name, character or what was said.
+
 **📖 Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, setting samplers, personas, cleaning up or summarizing a chat.
 
 - The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Playbooks view.)
@@ -33,10 +43,10 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 **⚙ Options:**
 
 - **Steady answers** (on): a low temperature and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. It helps most with small models.
-- **Instructions:** how much the co-pilot is told. *Automatic* picks by the model: *Full* with a context of 32,000 tokens or more, *Compact* below that, *Guided* (with more examples) for local and text completion models, small contexts, and after a reply in a wrong format.
+- **Instructions:** how much the co-pilot is told. *Automatic* picks by the model: *Full* with a context of 32,000 tokens or more, *Compact* below that, *Guided* (with more examples) for local and text completion models, contexts under 16,000, and after a reply in a wrong format; *Small* for contexts up to 10,000: short, with only the details your message needs.
 - **Tell it what I have** (on): see below. **Refresh** reads it again with the next message (otherwise after an hour without use, or when the app restarts).
 
-The co-pilot needs about 8,000 tokens of context to be useful (with that little, it leaves out the oldest of the last 20 messages so everything fits). SillyTavern's own Default preset allows only 4,095: raise **Context Size** there if your model can take more.
+The co-pilot needs about 6,500 tokens of context, better 8,000 (with that little, it leaves out the oldest of the last 20 messages so everything fits). SillyTavern's own Default preset allows only 4,095: raise **Context Size** there if your model can take more.
 
 ## What to know
 

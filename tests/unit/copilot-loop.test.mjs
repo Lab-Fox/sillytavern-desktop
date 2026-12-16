@@ -30,7 +30,7 @@ async function page(n, a = {}) {
         case 'overview': return { characters: { count: 1, recent: [] }, groups: 0, lorebooks: { count: 1, list: [] }, presets: { count: 1, list: [] }, personas: { count: 1, list: [] } };
         case 'now': return { chatId: 'c', characterName: 'Kit', characterAvatar: 'kit.png', messageCount: world.messages, mainApi: 'openai', lorebooks: world.books };
         case 'lists': return { characters: [{ avatar: 'kit.png', name: 'Kit' }], personas: [], presets: ['Harbor'], lorebooks: ['Harbor'] };
-        case 'tokenCounts': return { counts: a.texts.map(t => Math.ceil(t.length / 4)) };
+        case 'tokenCounts': return { counts: a.texts.map(t => Math.ceil(world.tokens ? world.tokens(t) : t.length / 4)) };
         case 'character':
             // (the first read after the first reply: the lookup's)
             if (world.pageFails && requests.length === 1) { world.pageFails--; throw new Error('SillyTavern is still starting.'); }
@@ -41,7 +41,7 @@ async function page(n, a = {}) {
         case 'generate': {
             requests.push(a.messages);
             sentMax = a.maxTokens;
-            const r = replies.shift();
+            const r = world.reply ? world.reply(a.messages) : replies.shift();
             if (r === undefined) throw new Error('no reply scripted');
             return { text: typeof r === 'string' ? r : JSON.stringify(r) };
         }
@@ -144,6 +144,7 @@ test('the start of the request stays the same from turn to turn', async () => {
 });
 
 test('a small context: the oldest of the last 20 messages are left out, not the whole request', async () => {
+    await H.setOption('tier', 'guided');
     Object.assign(world, { context: 8192, messages: 40, long: 130 });
     const r = await turn('What happened so far?', [{ say: 'A lot.' }]);
     const last = requests[0].at(-1).content;
@@ -157,6 +158,7 @@ test('a small context: the oldest of the last 20 messages are left out, not the 
     assert.ok(sentMax >= 1024, 'less room for the reply before anything is refused, never under 1,024');
     assert.equal(view.over, false);
     assert.equal(view.shortened, true);
+    await H.setOption('tier', null);
 });
 
 test('nothing to shorten: the request is refused as before', async () => {
@@ -250,7 +252,8 @@ test('the user\'s own ones are named in the session part, and a new one is there
 });
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
-    Object.assign(world, { context: 6120, messages: 2, long: 0 });
+    await H.setOption('tier', 'guided');
+    Object.assign(world, { context: 6230, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -258,6 +261,7 @@ test('no room: an automatic playbook goes before the request is refused, one pic
     assert.equal(a.msgs[0].content, 'ok', JSON.stringify(a.msgs));
     assert.ok(got && !got.includes('<playbook name='));
     assert.match(b.msgs[0].error || '', /too big|too small/);
+    await H.setOption('tier', null);
 });
 
 test('a proposed playbook: own click, never in Apply all, flagged unless asked for; Undo', async () => {
@@ -366,12 +370,14 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 });
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
-    world.context = 6160;
+    await H.setOption('tier', 'guided');
+    world.context = 6300;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
     assert.ok(!lastOf(requests[1]).includes('<playbook name='));
     assert.match(lastOf(requests[1]), /fix-lorebook" doesn't fit/);
+    await H.setOption('tier', null);
 });
 
 test('review: an answer keeps the playbook and may add another; "go on" carries on', async () => {
@@ -567,9 +573,10 @@ test('review: an unknown id with a whole new line is a new line; /remember needs
 });
 
 test('review: the tray doesn\'t say "too much" when leaving memory out is enough', async () => {
+    await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6160;
+    world.context = 6270;
     await turn('What would you do?', [{ say: 'ok' }]);
     const v = await H.context();
     world.context = 64000;
@@ -577,6 +584,7 @@ test('review: the tray doesn\'t say "too much" when leaving memory out is enough
     assert.equal(v.noMemory, true);
     assert.match(lastOf(requests[0]), /memory doesn't fit/i);
     await clearMemory();
+    await H.setOption('tier', null);
 });
 
 test('memory: edited on its line; a line deleted by hand is never sent again', async () => {
@@ -650,14 +658,16 @@ test('memory: a promise without a save is said', async () => {
 });
 
 test('memory: left out before a request is refused for its size', async () => {
+    await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6160;
+    world.context = 6270;
     const r = await turn('What would you do?', [{ say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
     assert.ok(!requests[0][0].content.includes('Likes number'));
     await clearMemory();
+    await H.setOption('tier', null);
 });
 
 test('memory: the same line sent twice in a turn is one line', async () => {
@@ -750,4 +760,326 @@ test('review: a reply cut off twice says what to do', async () => {
     const cut = '{"say": "A long answ';
     const r = await turn('Write it all', [cut, cut]);
     assert.match(r.msgs.at(-1).error, /cut off.*(smaller|less|shorter)/i);
+});
+
+// ---- Batch 6: big jobs, long sessions, small contexts ----
+const all = q => q.map(m => m.content).join('\n');
+test('a small context gets the short instructions and the details of what the message is about', async () => {
+    Object.assign(world, { context: 8192 });
+    await turn('Lower the temperature of my preset Harbor', [{ say: 'ok' }]);
+    const preset = requests[0];
+    await turn('Is the greeting any good?', [{ say: 'Looking.', lookups: [{ tool: 'read_preset', args: { name: 'Harbor' } }] }, { say: 'ok' }]);
+    Object.assign(world, { context: 64000 });
+    assert.match(lastOf(preset), /<how_to>[\s\S]*edit_preset_setting[\s\S]*<\/how_to>/);
+    assert.ok(!lastOf(preset).includes('add_lorebook_entry:') && !preset[0].content.includes('edit_preset_setting: '));
+    assert.ok(lastOf(requests[0]).includes('- edit_card:') && !lastOf(requests[0]).includes('- edit_preset_setting:'));
+    assert.ok(lastOf(requests[1]).includes('- edit_preset_setting:'), 'a preset was read: its details come too');
+    assert.equal(requests[0][0].content, preset[0].content, 'the start is the same for every message');
+    await turn('Is the greeting any good?', [{ say: 'ok' }]);
+    assert.ok(!all(requests[0]).includes('<how_to>\n'), 'a bigger context has it all in front');
+});
+
+test('steps: kept, given back, done when applied; "go on" counts as the request', async () => {
+    const plan = ['Make the lorebook', 'Add the mill', 'Check it'];
+    await turn('Make a lorebook Mills with an entry about the mill', [{ say: 'Plan.', steps: plan, ask: { question: 'Go ahead?', choices: ['Yes'] } }]);
+    let s = await again('yes', [{ say: 'First.', steps: [{ text: plan[0], state: 'doing' }, plan[1], plan[2]], proposals: [{ op: 'create_lorebook', name: 'Mills' }] }]);
+    assert.match(lastOf(requests[0]), /<steps>[\s\S]*1\. \[to do\] Make the lorebook[\s\S]*<\/steps>/);
+    let v = (await H.state(tab)).steps;
+    assert.deepEqual(v.map(x => x.state), ['waiting', 'todo', 'todo']);
+    assert.equal((await H.apply(s.messages.at(-1).proposals[0].id)).ok !== undefined, true);
+    const bySt = (await H.state(tab)).current.messages.at(-1).proposals[0].state;
+    v = (await H.state(tab)).steps;
+    assert.equal(v[0].state, bySt === 'applied' ? 'done' : 'waiting');
+    replies = [{ say: 'Next.', proposals: [{ ...entry, book: 'Mills' }, { op: 'edit_card', avatar: 'kit.png', field: 'description', set: 'x' }] }]; requests = [];
+    const p = new Promise(r => { finished = r; });
+    await H.goOn();
+    await p;
+    s = (await H.state(tab)).current;
+    assert.equal(s.messages.at(-2).content, 'Go on.');
+    assert.equal(s.messages.at(-1).proposals[0].outside, undefined, 'part of what was asked at the start');
+    assert.ok(s.messages.at(-1).proposals[1].outside, 'and this one isn\'t');
+    assert.ok(s.messages.at(-1).proposals[0].stepId);
+    assert.ok(!JSON.stringify(requests).includes('stepId'));
+    // the user closes the plan
+    await H.stepsDismiss();
+    await again('Thanks', [{ say: 'ok' }]);
+    assert.ok(!lastOf(requests[0]).includes('<steps>\n'));
+    assert.deepEqual((await H.state(tab)).steps, []);
+});
+
+test('a finished plan is put away with the next message', async () => {
+    await turn('Do three things', [{ say: 'Done.', steps: [{ text: 'a', state: 'done' }, { text: 'b', state: 'dropped' }] }]);
+    assert.equal((await H.state(tab)).steps.length, 2);
+    await again('Thanks', [{ say: 'ok' }]);
+    assert.ok(!lastOf(requests[0]).includes('<steps>\n'));
+    assert.deepEqual((await H.state(tab)).steps, []);
+});
+
+test('the step limit offers to go on', async () => {
+    const look = i => ({ say: 'x', lookups: [{ tool: 'read_messages', args: { from: i % 2, to: i % 2 } }] });
+    const r = await turn('Read it all', Array.from({ length: 6 }, (_, i) => look(i)));
+    assert.equal(r.msgs.at(-1).limit, true);
+    const s = await again('go on', [{ say: 'ok' }]);
+    assert.equal(s.messages.at(-1).content, 'ok');
+});
+
+const NOTES = '- Kit is a courier who limps.\n- The mill is still open.';
+test('twenty turns over an 8K context: every request fits, the user\'s wishes and the changes stay', async () => {
+    Object.assign(world, { context: 8192 });
+    const isNotes = q => /notes about that part/.test(q[0].content);
+    await H.sessionNew(tab);
+    let notes = 0;
+    for (let i = 0; i < 20; i++) {
+        const text = i === 0 ? 'Work on Kit with me. Never touch the scenario, whatever happens.' : `Message ${i}: ${'some more words about it '.repeat(12)}`;
+        const ok = { say: `Answer ${i}. ${'An answer of some length. '.repeat(18)}`, ...(i === 2 ? { proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'description', find: 'tall', replace: 'small', why: 'asked' }] } : {}) };
+        world.reply = q => (isNotes(q) ? (notes++, NOTES) : ok);
+        requests = [];
+        const p = new Promise(r => { finished = r; });
+        await H.send(text);
+        await p;
+        if (i === 2) await H.reject((await H.state(tab)).current.messages.at(-1).proposals[0].id);
+        for (const q of requests) assert.ok(tokensOf(q) + 1024 <= 8192, `turn ${i}: ${tokensOf(q)}`);
+        assert.equal((await H.state(tab)).current.messages.at(-1).error, undefined);
+    }
+    world.reply = null;
+    const s = (await H.state(tab)).current, last = requests.at(-1);
+    Object.assign(world, { context: 64000 });
+    assert.ok(notes >= 1 && notes <= 5, `${notes} summaries`);
+    assert.ok(s.summary.upTo > 0 && s.messages.length === 40, 'every message is still there');
+    assert.match(all(last), /<session_record>[\s\S]*Never touch the scenario, whatever happens\.[\s\S]*card kit\.png description: rejected by the user[\s\S]*Kit is a courier who limps[\s\S]*<\/session_record>/);
+    assert.ok(!/earlier messages not shown/.test(all(last)), 'nothing was just dropped');
+});
+
+test('the notes can fail: the record goes without them', async () => {
+    Object.assign(world, { context: 8192 });
+    await H.sessionNew(tab);
+    for (let i = 0; i < 8; i++) {
+        world.reply = q => { if (/notes about that part/.test(q[0].content)) throw new Error('500'); return { say: `Answer. ${'long '.repeat(200)}` }; };
+        requests = [];
+        const p = new Promise(r => { finished = r; });
+        await H.send(`Wish ${i}. ${'word '.repeat(150)}`);
+        await p;
+    }
+    world.reply = null;
+    Object.assign(world, { context: 64000 });
+    const s = (await H.state(tab)).current;
+    assert.ok(s.summary.upTo > 0 && !s.summary.notes);
+    assert.equal(s.messages.at(-1).error, undefined);
+    assert.match(all(requests.at(-1)), /<session_record>[\s\S]*Wish 0\./);
+});
+
+test('/compact: on demand, says what it saved; the last turn stays as it is', async () => {
+    await turn('One', [{ say: 'First answer.' }]);
+    await assert.rejects(async () => H.compact(), /nothing to summarize/i);
+    await again('Two', [{ say: 'Second answer.' }]);
+    await again('Three', [{ say: 'Third answer.' }]);
+    replies = [NOTES]; requests = [];
+    const r = await H.compact();
+    assert.ok(r.messages === 4 && r.before > 0 && r.after > 0, JSON.stringify(r));
+    assert.equal(requests.length, 1);
+    assert.match(requests[0][1].content, /User: One[\s\S]*Co-pilot: Second answer/);
+    assert.ok(!requests[0][1].content.includes('Third'));
+    const s = await again('Four', [{ say: 'ok' }]);
+    const q = all(requests[0]);
+    assert.ok(/- Two/.test(q) && /First answer/.test(q) === false && /Third answer/.test(q) && /courier who limps/.test(q));
+    assert.equal(s.messages.length, 8);
+    assert.match(await H.record(), /<session_record>/);
+    assert.equal((await H.state(tab)).busy, null);
+});
+
+const redo = async (args, script) => { replies = script; requests = []; const p = new Promise(r => { finished = r; }); await H.again(...args); await p; return (await H.state(tab)).current; };
+test('try again: the last reply is replaced, with the same request; the plan goes back too', async () => {
+    await turn('One', [{ say: 'First.', steps: ['a', 'b'] }]);
+    await again('Two', [{ say: 'Bad.', steps: [{ text: 'a', state: 'done' }, { text: 'b', state: 'done' }] }]);
+    const was = requests[0].length;
+    const s = await redo([], [{ say: 'Better.' }]);
+    assert.deepEqual(s.messages.map(m => m.content), ['One', 'First.', 'Two', 'Better.']);
+    assert.equal(requests[0].length, was);
+    assert.ok(!all(requests[0]).includes('Bad.'));
+    assert.deepEqual((await H.state(tab)).steps.map(x => x.state), ['todo', 'todo']);
+    // an error can be tried again too
+    await again('Three', []);
+    assert.equal((await redo([], [{ say: 'Now.' }])).messages.at(-1).content, 'Now.');
+});
+
+test('changing the last message: it and its reply are replaced', async () => {
+    await turn('One', [{ say: 'First.' }]);
+    await again('Make the greting shorter', [{ say: 'x' }]);
+    const s = await redo(['Make the greeting shorter'], [{ say: 'y' }]);
+    assert.deepEqual(s.messages.map(m => m.content), ['One', 'First.', 'Make the greeting shorter', 'y']);
+    await assert.rejects(async () => H.again('  '), /Write a message/);
+    assert.equal((await H.state(tab)).current.messages.length, 4);
+    // the session's first message as well
+    await turn('Onne', [{ say: 'x' }]);
+    assert.deepEqual((await redo(['One'], [{ say: 'y' }])).messages.map(m => m.content), ['One', 'y']);
+});
+
+test('a reply with an applied change is never replaced', async () => {
+    const r = await turn('Fix the card description', [{ say: 'x', proposals: [good] }]);
+    const file = path.join(ST, '..', 'none');
+    assert.ok(file);
+    const dir = fs.readdirSync(path.join(W, 'user', 'sessions')).map(d => path.join(W, 'user', 'sessions', d)).find(d => fs.existsSync(path.join(d, `${r.s.id}.json`)));
+    const f = path.join(dir, `${r.s.id}.json`), s = JSON.parse(fs.readFileSync(f, 'utf8'));
+    Object.assign(s.messages[1].proposals[0], { state: 'applied', change: { journal: 'x' } });
+    fs.writeFileSync(f, JSON.stringify(s));
+    await assert.rejects(async () => H.again(), /undo them first/);
+    await assert.rejects(async () => H.again('Other'), /undo them first/);
+    s.messages[1].proposals[0].state = 'undone';
+    fs.writeFileSync(f, JSON.stringify(s));
+    assert.equal((await redo([], [{ say: 'ok' }])).messages.at(-1).content, 'ok');
+});
+
+test('a proposal\'s text can be changed before it is applied', async () => {
+    const r = await turn('Fix the card description and add a lorebook entry about the mill to my lorebook Harbor', [{ say: 'x', proposals: [good, entry, { op: 'edit_card', avatar: 'kit.png', field: 'tags', set: ['a', 'b'] }] }]);
+    const ids = r.proposals.map(p => p.id), now = async i => (await H.state(tab)).current.messages.at(-1).proposals[i];
+    await H.proposalEdit(ids[0], 'replace', 'huge');
+    const p = await now(0);
+    assert.deepEqual([p.replace, p.find, p.edited, p.state, p.id, p.shown !== undefined], ['huge', good.find, true, 'pending', ids[0], true]);
+    await H.proposalEdit(ids[1], 'entry.content', 'The mill burned down.');
+    assert.equal((await now(1)).entry.content, 'The mill burned down.');
+    await H.proposalEdit(ids[2], 'set', ['a', ' ', 'c']);
+    assert.deepEqual((await now(2)).set, ['a', 'c']);
+    await assert.rejects(async () => H.proposalEdit(ids[1], 'entry.content', '  '), /needs "content"/);
+    for (const part of ['avatar', 'field', 'id', 'state', 'entry.nothing', 'shown.current', 'entry.__proto__']) await assert.rejects(async () => H.proposalEdit(ids[1], part, 'x'), /can't be changed/, part);
+    await again('And now?', [{ say: 'ok' }]);
+    assert.match(all(requests[0]), /"replace":"huge"[^}]*the user changed its text/);
+});
+
+test('ask only: answers, no changes, and the model is told', async () => {
+    await H.sessionNew(tab);
+    await H.setAskOnly(true);
+    let s = await again('What is wrong with the description?', [{ say: 'It is short.', proposals: [good] }]);
+    assert.equal(requests.length, 1);
+    assert.match(lastOf(requests[0]), /Ask only/);
+    assert.deepEqual([s.messages[1].content, s.messages[1].proposals, s.messages[1].unasked], ['It is short.', undefined, 1]);
+    await H.setAskOnly(false);
+    s = await again('Then fix the card description', [{ say: 'x', proposals: [good] }]);
+    assert.ok(!lastOf(requests[0]).includes('(The user switched on "Ask only"') && s.messages.at(-1).proposals.length === 1);
+});
+
+test('sessions are found by name, character and what was said', async () => {
+    await turn('Zebra crossing at dawn', [{ say: 'A quokka waves.' }]);
+    const id = (await H.state(tab)).current.id;
+    await turn('Something else', [{ say: 'ok' }]);
+    const find = async q => (await H.sessionSearch(q)).map(x => x.id);
+    assert.deepEqual(await find('zebra'), [id]);
+    const hit = (await H.sessionSearch('QUOKKA waves'))[0];
+    assert.equal(hit.id, id);
+    assert.match(hit.hit, /A quokka waves/);
+    assert.equal(hit.about, 'Kit');
+    assert.deepEqual(await find('no such words'), []);
+    assert.ok((await find('')).length > 2);
+    assert.ok((await find('kit')).includes(id));
+});
+
+// ---- after the review of Batch 6 ----
+const texts = async () => (await H.state(tab)).current.messages.map(m => m.content);
+test('review: an edit that can\'t be sent changes nothing', async () => {
+    await turn('One', [{ say: '1' }]);
+    await again('Two', [{ say: '2' }]);
+    await assert.rejects(async () => H.again('/typo'), /no playbook "typo"/);
+    assert.deepEqual(await texts(), ['One', '1', 'Two', '2']);
+});
+
+test('review: only the message that was meant is replaced', async () => {
+    await turn('One', [{ say: '1' }]);
+    const at = (await H.state(tab)).current.messages[0].at;
+    await new Promise(r => setTimeout(r, 5));
+    await again('go on', [{ say: '2' }]);
+    await assert.rejects(async () => H.again('One, corrected', { at }), /isn't the last/);
+    assert.deepEqual(await texts(), ['One', '1', 'go on', '2']);
+    const last = (await H.state(tab)).current.messages[2].at;
+    assert.deepEqual((await redo(['Two', { at: last }], [{ say: 'x' }])).messages.map(m => m.content), ['One', '1', 'Two', 'x']);
+});
+
+test('review: after Continue the model still hears which language to answer in', async () => {
+    await turn('このカードを明るくしてください。', [{ say: 'はい。', steps: ['一', '二'] }]);
+    replies = [{ say: '次。' }]; requests = [];
+    const p = new Promise(r => { finished = r; });
+    await H.goOn();
+    await p;
+    assert.match(lastOf(requests[0]), /The user writes in Japanese/);
+});
+
+// (a tokenizer that counts Japanese as it is: about one token per character)
+const jaTokens = t => [...t].reduce((n, c) => n + (c.codePointAt(0) > 0x2e80 ? 1 : 0.25), 0);
+test('review: the summary request fits for Japanese too', async () => {
+    Object.assign(world, { context: 8192, tokens: jaTokens });
+    await H.sessionNew(tab);
+    for (let i = 0; i < 14; i++) {
+        world.reply = q => (/notes about that part/.test(q[0].content) ? NOTES : { say: '返事です。'.repeat(60) });
+        requests = [];
+        const p = new Promise(r => { finished = r; });
+        await H.send(`願い${i}。${'これは長い話です。'.repeat(40)}`);
+        await p;
+        for (const q of requests) { const n = q.reduce((x, m) => x + jaTokens(m.content), 0); assert.ok(n + 1024 <= 8192, `turn ${i}: ${Math.round(n)}`); }
+    }
+    // all at once, after the session came from a bigger context
+    Object.assign(world, { context: 64000 });
+    for (let i = 0; i < 12; i++) { const p = new Promise(r => { finished = r; }); await H.send(`願い${i}。${'これは長い話です。'.repeat(60)}`); await p; }
+    Object.assign(world, { context: 8192 });
+    requests = [];
+    await H.compact();
+    const n = requests[0].reduce((x, m) => x + jaTokens(m.content), 0);
+    Object.assign(world, { context: 64000, tokens: null, reply: null });
+    assert.ok(n + 1024 <= 8192, String(Math.round(n)));
+});
+
+test('review: a crowded context: a short older part becomes a record without a second AI call', async () => {
+    Object.assign(world, { context: 8192, messages: 40, long: 130 });
+    await H.sessionNew(tab);
+    let notes = 0;
+    for (let i = 0; i < 5; i++) {
+        world.reply = q => (/notes about that part/.test(q[0].content) ? (notes++, NOTES) : { say: `Answer ${i}.` });
+        requests = [];
+        const p = new Promise(r => { finished = r; });
+        await H.send(`Wish ${i}: ${'a few more words '.repeat(8)}`);
+        await p;
+    }
+    Object.assign(world, { context: 64000, messages: 2, long: 0, reply: null });
+    assert.equal(notes, 0);
+    assert.match(all(requests.at(-1)), /Wish 0:/, 'the first wish is still there');
+});
+
+test('review: Try again keeps a finished plan away, and what was remembered stays in view', async () => {
+    await clearMemory();
+    await turn('Do it', [{ say: 'x', steps: [{ text: 'a', state: 'done' }, { text: 'b', state: 'done' }] }]);
+    await again('I always want short greetings', [{ say: 'Ok.', remember: [{ about: 'user', text: 'Always wants short greetings.' }] }]);
+    const s = await redo([], [{ say: 'Yes.' }]);
+    assert.ok(!lastOf(requests[0]).includes('<steps>\n'));
+    assert.deepEqual((await H.state(tab)).steps, []);
+    const line = s.messages.flatMap(m => m.remembered || []);
+    assert.deepEqual(line.map(x => x.state), ['saved']);
+    assert.equal((await H.rememberUndo(line[0].key)).ok, true);
+    assert.ok(!all(requests[0]).includes('remembered'));
+    await clearMemory();
+});
+
+test('review: /compact and a message at the same moment', async () => {
+    await turn('One', [{ say: '1' }]);
+    await again('Two', [{ say: '2' }]);
+    replies = [NOTES, { say: '3' }];
+    const both = await Promise.allSettled([H.compact(), H.compact(), H.send('Three')]);
+    assert.deepEqual(both.map(x => x.status), ['fulfilled', 'rejected', 'rejected']);
+    assert.equal((await H.state(tab)).busy, null);
+    assert.equal((await again('Three', [{ say: '3' }])).messages.at(-1).content, '3');
+});
+
+test('review: a reply with only a plan is shown, and the model sees it again', async () => {
+    const r = await turn('Make a whole world', [{ steps: ['The town', 'Its people'] }]);
+    assert.equal(r.msgs[0].content, '1. The town\n2. Its people');
+    await again('ok', [{ say: 'x' }]);
+    assert.match(all(requests[0]), /1\. The town/);
+});
+
+test('review: a step isn\'t done when its changes never reached a card', async () => {
+    const wrong = { op: 'edit_card', avatar: 'kit.png', field: 'description', find: 'not there', replace: 'x' };
+    await turn('Fix the card description and tags', [{ say: 'x', steps: [{ text: 'a', state: 'done' }, { text: 'b', state: 'todo' }], proposals: [wrong] }, { say: 'x', proposals: [wrong] }]);
+    assert.notEqual((await H.state(tab)).steps[0].state, 'done');
+});
+
+test('review: {{user}} in a chat message the user edits becomes the real name', async () => {
+    const r = await turn('Fix message 0', [{ say: 'x', proposals: [{ op: 'edit_message', index: 0, find: 'Message 0.', replace: 'Hi.' }] }]);
+    await H.proposalEdit(r.proposals[0].id, 'replace', 'Hi {{user}}, says {{char}}.');
+    assert.equal((await H.state(tab)).current.messages.at(-1).proposals[0].replace, 'Hi Me, says Kit.');
 });

@@ -29,12 +29,18 @@ function sayOnly(m) {
 // model's tokenizer may count more than SillyTavern's.
 const PER_MESSAGE = 4;
 const SPARE = 0.03;
-async function fit({ system, older = [], running = [], tail = '', maxContext, room, count }) {
+// pinned: messages before the older part that always stay (the session record).
+async function fit({ system, pinned = [], older = [], running = [], tail = '', maxContext, room, count }) {
+    const sizes = msgs => count(msgs.map(m => m.content)).then(n => n.reduce((a, x) => a + x, 0) + PER_MESSAGE * msgs.length);
+    const before = older.length ? await sizes(older) : 0;
+    const r = await fitOlder({ system, pinned, older, running, tail, maxContext, room, count, sizes });
+    return r.ok ? { ...r, older: before, history: [...pinned, ...r.history] } : r;
+}
+async function fitOlder({ system, pinned, older, running, tail, maxContext, room, count, sizes }) {
     if (!maxContext) return { ok: true, left: Infinity, history: [...older, ...running] };
-    const fixed = (await count([system, tail, ...running.map(m => m.content)])).reduce((a, n) => a + n, 0) + PER_MESSAGE * (1 + running.length);
+    const fixed = (await count([system, tail, ...[...pinned, ...running].map(m => m.content)])).reduce((a, n) => a + n, 0) + PER_MESSAGE * (1 + pinned.length + running.length);
     const limit = Math.floor(maxContext * (1 - SPARE)) - room - fixed;
     if (limit < 0) return { ok: false, over: -limit };
-    const sizes = msgs => count(msgs.map(m => m.content)).then(n => n.reduce((a, x) => a + x, 0) + PER_MESSAGE * msgs.length);
     if (await sizes(older) <= limit) return { ok: true, left: limit, history: [...older, ...running] };
     let kept = older.map(sayOnly);
     if (await sizes(kept) <= limit) return { ok: true, left: limit, history: [...kept, ...running] };

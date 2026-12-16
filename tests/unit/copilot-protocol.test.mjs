@@ -463,7 +463,7 @@ test('a good lookup runs although another one is wrong', () => {
 test('an answer survives proposals that can\'t be used', () => {
     const r = p.parse(JSON.stringify({ think: 't', say: 'The two prompts contradict each other.', proposals: [{ op: 'make_magic' }], ask: { question: 'Turn one off?' } }));
     assert.equal(r.ok, false, 'asked again first');
-    assert.deepEqual(r.answer, { think: 't', say: 'The two prompts contradict each other.', lookups: [], proposals: [], ask: null, remember: [] });
+    assert.deepEqual(r.answer, { think: 't', say: 'The two prompts contradict each other.', lookups: [], proposals: [], ask: null, remember: [], steps: null });
     assert.equal(r.dropped.length, 1);
     assert.equal(p.parse(JSON.stringify({ say: ' ', proposals: [{ op: 'make_magic' }] })).answer, undefined);
     // with lookups, those run
