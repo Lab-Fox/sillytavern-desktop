@@ -166,3 +166,24 @@ test('a typed answer to the co-pilot\'s question is read with the request it ans
     // a picked choice doesn't count as typed
     assert.equal(guard.askedText([{ role: 'user', content: 'Fix Kit' }, { role: 'assistant', content: '?', ask: { question: 'Q', choices: ['A'] } }, { role: 'user', content: '(My answer)', answer: true }]), 'Fix Kit');
 });
+
+// ---- Batch 2 (co-pilot 2) ----
+test('entries of a lorebook made in this session belong to the request', () => {
+    const entry = { op: 'add_lorebook_entry', book: 'Harbor Town', entry: { keys: ['a'], content: 'b' } };
+    const c = { text: 'Make a new lorebook about a fishing village with two entries', ticked: [], current: {}, names: {} };
+    assert.match(guard.outside(entry, c) || '', /Harbor Town/, 'not without knowing it was made here');
+    assert.equal(guard.outside(entry, { ...c, made: { lorebook: ['Harbor Town'], preset: [] } }), null);
+    assert.equal(guard.outside({ op: 'edit_preset_setting', name: 'Short', key: 'temperature', value: 1 }, { ...c, text: 'Make a new preset with shorter replies', made: { lorebook: [], preset: ['Short'] } }), null);
+    // the kind must still be what the user talks about now
+    assert.match(guard.outside(entry, { ...c, text: 'Fix my persona', made: { lorebook: ['Harbor Town'], preset: [] } }) || '', /Harbor Town/);
+});
+
+test('what was made: creates of this reply that were asked for, and applied ones of the session', () => {
+    const asked = { text: 'Make a new lorebook', ticked: [], current: {}, names: { lorebooks: ['Old'], presets: [] } };
+    const now = [{ op: 'create_lorebook', name: 'A' }, { op: 'create_preset', name: 'Nobody asked' }];
+    const msgs = [{ role: 'assistant', proposals: [{ op: 'create_lorebook', name: 'B', state: 'applied' }, { op: 'create_lorebook', name: 'C', state: 'pending' }, { op: 'create_preset', name: 'D', state: 'undone' }] }];
+    assert.deepEqual(guard.madeHere(now, msgs, asked), { lorebook: ['B', 'A'], preset: [] });
+    // one that exists isn't new (whatever the case); unknown lists: nothing is assumed
+    assert.deepEqual(guard.madeHere([{ op: 'create_lorebook', name: 'OLD' }], [], asked), { lorebook: [], preset: [] });
+    assert.deepEqual(guard.madeHere(now, [], { ...asked, names: {} }), { lorebook: [], preset: [] });
+});

@@ -14,14 +14,26 @@
       <button id="btnRename" class="icon" title="Rename">✎</button>
       <button id="btnDelete" class="icon" title="Delete">🗑</button>
       <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
+      <button id="btnOptions" class="icon" title="Options">⚙</button>
     </div>
     <div class="row" id="renameBox" hidden><input id="renameInput" maxlength="80"><button id="btnRenameOk">Save</button></div>
     <div class="row warn" id="deleteBox" hidden><span>Delete this session?</span><button id="btnDeleteYes">Delete</button><button id="btnDeleteNo">Keep</button></div>
     <div class="row">
       <select id="profileSel" title="Connection Profile the co-pilot uses"></select>
-      <label class="steady" title="Use a low temperature (at most 0.6) and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. Steadier answers in the co-pilot's format."><input type="checkbox" id="steadyBox" checked> Steady</label>
     </div>
     <div class="where" id="profileWhere"></div>
+    <div id="optBox" hidden>
+      <label title="A low temperature (at most 0.6) and no repetition penalty for the co-pilot's replies, whatever the profile's preset says."><input type="checkbox" id="steadyBox" checked> Steady answers</label>
+      <label title="How much the co-pilot is told about SillyTavern and its own format. Automatic picks by the model and its context size.">Instructions
+        <select id="tierSel">
+          <option value="auto">Automatic</option>
+          <option value="full">Full</option>
+          <option value="compact">Compact</option>
+          <option value="guided">Guided (small or local models)</option>
+        </select></label>
+      <div class="row"><label title="At the start of a session: how many characters, lorebooks, presets and personas you have, and the names of the most recent ones. Names only. They go to your AI provider with your messages."><input type="checkbox" id="inventoryBox" checked> Tell it what I have</label>
+        <button id="btnSetupRefresh" title="Read my setup again with the next message">Refresh</button></div>
+    </div>
   </header>
   <div id="state" data-state="loading" hidden></div>
   <main id="log"></main>

@@ -16,8 +16,12 @@ export const FUNCTIONS = {
     profiles: `async () => {
         const c = SillyTavern.getContext();
         const cm = c.extensionSettings.connectionManager;
-        const currentMaxContext = Number(c.chatCompletionSettings?.openai_max_context) || 0;
-        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, currentMaxContext };
+        const s = c.chatCompletionSettings || {};
+        const currentMaxContext = Number(s.openai_max_context) || 0;
+        // The connection used when no profile is chosen.
+        const api = String(s.chat_completion_source || '');
+        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext };
+        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, currentMaxContext, current };
         let list = [];
         try { list = c.ConnectionManagerRequestService.getSupportedProfiles(); } catch { list = []; }
         // A profile's context size: text completion uses SillyTavern's text
@@ -29,9 +33,10 @@ export const FUNCTIONS = {
         };
         return {
             available: true,
-            profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p) })),
+            profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p),
+                mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || '') })),
             selected: cm.selectedProfile || null,
-            currentMaxContext,
+            currentMaxContext, current,
         };
     }`,
     tokenCount: `async ({ text } = {}) => ({ count: await SillyTavern.getContext().getTokenCountAsync(String(text ?? '')) })`,
@@ -50,6 +55,49 @@ export const FUNCTIONS = {
             characterAvatar: ch?.avatar || null, characterName: ch?.name || null,
             groupId: c.groupId || null, messageCount: Array.isArray(c.chat) ? c.chat.length : 0,
             userName: String(c.name1 || ''),
+        };
+    }`,
+    // What is open and in use right now, in a few words (names only, no texts).
+    now: `async () => {
+        const s = await import('/script.js'), P = await import('/scripts/personas.js'), wi = await import('/scripts/world-info.js');
+        const c = SillyTavern.getContext(), pu = c.powerUserSettings;
+        const group = c.groupId ? c.groups.find(g => g.id === c.groupId) : null;
+        const ch = !group && c.characterId !== undefined ? c.characters[c.characterId] : null;
+        const g = window.__stDesktopGen;
+        const persona = P.user_avatar || null;
+        // The lorebooks SillyTavern looks in for this chat: global, the character's, the chat's, the persona's.
+        // (in a group: those of every member, each is used while that one speaks)
+        const who = group ? (group.members || []).map(a => c.characters.find(x => x.avatar === a)).filter(Boolean) : ch ? [ch] : [];
+        const own = who.flatMap(x => [x.data?.extensions?.world, ...(wi.world_info?.charLore?.find(l => l.name === x.avatar.replace(/[.][^.]+$/, ''))?.extraBooks || [])]);
+        const books = [...(wi.selected_world_info || []), ...own, c.chatMetadata?.world_info, pu.persona_description_lorebook].filter(x => x && c.getWorldInfoNames().includes(x)).map(String);
+        return {
+            chatId: c.getCurrentChatId?.() || null, messageCount: Array.isArray(c.chat) ? c.chat.length : 0,
+            characterName: ch?.name || null, characterAvatar: ch?.avatar || null,
+            groupName: group ? String(group.name || '') : null, members: group ? (group.members || []).map(a => c.characters.find(x => x.avatar === a)?.name).filter(Boolean) : [],
+            personaName: String(c.name1 || ''), personaAvatar: persona,
+            preset: c.getPresetManager('openai')?.getSelectedPresetName?.() || null, mainApi: String(c.mainApi || ''),
+            lorebooks: [...new Set(books)],
+            generating: !!(s.isGenerating?.() || (g && g.on && Date.now() - g.at < 30000)),
+        };
+    }`,
+    // What the user has, for the start of a co-pilot session: counts and the
+    // names worth knowing (last used first), never any text.
+    overview: `async ({ characters = 10, lorebooks = 15, presets = 15, personas = 10 } = {}) => {
+        const c = SillyTavern.getContext(), pu = c.powerUserSettings, wi = await import('/scripts/world-info.js');
+        const when = x => Number(x.date_last_chat) || 0;
+        const recent = c.characters.filter(x => when(x) > 0).sort((a, b) => when(b) - when(a)).slice(0, characters).map(x => ({ avatar: x.avatar, name: String(x.name || '') }));
+        const books = c.getWorldInfoNames(), on = new Set(wi.selected_world_info || []);
+        const pm = c.getPresetManager('openai');
+        const names = pm?.getAllPresets?.() || [], selected = pm?.getSelectedPresetName?.() || null;
+        // The selected preset, the ones the Connection Profiles use, then the rest.
+        const inUse = new Set((c.extensionSettings.connectionManager?.profiles || []).filter(p => p.mode !== 'tc').map(p => p.preset));
+        const rank = n => (n === selected ? 0 : inUse.has(n) ? 1 : 2);
+        const all = Object.entries(pu.personas || {});
+        return {
+            characters: { count: c.characters.length, recent }, groups: (c.groups || []).length,
+            lorebooks: { count: books.length, list: books.slice().sort((a, b) => on.has(b) - on.has(a)).slice(0, lorebooks).map(name => ({ name: String(name), active: on.has(name) })) },
+            presets: { count: names.length, list: names.slice().sort((a, b) => rank(a) - rank(b)).slice(0, presets).map(name => ({ name: String(name), selected: name === selected })) },
+            personas: { count: all.length, list: all.slice(0, personas).map(([avatar, name]) => ({ avatar, name: String(name || '') })) },
         };
     }`,
     // Messages of the open chat by index, at most 500 per call.

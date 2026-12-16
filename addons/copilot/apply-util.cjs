@@ -44,6 +44,68 @@ function edited(current, p, kind) {
     return bad ? { error: `The result ${bad}.` } : { value };
 }
 
+// "find" checked when the reply arrives, against the text it is about. The
+// same passage as the model was shown it is put right, and "replace" with it:
+// with escapes it added (\" and \n written out), with the two spaces our
+// message list puts in front of a message's later lines, with our broken tags
+// ("<\data>"), with plain line breaks where the text has Windows ones.
+// → { p } or { p, problem }.
+const unescape = t => t.replace(/\\n/g, '\n').replace(/\\(["\\])/g, '$1');
+const deindent = t => t.replace(/\n {2}/g, '\n');
+function fitFind(current, p) {
+    if (!('find' in p) || typeof current !== 'string') return { p };
+    const times = f => (f ? current.split(f).length - 1 : 0);
+    const n = times(p.find);
+    if (n === 1) return { p };
+    if (n === 0) {
+        const unbreak = t => t.replace(/<\\(?=[/a-z])/gi, '<');
+        const crlf = t => t.replace(/\r?\n/g, '\r\n');
+        const ways = [unescape, deindent, unbreak, t => deindent(unescape(t))];
+        for (const way of [...ways, ...(current.includes('\r\n') ? [crlf, ...ways.map(w => t => crlf(w(t)))] : [])]) {
+            const find = way(p.find);
+            if (times(find) === 1) return { p: { ...p, find, replace: way(p.replace) } };
+        }
+    }
+    return { p, problem: n ? `its "find" appears ${n} times in the text: quote a longer passage that appears only once` : 'its "find" isn\'t in the text as it is now: copy an exact passage, or use "set" for the whole new text' };
+}
+
+// A change to something that isn't there (a guessed id): what to say to the
+// model. null: it is there, or it couldn't be read just now (then its card
+// stays, and Apply says why). shown: what was read for the change's card;
+// names: what SillyTavern lists (null: unknown); making: lorebooks and presets
+// proposed but not made yet.
+function missingTarget(p, shown, { names = null, making = [] } = {}) {
+    const no = (list, has) => Array.isArray(list) && !has;
+    const { op } = p;
+    if (op === 'edit_card') return no(names?.characters, names?.characters?.some(c => c.avatar === p.avatar)) ? `there is no character ${p.avatar}: look it up with list_characters` : null;
+    if (/_lorebook_entry$/.test(op)) {
+        if (making.includes(p.book)) return null;
+        if (no(names?.lorebooks, names?.lorebooks?.includes(p.book))) return `there is no lorebook "${p.book}": look it up with list_lorebooks, or propose create_lorebook first`;
+        return shown?.absent ? `the lorebook "${p.book}" has no entry ${p.uid}: look it up with read_lorebook` : null;
+    }
+    if (op === 'edit_message') return shown?.absent ? `the open chat has no message ${p.index}: look it up with read_messages` : null;
+    if (/_preset_(setting|prompt|prompts)$/.test(op)) {
+        if (making.includes(p.name)) return null;
+        if (no(names?.presets, names?.presets?.includes(p.name))) return `there is no preset "${p.name}": look it up with list_presets`;
+        return shown?.absent ? `the preset "${p.name}" has no prompt "${p.identifier}": look it up with read_preset` : null;
+    }
+    return null;
+}
+
+// Two changes that are the same one, sent twice (perhaps reworded).
+function sameChange(a, b) {
+    if (a.op !== b.op) return false;
+    const eq = k => same(a[k], b[k]);
+    switch (a.op) {
+        case 'create_card': case 'create_lorebook': case 'create_persona': case 'create_preset': return fold(a.name) === fold(b.name);
+        case 'add_lorebook_entry': return eq('book') && (same(a.entry?.content, b.entry?.content) || (!!a.entry?.comment && same(a.entry.comment, b.entry?.comment)) || (!!a.entry?.keys?.length && same(a.entry.keys, b.entry?.keys)));
+        case 'add_preset_prompt': return eq('name') && same(a.prompt?.name, b.prompt?.name);
+        case 'add_message': return eq('after') && eq('isUser');
+        case 'reorder_preset_prompts': return eq('name');
+        default: return ['avatar', 'field', 'book', 'uid', 'index', 'indexes', 'name', 'key', 'identifier', 'find'].every(eq);
+    }
+}
+
 async function handleOf(api) {
     try { const me = await api.sillytavern.request('GET', '/api/users/me'); if (me?.handle && /^[a-z0-9_-]+$/i.test(me.handle)) return me.handle; } catch { /* default */ }
     return 'default-user';
@@ -61,4 +123,4 @@ async function written(api, journal, change, write, verify) {
 
 const CHANGED = 'It changed since the card was shown: nothing was written. Ask the co-pilot again.';
 
-module.exports = { MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, handleOf, written };
+module.exports = { MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, fitFind, missingTarget, sameChange, handleOf, written };

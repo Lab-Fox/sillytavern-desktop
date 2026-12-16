@@ -99,6 +99,7 @@ const lists = api => api.sillytavern.page('lists');
 const changedSince = (p, now) => p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, now);
 
 // What a card shows before Apply: the value it replaces, or the entry it deletes.
+// absent: it was looked for and isn't there (null: it couldn't be read).
 async function currentOf(api, p, turn = {}) {
     try {
         if (chat.OPS.has(p.op)) return await chat.currentOf(api, p, turn);
@@ -107,11 +108,11 @@ async function currentOf(api, p, turn = {}) {
         if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) return { current: cardValue(await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar }), p.field) };
         if (p.op === 'edit_lorebook_entry' && Object.hasOwn(ENTRY, p.field)) {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
-            return e ? { current: e[ENTRY[p.field][0]] } : null;
+            return e ? { current: e[ENTRY[p.field][0]] } : { absent: true };
         }
         if (p.op === 'delete_lorebook_entry') {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
-            return e ? { current: entryShown(e) } : null;
+            return e ? { current: entryShown(e) } : { absent: true };
         }
     } catch { /* nothing to show */ }
     return null;

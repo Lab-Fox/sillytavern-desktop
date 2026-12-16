@@ -5,6 +5,7 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
+import { createRequire } from 'module';
 import { launch, check, finish, sleep, RUNS, CLONE, ROOT, TEST_SETTINGS } from './lib.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
 import { addProfile, addLorebook, openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
@@ -111,7 +112,7 @@ tray = await rows();
 fake.reply({ text: J('With more.') });
 await sendAndWait('Now with the lorebook');
 const m2 = material();
-check('add a lorebook and a preset', tray.some(x => x.label === 'Lorebook: Desktop test lore') && tray.some(x => x.label === 'Preset: Default') && /An old brass lantern/.test(m2) && /<data kind="preset" name="Default">/.test(m2) && /"identifier": "main"/.test(m2), JSON.stringify(tray.map(x => x.label)));
+check('add a lorebook and a preset', tray.some(x => x.label === 'Lorebook: Desktop test lore') && tray.some(x => x.label === 'Preset: Default') && /An old brass lantern/.test(m2) && /<data kind="preset" name="Default">/.test(m2) && /<preset_prompt identifier="main"/.test(m2), JSON.stringify(tray.map(x => x.label)));
 check('messages range', tray.some(x => x.label === 'Messages 0–2 of this chat') && /messages 0–2/.test(m2) && /#2 /.test(m2), m2.match(/<data kind="messages" name="[^"]*">/g)?.join(' '));
 
 // Remove the range again.
@@ -255,10 +256,34 @@ await press('Undo');
 pr = await waitProp(x => /Undone/.test(x.state));
 check('undo edit_card byte-identical', pr?.state === 'Undone.' && sha(cardPath) === h0, JSON.stringify(pr));
 
-await propose({ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'scenario', find: 'This text is not in the card', replace: 'x', why: 'Test.' });
+// A passage quoted wrong, and an entry that doesn't exist: the model hears it at once and gets one more try.
+const askBad = [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'description', find: 'This text is not in the card', replace: 'x', why: 'Test.' }, { op: 'edit_lorebook_entry', book: 'Desktop test lore', uid: 99, field: 'content', set: 'x', why: 'Test.' }];
+const goodFind = (await stCard()).data.description.slice(0, 30);
+const nBad = await Q.ev(`document.querySelectorAll('#log .proposal').length`);
+fake.reply({ text: J('Two changes.', { proposals: askBad }) });
+fake.reply({ text: J('Corrected.', { proposals: [{ ...askBad[0], find: goodFind.replace(/"/g, '\\"') }, askBad[1]] }) });
+await sendAndWait('Please do it');
+await until(async () => (await lastText()) === 'Corrected.', 15000);
+const told = lastReq().at(-1)?.content || '';
+const nAfter = await Q.ev(`document.querySelectorAll('#log .proposal').length`);
+const leftNote = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.textContent || ''`);
+check('a wrong quote or id goes back to the model once; what still doesn\'t fit is left out with a note', /its "find" isn't in the text/.test(told) && /has no entry 99/.test(told) && nAfter === nBad + 1 && /One change was left out/.test(leftNote), told.slice(0, 500) + ' | ' + leftNote.slice(-160));
+// The model gives up instead of correcting: the first reply says that a change was left out.
+fake.reply({ text: J('Both are below.', { proposals: [{ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'tags', set: ['x'], why: 'T.' }, { ...askBad[0], find: 'Not there either' }] }) });
+fake.reply({ text: J('The tags are ready.') });
+await sendAndWait('Please do it');
+await until(async () => (await lastText()) === 'The tags are ready.', 15000);
+const gaveUp = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-2)?.textContent || ''`);
+check('a change the model didn\'t correct is said to be left out', /Both are below\./.test(gaveUp) && /One change was left out/.test(gaveUp), gaveUp.slice(0, 300));
+fake.reply({ text: J('One change.', { proposals: [{ ...askBad[0], find: goodFind }] }) });
+await sendAndWait('Please do it');
+// The text changes after the card was shown: Apply fails, nothing is written.
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', description: 'Changed by hand.', data: { description: 'Changed by hand.' } }) }); return 'ok'; })()`);
+const hHand = sha(cardPath);
 await press('Apply');
 pr = await waitProp(x => /Not applied/.test(x.state));
-check('find no longer matches → failed, nothing written', /isn't there/.test(pr?.err || '') && sha(cardPath) === h0, JSON.stringify(pr));
+check('the text changed since → failed, nothing written', /changed since/.test(pr?.err || '') && sha(cardPath) === hHand, JSON.stringify(pr));
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', description: ${JSON.stringify(descBefore)}, data: { description: ${JSON.stringify(descBefore)} } }) }); await c.getCharacters(); return 'ok'; })()`);
 
 const desc0 = (await stCard()).data.description;
 await propose({ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'description', set: 'Replaced description.', why: 'Test.' });
@@ -331,7 +356,7 @@ fake.reply({ text: J('Noted.') });
 await sendAndWait('What did I do with your changes?');
 const note7 = lastReq().map(m => m.content).join('\n');
 // (decided proposals go back inside the replayed reply, with their outcome)
-check('outcome sent to the model next turn', /"outcome":"applied, then undone by the user"/.test(note7) && /"outcome":"failed: Can't apply/.test(note7), note7.slice(-300));
+check('outcome sent to the model next turn', /"outcome":"applied, then undone by the user"/.test(note7) && /"outcome":"failed: It changed since/.test(note7), note7.slice(-300));
 
 // ---- The open chat (Batch 8) ----
 const chatId8 = await P.ev(`SillyTavern.getContext().getCurrentChatId()`);
@@ -449,11 +474,12 @@ await press('Undo');
 pr = await waitProp(x => /Undone|Not/.test(x.state) || x.err || x.conflict);
 check('a setting of a preset that is not selected; Undo byte for byte', setOk && pr?.state === 'Undone.' && sha(pfile(TP)) === tp0, JSON.stringify({ setOk, memTemp, pr }));
 
-await propose({ op: 'edit_preset_setting', name: TP, key: 'reverse_proxy', value: 'http://example.invalid', why: 'Test.' });
-await press('Apply');
-pr = await waitProp(x => /Applied|Not applied/.test(x.state));
-check('a connection setting is refused', /can change/.test(pr?.err || '') && sha(pfile(TP)) === tp0, JSON.stringify(pr));
-await press('Reject');
+// (refused when the reply arrives: the model is told which settings can be changed)
+const nCards = await Q.ev(`document.querySelectorAll('#log .proposal').length`);
+fake.reply({ text: J('A proxy.', { proposals: [{ op: 'edit_preset_setting', name: TP, key: 'reverse_proxy', value: 'http://example.invalid', why: 'Test.' }] }) });
+fake.reply({ text: J('I can\'t change that.') });
+await sendAndWait('Please do it');
+check('a connection setting is refused', /can't be changed here/.test(lastReq().at(-1)?.content || '') && (await Q.ev(`document.querySelectorAll('#log .proposal').length`)) === nCards && sha(pfile(TP)) === tp0, (lastReq().at(-1)?.content || '').slice(0, 200));
 
 await propose({ op: 'add_preset_prompt', name: TP, prompt: { identifier: 'desktopTest', name: 'Desktop test prompt', content: 'Added by the co-pilot test.' }, why: 'Test.' });
 await press('Apply');
@@ -776,9 +802,9 @@ const idx = JSON.parse(fs.readFileSync(path.join(sdir(), 'index.json'), 'utf8'))
 const listed = (await stNow()).sessions.map(x => x.id).sort();
 check('sessions are listed from their index', JSON.stringify(idx.map(x => x.id).sort()) === JSON.stringify(listed), `${idx.length} vs ${listed.length}`);
 
-// A small context (5,000 tokens): a lookup of the big card is cut to what the turn may read,
+// A small context (9,000 tokens): a lookup of the big card is cut to what the turn may read,
 // or, if it still doesn't fit, replaced by "read less"; the turn ends with the model's answer.
-await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 5000; return 'ok'; })()`);
+await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 9000; return 'ok'; })()`);
 await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
 fake.reply({ text: J('Reading it.', { lookups: [{ tool: 'read_card', args: { avatar: 'Desktop big card.png' } }] }) });
 fake.reply({ text: J('Read less now.') });
@@ -787,7 +813,70 @@ const smallReq = lastReq().map(m => m.content).join('\n');
 const smallErr = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
 check('a lookup too big for a small context is cut or replaced, and the turn goes on', (await lastText()) === 'Read less now.' && !smallErr && /too big for the profile's context|ask for less/.test(smallReq),
     `${await lastText()} | ${smallErr} | ${smallReq.length} chars`);
+// SillyTavern's own default (4,095) is too small whatever is ticked: said so, nothing sent.
+await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 4095; return 'ok'; })()`);
+await Q.ev(`await (async () => { for (const i of (await desktopPanel.invoke('context')).items) await desktopPanel.invoke('contextToggle', i.id, false); return 'ok'; })()`);
+const n4k = fake.requests.length;
+await sendAndWait('Hello?');
+const err4k = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
+check('a context too small for the co-pilot says what to raise', fake.requests.length === n4k && /4,095 tokens\) is too small/.test(err4k) && !/Untick/.test(err4k), err4k);
 await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 16384; return 'ok'; })()`);
+
+// ---- Co-pilot 2, Batch 2: the default prompt ----
+const prompt = createRequire(import.meta.url)('../../addons/copilot/prompt.cjs');
+const opt = (k, v) => Q.ev(`await desktopPanel.invoke('setOption', ${JSON.stringify(k)}, ${JSON.stringify(v)})`);
+await Q.ev(`await (async () => { const tab = await desktopPanel.tab(); await desktopPanel.invoke('sessionNew', tab); await refresh(); return 'ok'; })()`);
+fake.reply({ text: JSON.stringify({ think: 'They ask what is open; the now line says it.', say: 'Seraphina is open.' }) });
+await sendAndWait('What is open?');
+const reqP = lastReq();
+const opts0 = await Q.ev(`await desktopPanel.invoke('options')`);
+check('a local address gets the guided instructions, then the setup snapshot', opts0.tier === 'auto' && opts0.auto === 'guided' && reqP[0].content.startsWith(prompt.base('guided') + '\n\n---\n\n<setup>') && /SillyTavern 1\.\d+\.\d+/.test(reqP[0].content) && /Seraphina \(default_Seraphina\.png\)/.test(reqP[0].content) && /context of 16,384 tokens/.test(reqP[0].content),
+    JSON.stringify(opts0) + ' ' + reqP[0].content.slice(prompt.base('guided').length).slice(0, 700));
+const lastP = reqP.at(-1).content;
+check('the message ends with what is open, the material and the reminder, in that order', /^What is open\?\n\n<now>Open: a chat with Seraphina \(default_Seraphina\.png\), 25 messages \(last index 24\)/.test(lastP) && lastP.indexOf('<now>') < lastP.indexOf('<data ') && lastP.endsWith(prompt.REMINDER), lastP.slice(0, 300));
+const thinkP = await Q.ev(`(() => { const d = [...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1).querySelector('details.think'); return d ? { open: d.open, text: d.textContent } : null; })()`);
+fake.reply({ text: J('Still Seraphina.') });
+await sendAndWait('And now?');
+const reqP2 = lastReq();
+check('thinking is shown folded and never sent back; the start of the request stays the same', thinkP && !thinkP.open && /the now line says it/.test(thinkP.text) && !JSON.stringify(reqP2).includes('the now line says it') && reqP2[0].content === reqP[0].content, JSON.stringify(thinkP));
+
+await opt('tier', 'full');
+await opt('inventory', false);
+fake.reply({ text: J('Full.') });
+await sendAndWait('Once more.');
+const reqF = lastReq()[0].content;
+check('the user can pick the instructions and keep their inventory to themselves', reqF.startsWith(prompt.base('full') + '\n\n---\n\n<setup>') && !/characters,|default_Seraphina/.test(reqF.slice(prompt.base('full').length)) && /SillyTavern 1\./.test(reqF.slice(prompt.base('full').length)), reqF.slice(prompt.base('full').length));
+const badP = (await stNow()).current;
+fake.reply({ text: 'no JSON here' });
+fake.reply({ text: J('Now in the format.') });
+await sendAndWait('Break it.');
+const guidedP = (await stNow()).current;
+check('a reply in a wrong format marks the session; the user\'s own choice of instructions stays', !badP.guided && guidedP.guided === true && lastReq()[0].content.startsWith(prompt.base('full')), JSON.stringify({ before: badP.guided, after: guidedP.guided }));
+await opt('tier', 'auto');
+await opt('inventory', true);
+
+// The options box (SHOT2=<file.png>: a picture, test data only).
+await Q.ev(`(document.querySelector('#btnOptions').click(), 'ok')`);
+await sleep(600);
+const boxP = await Q.ev(`(() => { const b = document.querySelector('#optBox'); const r = b.getBoundingClientRect(); return { hidden: b.hidden, auto: document.querySelector('#tierSel').options[0].textContent, fits: [...b.querySelectorAll('*')].every(x => x.getBoundingClientRect().right <= r.right + 1) && document.documentElement.scrollWidth <= innerWidth }; })()`);
+if (process.env.SHOT2) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT2, Buffer.from(r.result.data, 'base64')); }
+check('the options box opens, says what Automatic picks, and fits', !boxP.hidden && boxP.auto === 'Automatic (now: guided)' && boxP.fits, JSON.stringify(boxP));
+await Q.ev(`(document.querySelector('#btnOptions').click(), 'ok')`);
+
+// "Make a lorebook with entries": the entries belong to the request although the user never typed the book's name.
+fake.reply({ text: J('A lorebook with two entries.', { proposals: [
+    { op: 'create_lorebook', name: 'Desktop fishing lore', why: 'Asked.' },
+    { op: 'add_lorebook_entry', book: 'Desktop fishing lore', entry: { comment: 'Nets', keys: ['net', 'nets'], content: 'The nets are mended every evening.' }, why: 'Asked.' },
+    { op: 'add_lorebook_entry', book: 'Desktop fishing lore', entry: { comment: 'Boats', keys: ['boat'], content: 'Six boats lie on the beach.', order: 90 }, why: 'Asked.' },
+] }) });
+await sendAndWait('Make a new lorebook about a village by the sea, with two entries.');
+const bookP = propsOf(await stNow()).slice(-3);
+const appliedP = await Q.ev(`await desktopPanel.invoke('applyAll', ${JSON.stringify(bookP.map(p => p.id))})`);
+const bookFile = path.join(CLONE, 'data', 'default-user', 'worlds', 'Desktop fishing lore.json');
+const entriesP = fs.existsSync(bookFile) ? Object.values(JSON.parse(fs.readFileSync(bookFile, 'utf8')).entries) : [];
+const undoneP = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('a new lorebook and its entries: none flagged, applied together, undone together', bookP.every(p => !p.outside) && appliedP.every(x => x.ok) && entriesP.length === 2 && undoneP.undone >= 3 && !fs.existsSync(bookFile), JSON.stringify({ flags: bookP.map(p => p.outside || ''), appliedP, n: entriesP.length, undoneP, left: fs.existsSync(bookFile) }));
+await Q.ev(`refresh().then(() => 'ok')`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

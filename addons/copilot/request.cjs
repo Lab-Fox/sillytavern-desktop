@@ -22,6 +22,8 @@ function merged(messages) {
     return out;
 }
 
+const system = (base, session = '') => (session ? `${base}${SEPARATOR}${session}` : base);
+
 function build({ base, session = '', history = [], tail = '' }) {
     const msgs = merged(history);
     if (tail) {
@@ -30,7 +32,7 @@ function build({ base, session = '', history = [], tail = '' }) {
         if (i >= 0) msgs[i].content = `${msgs[i].content}\n\n${tail}`;
         else msgs.push({ role: 'user', content: tail });
     }
-    return [{ role: 'system', content: session ? `${base}${SEPARATOR}${session}` : base }, ...msgs];
+    return [{ role: 'system', content: system(base, session) }, ...msgs];
 }
 
-module.exports = { build, merged, SEPARATOR };
+module.exports = { build, system, merged, SEPARATOR };

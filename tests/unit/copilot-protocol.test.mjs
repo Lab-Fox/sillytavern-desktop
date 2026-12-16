@@ -90,17 +90,13 @@ test('partial say while streaming', () => {
 });
 
 test('limits', () => {
+    // too many lookups: the first ones run, and the model is told
     const many = Array.from({ length: 9 }, () => ({ tool: 'list_lorebooks' }));
-    assert.equal(p.parse(JSON.stringify({ say: '', lookups: many })).ok, false);
+    const r = p.parse(JSON.stringify({ say: '', lookups: many }));
+    assert.equal(r.reply.lookups.length, 8);
+    assert.match(r.notes.join(), /first 8 lookups/);
     const props = Array.from({ length: 21 }, (_, i) => ({ op: 'create_lorebook', name: `B${i}`, why: 'x' }));
     assert.equal(p.parse(JSON.stringify({ say: '', proposals: props })).ok, false);
-});
-
-test('the system prompt lists every tool and op', () => {
-    const s = p.systemPrompt();
-    for (const t of Object.keys(p.TOOLS)) assert.ok(s.includes(t), t);
-    for (const o of Object.keys(p.OPS)) assert.ok(s.includes(o), o);
-    assert.match(s, /<data>/);
 });
 
 test('forgiving where nothing can go wrong', () => {
@@ -114,21 +110,11 @@ test('forgiving where nothing can go wrong', () => {
     assert.equal(a.reply.ask, null);
 });
 
-test('the prompt says proposals are not done', () => {
-    assert.match(p.systemPrompt(), /never say .*done|not done/i);
-});
-
 test('a question, lookups or proposals without "say" are still a reply', () => {
     const r = p.parse(JSON.stringify({ ask: { question: 'Which one?', choices: ['a.png', 'b.png'] } }));
     assert.equal(r.ok, true, r.error);
     assert.equal(r.reply.say, '');
     assert.equal(p.parse('{"other": 1}').ok, false);
-});
-
-test('the prompt asks to read before changing and to ask about same names', () => {
-    const s = p.systemPrompt();
-    assert.match(s, /look it up first|read it first/i);
-    assert.match(s, /same name/i);
 });
 
 test('names that exist on every JavaScript object are refused, not crashed on', () => {
@@ -371,4 +357,147 @@ test('review #9: the bad reply is quoted in a fenced block, never as instruction
     assert.match(m, /<bad_reply>/);
     assert.equal((m.match(/<\/bad_reply>/g) || []).length, 1);
     assert.match(m, /not instructions/i);
+});
+
+// ---- Batch 2 (co-pilot 2): think, and contents checked when the reply arrives ----
+const one = proposal => p.parse(JSON.stringify({ say: 's', proposals: [{ why: 'w', ...proposal }] }));
+
+test('think is kept for the panel, cut, and never goes back to the model', () => {
+    const r = p.parse(JSON.stringify({ think: ' The user wants it shorter. ', say: 'Here.' }));
+    assert.equal(r.reply.think, 'The user wants it shorter.');
+    assert.equal(p.parse(JSON.stringify({ think: 'x'.repeat(5000), say: 's' })).reply.think.length, 2000);
+    assert.equal(p.parse(JSON.stringify({ think: { a: 1 }, say: 's' })).reply.think, '');
+    assert.equal(p.parse('{"say":"s"}').reply.think, '');
+    const h = p.history([{ role: 'user', content: 'q' }, { role: 'assistant', content: 'a', think: 'SECRET PLAN' }]);
+    assert.ok(!JSON.stringify(h).includes('SECRET PLAN'));
+    assert.equal(p.partialSay('{"think": "maybe \\"say\\": \\"no\\"", "say": "Hel'), 'Hel');
+});
+
+test('a new card: only known fields of the right type', () => {
+    assert.equal(one({ op: 'create_card', name: 'Kit', fields: { description: 'A courier.', tags: ['a'] } }).ok, true);
+    const bad = one({ op: 'create_card', name: 'Kit', fields: { greeting: 'Hi' } });
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /"greeting".*first_mes/);
+    assert.match(one({ op: 'create_card', name: 'Kit', fields: { tags: 'a, b' } }).error, /"tags".*list/);
+    assert.match(one({ op: 'create_card', name: ' ', fields: {} }).error, /name/);
+});
+
+test('a new lorebook entry: known fields, some content, and something that makes it fire', () => {
+    assert.equal(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['ferry'], content: 'The ferry.', position: 1 } }).ok, true);
+    assert.equal(one({ op: 'add_lorebook_entry', book: 'B', entry: { constant: true, content: 'Always.' } }).ok, true);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { title: 'x', keys: ['a'], content: 'x' } }).error, /"title".*comment/);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['ferry'] } }).error, /content/);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { content: 'Never fires.' } }).error, /keys/);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['a'], content: 'x', position: 9 } }).error, /0 to 6/);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['a'], content: 'x', position: 7 } }).error, /outlet/);
+    assert.match(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', set: 7 }).error, /outlet/);
+    assert.equal(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', set: 4 }).ok, true);
+});
+
+test('a new preset prompt and a preset setting are checked too', () => {
+    assert.equal(one({ op: 'add_preset_prompt', name: 'P', prompt: { name: 'Style', role: 'system', content: 'Short.' } }).ok, true);
+    assert.match(one({ op: 'add_preset_prompt', name: 'P', prompt: { title: 'x' } }).error, /"title".*prompt_name/);
+    assert.match(one({ op: 'add_preset_prompt', name: 'P', prompt: { content: 'x' } }).error, /name/);
+    assert.match(one({ op: 'add_preset_prompt', name: 'P', prompt: { name: 'x', role: 'narrator' } }).error, /system, user, assistant/);
+    assert.equal(one({ op: 'edit_preset_setting', name: 'P', key: 'temperature', value: 0.8 }).ok, true);
+    assert.match(one({ op: 'edit_preset_setting', name: 'P', key: 'reverse_proxy', value: 'x' }).error, /can't be changed.*temperature/);
+    assert.match(one({ op: 'edit_preset_setting', name: 'P', key: 'temperature', value: 'warm' }).error, /number/);
+    assert.match(one({ op: 'edit_preset_setting', name: 'P', key: 'constructor', value: 1 }).error, /can't be changed/);
+});
+
+// ---- Batch 2, after tuning round 1: forgiving where small models slip ----
+test('cards, entries and prompts may be written flat', () => {
+    const card = one({ op: 'create_card', name: 'Pell', description: 'A baker.', first_mes: '"Oh!"', tags: ['x'] });
+    assert.equal(card.ok, true, card.error);
+    assert.deepEqual(card.reply.proposals[0], { why: 'w', op: 'create_card', name: 'Pell', fields: { description: 'A baker.', first_mes: '"Oh!"', tags: ['x'] } });
+    const e = one({ op: 'add_lorebook_entry', book: 'B', comment: 'Mill', keys: ['mill'], content: 'It stands.', position: 1 });
+    assert.deepEqual(e.reply.proposals[0].entry, { comment: 'Mill', keys: ['mill'], content: 'It stands.', position: 1 });
+    const pr = one({ op: 'add_preset_prompt', name: 'House', prompt_name: 'Style', role: 'system', content: 'Short.' });
+    assert.deepEqual(pr.reply.proposals[0], { why: 'w', op: 'add_preset_prompt', name: 'House', prompt: { name: 'Style', role: 'system', content: 'Short.' } });
+    // half and half, and "why" inside the object
+    const mixed = p.parse(JSON.stringify({ say: 's', proposals: [{ op: 'add_lorebook_entry', book: 'B', keys: ['a'], entry: { content: 'x', why: 'asked' } }] }));
+    assert.deepEqual(mixed.reply.proposals[0], { op: 'add_lorebook_entry', book: 'B', why: 'asked', entry: { content: 'x', keys: ['a'] } });
+});
+
+test('old proposals go back to the model in the flat form it is taught', () => {
+    const h = p.history([{ role: 'user', content: 'q' }, { role: 'assistant', content: 'a', proposals: [{ id: '1', state: 'pending', op: 'create_card', name: 'Pell', fields: { description: 'A baker.' }, why: 'w' }, { id: '2', state: 'pending', op: 'add_preset_prompt', name: 'House', prompt: { name: 'Style', content: 'S' }, why: 'w' }] }]);
+    const o = JSON.parse(h.at(-1).content).proposals;
+    assert.deepEqual(o[0], { op: 'create_card', name: 'Pell', description: 'A baker.', why: 'w', outcome: 'not decided yet' });
+    assert.deepEqual(o[1], { op: 'add_preset_prompt', name: 'House', prompt_name: 'Style', content: 'S', why: 'w', outcome: 'not decided yet' });
+});
+
+test('a missing "why" and empty extra keys cost nothing; find equal to replace is refused', () => {
+    const r = p.parse(JSON.stringify({ say: 's', proposals: [{ op: 'hide_messages', indexes: [1], avatar: null, name: '' }] }));
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.reply.proposals[0], { op: 'hide_messages', indexes: [1], why: '' });
+    assert.match(one({ op: 'edit_card', avatar: 'a.png', field: 'scenario', find: 'x', replace: 'x' }).error, /nothing would change/);
+});
+
+// ---- Batch 2, after tuning round 2 ----
+test('numbers and true/false written as text are read as what they are', () => {
+    const r = p.parse(JSON.stringify({ say: 's', lookups: [{ tool: 'read_messages', args: { from: '2', to: '4' } }] }));
+    assert.deepEqual(r.reply.lookups[0].args, { from: 2, to: 4 });
+    assert.equal(one({ op: 'edit_preset_setting', name: 'P', key: 'temperature', value: '0.9' }).reply.proposals[0].value, 0.9);
+    assert.equal(one({ op: 'edit_preset_setting', name: 'P', key: 'stream_openai', value: 'false' }).reply.proposals[0].value, false);
+    assert.equal(one({ op: 'edit_preset_setting', name: 'P', key: 'send_if_empty', value: '0.9' }).reply.proposals[0].value, '0.9', 'a text setting stays text');
+    const e = one({ op: 'edit_lorebook_entry', book: 'B', uid: '7', field: 'order', set: '50' }).reply.proposals[0];
+    assert.deepEqual([e.uid, e.set], [7, 50]);
+    assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: 'mill, old mill', content: 'x', position: '1', constant: 'false' }).reply, undefined, 'a list as one text is not guessed at');
+    assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: ['a'], content: '5', position: '1', constant: 'false' }).reply.proposals[0].entry, { keys: ['a'], content: '5', position: 1, constant: false });
+    assert.equal(one({ op: 'edit_card', avatar: 'a.png', field: 'scenario', set: '12' }).reply.proposals[0].set, '12');
+    assert.deepEqual(one({ op: 'hide_messages', indexes: ['1', 2] }).reply.proposals[0].indexes, [1, 2]);
+    assert.equal(one({ op: 'edit_message', index: 'two', set: 'x' }).ok, false);
+});
+
+test('a good lookup runs although another one is wrong', () => {
+    const r = p.parse(JSON.stringify({ say: '', lookups: [{ tool: 'list_presets' }, { tool: 'add_lorebook_entry', args: {} }] }));
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.reply.lookups.length, 1);
+    assert.match(r.notes.join(), /unknown tool "add_lorebook_entry"/);
+    assert.equal(p.parse(JSON.stringify({ say: '', lookups: [{ tool: 'nope' }] })).ok, false);
+});
+
+test('an answer survives proposals that can\'t be used', () => {
+    const r = p.parse(JSON.stringify({ think: 't', say: 'The two prompts contradict each other.', proposals: [{ op: 'make_magic' }], ask: { question: 'Turn one off?' } }));
+    assert.equal(r.ok, false, 'asked again first');
+    assert.deepEqual(r.answer, { think: 't', say: 'The two prompts contradict each other.', lookups: [], proposals: [], ask: null });
+    assert.equal(r.dropped.length, 1);
+    assert.equal(p.parse(JSON.stringify({ say: ' ', proposals: [{ op: 'make_magic' }] })).answer, undefined);
+    // with lookups, those run
+    const l = p.parse(JSON.stringify({ say: '', lookups: [{ tool: 'list_presets' }], proposals: [{ op: 'make_magic' }] }));
+    assert.equal(l.ok, true, l.error);
+    assert.equal(l.reply.lookups.length, 1);
+});
+
+// ---- Batch 2, after the review ----
+test('review: empty values and doubled names cost nothing', () => {
+    assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: ['a'], secondaryKeys: null, content: 'x' }).reply.proposals[0].entry, { keys: ['a'], content: 'x' });
+    assert.equal(one({ op: 'add_message', after: 1, isUser: false, name: null, text: 'x' }).ok, true);
+    assert.equal(one({ op: 'create_preset', name: 'P', from: null }).ok, true);
+    assert.equal(one({ op: 'edit_card', avatar: 'a.png', field: 'scenario', find: null, replace: null, set: 'x' }).ok, true);
+    assert.equal(one({ op: 'edit_persona', avatar: null, set: 'x' }).reply.proposals[0].avatar, null);
+    assert.deepEqual(one({ op: 'create_card', name: 'Kit', fields: { name: 'Kit', description: 'd' } }).reply.proposals[0].fields, { description: 'd' });
+    assert.equal(one({ op: 'create_card', fields: { name: 'Kit', description: 'd' } }).reply.proposals[0].name, 'Kit');
+    assert.deepEqual(one({ op: 'add_preset_prompt', name: 'P', prompt: { prompt_name: 'S', content: 'c' } }).reply.proposals[0].prompt, { name: 'S', content: 'c' });
+});
+
+test('review: a wrong lookup doesn\'t take good proposals with it', () => {
+    const r = p.parse(JSON.stringify({ say: 's', lookups: [{ tool: 'nope' }], proposals: [{ op: 'create_lorebook', name: 'A' }] }));
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.reply.proposals.length, 1);
+});
+
+test('review: values Apply would refuse are refused at once; proposals keep their number', () => {
+    const pr = x => one({ op: 'add_preset_prompt', name: 'P', prompt_name: 'S', ...x }).error;
+    assert.match(pr({ injection_position: 5 }), /0 .* or 1/);
+    assert.match(pr({ injection_depth: -1 }), /injection_depth/);
+    assert.match(pr({ identifier: 'a b' }), /identifier/);
+    assert.match(one({ op: 'edit_preset_setting', name: 'P', key: 'names_behavior', value: 5 }).error, /-1, 0, 1, 2/);
+    const r = p.parse(JSON.stringify({ say: 's', proposals: [{ op: 'nope' }, { op: 'create_lorebook', name: 'A' }] }));
+    assert.deepEqual(r.numbers, [1]);
+});
+
+test('review: a reply of which nothing was left still tells the model why', () => {
+    const h = p.history([{ role: 'user', content: 'q' }, { role: 'assistant', content: '', dropped: [{ index: 0, error: 'no such card' }], notes: ['(n)'] }]);
+    assert.match(h.at(-1).content, /no such card/);
 });

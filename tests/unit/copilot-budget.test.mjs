@@ -87,3 +87,12 @@ test('review #8: the too-big message names the biggest items to untick', () => {
     assert.ok(m.indexOf('Desktop big card') < m.indexOf('Last 20 messages'));
     assert.match(b.tooBigMessage(50, []), /too big/);
 });
+
+// ---- Batch 2 (co-pilot 2) ----
+test('a context too small even without ticked items says so, not "untick"', () => {
+    const m = b.tooBigMessage(900, [{ label: 'Persona', tokens: 50 }], 4095);
+    assert.match(m, /4,095/);
+    assert.match(m, /context size/i);
+    assert.doesNotMatch(m, /Untick/);
+    assert.match(b.tooBigMessage(900, [{ label: 'Card', tokens: 2000 }], 8192), /Untick/);
+});

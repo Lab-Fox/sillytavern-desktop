@@ -144,6 +144,18 @@ if (ONLY !== 'requests') {
     const lists = (await call('page', 'lists')).ok;
     const sera = lists?.characters.find(x => x.name === 'Seraphina');
     check('lists', !!sera && lists.presets.includes('Default') && lists.lorebooks.includes(LORE) && Array.isArray(lists.personas), JSON.stringify(lists).slice(0, 200));
+    // ---- Batch 2 (co-pilot 2): what is open, what the user has ----
+    r = await call('page', 'now');
+    check('now: the open chat, persona, preset, main API', r.ok?.characterName === 'Seraphina' && r.ok.characterAvatar === sera?.avatar && r.ok.messageCount === CHAT_LEN && r.ok.personaName.length > 0 && typeof r.ok.preset === 'string' && r.ok.mainApi === 'openai' && r.ok.generating === false && Array.isArray(r.ok.lorebooks), JSON.stringify(r).slice(0, 300));
+    await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chatMetadata.world_info = '${LORE}'; return 'ok'; })()`);
+    r = await call('page', 'now');
+    check('now: the chat\'s own lorebook counts as active', r.ok?.lorebooks?.includes(LORE), JSON.stringify(r.ok?.lorebooks));
+    await P.ev(`(() => { delete SillyTavern.getContext().chatMetadata.world_info; return 'ok'; })()`);
+    r = await call('page', 'overview', { lorebooks: 1 });
+    check('overview: counts, recent characters first, the selected preset first, capped lists', r.ok?.characters.count === lists.characters.length && r.ok.characters.recent[0]?.name === 'Seraphina' && r.ok.presets.count === lists.presets.length && r.ok.presets.list[0]?.selected === true && r.ok.lorebooks.count === lists.lorebooks.length && r.ok.lorebooks.list.length === 1 && r.ok.personas.count === lists.personas.length, JSON.stringify(r).slice(0, 400));
+    const prof2 = (await call('page', 'profiles')).ok;
+    const mine = prof2?.profiles.find(p => p.id === 'desktop-test');
+    check('profiles say their mode and address, and the current connection', mine?.mode === 'cc' && /127\.0\.0\.1:20130/.test(mine.url) && prof2.current?.mode === 'cc' && typeof prof2.current.api === 'string', JSON.stringify({ mine, current: prof2?.current }));
     r = await call('page', 'character', { avatar: sera?.avatar });
     check('character fields raw', r.ok?.name === 'Seraphina' && r.ok.description.length > 100 && /\{\{char\}\}|\{\{user\}\}/.test(r.ok.description + r.ok.first_mes + r.ok.mes_example), JSON.stringify(r).slice(0, 160));
     r = await call('page', 'persona', { avatar: null });

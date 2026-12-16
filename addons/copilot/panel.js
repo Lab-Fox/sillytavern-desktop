@@ -58,8 +58,8 @@ function render() {
     const msgs = st.current?.messages || [];
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
-    const items = msgs.map((m, i) => message(m, false, i === lastAsk));
     const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
+    const items = msgs.map((m, i) => message(m, false, i === lastAsk, leftOut(msgs, i, busyHere)));
     if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text }, true));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
@@ -77,7 +77,21 @@ function render() {
     $('#input').disabled = !st.available;
 }
 
-function message(m, pending = false, askable = false) {
+// How many of a reply's changes never made it to a card. When the model was
+// asked to send them again, the ones that came back in the same turn count
+// (and while it is still at it, nothing is said yet).
+function leftOut(msgs, i, busy) {
+    const m = msgs[i];
+    if (!m.dropped?.length) return 0;
+    if (!m.again) return m.dropped.length;
+    let end = i + 1, back = 0;
+    while (end < msgs.length && msgs[end].role !== 'user') end++;
+    if (busy && end === msgs.length) return 0;
+    for (const x of msgs.slice(i + 1, end)) back += (x.proposals?.length || 0) + (x.again ? 0 : x.dropped?.length || 0);
+    return Math.max(0, m.dropped.length - back);
+}
+
+function message(m, pending = false, askable = false, lost = 0) {
     // What the co-pilot looked up: one quiet line per lookup.
     if (m.role === 'lookup') {
         const d = el('div', 'step');
@@ -89,8 +103,10 @@ function message(m, pending = false, askable = false) {
     }
     const d = el('div', `msg${pending ? ' pending' : ''}${m.stopped ? ' stopped' : ''}${m.invalid ? ' invalid' : ''}`);
     d.dataset.role = m.role;
+    if (m.think) { const t = el('details', 'think'); t.append(el('summary', null, 'Thinking'), el('div', null, m.think)); d.append(t); }
     d.append(el('span', 'text', m.content || ''));
     if (m.lookups?.length && !m.content) d.querySelector('.text').textContent = 'Looking things up…';
+    else if (m.again && !m.content) d.querySelector('.text').textContent = 'Checking a change again…';
     for (const p of m.proposals || []) d.append(proposal(p));
     if ((m.proposals || []).length > 1) applyAllRow(d, m.proposals);
     if (m.ask) {
@@ -107,6 +123,7 @@ function message(m, pending = false, askable = false) {
     }
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
     if (m.note) d.append(el('span', 'note', m.note));
+    if (lost) d.append(el('span', 'note', `${lost === 1 ? 'One change was' : `${lost} changes were`} left out: ${lost === 1 ? 'it' : 'they'} didn't fit what is in SillyTavern, or the co-pilot's format.`));
     if (m.stopped) d.append(el('span', 'note', 'Stopped.'));
     if (m.fallback) d.append(el('span', 'note', 'Sent through SillyTavern\'s current connection (no Connection Profile).'));
     if (m.error) d.append(el('span', 'err', m.error));
@@ -324,14 +341,26 @@ $('#btnDeleteYes').addEventListener('click', () => {
     if (target) act(() => P.invoke('sessionDelete', target, tab));
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
-// Steady settings are kept per profile.
-const loadSteady = () => P.invoke('steady').then(on => { $('#steadyBox').checked = !!on; }).catch(() => {});
+// Options: steady and the instructions are kept per profile.
+function renderOptions(o) {
+    $('#steadyBox').checked = !!o.steady;
+    $('#inventoryBox').checked = !!o.inventory;
+    $('#tierSel').value = o.tier;
+    $('#tierSel').options[0].textContent = `Automatic (now: ${o.auto})`;
+}
+const loadOptions = () => P.invoke('options').then(renderOptions).catch(() => {});
+const setOption = (key, value) => P.invoke('setOption', key, value).then(o => { renderOptions(o); loadTray(); }, showError);
+$('#btnOptions').addEventListener('click', () => { $('#optBox').hidden = !$('#optBox').hidden; if (!$('#optBox').hidden) loadOptions(); });
 $('#profileSel').addEventListener('change', async e => {
     renderWhere();
-    try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; loadSteady(); } catch (err) { showError(err); }
+    try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; loadOptions(); loadTray(); } catch (err) { showError(err); }
 });
-$('#steadyBox').addEventListener('change', e => P.invoke('setSteady', e.target.checked).catch(showError));
-loadSteady();
+$('#steadyBox').addEventListener('change', e => setOption('steady', e.target.checked));
+$('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
+$('#inventoryBox').addEventListener('change', e => setOption('inventory', e.target.checked));
+$('#btnSetupRefresh').addEventListener('click', async () => {
+    try { await P.invoke('setupRefresh'); loadTray(); $('#btnSetupRefresh').textContent = 'Done'; setTimeout(() => { $('#btnSetupRefresh').textContent = 'Refresh'; }, 1500); } catch (e) { showError(e); }
+});
 
 let sending = false; // a second Send while the first is on its way does nothing
 async function sendOrStop({ fromKey = false } = {}) {
@@ -395,7 +424,7 @@ function renderTray(v) {
     const total = $('#trayTotal');
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
-    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : ''}`;
+    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
     $('#trayList').replaceChildren(...v.items.map(it => {
         const row = el('div', `ctx${it.on ? '' : ' off'}`);
         row.dataset.id = it.id;

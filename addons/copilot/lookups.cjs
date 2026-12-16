@@ -2,7 +2,7 @@
 // back to the model as data (fenced in <lookup_results>), never acted on; an
 // error is reported to the model as text, not thrown.
 'use strict';
-const { trimPreset } = require('./context.cjs');
+const show = require('./material.cjs');
 
 const MAX_RESULT = 20000; // characters of one result
 const MAX_LIST = 100;
@@ -36,7 +36,8 @@ async function runOne(api, tool, a) {
             const all = (await page('lists')).characters.filter(c => !q || c.name.toLowerCase().includes(q));
             return { count: all.length, characters: all.slice(0, MAX_LIST) };
         }
-        case 'read_card': return page('character', { avatar: a.avatar });
+        // (a string is passed on as it is: the thing's plain text)
+        case 'read_card': return show.card(await page('character', { avatar: a.avatar }));
         case 'list_chats': {
             const r = await api.sillytavern.request('POST', '/api/characters/chats', { avatar_url: a.avatar });
             // No chats folder: SillyTavern answers { error: true }.
@@ -64,16 +65,16 @@ async function runOne(api, tool, a) {
             return { chatId: c.chatId, matches: found.sort((x, y) => x.index - y.index) };
         }
         case 'list_presets': return { presets: (await page('lists')).presets };
-        case 'read_preset': { const p = await page('preset', { name: a.name }); return { name: p.name, ...trimPreset(p.preset) }; }
+        case 'read_preset': { const p = await page('preset', { name: a.name }); return show.preset(p.name, p.preset); }
         case 'list_personas': return { personas: (await page('lists')).personas };
-        case 'read_persona': return page('persona', { avatar: a.avatar ?? null });
+        case 'read_persona': return show.persona(await page('persona', { avatar: a.avatar ?? null }));
         case 'list_lorebooks': return { lorebooks: (await page('lists')).lorebooks };
-        case 'read_lorebook': return page('lorebook', { name: a.name });
+        case 'read_lorebook': return show.lorebook(await page('lorebook', { name: a.name }));
         case 'read_lorebook_entry': {
             const b = await page('lorebook', { name: a.name });
             const e = b.entries.find(x => x.uid === a.uid);
             if (!e) throw new Error(`The lorebook ${a.name} has no entry ${a.uid}.`);
-            return e;
+            return show.entry(e);
         }
         case 'count_tokens': return { count: (await page('tokenCounts', { texts: [a.text] })).counts[0] };
         default: throw new Error(`Unknown tool ${tool}.`);
@@ -90,7 +91,8 @@ async function run(api, lookups, signal, { limit = Infinity } = {}) {
         if (signal?.aborted) break;
         const label = (SUMMARY[tool] || (() => tool))(args);
         try {
-            let text = JSON.stringify(await runOne(api, tool, args), null, 1);
+            const got = await runOne(api, tool, args);
+            let text = typeof got === 'string' ? got : JSON.stringify(got, null, 1);
             if (text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
             results.push(`${tool} ${JSON.stringify(args)}:\n${text}`);
             summary.push(label);

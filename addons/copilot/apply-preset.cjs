@@ -207,7 +207,7 @@ async function currentOf(api, p) {
         if (b.error) return null;
         return { current: b.file[p.key] !== undefined ? b.file[p.key] : b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null };
     }
-    if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return pr ? { current: pr.content ?? '' } : null; }
+    if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: pr.content ?? '' } : { absent: true }; }
     if (p.op === 'reorder_preset_prompts') { const b = await load(api, p.name); return b.error ? null : { current: (orderOf(b.file)?.order || []).map(x => x.identifier) }; }
     return null;
 }

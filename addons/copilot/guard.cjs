@@ -91,7 +91,9 @@ function numbersIn(text) {
 
 // What a proposal is about: its kind, the names that point at it, whether it
 // is one of the current or ticked items, whether it makes something new.
-function targetOf(p, { ticked = [], current = {}, names = {} }) {
+// made: lorebooks and presets the co-pilot made in this session on request
+// (the user never typed their names, but what goes into them is asked for).
+function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
     const isTicked = (kind, key) => ticked.some(t => t.kind === kind && t.key === key);
     const charName = a => (names.characters || []).find(c => c.avatar === a)?.name;
     const personaName = a => (names.personas || []).find(c => c.avatar === a)?.name;
@@ -103,7 +105,7 @@ function targetOf(p, { ticked = [], current = {}, names = {} }) {
         case 'create_persona': return { kind: 'persona', make: true };
         case 'create_preset': return { kind: 'preset', make: true };
         case 'add_lorebook_entry': case 'edit_lorebook_entry': case 'delete_lorebook_entry':
-            return { kind: 'lorebook', names: [p.book], label: p.book, near: isTicked('lorebook', p.book) };
+            return { kind: 'lorebook', names: [p.book], label: p.book, near: isTicked('lorebook', p.book) || !!made.lorebook?.includes(p.book) };
         case 'edit_message': case 'add_message': case 'delete_messages': case 'hide_messages': case 'unhide_messages': {
             const chat = p.shown?.chatId ?? current.chatId;
             return { kind: 'chat', names: [], label: 'the chat', near: !!chat && (chat === current.chatId || isTicked('messages', chat)) };
@@ -116,7 +118,7 @@ function targetOf(p, { ticked = [], current = {}, names = {} }) {
             // Preset settings and prompts. A setting's own name counts like the
             // kind (only allow-listed settings can be applied); prompt names
             // and identifiers are the model's words and don't.
-            return { kind: 'preset', names: [p.name], label: p.name, near: p.name === current.preset || isTicked('preset', p.name), words: p.op === 'edit_preset_setting' && p.key ? [p.key] : [] };
+            return { kind: 'preset', names: [p.name], label: p.name, near: p.name === current.preset || isTicked('preset', p.name) || !!made.preset?.includes(p.name), words: p.op === 'edit_preset_setting' && p.key ? [p.key] : [] };
     }
 }
 
@@ -145,6 +147,22 @@ function outside(p, c) {
     return null;
 }
 
+// Lorebooks and presets made in this session: the applied ones (the user
+// clicked), and the new ones of this reply when making one was asked for. One
+// that exists already isn't new: calling it new would make changes to the
+// user's own lorebook look asked for (lists unknown: nothing is assumed).
+function madeHere(proposals, messages, c) {
+    const out = { lorebook: [], preset: [] };
+    const kinds = { create_lorebook: 'lorebook', create_preset: 'preset' };
+    for (const p of (messages || []).flatMap(m => m.proposals || [])) if (kinds[p.op] && ['applied', 'kept'].includes(p.state)) out[kinds[p.op]].push(p.name);
+    const lists = { lorebook: c.names?.lorebooks, preset: c.names?.presets };
+    for (const p of proposals) {
+        const kind = kinds[p.op];
+        if (kind && Array.isArray(lists[kind]) && !lists[kind].some(n => fold(n) === fold(p.name)) && !outside(p, c)) out[kind].push(p.name);
+    }
+    return out;
+}
+
 // What the user asked this turn: the last message they typed themselves (a
 // picked choice doesn't count: both the question and its choices were the
 // model's words). A typed reply to the co-pilot's question is read together
@@ -163,4 +181,4 @@ function askedText(messages) {
     return k >= 0 ? `${messages[k].content}\n${text}` : text;
 }
 
-module.exports = { outside, askedText, numbersIn, KIND_WORDS };
+module.exports = { outside, madeHere, askedText, numbersIn, KIND_WORDS };

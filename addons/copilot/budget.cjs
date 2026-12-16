@@ -50,9 +50,13 @@ async function fit({ system, older = [], running = [], tail = '', maxContext, ro
     return { ok: true, history: dropped && await sizes([note]) <= limit ? [note, ...running] : [...running] };
 }
 
-// What the panel says when a request can't fit: the biggest ticked items first.
-function tooBigMessage(over, items = []) {
+// What the panel says when a request can't fit: the biggest ticked items
+// first; or, when unticking wouldn't be enough, that the context is too small.
+function tooBigMessage(over, items = [], maxContext = 0) {
     const n = x => Math.round(x).toLocaleString('en-US');
+    if (maxContext && items.reduce((sum, i) => sum + (i.tokens || 0), 0) < over) {
+        return `This profile's context (${n(maxContext)} tokens) is too small for the co-pilot. Raise the context size in the profile's preset if the model can take more, or pick another Connection Profile.`;
+    }
     const big = items.filter(i => i.tokens > 0).sort((a, b) => b.tokens - a.tokens).slice(0, 3);
     const which = big.length ? ` (largest: ${big.map(i => `"${i.label}" (about ${n(i.tokens)} tokens)`).join(', ')})` : '';
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;

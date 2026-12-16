@@ -1,22 +1,25 @@
 // Co-pilot: the main part. Keeps the sessions (one list per SillyTavern
 // folder), sends the conversation through the Connection Profile the user
 // picked (api.sillytavern.page('generate')) and streams the reply to the
-// side panel. This first version only talks: it reads and changes nothing.
+// side panel. What a reply proposes is only applied with the user's click.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const ctx = require('./context.cjs');
 const protocol = require('./protocol.cjs');
+const prompt = require('./prompt.cjs');
 const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const applyChat = require('./apply-chat.cjs');
 const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
+const { fitFind, missingTarget, sameChange } = require('./apply-util.cjs');
 
-const SYSTEM_PROMPT = protocol.systemPrompt();
 const MAX_STEPS = 6;
+const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
+const IDLE = 60 * 60 * 1000;                       // providers have forgotten a request's start by then
 
 let api = null;
 const page = (name, args) => api.sillytavern.page(name, args);
@@ -116,10 +119,48 @@ async function state(tab) {
 
 const push = message => api.sidepanel.send(message);
 
-// What the model is sent: the system prompt, the material the user ticked
-// (read fresh), and the conversation. Replies that failed aren't part of it.
-// The conversation as the model sees it (protocol.history: older lookup
-// results only as their summary, failed replies left out).
+// The connection that answers: the chosen profile's, or SillyTavern's current one.
+async function profileInfo() {
+    try {
+        const p = await page('profiles');
+        const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
+        if (chosen) return { ...chosen, maxContext: chosen.maxContext || p.currentMaxContext || 0 };
+        return { ...(p.current || {}), id: '', maxContext: p.currentMaxContext || 0 };
+    } catch { return { id: '', maxContext: 0 }; }
+}
+// Options kept per profile ('' = no profile).
+const perProfile = (key, fallback) => { const m = api.storage.get(key, {}); const k = perFolder('profile') || ''; return Object.hasOwn(m, k) ? m[k] : fallback; };
+const setPerProfile = (key, value) => { const m = api.storage.get(key, {}); m[perFolder('profile') || ''] = value; api.storage.set(key, m); };
+// Which built-in instructions: the user's choice for this profile, else by
+// the model behind it (and simpler once a session had a reply in a wrong format).
+const tierOf = (s, profile) => prompt.tierFor(profile, { override: perProfile('tier', null), guided: !!s?.guided });
+
+// The setup snapshot of a session: the same text for every request, so the
+// start of the request stays the same. Read again after an app restart, an
+// hour without use, or when what it tells changed (another model, the switch).
+const inventoryOn = () => api.storage.get('inventory', true) !== false;
+// SillyTavern's version, asked once per server start (its route runs git: half a second).
+let version = null;
+const stVersion = () => (version ??= page('version').catch(() => { version = null; return {}; }));
+const modelKey = p => [p.id || '', p.api || '', p.model || '', p.maxContext || 0].join('|');
+async function setupOf(s, profile) {
+    const u = s?.setup;
+    const inventory = inventoryOn();
+    if (u && u.run === RUN && Date.now() - u.usedAt < IDLE && u.model === modelKey(profile) && u.inventory === inventory) return u;
+    const st = await stVersion();
+    // (fewer names for a small context)
+    const few = profile.maxContext && profile.maxContext < 16000 ? { characters: 3, lorebooks: 5, presets: 3, personas: 2 } : {};
+    const overview = inventory ? await page('overview', few).catch(() => null) : null;
+    const now = new Date();
+    const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    // (couldn't be read, or the characters are still loading: read again next time)
+    return { text: prompt.setupText({ st, app: api.appVersion, profile, date, overview }), run: inventory && !overview?.characters.count ? '' : RUN, usedAt: Date.now(), model: modelKey(profile), inventory };
+}
+
+// What the model is sent: the built-in instructions and the setup snapshot,
+// the conversation, and at the end what is open now, the material the user
+// ticked (read fresh) and a short reminder. Replies that failed aren't part
+// of it; older lookup results only as their summary (protocol.history).
 // The next request starts a new turn: every lookup so far goes back as a summary.
 const talk = s => protocol.history(s.messages, { current: false });
 // extra: a message being typed (preview). retry: the retry message, sent after
@@ -127,37 +168,46 @@ const talk = s => protocol.history(s.messages, { current: false });
 async function requestFor(s, extra = null, { retry = null, room = null } = {}) {
     const c = await page('context').catch(() => null);
     const items = (s.context || []).filter(i => i.on);
-    const blocks = [];
+    const made = []; // each item's parts, or a note as text
     for (const item of items) {
-        try { blocks.push(await ctx.resolve(page, item, c)); } catch (e) { blocks.push(ctx.noteBlock(item, e)); }
+        try { made.push(await ctx.parts(page, item, c)); } catch (e) { made.push(ctx.noteBlock(item, e)); }
     }
-    // The material changes as the user chats on, so it goes in the tail: the
-    // start of the request (instructions + conversation) stays the same.
-    const tail = ctx.material(blocks);
+    const blocks = made.map(x => (typeof x === 'string' ? x : ctx.assemble(x)));
+    // What is open and the material change as the user chats on, so they go in the
+    // tail: the start of the request (instructions + conversation) stays the same.
+    const profile = await profileInfo();
+    const maxContext = profile.maxContext;
+    const now = prompt.nowText(await page('now').catch(() => null));
+    const said = extra ?? s.messages.findLast(m => m.role === 'user' && !m.answer)?.content;
+    const tailOf = () => [now, ctx.material(blocks), prompt.reminder(said)].filter(Boolean).join('\n\n');
+    let tail = tailOf();
+    const base = prompt.base(tierOf(s, profile));
+    const { text: session } = await setupOf(s, profile);
     const msgs = [...s.messages, ...(extra ? [{ role: 'user', content: extra }] : [])];
     let start = msgs.length - 1;
     while (start > 0 && msgs[start].role !== 'user') start--;
-    const maxContext = await maxContextOf();
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
     // lookup before the running turn goes back as a summary.)
     const running = [...protocol.history(msgs.slice(start)), ...(retry ? [{ role: 'user', content: retry }] : [])];
-    const fitted = await budget.fit({ system: SYSTEM_PROMPT, older: protocol.history(msgs.slice(0, start), { current: false }), running,
+    const fit = () => budget.fit({ system: request.system(base, session), older: protocol.history(msgs.slice(0, start), { current: false }), running,
         tail, maxContext, room: room ?? budget.replyRoom(maxContext), count });
+    let fitted = await fit();
+    // No room: the oldest of "the last N messages" are left out before anything is refused.
+    for (let i = 0; i < items.length && !fitted.ok; i++) {
+        if (!ctx.canShorten(items[i]) || typeof made[i] === 'string') continue;
+        const shorter = await ctx.shorten(made[i], fitted.over + 40, count);
+        if (!shorter) continue;
+        blocks[i] = ctx.assemble(shorter);
+        tail = tailOf();
+        fitted = await fit();
+    }
     if (!fitted.ok) {
         let sizes = [];
         try { sizes = await count(blocks); } catch { /* sizes unknown */ }
-        throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })))), { tooBig: true });
+        throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })), maxContext)), { tooBig: true });
     }
-    return request.build({ base: SYSTEM_PROMPT, session: '', history: fitted.history, tail });
-}
-// The chosen profile's context size (0 when unknown).
-async function maxContextOf() {
-    try {
-        const p = await page('profiles');
-        const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
-        return chosen?.maxContext || p.currentMaxContext || 0;
-    } catch { return 0; }
+    return request.build({ base, session, history: fitted.history, tail });
 }
 
 // Token counts through SillyTavern's tokenizer, cached piece by piece (a
@@ -172,19 +222,26 @@ async function contextView() {
     const s = currentSession();
     if (!s) return { items: [], system: 0, conversation: 0, total: 0, maxContext: 0, over: false };
     const c = await page('context').catch(() => null);
-    const key = JSON.stringify([s.id, s.context, c?.chatId, c?.messageCount, perFolder('profile'), s.messages.length]);
+    const profile = await profileInfo();
+    const tier = tierOf(s, profile);
+    const key = JSON.stringify([s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length]);
     if (view.key === key && Date.now() - view.at < 30000) return view.value;
     const items = [];
     for (const item of s.context || []) {
-        try { items.push({ ...item, tokens: (await ctx.measure(page, item, count, c)).tokens, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, error: e.message || String(e) }); }
+        try { const { tokens, spare } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
-    const [system, rule, ...turns] = await count([SYSTEM_PROMPT, ctx.MATERIAL_RULE, ...talk(s).map(m => m.content)]);
+    const { text: session } = await setupOf(s, profile);
+    const now = prompt.nowText(await page('now').catch(() => null));
+    const [a, b, d, e, rule, ...turns] = await count([prompt.base(tier), session, now, prompt.REMINDER, ctx.MATERIAL_RULE, ...talk(s).map(m => m.content)]);
+    const system = a + b + d + e;
     const conversation = turns.reduce((n, x) => n + x, 0);
     const ticked = items.filter(it => it.on && !it.error);
     const total = system + conversation + (ticked.length ? rule + ticked.reduce((n, it) => n + it.tokens, 0) : 0);
-    const maxContext = await maxContextOf();
-    // Room is kept for the reply.
-    const value = { items, system, conversation, total, maxContext, over: !!maxContext && total + budget.replyRoom(maxContext) > maxContext };
+    const { maxContext } = profile;
+    // Room is kept for the reply. Older messages of "the last N" can be left out to fit.
+    const short = maxContext ? total - conversation + budget.replyRoom(maxContext) - maxContext * 0.97 : 0;
+    const spare = Math.max(0, ...ticked.map(it => it.spare));
+    const value = { items, system, conversation, total, maxContext, over: short > spare, shortened: short > 0 && short <= spare };
     view = { key, at: Date.now(), value };
     return value;
 }
@@ -246,7 +303,7 @@ async function send(text, { choice } = {}) {
     const generate = async (messages, maxTokens = budget.replyRoom(maxContext)) => {
         busy.text = '';
         // Steady settings (low temperature, no repetition tricks) unless turned off for this profile.
-        const steady = api.storage.get('steadyOff', {})[perFolder('profile') || ''] !== true;
+        const steady = perProfile('steadyOff', false) !== true;
         return api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens, stream: true, steady }, {
             signal: ctl.signal,
             onChunk: c => {
@@ -257,14 +314,19 @@ async function send(text, { choice } = {}) {
     };
     (async () => {
         let last = { role: 'assistant', content: '' };
-        let read = 0;
+        let read = 0, fixed = false, onCards = [];
         try {
             try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; turn.messageCount = c.messageCount; } catch { /* no page */ }
             try { turn.persona = (await page('personaState', {})).current || null; } catch { /* no page */ }
             try { turn.preset = (await page('presetState', { name: '' })).selected || null; } catch { /* no page */ }
             turn.text = askedText(s.messages);
             turn.ticked = tickedOf(s.context, turn);
-            maxContext = await maxContextOf();
+            const profile = await profileInfo();
+            maxContext = profile.maxContext;
+            // The setup snapshot is kept with the session from its first request on.
+            const setup = { ...(await setupOf(readSession(s.id, dir) || s, profile)), usedAt: Date.now() };
+            const started = readSession(s.id, dir);
+            if (started) { started.setup = setup; saveSession(started, dir); }
             const READ_BUDGET = budget.readBudget(maxContext);
             for (let step = 1; step <= MAX_STEPS; step++) {
                 let messages;
@@ -288,6 +350,10 @@ async function send(text, { choice } = {}) {
                     // One more try, told what was wrong (with the start of the bad
                     // reply, never all of it); the bad reply isn't kept. It is fitted
                     // again: the retry message and a cut-off reply's extra room count.
+                    // A reply in a wrong format: simpler instructions from here on (an empty
+                    // reply or a wrong key inside a good one says nothing about the format).
+                    const now = readSession(s.id, dir);
+                    if (now && !parsed.cut && !parsed.dropped && String(r.text || '').trim() && !now.guided) { now.guided = true; saveSession(now, dir); }
                     const retry = protocol.retryMessage(parsed.error, r.text || '(empty reply)', { cut: parsed.cut });
                     let room = parsed.cut ? budget.retryRoom(maxContext, budget.replyRoom(maxContext)) : budget.replyRoom(maxContext);
                     let retried;
@@ -297,7 +363,9 @@ async function send(text, { choice } = {}) {
                         retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room });
                     }
                     const again = await generate(retried, room);
-                    const p2 = protocol.parse(again.text, again.reasoningTemplate);
+                    let p2 = protocol.parse(again.text, again.reasoningTemplate);
+                    // The answer is fine, only its changes aren't: the answer is shown.
+                    if (!p2.ok && p2.answer) { p2 = { ok: true, reply: p2.answer, dropped: p2.dropped, notes: [] }; fixed = true; }
                     if (!p2.ok) {
                         append({ role: 'assistant', content: '', raw: again.text, invalid: true, error: `The model couldn't produce a valid reply: ${p2.error}`, at: Date.now() });
                         break;
@@ -305,8 +373,12 @@ async function send(text, { choice } = {}) {
                     r = again;
                     parsed = p2;
                 }
-                const { say, lookups: wanted, proposals, ask } = parsed.reply;
+                const { think, say, lookups: wanted, ask } = parsed.reply;
+                // After "send those again": what is on a card already isn't shown twice.
+                const fresh = parsed.reply.proposals.map((x, i) => ({ x, number: parsed.numbers?.[i] ?? i })).filter(({ x }) => !onCards.some(y => sameChange(x, y)));
+                const proposals = fresh.map(f => f.x);
                 last = { role: 'assistant', content: say, raw: r.text, at: Date.now() };
+                if (think) last.think = think; // shown in the panel, never sent back
                 if (r.fallback) last.fallback = true;
                 if (wanted.length) last.lookups = wanted;
                 // What was left out of the reply goes back to the model next time.
@@ -316,23 +388,44 @@ async function send(text, { choice } = {}) {
                 // read now (Apply refuses if that changes before the click).
                 // Nothing is applied without a click.
                 // A proposal the user's message doesn't point at gets a note (and stays out of Apply all).
-                let names = { characters: [], personas: [] };
-                if (proposals.length) { try { names = await page('lists'); } catch { /* names unknown: only kinds count */ } }
+                let listed = null;
+                if (proposals.length) { try { listed = await page('lists'); } catch { /* names unknown: only kinds count */ } }
+                const names = listed || { characters: [], personas: [] };
                 // New messages that go after another new message of this reply are
                 // chained to it (they are placed when that one is applied).
                 const chains = applyChat.chainAdds(proposals, turn.messageCount ?? Infinity);
                 const ids = proposals.map(() => crypto.randomBytes(4).toString('hex'));
+                const asked = { text: turn.text, ticked: turn.ticked, names, current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset } };
+                asked.made = guard.madeHere(proposals, readSession(s.id, dir)?.messages, asked);
+                // Lorebooks and presets that wait for their click can't be read yet.
+                const making = [...(readSession(s.id, dir)?.messages || []).flatMap(m => m.proposals || []).filter(open), ...proposals].filter(x => ['create_lorebook', 'create_preset'].includes(x.op)).map(x => x.name);
+                const misquoted = [];
                 if (proposals.length) last.proposals = await Promise.all(proposals.map(async (x, i) => {
-                    const fields = proposalFields(x);
+                    let fields = proposalFields(x);
                     const chainTo = chains[i] != null ? ids[chains[i]] : null;
                     const shown = await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
-                    const out = guard.outside({ ...fields, shown }, { text: turn.text, ticked: turn.ticked, names,
-                        current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset } });
+                    // A guessed id or a passage quoted wrong could never be applied: put right
+                    // when it's only the quoting, else the model hears it now (once per message).
+                    const fit = fitFind(shown?.current, fields);
+                    fields = fit.p;
+                    const problem = missingTarget(fields, shown, { names: listed, making }) || fit.problem;
+                    if (problem) misquoted.push({ id: ids[i], index: fresh[i].number, error: `proposals[${fresh[i].number}] (${x.op}): ${problem}.` });
+                    const out = guard.outside({ ...fields, shown }, asked);
                     return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), ...(chainTo ? { chainTo } : {}), id: ids[i], state: 'pending' };
                 }));
                 if (ask) last.ask = ask;
+                // Changes that had to be left out: the model gets one chance to send them again.
+                const again = !wanted.length && !ask && !fixed && step < MAX_STEPS && (misquoted.length > 0 || parsed.dropped?.length > 0);
+                if (misquoted.length) {
+                    last.proposals = last.proposals.filter(x => !misquoted.some(m => m.id === x.id));
+                    if (!last.proposals.length) delete last.proposals;
+                    last.dropped = [...(last.dropped || []), ...misquoted.map(({ index, error }) => ({ index, error }))];
+                }
+                if (again) last.again = true;
+                if (again) last.notes = [...(last.notes || []), '(Some of your proposals could not be shown to the user, see below. Send only those again, corrected; the others are on their cards already.)'];
                 append(last);
                 busy.text = ''; // saved: a stop from here on doesn't save it twice
+                if (again) { fixed = true; onCards = (last.proposals || []).map(proposalFields); push({ type: 'step', sessionId: s.id }); continue; }
                 if (!wanted.length) break;
                 if (step === MAX_STEPS) {
                     append({ role: 'assistant', content: '', note: `Stopped after ${MAX_STEPS} steps of looking things up. Ask again to go on.`, at: Date.now() });
@@ -546,9 +639,22 @@ module.exports = {
             return { ...r, error: '', profileId: perFolder('profile') };
         });
         h('setProfile', id => { setPerFolder('profile', id ? String(id) : null); return true; });
-        // Steady settings per profile ('' = no profile): on unless turned off.
-        h('steady', () => api.storage.get('steadyOff', {})[perFolder('profile') || ''] !== true);
-        h('setSteady', on => { const m = api.storage.get('steadyOff', {}); m[perFolder('profile') || ''] = !on; api.storage.set('steadyOff', m); return !!on; });
+        // Options: steady settings and the kind of instructions per profile, the
+        // setup snapshot for all. auto: what "Automatic" picks now.
+        const options = async () => {
+            const profile = await profileInfo();
+            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn() };
+        };
+        h('options', options);
+        h('setOption', (key, value) => {
+            if (key === 'steady') setPerProfile('steadyOff', !value);
+            else if (key === 'tier') setPerProfile('tier', prompt.TIERS.includes(value) ? value : null);
+            else if (key === 'inventory') api.storage.set('inventory', !!value);
+            else throw new Error('Unknown option.');
+            return options();
+        });
+        // Read the setup again with the next message.
+        h('setupRefresh', () => { const s = currentSession(); if (s?.setup) { delete s.setup; saveSession(s); } view.key = ''; return true; });
         h('sessionNew', async tab => { await newSession(); return state(tab); });
         h('context', () => contextView());
         h('contextToggle', (id, on) => changeContext(list => list.map(i => (i.id === id ? { ...i, on: !!on } : i))));
@@ -598,7 +704,7 @@ module.exports = {
         h('answer', (question, choice) => send(protocol.answerText(question, choice), { choice }));
         // Stop only the reply of the session it was pressed in.
         h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
-        for (const ev of ['server-started', 'server-stopped', 'profile-switched']) api.on(ev, () => push({ type: 'state' }));
+        for (const ev of ['server-started', 'server-stopped', 'profile-switched']) api.on(ev, () => { version = null; push({ type: 'state' }); });
     },
     deactivate() { busy?.ctl.abort(); },
 };

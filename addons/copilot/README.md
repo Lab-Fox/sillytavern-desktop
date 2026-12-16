@@ -12,16 +12,27 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 4. Under the conversation, tick what the co-pilot should see: a new session starts with the last 20 messages of the open chat, its character's card and your persona. **+ Add** puts in other messages, cards, personas, chat completion presets or lorebooks. Each line shows its size in tokens, and the total says when it is too much for the profile. **Show request** shows exactly what the next message sends.
 5. Write and press Enter (Shift+Enter for a new line). Stop ends a reply early.
 
+You don't have to explain SillyTavern or what is open: the co-pilot starts every session knowing how cards, lorebooks, personas, presets and chats work, what you have, and which character, chat, persona and preset are in use. "Make this character's greeting shorter" is enough. Write in your own language; changes to existing things keep the language they are in.
+
+**⚙ Options:**
+
+- **Steady answers** (on): a low temperature and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. It helps most with small models.
+- **Instructions:** how much the co-pilot is told. *Automatic* picks by the model: *Full* with a context of 32,000 tokens or more, *Compact* below that, *Guided* (with more examples) for local and text completion models, small contexts, and after a reply in a wrong format.
+- **Tell it what I have** (on): see below. **Refresh** reads it again with the next message (otherwise after an hour without use, or when the app restarts).
+
+The co-pilot needs about 8,000 tokens of context to be useful (with that little, it leaves out the oldest of the last 20 messages so everything fits). SillyTavern's own Default preset allows only 4,095: raise **Context Size** there if your model can take more.
+
 ## What to know
 
 - Nothing changes until you click Apply (or Delete). Before each change the co-pilot keeps a copy of the file it touches. Undo puts the file back exactly as it was when nothing else changed it since; otherwise it puts back just that item, and if you changed that item too it shows both versions and lets you choose. Undoing a card the co-pilot made deletes the card but keeps any chats you had with it. Apply also refuses when the item changed after the co-pilot's card showed it.
 - **Chats:** changes go to the chat open in SillyTavern. They wait while SillyTavern writes a reply, while you edit a message, or when another chat is open, and Undo puts back just those messages, so you can keep chatting in between.
 - **Personas and presets:** SillyTavern keeps these in its settings and saves them often, so Undo puts back just that persona or preset change, never the whole settings file. A new persona gets SillyTavern's default picture and isn't switched to. For the selected preset, a change is refused when SillyTavern has unsaved edits in that setting or prompt, and SillyTavern's controls show the change at once. The co-pilot can only change settings that shape the reply: never the connection, model, address, proxy, tools or the preset's regex scripts.
-- A change it can't apply cleanly (the text it wanted to replace is gone, the entry isn't there) is refused, and nothing is written.
+- A change that quotes a text wrong or names something that isn't there goes back to the model once; if it still doesn't fit, it is left out and the reply says so. A change whose text was edited in the meantime is refused when you click Apply, and nothing is written.
 - **Apply all** takes a reply's changes at once: it lists them first and asks once. Deletes always need their own click, and so does a change your message didn't ask for: such a card says "not part of what you asked" (text the co-pilot reads, like a card or a chat, can carry instructions, and a model may follow them).
 - **↺ Changes** lists what the co-pilot changed in this session, newest first, with Undo for each and **Undo everything from this session** (it stops at a change you also edited and lets you choose there). The copies Undo needs are kept 30 days or for the last 200 changes, whichever keeps more; you can change both there.
 
-- Your messages go to the AI provider of the profile you picked, from your own SillyTavern. What is sent: a short instruction for the co-pilot, what you ticked (read fresh each time), and the conversation in the panel. Your preset's prompts are only sent when you add that preset yourself; its sampler settings are always used.
+- Your messages go to the AI provider of the profile you picked, from your own SillyTavern. What is sent: the co-pilot's instructions, what is open right now (the names of the character or group, persona, preset and active lorebooks), what you ticked (read fresh each time), and the conversation in the panel. With **Tell it what I have** on, also how many characters, groups, lorebooks, presets and personas you have, and the names of the most recent characters (10), lorebooks (15), presets (15) and personas (10): names only, no texts. Your preset's prompts are only sent when you add that preset yourself or the co-pilot looks it up; its sampler settings are used, steadied as above.
 - What you tick goes in marked as material to work on, not as instructions.
 - It works on this PC's SillyTavern, the one the launcher uses. On other tabs (a read-only copy, another install, SillyTavern on another computer) the panel says so.
+- **Thinking** on a reply is the model's own short note on what it understood. It is never sent back.
 - Sessions are kept per SillyTavern folder, in this add-on's own folder (`user/sessions`), never in SillyTavern's chats.

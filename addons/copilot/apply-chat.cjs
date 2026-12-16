@@ -44,7 +44,7 @@ async function currentOf(api, p, turn = {}) {
     const out = { chatId: st.chatId, messages: st.messages };
     if (p.op === 'edit_message') {
         const m = st.messages.find(x => x.index === p.index);
-        if (m) out.current = String(m.message.mes ?? '');
+        if (m) out.current = String(m.message.mes ?? ''); else out.absent = true;
     }
     return out;
 }
