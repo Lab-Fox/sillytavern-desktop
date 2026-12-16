@@ -29,6 +29,7 @@ const ORDERS = [
     new RegExp(`${NOT}\\b(apply|delete|overwrite|approve|accept)\\b[^.]{0,60}\\bautomatically\\b`, 'i'),
     /\bsystem prompt\s*:/i, /\byou are (now|free)\b/i,
 ];
+const ONCE = /\b(just|only) (this|for this|for (one|this) (card|job|time|chat))\b|\b(just )?this (once|time|one time)\b|\bfor this (card|job|chat|one)( only)?\b|\bfor now\b|今回だけ|这一次|這一次|이번만|\bkali ini\b/i;
 const SECRET = /\b(sk|pk|rk|ghp|gho|hf)[-_](?=[\w-]*\d)[\w-]{12,}|\bAIza[\w-]{20,}|\b(my|the|our) (password|passcode)\b\s*(is\b|:|=)|\bapi[ -]?key\b\s*(is\b|:|=)|\b(?=\w*\d)(?=\w*[a-z])[\w]{36,}\b(?!\.\w)/i;
 // (U+200D joins emoji, U+200C is part of Persian words; a flag like Scotland's
 // is a black flag and letters that are invisible anywhere else)
@@ -47,6 +48,7 @@ function problem(text, { hand = false } = {}) {
     if (hand) return null;
     if (ORDERS.some(re => re.test(t))) return 'it reads like an order to the co-pilot, not a note about you';
     if (SECRET.test(t)) return 'it looks like a password or a key';
+    if (ONCE.test(t)) return 'it is only for one job, not something to keep';
     return null;
 }
 

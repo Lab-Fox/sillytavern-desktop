@@ -374,3 +374,9 @@ test('review: undo is the user\'s own hand: read again at once', () => {
     m.revert(a.change);
     assert.notEqual(m.rev(), rev);
 });
+
+test('model runs: "just this once" isn\'t kept', () => {
+    for (const t of ['Wants the personality field kept to two words, just this once.', 'For this card only, use short words.', 'Wants no greeting this time.']) assert.match(memory.problem(t), /only for/, t);
+    assert.equal(memory.problem('Wants short words every time.'), null);
+    assert.equal(memory.problem('Just this once.', { hand: true }), null);
+});

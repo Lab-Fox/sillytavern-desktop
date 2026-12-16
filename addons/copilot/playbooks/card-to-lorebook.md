@@ -22,4 +22,5 @@ Check before you propose
 - What stays still reads well, with no loose ends that point to a removed part.
 
 Tell the user
-- The lorebook works only when it is active: linked to the character (the globe button in the character panel) or switched on under World Info. You can't do that for them.
+- If read_card says the card carries a lorebook of its own that isn't imported: ask the user to import it first (globe button in the character panel) and put the entries there. Linking another one would replace it.
+- The lorebook works only when it is active. If the card has no linked lorebook yet, also propose edit_card with field lorebook and the lorebook's name, after the entries. If it has another one, put the entries there or ask.

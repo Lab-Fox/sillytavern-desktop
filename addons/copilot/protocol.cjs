@@ -3,6 +3,7 @@
 // came back, and checks every part. Anything that doesn't pass is never
 // acted on: the model gets one retry with the reason.
 'use strict';
+const F = require('./fields.cjs');
 
 const MAX_LOOKUPS = 8;
 const MAX_PROPOSALS = 20;
@@ -17,23 +18,30 @@ const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 // 'int[]', 'object', 'any'; a trailing '?' = optional.
 const TOOLS = {
     list_characters: { args: { search: 'string?' }, about: 'characters (avatar file + name), filtered by search' },
-    read_card: { args: { avatar: 'string' }, about: 'a character card\'s fields' },
+    read_card: { args: { avatar: 'string', fields: 'string[]?' }, about: 'a card\'s fields (all, or those named)' },
     list_chats: { args: { avatar: 'string' }, about: 'the chat files of a character' },
-    read_messages: { args: { from: 'int', to: 'int' }, about: 'messages of the open chat by index (at most 200)' },
+    read_messages: { args: { from: 'int', to: 'int' }, about: 'messages of the open chat by index' },
     search_messages: { args: { text: 'string', limit: 'int?' }, about: 'messages of the open chat containing the text' },
     list_presets: { args: {}, about: 'chat completion preset names' },
-    read_preset: { args: { name: 'string' }, about: 'a chat completion preset: settings and prompts' },
+    read_preset: { args: { name: 'string', prompts: 'string[]?' }, about: 'a chat completion preset: settings and prompts (all, or the identifiers named)' },
     list_personas: { args: {}, about: 'personas (avatar + name)' },
     read_persona: { args: { avatar: 'string|null' }, about: 'a persona (null = the one in use)' },
     list_lorebooks: { args: {}, about: 'lorebook names' },
-    read_lorebook: { args: { name: 'string' }, about: 'a lorebook\'s entries' },
+    read_lorebook: { args: { name: 'string', from: 'int?' }, about: 'a lorebook\'s entries (a long one in parts: go on with "from")' },
+    search_lorebook: { args: { text: 'string', name: 'string?' }, about: 'entries with the text in title, keys or content (no name: in the active lorebooks)' },
     read_lorebook_entry: { args: { name: 'string', uid: 'int' }, about: 'one lorebook entry' },
+    test_lorebooks: { args: { name: 'string?', uid: 'int?' }, about: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t' },
+    chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
-const CARD_FIELDS = { description: 'text', personality: 'text', scenario: 'text', first_mes: 'text', mes_example: 'text', creator_notes: 'text', system_prompt: 'text', post_history_instructions: 'text', alternate_greetings: 'list', tags: 'list' };
-const ENTRY_FIELDS = { content: 'text', comment: 'text', keys: 'list', secondaryKeys: 'list', constant: 'bool', disabled: 'bool', order: 'int', position: 'int' };
+// Cards and lorebook entries: see fields.cjs.
+const CARD_FIELDS = F.kinds(F.CARD);
+const ENTRY_FIELDS = F.kinds(F.ENTRY);
+const specOf = (op, field) => (op === 'edit_card' && own(F.CARD, field) ? F.CARD[field] : op === 'edit_lorebook_entry' && own(F.ENTRY, field) ? F.ENTRY[field] : null);
+// What an existing preset prompt can be set to.
+const PROMPT_OPTIONS = { enabled: 'bool', role: 'role', injection_position: 'place', injection_depth: 'int' };
 
 // What a new preset prompt may carry.
 const PROMPT_FIELDS = { identifier: 'string', name: 'string', role: 'string', content: 'string', enabled: 'bool', injection_position: 'int', injection_depth: 'int' };
@@ -57,6 +65,7 @@ const OPS = {
     create_preset: { args: { name: 'string', from: 'string?' } },
     edit_preset_setting: { args: { name: 'string', key: 'string', value: 'any' } },
     edit_preset_prompt: { args: { name: 'string', identifier: 'string' }, edit: { content: 'text' } },
+    set_preset_prompt_option: { args: { name: 'string', identifier: 'string', key: 'string', value: 'any' } },
     add_preset_prompt: { args: { name: 'string', prompt: 'object' } },
     remove_preset_prompt: { args: { name: 'string', identifier: 'string' } },
     reorder_preset_prompts: { args: { name: 'string', order: 'string[]' } },
@@ -104,8 +113,21 @@ function coerce(v, type) {
 }
 // A list written as text ('["a", "b"]').
 const listIn = v => { if (typeof v !== 'string' || !/^\s*\[/.test(v)) return v; try { const l = JSON.parse(v); return Array.isArray(l) ? l : v; } catch { return v; } };
+// Keys and tags as one text ("mill, old wheel"). A greeting isn't cut at its commas.
+const wordsIn = (field, v) => { const l = listIn(v); return typeof l !== 'string' ? l : /^(keys|secondaryKeys|tags)$/.test(field) && !l.includes('/') ? l.split(/\s*[,、，]\s*/).filter(Boolean) : [l]; };
+// Several fields in one change ({ field, set, character_note_depth: 1 } or
+// { position: 4, depth: 2 }): one change each.
+function split(x) {
+    const table = isObject(x) ? { edit_card: F.CARD, edit_lorebook_entry: F.ENTRY }[x.op] : null;
+    const more = table ? Object.keys(x).filter(k => own(table, k)) : [];
+    if (!more.length) return [x];
+    const rest = Object.fromEntries(Object.entries(x).filter(([k]) => !more.includes(k)));
+    const { field, find, replace, set, ...base } = rest;
+    return [...(field !== undefined ? [rest] : []), ...more.map(k => ({ ...base, field: k, set: x[k] }))];
+}
 const settingType = key => { const { SETTINGS } = require('./apply-preset.cjs'); return own(SETTINGS, key) ? { number: 'number', int: 'int', names: 'int', bool: 'bool' }[SETTINGS[key]] || 'string' : 'any'; };
 const coerceAll = (obj, types) => { for (const k of Object.keys(obj)) if (own(types, k)) obj[k] = coerce(obj[k], types[k]); return obj; };
+const SPECS = { create_card: F.CARD, add_lorebook_entry: F.ENTRY };
 // What the model wrote → a proposal as it is checked and kept: nested, "why"
 // always there, and no keys that say nothing (null or "").
 function tidy(x) {
@@ -114,15 +136,17 @@ function tidy(x) {
     const { args } = OPS[x.op];
     const known = new Set(['op', 'why', 'find', 'replace', 'set', ...Object.keys(args)]);
     for (const k of Object.keys(out)) {
-        if (out[k] === null ? args[k] !== 'string|null' : out[k] === '' && !known.has(k)) delete out[k];
+        // ("set": null is a value for some entry fields: as World Info's settings say)
+        if (out[k] === null ? args[k] !== 'string|null' && !(k === 'set' && specOf(x.op, out.field)?.none) : out[k] === '' && !known.has(k)) delete out[k];
     }
     out.why = typeof out.why === 'string' ? out.why.trim() : '';
     coerceAll(out, OPS[x.op].args);
     const n = own(NEST, x.op) ? NEST[x.op] : null;
     if (n && isObject(out[n[0]])) {
         for (const k of Object.keys(out[n[0]])) if (out[n[0]][k] === null) delete out[n[0]][k];
-        coerceAll(out[n[0]], n[1]);
+        if (own(SPECS, x.op)) { for (const k of Object.keys(out[n[0]])) if (own(SPECS[x.op], k)) out[n[0]][k] = SPECS[x.op][k].kind === 'list' ? wordsIn(k, out[n[0]][k]) : F.coerce(SPECS[x.op][k], out[n[0]][k]); } else coerceAll(out[n[0]], n[1]);
     }
+    if (x.op === 'set_preset_prompt_option') out.value = out.key === 'role' ? F.coerce({ kind: 'word', words: F.ROLES }, out.value) : coerce(out.value, { enabled: 'bool' }[out.key] || 'int');
     if (x.op === 'edit_preset_setting') out.value = coerce(out.value, settingType(out.key));
     const kind = own(OPS[x.op].edit || {}, out.field) ? OPS[x.op].edit[out.field] : null;
     // find and replace on a number, a switch or a list: the new value says enough.
@@ -130,7 +154,8 @@ function tidy(x) {
         if (kind === 'list') for (const k of ['find', 'replace']) out[k] = listIn(out[k] ?? []);
         else { out.set = out.replace; delete out.find; delete out.replace; }
     }
-    if ('set' in out && kind) out.set = kind === 'list' ? listIn(out.set) : coerce(out.set, kind);
+    const spec = specOf(x.op, out.field);
+    if ('set' in out && kind) out.set = kind === 'list' ? wordsIn(out.field, out.set) : spec ? F.coerce(spec, out.set) : coerce(out.set, kind);
     if (x.op === 'save_playbook' && typeof out.name === 'string') out.name = out.name.trim().toLowerCase().replace(/[\s_]+/g, '-');
     return out;
 }
@@ -171,23 +196,36 @@ function checkKeys(where, op, given, fields) {
     }
     return null;
 }
-const OUTLET = '"position" 7 (an outlet) needs an outlet name, which you can\'t set: use 0 to 6';
-const badPosition = v => (v === 7 ? OUTLET : v < 0 || v > 7 ? '"position" must be 0 to 6' : null);
+function checkFields(where, op, given, table) {
+    for (const [k, v] of Object.entries(given)) {
+        if (!own(table, k)) return `${where}: "${k.slice(0, 40)}" isn't part of a ${op} proposal (it takes ${flatKeys(op).join(', ')}).`;
+        const bad = F.problem(table[k], v);
+        if (bad) return `${where}: "${k}" ${bad}.`;
+    }
+    return null;
+}
 function checkContents(x, where) {
     if (/^create_/.test(x.op) && !x.name.trim()) return `${where}: "name" is empty.`;
     if (x.op === 'save_playbook') { const bad = require('./playbooks.cjs').problem(x); return bad ? `${where}: ${bad}` : null; }
-    if (x.op === 'create_card') return checkKeys(where, x.op, x.fields, CARD_FIELDS);
+    if (x.op === 'create_card') return checkFields(where, x.op, x.fields, F.CARD);
     if (x.op === 'add_lorebook_entry') {
         const e = x.entry;
-        const bad = checkKeys(where, x.op, e, ENTRY_FIELDS);
+        const bad = checkFields(where, x.op, e, F.ENTRY);
         if (bad) return bad;
         // SillyTavern skips an entry without content, and one nothing can fire.
         if (!String(e.content ?? '').trim()) return `${where}: the entry needs "content" (only the content is sent to the model).`;
         if (!e.constant && !(e.keys || []).some(k => k.trim())) return `${where}: the entry needs "keys" (or "constant": true), else it never fires.`;
-        const pos = e.position === undefined ? null : badPosition(e.position);
-        return pos ? `${where}: ${pos}.` : null;
+        // (an outlet: the text goes only where {{outlet::name}} stands)
+        return e.position === 7 && !String(e.outletName ?? '').trim() ? `${where}: "position" 7 (an outlet) needs an "outletName".` : null;
     }
-    if (x.op === 'edit_lorebook_entry' && x.field === 'position') { const pos = badPosition(x.set); return pos ? `${where}: ${pos}.` : null; }
+    if (x.op === 'edit_lorebook_entry' && x.field === 'content') return String(x.set).trim() ? null : `${where}: "content" can't be empty (an entry without content does nothing): set "disabled" to true, or delete the entry.`;
+    if (x.op === 'set_preset_prompt_option') {
+        const kind = own(PROMPT_OPTIONS, x.key) ? PROMPT_OPTIONS[x.key] : null;
+        if (!kind) return `${where}: "key" must be one of ${Object.keys(PROMPT_OPTIONS).join(', ')}.`;
+        if (kind === 'place') return x.value === 0 || x.value === 1 ? null : `${where}: "injection_position" must be 0 (where it sits in the list) or 1 (in the chat).`;
+        const bad = F.problem(kind === 'role' ? { kind: 'word', words: F.ROLES } : { kind, max: 10000 }, x.value);
+        return bad ? `${where}: "value" of ${x.key} ${bad}.` : null;
+    }
     if (x.op === 'add_preset_prompt') {
         const bad = checkKeys(where, x.op, x.prompt, PROMPT_FIELDS);
         if (bad) return bad;
@@ -234,6 +272,8 @@ function checkProposal(x, i) {
         return null;
     }
     const want = { text: 'string', list: 'string[]', bool: 'bool', int: 'int' }[kind];
+    const spec = specOf(x.op, fieldName);
+    if (spec && kind !== 'text') { const bad = F.problem(spec, x.set); return bad ? `${where} (${x.op}): "set" ${bad} for "${fieldName}".` : checkContents(x, `${where} (${x.op})`); }
     return typeOk(x.set, want) ? checkContents(x, `${where} (${x.op})`) : `${where} (${x.op}): "set" must be ${listed(want)} for "${fieldName}".`;
 }
 
@@ -354,11 +394,13 @@ function parse(text, template = {}, { maxRemember } = {}) {
     if (thinking.thinking) return { ok: false, cut: true, error: 'The reply was cut off while still thinking, before the JSON object.' };
     if (raw.length > MAX_RAW) return { ok: false, error: `The reply is too long (over ${MAX_RAW / 1024} KB). Keep "say" short and propose fewer changes at once.` };
     const found = [];
-    const state = {};
+    const state = {}, bare = { lookups: [], proposals: [] };
     let repaired = false;
+    // (smaller models sometimes send only the lookup, or the change, itself)
+    const take = o => { if (isReply(o)) { found.push(o); return true; } if (isObject(o) && own(TOOLS, o.tool)) bare.lookups.push(o); else if (isObject(o) && own(OPS, o.op)) bare.proposals.push(o); return false; };
     for (const candidate of objectsIn(raw, state)) {
-        try { const o = JSON.parse(candidate); if (isReply(o)) found.push(o); continue; } catch { /* try a repair */ }
-        try { const o = JSON.parse(repair(candidate)); if (isReply(o)) { found.push(o); repaired = true; } } catch { /* not a reply */ }
+        try { take(JSON.parse(candidate)); continue; } catch { /* try a repair */ }
+        try { if (take(JSON.parse(repair(candidate)))) repaired = true; } catch { /* not a reply */ }
     }
     // A second part that never ends: the reply was cut off, not finished.
     if (found.length && /^\{\s*"(think|say|lookups|proposals|ask|remember)"/.test(state.rest || '')) return { ok: false, cut: true, error: 'The reply was cut off before its last JSON object ended.' };
@@ -366,7 +408,9 @@ function parse(text, template = {}, { maxRemember } = {}) {
     // are put together when nothing else is written around them; two with the
     // same part leave it unclear which one counts.
     const parts = found.flatMap(o => Object.keys(o));
-    const alone = () => { let left = raw; for (const c of objectsIn(raw)) left = left.replace(c, () => ' '); return !left.replace(/```(json)?/g, '').replace(/[\s,[\]{}]+/g, ''); };
+    const alone = () => { let left = raw; for (const c of objectsIn(raw)) left = left.replace(c, () => ' '); return !left.replace(/```(json)?|<\/?[a-z_]+>/g, '').replace(/[\s,[\]{}]+/g, ''); };
+    // A lookup only reads, so it may stand in prose; a change there is a draft.
+    if (!found.length && (bare.lookups.length || (bare.proposals.length && alone()))) found.push(bare.lookups.length ? { say: '', lookups: bare.lookups } : { say: '', proposals: bare.proposals });
     if (found.length > 1 && (new Set(parts).size !== parts.length || !alone())) return { ok: false, error: 'The reply has more than one JSON object: send exactly one.' };
     const obj = found.length > 1 ? Object.assign({}, ...found) : found[0];
     if (!obj && state.unclosed) return { ok: false, cut: true, error: 'The reply was cut off before the JSON object ended.' };
@@ -389,6 +433,10 @@ function parse(text, template = {}, { maxRemember } = {}) {
         // Arguments written next to "tool" instead of inside "args" are taken too.
         const { tool: _tool, args: given, ...beside } = l;
         const args = coerceAll({ ...(isObject(given) ? given : beside) }, t.args);
+        for (const [k, type] of Object.entries(t.args)) {
+            if (args[k] === null && type.endsWith('?')) delete args[k];
+            if (type === 'string[]?' && typeof args[k] === 'string') { const l = listIn(args[k]); args[k] = Array.isArray(l) ? l : args[k].split(/\s*,\s*/).filter(Boolean); }
+        }
         const bad = checkArgs(`lookups[${i}] (${l.tool})`, t.args, args);
         if (bad) { badLookups.push(bad); continue; }
         cleanLookups.push({ tool: l.tool, args });
@@ -399,7 +447,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
     // model); when none is good, the reply is an error as before.
     const written = new Set();
     const dropped = [], good = [], numbers = []; // numbers: where each good one was in the reply
-    for (const [i, x0] of proposals.entries()) {
+    for (const [i, x0] of proposals.entries().toArray().flatMap(([i, x]) => split(x).map(y => [i, y]))) {
         // Replayed proposals show "outcome" (decided ones also "target"): a copy of those keys isn't an error.
         let x = x0;
         if (x0 && typeof x0 === 'object' && !Array.isArray(x0)) {
@@ -511,9 +559,11 @@ function normalized(m) {
 
 // current: false = none of these messages is the running turn (every lookup
 // result goes back as a summary).
-function history(messages, { current = true } = {}) {
+// (newest: of the running turn's lookups only the last one in full)
+function history(messages, { current = true, newest = false } = {}) {
     let turn = current ? 0 : Infinity;
     if (current) messages.forEach((m, i) => { if (m.role === 'user') turn = i; });
+    if (current && newest) turn = Math.max(turn, messages.findLastIndex(m => m.role === 'lookup') - 1);
     return messages.flatMap((m, i) => {
         if (m.role === 'user') return [{ role: 'user', content: m.content }];
         if (m.role === 'lookup') {
@@ -544,4 +594,4 @@ function retryMessage(error, badText = '', { cut = false } = {}) {
     return `Your last reply couldn't be used: ${error}${quote}\nReply again with only the JSON object, in the format from the instructions.`;
 }
 
-module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, parse, clean, partialSay, retryMessage, answerText, history };
+module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, parse, clean, partialSay, retryMessage, answerText, history };

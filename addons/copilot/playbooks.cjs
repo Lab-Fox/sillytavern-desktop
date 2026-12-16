@@ -54,7 +54,7 @@ const LOOK_AT = 3000; // characters of a message that are looked at
 function fits(trigger, text, has) {
     const make = /^make:(\w+)$/.exec(trigger);
     // ("make character greeting longer", "add character tags" are about a part of a card)
-    if (make) return Object.hasOwn(guard.MAKE_KIND, make[1]) && guard.makes(text, guard.MAKE_KIND[make[1]]) && !(make[1] === 'card' && PART.test(text)) ? 3 : 0;
+    if (make) return guard.makesA(text, make[1]) && !(make[1] === 'card' && PART.test(text)) ? 3 : 0;
     const parts = trigger.split(' ').map(w => guard.fold(w).trim()).filter(Boolean);
     const inside = w => (CJK.test(w.normalize('NFC')) ? text.includes(w) : has.has(w) || has.has(`${w}s`) || has.has(`${w}es`));
     return parts.length && parts.every(inside) ? parts.length : 0;

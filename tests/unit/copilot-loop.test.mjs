@@ -18,7 +18,7 @@ fs.writeFileSync(path.join(ST, 'data', 'default-user', 'OpenAI Settings', 'Harbo
 
 const world = { context: 64000, messages: 2, long: 0, cardFails: false, books: [], cards: {}, pageFails: 0, avatar: 'kit.png' };
 const H = {}, store = {};
-let replies = [], requests = [], finished = null;
+let replies = [], requests = [], finished = null, sentMax = 0;
 const msg = i => ({ index: i, name: i % 2 ? 'Me' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: `Message ${i}. ${'word '.repeat(world.long)}` });
 async function page(n, a = {}) {
     switch (n) {
@@ -40,6 +40,7 @@ async function page(n, a = {}) {
         case 'chatState': return { chatId: 'c', length: 2, messages: (a.indexes || []).filter(i => i < 2).map(i => ({ index: i, message: { name: 'Kit', mes: `Message ${i}.` } })) };
         case 'generate': {
             requests.push(a.messages);
+            sentMax = a.maxTokens;
             const r = replies.shift();
             if (r === undefined) throw new Error('no reply scripted');
             return { text: typeof r === 'string' ? r : JSON.stringify(r) };
@@ -152,7 +153,8 @@ test('a small context: the oldest of the last 20 messages are left out, not the 
     assert.ok(last.includes('#39 Me (user): Message 39.') && !last.includes('#20 Kit: Message 20.'), last.slice(0, 300));
     assert.match(last, /messages \d+–39 \(older ones left out/);
     const size = requests[0].reduce((n, m) => n + Math.ceil(m.content.length / 4), 0);
-    assert.ok(size + 2048 <= 8192, String(size));
+    assert.ok(size + sentMax <= 8192, `${size} + ${sentMax}`);
+    assert.ok(sentMax >= 1024, 'less room for the reply before anything is refused, never under 1,024');
     assert.equal(view.over, false);
     assert.equal(view.shortened, true);
 });
@@ -248,7 +250,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 });
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
-    Object.assign(world, { context: 6400, messages: 2, long: 0 });
+    Object.assign(world, { context: 6120, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -364,7 +366,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 });
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
-    world.context = 6400;
+    world.context = 6160;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -567,7 +569,7 @@ test('review: an unknown id with a whole new line is a new line; /remember needs
 test('review: the tray doesn\'t say "too much" when leaving memory out is enough', async () => {
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6400;
+    world.context = 6160;
     await turn('What would you do?', [{ say: 'ok' }]);
     const v = await H.context();
     world.context = 64000;
@@ -650,7 +652,7 @@ test('memory: a promise without a save is said', async () => {
 test('memory: left out before a request is refused for its size', async () => {
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6400;
+    world.context = 6160;
     const r = await turn('What would you do?', [{ say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -696,4 +698,56 @@ test('memory: a new line next to one it may replace: shown, and forgotten with a
     assert.deepEqual((await H.memory()).user.lines.map(l => l.text), ['Writes cards in third person.']);
     assert.equal(savedOf((await H.state(tab)).current)[0].like, undefined);
     await clearMemory();
+});
+
+// ---- Batch 5 ----
+test('an entry sent to an outlet without a name goes back to the model; with the name in the same reply it is fine', async () => {
+    const to7 = { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'position', set: 7 }, name = { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'outletName', set: 'notes' };
+    const r = await turn('Put the mill entry of lorebook Harbor into an outlet', [{ say: 'ok', proposals: [to7] }, { say: 'ok', proposals: [name, to7] }]);
+    assert.match(lastOf(requests[1]), /outletName/);
+    assert.deepEqual(r.proposals.map(p => p.field), ['outletName', 'position']);
+});
+
+// ---- after the review of Batch 5: reading on a small context ----
+const readCard = (...avatars) => ({ say: 'x', lookups: avatars.map(avatar => ({ tool: 'read_card', args: { avatar } })) });
+const tokensOf = msgs => msgs.reduce((n, m) => n + Math.ceil(m.content.length / 4) + 4, 0);
+test('review: a long card on an 8K context comes as the part that fits, not as an error', async () => {
+    Object.assign(world, { context: 8192, cards: { 'two.png': 'A long card. '.repeat(1500) } });
+    const r = await turn('Is two any good?', [readCard('two.png'), { say: 'ok' }]);
+    Object.assign(world, { context: 64000, cards: {} });
+    assert.equal(r.msgs.at(-1).content, 'ok', JSON.stringify(r.msgs.at(-1)).slice(0, 300));
+    const got = lastOf(requests[1]);
+    assert.doesNotMatch(got, /too big|too much/);
+    assert.ok((got.match(/A long card\./g) || []).length > 40, `${(got.match(/A long card\./g) || []).length} sentences`);
+    assert.match(got, /\(cut: /);
+    assert.ok(tokensOf(requests[1]) + sentMax <= 8192, `${tokensOf(requests[1])} + ${sentMax}`);
+});
+
+test('review: reading one thing after the other on a small context forgets the older ones, and goes on', async () => {
+    const long = n => `${n} card. `.repeat(1200);
+    Object.assign(world, { context: 8192, cards: { 'two.png': long('Second'), 'three.png': long('Third'), 'four.png': long('Fourth') } });
+    const r = await turn('Compare them', [readCard('two.png'), readCard('three.png'), readCard('four.png'), readCard('two.png'), { say: 'ok' }]);
+    Object.assign(world, { context: 64000, cards: {} });
+    assert.equal(r.msgs.at(-1).content, 'ok', JSON.stringify(r.msgs.at(-1)).slice(0, 300));
+    const all = requests[3].map(m => m.content).join('\n');
+    assert.ok(/Fourth card\. Fourth card\./.test(all), 'the newest is there');
+    assert.ok(/<earlier_lookups>\nRead the card two\.png/.test(all), 'the oldest is a line');
+    assert.ok(/Second card\. Second card\./.test(lastOf(requests[4])), 'and may be read again');
+    assert.ok(requests.every(q => tokensOf(q) <= 8192 - 1024));
+});
+
+test('review: a small context doesn\'t use up what a turn may read with results that were thrown away', async () => {
+    // (a text whose tokens are much shorter than expected: the size can't be guessed)
+    const long = 'A long card. '.repeat(3000);
+    Object.assign(world, { context: 9500, cards: { 'two.png': long, 'three.png': long, 'four.png': long } });
+    const r = await turn('Compare them', [readCard('two.png', 'three.png'), readCard('four.png'), readCard('three.png'), { say: 'ok' }]);
+    Object.assign(world, { context: 64000, cards: {} });
+    assert.equal(r.msgs.at(-1).content, 'ok');
+    for (const q of requests.slice(1)) assert.doesNotMatch(lastOf(q), /too much was read|too big/);
+});
+
+test('review: a reply cut off twice says what to do', async () => {
+    const cut = '{"say": "A long answ';
+    const r = await turn('Write it all', [cut, cut]);
+    assert.match(r.msgs.at(-1).error, /cut off.*(smaller|less|shorter)/i);
 });

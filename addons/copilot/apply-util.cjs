@@ -84,17 +84,23 @@ function fitFind(current, p) {
 // stays, and Apply says why). shown: what was read for the change's card;
 // names: what SillyTavern lists (null: unknown); making: lorebooks and presets
 // proposed but not made yet.
-function missingTarget(p, shown, { names = null, making = [] } = {}) {
+function missingTarget(p, shown, { names = null, making = [], others = [] } = {}) {
     const no = (list, has) => Array.isArray(list) && !has;
     const { op } = p;
+    const link = op === 'edit_card' && p.field === 'lorebook' ? p.set : op === 'create_card' ? p.fields?.lorebook : null;
+    if (link && !making.includes(link) && no(names?.lorebooks, names?.lorebooks?.includes(link))) return `there is no lorebook "${link}": look it up with list_lorebooks, or propose create_lorebook first`;
+    if (op === 'edit_card' && p.field === 'lorebook' && p.set && shown?.embedded) return `this card carries a lorebook of its own (${shown.embedded} entries) that the user hasn't imported yet: linking another one would replace it. Tell them to import it first (the globe button in the character panel)`;
     if (op === 'edit_card') return no(names?.characters, names?.characters?.some(c => c.avatar === p.avatar)) ? `there is no character ${p.avatar}: look it up with list_characters` : null;
     if (/_lorebook_entry$/.test(op)) {
         if (making.includes(p.book)) return null;
         if (no(names?.lorebooks, names?.lorebooks?.includes(p.book))) return `there is no lorebook "${p.book}": look it up with list_lorebooks, or propose create_lorebook first`;
-        return shown?.absent ? `the lorebook "${p.book}" has no entry ${p.uid}: look it up with read_lorebook` : null;
+        if (shown?.absent) return `the lorebook "${p.book}" has no entry ${p.uid}: look it up with read_lorebook or search_lorebook`;
+        // Position 7: the text goes only where its outlet is named.
+        const named = others.some(x => x.op === op && x.book === p.book && x.uid === p.uid && x.field === 'outletName' && String(x.set ?? '').trim());
+        return p.field === 'position' && p.set === 7 && shown?.outlet === '' && !named ? 'position 7 (an outlet) needs an outlet name: set "outletName" too' : null;
     }
     if (op === 'edit_message') return shown?.absent ? `the open chat has no message ${p.index}: look it up with read_messages` : null;
-    if (/_preset_(setting|prompt|prompts)$/.test(op)) {
+    if (/_preset_(setting|prompt|prompts|prompt_option)$/.test(op)) {
         if (making.includes(p.name)) return null;
         if (no(names?.presets, names?.presets?.includes(p.name))) return `there is no preset "${p.name}": look it up with list_presets`;
         return shown?.absent ? `the preset "${p.name}" has no prompt "${p.identifier}": look it up with read_preset` : null;
@@ -134,4 +140,9 @@ async function written(api, journal, change, write, verify) {
 
 const CHANGED = 'It changed since the card was shown: nothing was written. Ask the co-pilot again.';
 
-module.exports = { MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, fitFind, missingTarget, sameChange, handleOf, written };
+// Apply all: an outlet gets its name before an entry is put there, and loses it
+// after the entry left (each change is checked on its own). The rest stays in order.
+const rank = p => (p.op === 'edit_lorebook_entry' && p.field === 'outletName' ? (String(p.set ?? '').trim() ? -1 : 1) : 0);
+const inOrder = list => [...list].sort((a, b) => rank(a) - rank(b));
+
+module.exports = { inOrder, MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, fitFind, missingTarget, sameChange, handleOf, written };

@@ -19,6 +19,9 @@ export function request(base, method, urlPath, { headers = {}, body, auth, cooki
             const chunks = [];
             res.on('data', c => chunks.push(c));
             res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+            // The server stopped in the middle of its answer: "end" never comes.
+            res.on('error', () => {});
+            res.on('close', () => { if (!res.complete) reject(new Error('SillyTavern stopped in the middle of its answer.')); });
         });
         req.on('timeout', () => req.destroy(new Error('the server did not answer')));
         req.on('error', reject);

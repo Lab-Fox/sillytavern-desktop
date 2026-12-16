@@ -19,7 +19,7 @@ after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true 
 const tmp = () => { const d = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'ap-')); made.push(d); return d; };
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
-const deepMerge = (a, b) => { for (const [k, v] of Object.entries(b)) { if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object') deepMerge(a[k], v); else a[k] = v; } return a; };
+const deepMerge = (a, b) => { for (const [k, v] of Object.entries(b)) { if (v === '__@@UNSET@@__') delete a[k]; else if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object') deepMerge(a[k], v); else a[k] = v; } return a; };
 
 // A pretend SillyTavern: cards are JSON in .png files (enough for hashing).
 function fakeSt() {
@@ -66,7 +66,7 @@ function fakeSt() {
                 if (name === 'lorebookEntry') {
                     const data = readJson(bookFile(a.name));
                     const k = Object.keys(data.entries).find(x => data.entries[x].uid === a.uid);
-                    if (a.op === 'set') { if (a.expect && JSON.stringify(data.entries[k]) !== JSON.stringify(a.expect)) throw new Error('The entry changed meanwhile: nothing was written.'); Object.assign(data.entries[k], a.values); }
+                    if (a.op === 'set') { if (a.expect && JSON.stringify(data.entries[k]) !== JSON.stringify(a.expect)) throw new Error('The entry changed meanwhile: nothing was written.'); Object.assign(data.entries[k], a.values); for (const d of a.drop || []) delete data.entries[k][d]; }
                     if (a.op === 'add') { let u = 0; while (String(u) in data.entries) u++; data.entries[u] = { uid: u, key: [], keysecondary: [], comment: '', content: '', constant: false, disable: false, order: 100, position: 0, ...a.values }; writeJson(bookFile(a.name), data); return { ok: true, uid: u }; }
                     if (a.op === 'delete') delete data.entries[k];
                     if (a.op === 'put') data.entries[a.uid] = { ...a.entry, uid: a.uid };
@@ -347,4 +347,128 @@ test('several changes to one text can all be applied, one after the other', asyn
     // a whole new text still needs what was shown
     const set = { op: 'edit_card', avatar: 'kit.png', field: 'description', set: 'New.', why: 'x', shown: { current: 'old' } };
     assert.match((await apply.applyProposal(s.api, set)).error, /changed since/);
+});
+
+// ---- Batch 5: more fields ----
+const edit5 = (field, set, uid = 7) => ({ op: 'edit_lorebook_entry', book: 'Saltmarsh', uid, field, set, why: 'x' });
+test('new entry fields go to SillyTavern\'s own, with what they need, and come back byte for byte', async () => {
+    const s = fakeSt();
+    const f = s.bookFile('Saltmarsh'), h = sha(f);
+    const cases = [['depth', 2, { depth: 2 }], ['role', 'assistant', { role: 2 }], ['selectiveLogic', 'not_any', { selectiveLogic: 2 }], ['probability', 40, { probability: 40, useProbability: true }], ['scanDepth', 10, { scanDepth: 10 }],
+        ['caseSensitive', true, { caseSensitive: true }], ['matchWholeWords', false, { matchWholeWords: false }], ['group', 'weather', { group: 'weather' }], ['groupWeight', 50, { groupWeight: 50 }], ['sticky', 3, { sticky: 3 }], ['cooldown', 2, { cooldown: 2 }],
+        ['delay', 5, { delay: 5 }], ['excludeRecursion', true, { excludeRecursion: true }], ['preventRecursion', true, { preventRecursion: true }], ['outletName', 'notes', { outletName: 'notes' }], ['secondaryKeys', ['night'], { keysecondary: ['night'], selective: true }]];
+    for (const [field, set, raw] of cases) {
+        const p = edit5(field, set);
+        p.shown = await apply.currentOf(s.api, p);
+        const r = await apply.applyProposal(s.api, p);
+        assert.equal(r.ok, true, `${field}: ${r.error}`);
+        const e = s.readJson(f).entries['7'];
+        for (const [k, v] of Object.entries(raw)) assert.deepEqual(e[k], v, field);
+        const u = await apply.undoChange(s.api, r.change);
+        assert.equal(u.ok, true, `${field}: ${u.error}`);
+        assert.equal(sha(f), h, field);
+    }
+});
+
+test('undo of one entry field after another change puts back all it touched, and only that', async () => {
+    const s = fakeSt();
+    const f = s.bookFile('Saltmarsh');
+    const book = s.readJson(f);
+    Object.assign(book.entries['7'], { probability: 100, useProbability: false, selective: false });
+    fs.writeFileSync(f, JSON.stringify(book));
+    const r = await apply.applyProposal(s.api, edit5('probability', 40));
+    assert.equal(r.ok, true, r.error);
+    const k = await apply.applyProposal(s.api, edit5('keys', ['beacon']));
+    assert.equal(k.ok, true);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, JSON.stringify(u));
+    const e = s.readJson(f).entries['7'];
+    assert.deepEqual([e.probability, e.useProbability, e.key], [100, false, ['beacon']]);
+});
+
+test('what a card shows before Apply is in our words', async () => {
+    const s = fakeSt();
+    assert.deepEqual(await apply.currentOf(s.api, edit5('role', 'user')), { current: 'system' });
+    assert.deepEqual(await apply.currentOf(s.api, edit5('scanDepth', 3)), { current: null });
+    const r = await apply.applyProposal(s.api, { ...edit5('role', 'user'), shown: { current: 'assistant' } });
+    assert.match(r.error, /changed since/);
+    assert.match((await apply.applyProposal(s.api, edit5('role', 'system'))).error, /already/);
+    assert.match((await apply.applyProposal(s.api, edit5('scanDepth', null))).error, /already/);
+});
+
+test('an outlet needs its name, and content can\'t be emptied', async () => {
+    const s = fakeSt();
+    assert.match((await apply.applyProposal(s.api, edit5('position', 7))).error, /outletName/);
+    assert.equal((await apply.applyProposal(s.api, edit5('outletName', 'notes'))).ok, true);
+    assert.equal((await apply.applyProposal(s.api, edit5('position', 7))).ok, true);
+    assert.match((await apply.applyProposal(s.api, edit5('outletName', ''))).error, /outlet/);
+    assert.match((await apply.applyProposal(s.api, { op: 'edit_lorebook_entry', book: 'Saltmarsh', uid: 7, field: 'content', find: 'The lighthouse is dark.', replace: '', why: 'x' })).error, /empty/);
+    const a = await apply.applyProposal(s.api, { op: 'add_lorebook_entry', book: 'Saltmarsh', entry: { keys: ['x'], content: 'y', position: 4, depth: 1, role: 'user', probability: 50 }, why: 'x' });
+    assert.equal(a.ok, true, a.error);
+    const e = s.readJson(s.bookFile('Saltmarsh')).entries[a.change.target.uid];
+    assert.deepEqual([e.depth, e.role, e.probability, e.useProbability], [1, 1, 50, true]);
+});
+
+test('Character\'s Note and linked lorebook: nested where SillyTavern keeps them, and back', async () => {
+    const s = fakeSt();
+    const f = s.cardFile('kit.png'), h = sha(f);
+    const e = (field, set) => ({ op: 'edit_card', avatar: 'kit.png', field, set, why: 'x' });
+    for (const [field, set, at] of [['character_note', 'She limps.', c => c.data.extensions.depth_prompt.prompt], ['character_note_depth', 2, c => c.data.extensions.depth_prompt.depth], ['character_note_role', 'user', c => c.data.extensions.depth_prompt.role], ['lorebook', 'Saltmarsh', c => c.data.extensions.world]]) {
+        const r = await apply.applyProposal(s.api, e(field, set));
+        assert.equal(r.ok, true, `${field}: ${r.error}`);
+        const c = s.readJson(f);
+        assert.equal(at(c), set);
+        assert.equal(c.data.extensions.keep, 1, 'the card\'s other extension data stays');
+        assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+        assert.equal(sha(f), h, field);
+    }
+    assert.match((await apply.applyProposal(s.api, e('lorebook', 'Nowhere'))).error, /no lorebook called Nowhere/);
+    const c = await apply.applyProposal(s.api, { op: 'create_card', name: 'Wren', fields: { description: 'x', character_note: 'Hums.', character_note_depth: 1, lorebook: 'Saltmarsh' }, why: 'x' });
+    assert.equal(c.ok, true, c.error);
+    const body = s.calls.findLast(x => x[1] === '/api/characters/create')[2];
+    assert.deepEqual([body.depth_prompt_prompt, body.depth_prompt_depth, body.world, 'character_note' in body], ['Hums.', 1, 'Saltmarsh', false]);
+});
+
+test('undo accepts what is back already (SillyTavern\'s editor empties "role" by itself)', async () => {
+    const s = fakeSt();
+    const f = s.bookFile('Saltmarsh');
+    const r = await apply.applyProposal(s.api, edit5('role', 'user'));
+    const book = s.readJson(f);
+    book.entries['7'].role = null;
+    book.entries['7'].displayIndex = 3; // its editor wrote the book meanwhile
+    fs.writeFileSync(f, JSON.stringify(book));
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, JSON.stringify(u));
+    assert.equal(s.readJson(f).entries['7'].displayIndex, 3);
+    // a third value is still the user's
+    const q = await apply.applyProposal(s.api, edit5('depth', 2));
+    const b2 = s.readJson(f); b2.entries['7'].depth = 9; fs.writeFileSync(f, JSON.stringify(b2));
+    assert.deepEqual((await apply.undoChange(s.api, q.change)).conflict, { current: 9, before: 4, after: 2 });
+});
+
+test('review: a card with a lorebook of its own that was never imported isn\'t linked to another', async () => {
+    const s = fakeSt();
+    const f = s.cardFile('kit.png');
+    const link = { op: 'edit_card', avatar: 'kit.png', field: 'lorebook', set: 'Saltmarsh', why: 'x' };
+    const c = s.readJson(f); c.data.character_book = { name: 'Own', entries: [{ keys: ['a'], content: 'A' }, { keys: ['b'], content: 'B' }] };
+    fs.writeFileSync(f, JSON.stringify(c));
+    assert.equal((await apply.currentOf(s.api, link)).embedded, 2);
+    assert.match((await apply.applyProposal(s.api, link)).error, /lorebook of its own.*2 entries.*[Ii]mport/);
+    // linked to its imported copy: fine, and an Undo after SillyTavern saved the card brings the copy back
+    c.data.extensions.world = 'Saltmarsh'; fs.writeFileSync(f, JSON.stringify(c));
+    fs.writeFileSync(s.bookFile('Other'), JSON.stringify({ entries: {} }));
+    const r = await apply.applyProposal(s.api, { ...link, set: 'Other' });
+    assert.equal(r.ok, true, r.error);
+    const n = s.readJson(f); n.data.character_book = { name: 'Other', entries: [] }; n.data.personality = 'saved by hand'; fs.writeFileSync(f, JSON.stringify(n));
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    const back = s.readJson(f);
+    assert.deepEqual([back.data.extensions.world, back.data.character_book.name, back.data.personality], ['Saltmarsh', 'Own', 'saved by hand']);
+});
+
+test('review: Apply all names an outlet before an entry goes there, and empties the name after it left', () => {
+    const { inOrder } = require('../../addons/copilot/apply-util.cjs');
+    const E = (uid, field, set) => ({ op: 'edit_lorebook_entry', book: 'B', uid, field, set });
+    const order = list => inOrder(list).map(p => `${p.uid ?? p.name}:${p.field ?? ''}`);
+    assert.deepEqual(order([{ op: 'create_lorebook', name: 'N' }, E(1, 'position', 7), E(1, 'content', 'x'), E(1, 'outletName', 'hall')]), ['1:outletName', 'N:', '1:position', '1:content']);
+    assert.deepEqual(order([E(1, 'outletName', ''), E(1, 'position', 4)]), ['1:position', '1:outletName']);
 });

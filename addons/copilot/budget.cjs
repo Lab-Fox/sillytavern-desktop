@@ -6,7 +6,8 @@
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // Tokens kept for the reply: a quarter of the context, 1,024 to 4,096.
-const replyRoom = maxContext => (maxContext ? clamp(Math.floor(maxContext / 4), 1024, 4096) : 4096);
+const MIN_ROOM = 1024;
+const replyRoom = maxContext => (maxContext ? clamp(Math.floor(maxContext / 4), MIN_ROOM, 4096) : 4096);
 // A cut-off reply gets one retry with more room (at most a third of the context, 8,192).
 const retryRoom = (maxContext, room) => Math.min(room * 2, maxContext ? Math.floor(maxContext / 3) : 8192, 8192);
 // Characters of lookup results one turn may read.
@@ -20,7 +21,8 @@ function sayOnly(m) {
 
 // older: the conversation before the running turn; running: the running turn
 // (the user's last typed message and what followed it). Shortens the older
-// part until system + history + tail + room fits: first replies keep only
+// part until system + history + tail + room fits (left: the tokens there were
+// for the older part): first replies keep only
 // what they said, then the oldest turns go (a note says how many). The
 // system part, the tail and the running turn are never cut.
 // A margin: each message costs a few tokens of the chat template, and the
@@ -28,14 +30,14 @@ function sayOnly(m) {
 const PER_MESSAGE = 4;
 const SPARE = 0.03;
 async function fit({ system, older = [], running = [], tail = '', maxContext, room, count }) {
-    if (!maxContext) return { ok: true, history: [...older, ...running] };
+    if (!maxContext) return { ok: true, left: Infinity, history: [...older, ...running] };
     const fixed = (await count([system, tail, ...running.map(m => m.content)])).reduce((a, n) => a + n, 0) + PER_MESSAGE * (1 + running.length);
     const limit = Math.floor(maxContext * (1 - SPARE)) - room - fixed;
     if (limit < 0) return { ok: false, over: -limit };
     const sizes = msgs => count(msgs.map(m => m.content)).then(n => n.reduce((a, x) => a + x, 0) + PER_MESSAGE * msgs.length);
-    if (await sizes(older) <= limit) return { ok: true, history: [...older, ...running] };
+    if (await sizes(older) <= limit) return { ok: true, left: limit, history: [...older, ...running] };
     let kept = older.map(sayOnly);
-    if (await sizes(kept) <= limit) return { ok: true, history: [...kept, ...running] };
+    if (await sizes(kept) <= limit) return { ok: true, left: limit, history: [...kept, ...running] };
     // Drop whole turns from the front (a turn starts at a user message).
     let dropped = 0;
     while (kept.length) {
@@ -44,10 +46,22 @@ async function fit({ system, older = [], running = [], tail = '', maxContext, ro
         dropped += next;
         kept = kept.slice(next);
         const note = { role: 'user', content: `(${dropped} earlier messages not shown.)` };
-        if (await sizes([note, ...kept]) <= limit) return { ok: true, history: [note, ...kept, ...running] };
+        if (await sizes([note, ...kept]) <= limit) return { ok: true, left: limit, history: [note, ...kept, ...running] };
     }
     const note = { role: 'user', content: `(${dropped} earlier messages not shown.)` };
-    return { ok: true, history: dropped && await sizes([note]) <= limit ? [note, ...running] : [...running] };
+    return { ok: true, left: limit, history: dropped && await sizes([note]) <= limit ? [note, ...running] : [...running] };
+}
+
+// Tokens the next lookup results may take. left: what the request had for the
+// older conversation (that part can be shortened); reply: the tokens of the
+// reply that asks; room: kept for the answer; earlier: the turn's results so
+// far. When it gets tight, the answer's room and the earlier results give way.
+const RESULT_MIN = 1200;
+function resultRoom({ left = Infinity, reply = 0, room = MIN_ROOM, earlier = 0 }) {
+    if (left === Infinity) return Infinity;
+    const free = left - reply - 4 * PER_MESSAGE;
+    if (free >= RESULT_MIN) return free;
+    return clamp(free + Math.max(0, room - MIN_ROOM) + earlier, 150, RESULT_MIN);
 }
 
 // What the panel says when a request can't fit: the biggest ticked items
@@ -62,4 +76,4 @@ function tooBigMessage(over, items = [], maxContext = 0) {
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { replyRoom, retryRoom, readBudget, fit, tooBigMessage };
+module.exports = { MIN_ROOM, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };

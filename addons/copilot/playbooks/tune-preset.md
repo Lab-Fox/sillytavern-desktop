@@ -22,4 +22,4 @@ Common complaints
 - Repeats itself, too wild, too dull: that is mostly the samplers (temperature, penalties), not the prompts.
 - Ignores the character: many rules between the card and the chat, or a card prompt that replaces main.
 
-Before bigger changes propose create_preset with a name like "House backup": a copy of the preset as it is. Then change the selected one, so that the chat shows the difference. Prompts can only be turned on or off by the user, in the preset's prompt list in SillyTavern.
+Before bigger changes propose create_preset with a name like "House backup": a copy of the preset as it is. Then change the selected one, so that the chat shows the difference. A prompt that only does harm can be turned off (set_preset_prompt_option, key enabled) instead of rewritten: the text stays for later.

@@ -5,24 +5,29 @@
 const show = require('./material.cjs');
 // None of the request's own blocks can be opened or closed by what was read.
 const { fence } = require('./context.cjs');
+const { CARD } = require('./fields.cjs');
 
 const MAX_RESULT = 20000; // characters of one result
 const MAX_LIST = 100;
 const SEARCH_SCAN = 5000; // newest messages a search looks at
+const MAX_FOUND = 30;     // lorebook entries a search gives back
 
 // What one lookup shows in the panel's step line.
 const SUMMARY = {
     list_characters: a => (a.search ? `Searched characters for "${a.search}"` : 'Listed characters'),
-    read_card: a => `Read the card ${a.avatar}`,
+    read_card: a => `Read the card ${a.avatar}${a.fields?.length ? ` (${a.fields.join(', ')})` : ''}`,
     list_chats: a => `Listed the chats of ${a.avatar}`,
     read_messages: a => `Read messages ${a.from}–${a.to}`,
     search_messages: a => `Searched the chat for "${a.text}"`,
     list_presets: () => 'Listed presets',
-    read_preset: a => `Read the preset ${a.name}`,
+    read_preset: a => `Read the preset ${a.name}${a.prompts?.length ? ` (${a.prompts.join(', ')})` : ''}`,
     list_personas: () => 'Listed personas',
     read_persona: a => `Read the persona ${a.avatar ?? 'in use'}`,
     list_lorebooks: () => 'Listed lorebooks',
-    read_lorebook: a => `Read the lorebook ${a.name}`,
+    read_lorebook: a => `Read the lorebook ${a.name}${a.from ? ` from entry ${a.from + 1} on` : ''}`,
+    search_lorebook: a => `Searched ${a.name ? `the lorebook ${a.name}` : 'the active lorebooks'} for "${a.text}"`,
+    test_lorebooks: a => (a.uid != null ? `Tested entry ${a.uid} of ${a.name}` : 'Tested which lorebook entries fire'),
+    chat_details: () => 'Looked at what else shapes this chat',
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
     count_tokens: () => 'Counted tokens',
     read_playbook: a => `Read the playbook ${a.name}`,
@@ -39,8 +44,15 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
             const all = (await page('lists')).characters.filter(c => !q || c.name.toLowerCase().includes(q));
             return { count: all.length, characters: all.slice(0, MAX_LIST) };
         }
-        // (a string is passed on as it is: the thing's plain text)
-        case 'read_card': return show.card(await page('character', { avatar: a.avatar }));
+        // (a string is passed on as it is: the thing's plain text; { head, parts,
+        // more }: whole parts as long as there is room, then more(those left out))
+        case 'read_card': {
+            const c = await page('character', { avatar: a.avatar });
+            const no = (a.fields || []).find(f => !Object.hasOwn(CARD, f));
+            if (no !== undefined) throw new Error(`A card has no field "${no.slice(0, 40)}". Its fields: ${Object.keys(CARD).join(', ')}.`);
+            const { head, parts, empty } = show.cardParts(c, a.fields?.length ? a.fields : null);
+            return { head: [head, ...(empty.length ? [`empty: ${empty.join(', ')}`] : [])].join('\n'), parts, skip: true, more: left => `(No room for: ${left.join(', ')}. Read them with "fields".)` };
+        }
         case 'list_chats': {
             const r = await api.sillytavern.request('POST', '/api/characters/chats', { avatar_url: a.avatar });
             // No chats folder: SillyTavern answers { error: true }.
@@ -53,7 +65,9 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
             const from = Math.max(0, a.from), to = Math.min(a.to, from + 199);
             const got = await page('chatMessages', { from, to });
             if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
-            return got;
+            const end = Math.min(a.to, got.total - 1);
+            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, show.message(m)]),
+                more: left => `(More: read_messages with "from": ${left[0]}, "to": ${end}.)`, rest: end > to ? [to + 1] : [] };
         }
         case 'search_messages': {
             const c = await page('context');
@@ -63,18 +77,52 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
             for (let to = c.messageCount - 1; to >= 0 && to >= c.messageCount - SEARCH_SCAN && found.length < limit; to -= 500) {
                 const got = await page('chatMessages', { from: Math.max(0, to - 499), to });
                 for (const m of got.messages.reverse()) {
-                    if (m.text.toLowerCase().includes(q)) found.push({ index: m.index, name: m.name, isUser: m.isUser, text: m.text.slice(0, 400) });
+                    const at = m.text.toLowerCase().indexOf(q);
+                    // (the part around the match: it may stand deep inside a long message)
+                    const a0 = Math.max(0, at - 200), text = `${a0 ? '…' : ''}${m.text.slice(a0, at + q.length + 200)}${at + q.length + 200 < m.text.length ? '…' : ''}`;
+                    if (at >= 0) found.push({ ...m, text });
                     if (found.length >= limit) break;
                 }
             }
-            return { chatId: c.chatId, matches: found.sort((x, y) => x.index - y.index) };
+            if (!found.length) return `No message holds that text${c.messageCount > SEARCH_SCAN ? ` (the newest ${SEARCH_SCAN} were searched)` : ''}.`;
+            return { head: `${found.length} message${found.length === 1 ? '' : 's'} with that text (only the part around it; read_messages gives the whole message):`, parts: found.sort((x, y) => x.index - y.index).map(m => [m.index, show.message(m)]), more: left => `(${left.length} more.)` };
         }
         case 'list_presets': return { presets: (await page('lists')).presets };
-        case 'read_preset': { const p = await page('preset', { name: a.name }); return show.preset(p.name, p.preset); }
+        case 'read_preset': {
+            const p = await page('preset', { name: a.name });
+            const { head, parts } = show.presetParts(p.name, p.preset);
+            if (!a.prompts?.length) return { head, parts, skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read them with "prompts".)` };
+            const no = a.prompts.find(id => !parts.some(x => x[0] === id));
+            if (no !== undefined) throw new Error(`The preset "${p.name}" has no prompt "${no.slice(0, 60)}". Its prompts: ${parts.map(x => x[0]).join(', ')}.`);
+            return { head: `name: ${p.name}`, parts: parts.filter(x => a.prompts.includes(x[0])), skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read fewer at once.)` };
+        }
         case 'list_personas': return { personas: (await page('lists')).personas };
         case 'read_persona': return show.persona(await page('persona', { avatar: a.avatar ?? null }));
         case 'list_lorebooks': return { lorebooks: (await page('lists')).lorebooks };
-        case 'read_lorebook': return show.lorebook(await page('lorebook', { name: a.name }));
+        case 'read_lorebook': {
+            const b = await page('lorebook', { name: a.name }), n = b.entries.length, from = Math.max(0, a.from || 0);
+            if (from && from >= n) throw new Error(`The lorebook ${a.name} has ${n} entries: "from" must be below ${n}.`);
+            return { head: `name: ${b.name.replace(/[\r\n]/g, ' ')}\n${n} entr${n === 1 ? 'y' : 'ies'}${from ? `, from number ${from + 1} on` : ''}`, parts: b.entries.slice(from).map((e, i) => [from + i, show.entry(e)]),
+                more: left => `(${left.length} more entries: read_lorebook with "from": ${left[0]}. Or look for one with search_lorebook.)` };
+        }
+        case 'search_lorebook': {
+            const q = String(a.text).toLowerCase().trim();
+            if (!q) throw new Error('"text" is empty: say what to look for.');
+            const books = a.name ? [a.name] : (await page('now')).lorebooks || [];
+            if (!books.length) throw new Error('No lorebook is active in this chat: give the lorebook\'s "name" (see list_lorebooks).');
+            const found = [];
+            for (const name of books) {
+                const b = await page('lorebook', { name });
+                for (const e of b.entries) if ([e.comment, e.content, ...(e.keys || []), ...(e.secondaryKeys || [])].some(t => String(t).toLowerCase().includes(q))) found.push([e.uid, `lorebook: ${name.replace(/[\r\n]/g, ' ')}\n${show.entry(e)}`]);
+            }
+            return { head: `${found.length} entr${found.length === 1 ? 'y' : 'ies'} with that text in ${books.map(b => `"${b}"`).join(', ')}.`, parts: found.slice(0, MAX_FOUND), more: left => `(${left.length} more: search for something more exact.)`, rest: found.slice(MAX_FOUND).map(x => x[0]) };
+        }
+        case 'chat_details': return show.details(await page('chatDetails'));
+        case 'test_lorebooks': {
+            if (a.name == null && a.uid != null) throw new Error('Give the lorebook\'s "name" with the "uid".');
+            const r = await page('loreScan', a.uid == null ? {} : { book: a.name, uid: a.uid });
+            return show.scan(r, a.uid == null ? a.name : null);
+        }
         case 'read_lorebook_entry': {
             const b = await page('lorebook', { name: a.name });
             const e = b.entries.find(x => x.uid === a.uid);
@@ -85,6 +133,29 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
         case 'read_playbook': if (!playbook) throw new Error('There are no playbooks.'); return playbook(a.name);
         default: throw new Error(`Unknown tool ${tool}.`);
     }
+}
+
+// Whole parts as long as they fit; what didn't is named at the end. skip: a
+// part that is too big is passed over, the ones after it may fit (fields of a
+// card), else it ends there (entries, messages: the next call goes on).
+function assemble({ head, parts, more, skip = false, rest = [] }, room) {
+    const out = [head], left = [];
+    let size = head.length;
+    for (const [id, text] of parts) {
+        if ((left.length && !skip) || size + text.length + 1 > room) { left.push([id, text]); continue; }
+        out.push(text);
+        size += text.length + 1;
+    }
+    let cut = left.length > 0 || rest.length > 0;
+    // Nothing fits: the first one, cut (else the model would never get on).
+    if (out.length === 1 && left.length) {
+        const [, text] = left.shift(), n = Math.max(200, room - head.length);
+        out.push(`${text.slice(0, n)}\n…(cut: ${text.length - n} more characters of this one)`);
+        cut = true;
+    }
+    const names = [...left.map(x => x[0]), ...rest];
+    if (names.length) out.push(more(names));
+    return { text: out.join('\n'), cut };
 }
 
 // Runs them in order. Returns { content (the message for the model), summary (lines for the panel) }.
@@ -103,9 +174,10 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
             const got = await runOne(api, tool, args, { playbook });
-            let text = typeof got === 'string' ? got : JSON.stringify(got, null, 1);
-            seen.set(same, text.length <= each ? Infinity : each);
-            if (text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
+            const made = got?.parts ? assemble(got, each) : null;
+            let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);
+            seen.set(same, (made ? !made.cut : text.length <= each) ? Infinity : each);
+            if (!made && text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
             results.push(`${tool} ${JSON.stringify(args)}:\n${text}`);
             summary.push(label);
         } catch (e) {

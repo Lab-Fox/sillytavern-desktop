@@ -15,7 +15,7 @@ const applyChat = require('./apply-chat.cjs');
 const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
-const { fitFind, missingTarget, sameChange } = require('./apply-util.cjs');
+const { fitFind, missingTarget, sameChange, inOrder } = require('./apply-util.cjs');
 const playbooks = require('./playbooks.cjs');
 const memory = require('./memory.cjs');
 
@@ -251,18 +251,39 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
     // lookup before the running turn goes back as a summary.)
-    const running = [...protocol.history(msgs.slice(start)), ...(retry ? [{ role: 'user', content: retry }] : [])];
+    const runningOf = newest => [...protocol.history(msgs.slice(start), { newest }), ...(retry ? [{ role: 'user', content: retry }] : [])];
+    let running = runningOf(false), forgot = false;
+    let space = room ?? budget.replyRoom(maxContext);
     const fit = () => budget.fit({ system: request.system(base, sessionOf()), older: protocol.history(msgs.slice(0, start), { current: false }), running,
-        tail, maxContext, room: room ?? budget.replyRoom(maxContext), count });
+        tail, maxContext, room: space, count });
     let fitted = await fit();
     // No room: the oldest of "the last N messages" are left out before anything is refused.
-    for (let i = 0; i < items.length && !fitted.ok; i++) {
-        if (!ctx.canShorten(items[i]) || typeof made[i] === 'string') continue;
-        const shorter = await ctx.shorten(made[i], fitted.over + 40, count);
-        if (!shorter) continue;
-        blocks[i] = ctx.assemble(shorter);
-        tail = tailOf();
+    const shorten = async () => {
+        for (let i = 0; i < items.length && !fitted.ok; i++) {
+            if (!ctx.canShorten(items[i]) || typeof made[i] === 'string') continue;
+            const shorter = await ctx.shorten(made[i], fitted.over + 40, count);
+            if (!shorter) continue;
+            blocks[i] = ctx.assemble(shorter);
+            tail = tailOf();
+            fitted = await fit();
+        }
+    };
+    await shorten();
+    // Then a shorter reply is asked for (a cut-off one is asked again, for less).
+    const lessRoom = async () => {
+        if (fitted.ok || space <= budget.MIN_ROOM) return;
+        space = Math.max(budget.MIN_ROOM, Math.floor(space - fitted.over - 40));
         fitted = await fit();
+        await shorten();
+    };
+    await lessRoom();
+    // Then what this turn looked up before its last step goes back as a line.
+    if (!fitted.ok && msgs.slice(start).filter(m => m.role === 'lookup').length > 1) {
+        running = runningOf(forgot = true);
+        space = room ?? budget.replyRoom(maxContext);
+        fitted = await fit();
+        await shorten();
+        await lessRoom();
     }
     // Then the playbooks the user didn't pick.
     if (!fitted.ok && guides.some(p => p.by !== 'user')) {
@@ -283,7 +304,29 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
         try { sizes = await count(blocks); } catch { /* sizes unknown */ }
         throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })), maxContext)), { tooBig: true });
     }
-    return request.build({ base, session: sessionOf(), history: fitted.history, tail });
+    // (room: what the reply may take in this request; left: the tokens there were for
+    // the older conversation; forgot: the turn's earlier results aren't in it)
+    return Object.assign(request.build({ base, session: sessionOf(), history: fitted.history, tail }), { room: space, left: fitted.left, forgot });
+}
+
+// Runs a reply's lookups, with results as big as the next request has room for
+// (a text's tokens are only known once it is there: too big is read again, shorter).
+async function lookUp(wanted, { messages, limit, signal, attach, seen, session }) {
+    const talked = session?.messages || [];
+    const turn = talked.slice(talked.findLastIndex(m => m.role === 'user') + 1);
+    const tokens = async texts => (await count(texts)).reduce((n, x) => n + x, 0);
+    const reply = protocol.history(turn.slice(-1)).map(m => m.content);
+    const may = budget.resultRoom({ left: messages.left, room: messages.room, reply: await tokens(reply), earlier: await tokens(turn.filter(m => m.role === 'lookup').map(m => m.content)) });
+    let most = Math.min(limit, may * 4), found, tried;
+    for (let k = 0; k < 4; k++) {
+        tried = new Map(seen);
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried });
+        const n = may === Infinity ? 0 : await tokens([found.content]);
+        if (n <= may || signal.aborted) break;
+        most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
+    }
+    for (const [what, size] of tried) seen.set(what, size);
+    return found;
 }
 
 // Token counts through SillyTavern's tokenizer, cached piece by piece (a
@@ -318,7 +361,7 @@ async function contextView() {
     const total = system + conversation + (ticked.length ? rule + ticked.reduce((n, it) => n + it.tokens, 0) : 0);
     const { maxContext } = profile;
     // Room is kept for the reply. Older messages of "the last N" can be left out to fit.
-    const short = maxContext ? total - conversation + budget.replyRoom(maxContext) - maxContext * 0.97 : 0;
+    const short = maxContext ? total - conversation + budget.MIN_ROOM - maxContext * 0.97 : 0;
     const spare = Math.max(0, ...ticked.map(it => it.spare));
     // (then its memory, before anything is refused)
     const noMemory = can && short > spare && short <= spare + remembered;
@@ -548,7 +591,7 @@ async function send(text, { choice, playbook = true } = {}) {
     };
     // Room for the reply comes from the profile's context (a cut-off reply gets one retry with more).
     let maxContext = 0;
-    const generate = async (messages, maxTokens = budget.replyRoom(maxContext)) => {
+    const generate = async (messages, maxTokens = messages.room ?? budget.replyRoom(maxContext)) => {
         busy.text = '';
         // Steady settings (low temperature, no repetition tricks) unless turned off for this profile.
         const steady = perProfile('steadyOff', false) !== true;
@@ -592,9 +635,12 @@ async function send(text, { choice, playbook = true } = {}) {
                     lastMsg.summary = ['Results too big for the context: asked to read less'];
                     lastMsg.shrunk = true;
                     seen.clear(); // what was read is gone: it may be asked for again
+                    read = 0;
                     saveSession(latest, dir);
                     messages = await requestFor(latest);
                 }
+                // (what isn't in the request any more may be read again, and doesn't count)
+                if (messages.forgot) { seen.clear(); read = readSession(s.id, dir)?.messages.findLast(m => m.role === 'lookup')?.content.length || 0; }
                 let r = await generate(messages);
                 let parsed = protocol.parse(r.text, r.reasoningTemplate);
                 // Only reasoning came back (SillyTavern split it off): the reply ran out while thinking.
@@ -615,12 +661,13 @@ async function send(text, { choice, playbook = true } = {}) {
                         room = budget.replyRoom(maxContext);
                         retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room });
                     }
-                    const again = await generate(retried, room);
+                    const again = await generate(retried, Math.min(room, retried.room ?? room));
                     let p2 = protocol.parse(again.text, again.reasoningTemplate);
                     // The answer is fine, only its changes aren't: the answer is shown.
                     if (!p2.ok && p2.answer) { p2 = { ok: true, reply: p2.answer, dropped: p2.dropped, notes: [] }; fixed = true; }
                     if (!p2.ok) {
-                        append({ role: 'assistant', content: '', raw: again.text, invalid: true, error: `The model couldn't produce a valid reply: ${p2.error}`, at: Date.now() });
+                        const error = p2.cut ? 'The reply was cut off twice: it is longer than the room this profile leaves for one. Ask for less at once (fewer or shorter changes), or raise the context size in the profile\'s preset if the model can take more.' : `The model couldn't produce a valid reply: ${p2.error}`;
+                        append({ role: 'assistant', content: '', raw: again.text, invalid: true, error, at: Date.now() });
                         break;
                     }
                     r = again;
@@ -648,7 +695,7 @@ async function send(text, { choice, playbook = true } = {}) {
                 // chained to it (they are placed when that one is applied).
                 const chains = applyChat.chainAdds(proposals, turn.messageCount ?? Infinity);
                 const ids = proposals.map(() => crypto.randomBytes(4).toString('hex'));
-                const asked = { text: turn.text, ticked: turn.ticked, names, current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset, lorebooks: turn.lorebooks } };
+                const asked = { text: turn.text, ticked: turn.ticked, names, current: { chatId: turn.chatId, avatar: turn.avatar, persona: turn.persona, preset: turn.preset, lorebooks: turn.lorebooks, messageCount: turn.messageCount } };
                 asked.made = guard.madeHere(proposals, readSession(s.id, dir)?.messages, asked);
                 // Lorebooks and presets that wait for their click can't be read yet.
                 const making = [...(readSession(s.id, dir)?.messages || []).flatMap(m => m.proposals || []).filter(open), ...proposals].filter(x => ['create_lorebook', 'create_preset'].includes(x.op)).map(x => x.name);
@@ -661,7 +708,7 @@ async function send(text, { choice, playbook = true } = {}) {
                     // when it's only the quoting, else the model hears it now (once per message).
                     const fit = fitFind(shown?.current, fields);
                     fields = fit.p;
-                    const problem = missingTarget(fields, shown, { names: listed, making }) || fit.problem;
+                    const problem = missingTarget(fields, shown, { names: listed, making, others: proposals }) || fit.problem;
                     if (problem) misquoted.push({ id: ids[i], index: fresh[i].number, error: `proposals[${fresh[i].number}] (${x.op}): ${problem}.` });
                     const out = guard.outside({ ...fields, shown }, asked);
                     return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), ...(chainTo ? { chainTo } : {}), id: ids[i], state: 'pending' };
@@ -695,7 +742,7 @@ async function send(text, { choice, playbook = true } = {}) {
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
-                    : await lookups.run(api, wanted, ctl.signal, { limit: READ_BUDGET - read, playbook: attach, seen });
+                    : await lookUp(wanted, { messages, limit: READ_BUDGET - read, signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
                 read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
                 append({ role: 'lookup', content: found.content, summary: found.summary, at: Date.now() });
@@ -796,11 +843,14 @@ function targetKey(p) {
     switch (p.op) {
         // (find and replace: only its own passage)
         case 'edit_card': return `card:${p.avatar}:${p.field}${passage(p)}`;
-        case 'edit_lorebook_entry': case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}${passage(p)}`;
+        case 'edit_lorebook_entry': return `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`;
+        case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}`;
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
         case 'edit_preset_prompt': return `prompt:${p.name}:${p.identifier}${passage(p)}`;
+        // (on and off live in the order; each prompt's own switch)
+        case 'set_preset_prompt_option': return `option:${p.name}:${p.identifier}:${p.key}`;
         case 'add_preset_prompt': case 'remove_preset_prompt': case 'reorder_preset_prompts': return `order:${p.name}`;
         default: return null;
     }
@@ -819,7 +869,7 @@ async function applyAll(ids) {
         if (why) out.push({ id, ok: false, error: why, skipped: true }); else list.push(p);
     }
     // New messages last (they move the ones after them), highest anchor first, chains in order.
-    const order = [...list.filter(p => p.op !== 'add_message').map(p => p.id), ...applyChat.addOrder(list)];
+    const order = [...inOrder(list.filter(p => p.op !== 'add_message')).map(p => p.id), ...applyChat.addOrder(list)];
     for (const id of order) {
         try { out.push({ id, ...(await applyOne(id, where)) }); } catch (e) { out.push({ id, ok: false, error: e.message || String(e) }); }
     }

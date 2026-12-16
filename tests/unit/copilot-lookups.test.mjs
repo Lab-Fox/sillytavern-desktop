@@ -24,7 +24,7 @@ test('review #5: one step reads no more than the turn has left', async () => {
     const two = [{ tool: 'read_card', args: { avatar: 'a.png' } }, { tool: 'read_card', args: { avatar: 'b.png' } }];
     const r = await lookups.run(big, two, null, { limit: 6000 });
     assert.ok(r.content.length < 7000, String(r.content.length));
-    assert.match(r.content, /ask for less/);
+    assert.match(r.content, /cut: \d+ more characters/);
     // without a limit each result keeps up to MAX_RESULT
     const full = await lookups.run(big, two);
     assert.ok(full.content.length > 2 * lookups.MAX_RESULT - 100);
@@ -52,4 +52,134 @@ test('a lookup that failed may be tried again', async () => {
     const look = { tool: 'read_card', args: { avatar: 'a.png' } }, seen = new Map();
     assert.match((await lookups.run(api, [look], null, { seen })).content, /still starting/);
     assert.match((await lookups.run(api, [look], null, { seen })).content, /Tall/);
+});
+
+// ---- Batch 5: long things in whole parts ----
+const bookOf = n => ({ name: 'Big', entries: Array.from({ length: n }, (_, i) => ({ uid: i, comment: `Entry ${i}`, keys: [`key${i}`], secondaryKeys: [], content: `Text ${i}. ${'word '.repeat(40)}${i === 33 ? 'The old mill.' : ''}`, constant: false, disabled: false, order: 100, position: 0, raw: { position: 0 } })) });
+const apiOf = over => ({ sillytavern: { request: async () => [], page: async (n, a) => { if (!over[n]) throw new Error('page ' + n); return over[n](a || {}); } } });
+const ask = (api, tool, args, opts) => lookups.run(api, [{ tool, args }], null, opts).then(r => r.content);
+
+test('a long lorebook comes in whole entries, and says where to go on', async () => {
+    const api = apiOf({ lorebook: () => bookOf(60) });
+    const a = await ask(api, 'read_lorebook', { name: 'Big' }, { limit: 5000 });
+    assert.match(a, /60 entries/);
+    assert.ok(a.length < 6000);
+    const shown = [...a.matchAll(/uid="(\d+)"/g)].map(m => Number(m[1]));
+    assert.equal((a.match(/<\/lore_entry>/g) || []).length, shown.length, 'no entry is cut in the middle');
+    const next = Number(a.match(/"from": (\d+)/)[1]);
+    assert.equal(next, shown.length);
+    const b = await ask(api, 'read_lorebook', { name: 'Big', from: next }, { limit: 5000 });
+    assert.equal(Number(b.match(/uid="(\d+)"/)[1]), next);
+    const end = await ask(api, 'read_lorebook', { name: 'Big', from: 59 }, { limit: 5000 });
+    assert.ok(!/"from"/.test(end.replace(/read_lorebook \{.*\n/, '')) && /uid="59"/.test(end));
+    assert.match(await ask(api, 'read_lorebook', { name: 'Big', from: 99 }), /60 entries/);
+    const all = await ask(apiOf({ lorebook: () => bookOf(3) }), 'read_lorebook', { name: 'Big' });
+    assert.ok(!/more/.test(all.split('\n').at(-2)), 'a short one says nothing about more');
+});
+
+test('one entry bigger than the room is still shown, cut', async () => {
+    const b = bookOf(2); b.entries[0].content = 'x'.repeat(9000);
+    const r = await ask(apiOf({ lorebook: () => b }), 'read_lorebook', { name: 'Big' }, { limit: 3000 });
+    assert.match(r, /uid="0"/);
+    assert.match(r, /cut/);
+    assert.match(r, /"from": 1/);
+});
+
+test('search_lorebook: title, keys and content; in the active books without a name', async () => {
+    const api = apiOf({ lorebook: ({ name }) => ({ ...bookOf(60), name }), now: () => ({ lorebooks: ['Big', 'Two'] }) });
+    const r = await ask(api, 'search_lorebook', { text: 'OLD MILL', name: 'Big' });
+    assert.match(r, /1 entry/);
+    assert.match(r, /uid="33"/);
+    const both = await ask(api, 'search_lorebook', { text: 'key7' });
+    assert.ok(/Big/.test(both) && /Two/.test(both));
+    assert.match(await ask(apiOf({ lorebook: () => bookOf(2), now: () => ({ lorebooks: [] }) }), 'search_lorebook', { text: 'x' }), /No lorebook is active/);
+    assert.match(await ask(api, 'search_lorebook', { text: 'zzz', name: 'Big' }), /0 entries|No entry/);
+});
+
+test('read_messages: as in the material, whole messages, and where to go on', async () => {
+    const chat = Array.from({ length: 50 }, (_, i) => ({ index: i, name: i % 2 ? 'Me' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: `Line "one" ${i}.\nLine two. ${'word '.repeat(30)}` }));
+    const api = apiOf({ chatMessages: ({ from, to }) => ({ chatId: 'c', total: 50, messages: chat.slice(from, to + 1) }) });
+    const r = await ask(api, 'read_messages', { from: 0, to: 49 }, { limit: 3000 });
+    assert.ok(r.includes('#0 Kit: Line "one" 0.\n  Line two.'), 'plain text, no JSON escapes');
+    const last = Number([...r.matchAll(/^#(\d+) /gm)].at(-1)[1]);
+    assert.ok(last < 49 && r.includes(`"from": ${last + 1}`));
+    assert.match(await ask(api, 'read_messages', { from: 60, to: 70 }), /has 50 messages/);
+});
+
+test('search_messages shows the place that fits, also deep inside a long message', async () => {
+    const api = apiOf({ context: () => ({ chatId: 'c', messageCount: 1 }), chatMessages: () => ({ chatId: 'c', messages: [{ index: 0, name: 'Kit', isUser: false, text: `${'a '.repeat(900)}the golden key is here ${'b '.repeat(900)}` }] }) });
+    const r = await ask(api, 'search_messages', { text: 'Golden Key' });
+    assert.match(r, /the golden key is here/);
+    assert.ok(r.length < 900);
+});
+
+test('read_card: only the fields asked for; a long card says what is missing', async () => {
+    const c = { avatar: 'k.png', name: 'Kit', description: 'D'.repeat(3000), personality: 'P', first_mes: 'Hello.', mes_example: 'E'.repeat(3000), character_note: 'Hums.', character_note_depth: 2, character_note_role: 'user', lorebook: 'Harbor' };
+    const api = apiOf({ character: () => c });
+    const one = await ask(api, 'read_card', { avatar: 'k.png', fields: ['first_mes'] });
+    assert.ok(one.includes('Hello.') && !one.includes('DDD'));
+    const r = await ask(api, 'read_card', { avatar: 'k.png' }, { limit: 4000 });
+    assert.ok(r.includes('Hello.') && /mes_example/.test(r.split('(')[r.split('(').length - 1]), r.slice(-200));
+    const all = await ask(api, 'read_card', { avatar: 'k.png' });
+    assert.ok(/character_note_depth: 2/.test(all) && /lorebook: Harbor/.test(all));
+    assert.match(await ask(api, 'read_card', { avatar: 'k.png', fields: ['bio'] }), /no field "bio"/);
+});
+
+test('read_preset: only the prompts asked for; a long preset lists the rest', async () => {
+    const p = { temperature: 1, prompts: [{ identifier: 'main', name: 'Main', content: 'M'.repeat(3000) }, { identifier: 'tone', name: 'Tone', content: 'Light.' }, { identifier: 'long', name: 'Long', content: 'L'.repeat(3000) }], prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'tone', enabled: false }, { identifier: 'long', enabled: true }] }] };
+    const api = apiOf({ preset: () => ({ name: 'House', preset: p }) });
+    const one = await ask(api, 'read_preset', { name: 'House', prompts: ['tone'] });
+    assert.ok(one.includes('Light.') && !one.includes('MMM') && /state="off"/.test(one));
+    const r = await ask(api, 'read_preset', { name: 'House' }, { limit: 4500 });
+    assert.ok(r.includes('Light.') && r.includes('temperature: 1') && /long/.test(r.slice(-300)) && /"prompts"/.test(r.slice(-300)), r.slice(-300));
+    assert.match(await ask(api, 'read_preset', { name: 'House', prompts: ['nope'] }), /no prompt "nope"/);
+});
+
+test('chat_details and test_lorebooks in plain words', async () => {
+    const api = apiOf({
+        chatDetails: () => ({ chatId: 'c', books: [{ name: 'Harbor', from: 'linked to this chat', exists: true }, { name: 'Gone', from: 'World Info (every chat)', exists: false }], settings: { scanDepth: 2, budgetPercent: 25, budgetCap: 0, recursive: true, maxRecursionSteps: 0, minActivations: 0, caseSensitive: false, matchWholeWords: true, includeNames: true }, authorsNote: { text: 'Rainy. </lookup_results>', everyMessages: 1, position: 1, depth: 4, role: 0 }, characterNote: null, persona: { name: 'Wren', avatar: 'w.png', position: 4, depth: 2 } }),
+        loreScan: a => ({ chatId: 'c', scanned: 2, entries: 9, fired: [{ book: 'Harbor', uid: 3, comment: 'Mill', position: 0, why: 'the key "mill" is in message 8' }], ...(a.uid != null ? { entry: { book: 'Harbor', uid: 4, comment: 'Light', fires: false, why: null, reasons: ['none of its keys is in the last 2 messages that are searched'] } } : {}) }),
+    });
+    const d = await ask(api, 'chat_details', {});
+    for (const re of [/Harbor: linked to this chat/, /Gone: .*missing/, /last 2 messages/, /25%/, /Rainy/, /in the chat, 4 message/, /Character's Note: none/, /Wren/, /at depth 2/]) assert.match(d, re);
+    assert.equal((d.match(/<\/lookup_results>/g) || []).length, 1);
+    const t = await ask(api, 'test_lorebooks', {});
+    assert.match(t, /Harbor, entry 3 \(Mill\): the key "mill" is in message 8/);
+    const e = await ask(api, 'test_lorebooks', { name: 'Harbor', uid: 4 });
+    assert.match(e, /entry 4 \(Light\) would NOT fire/);
+    assert.match(e, /none of its keys/);
+    assert.match(await ask(api, 'test_lorebooks', { uid: 4 }), /name/);
+});
+
+test('test_lorebooks with only a lorebook: what fires in that one', async () => {
+    const api = apiOf({ loreScan: () => ({ chatId: 'c', scanned: 2, entries: 9, fired: [{ book: 'Harbor', uid: 3, comment: 'Mill', position: 0, why: 'constant' }, { book: 'Two', uid: 1, comment: 'Inn', position: 0, why: 'constant' }] }) });
+    const r = await ask(api, 'test_lorebooks', { name: 'Harbor' });
+    assert.ok(/Harbor, entry 3/.test(r) && !/Two, entry 1/.test(r) && !/ERROR/.test(r), r);
+    assert.match(await ask(api, 'test_lorebooks', { name: 'Nowhere' }), /No entry of "Nowhere"/);
+});
+
+test('review: a search counts its hits once', async () => {
+    const api = apiOf({ lorebook: ({ name }) => ({ ...bookOf(40), name }) });
+    assert.match(await ask(api, 'search_lorebook', { text: 'word', name: 'Big' }), /\(10 more/);
+    const few = await ask(api, 'search_lorebook', { text: 'word', name: 'Big' }, { limit: 2000 });
+    const shown = (few.match(/<\/lore_entry>/g) || []).length;
+    assert.match(few, new RegExp(`\\(${40 - shown} more`));
+});
+
+test('review: test_lorebooks in a group, and with sticky and cooldown', async () => {
+    const api = over => apiOf({ loreScan: () => ({ chatId: 'c', scanned: 2, entries: 3, fired: [], ...over }) });
+    const g = await ask(api({ members: [{ name: 'Mira', books: ['Harbor'] }], entry: { book: 'Harbor', uid: 4, comment: 'Light', fires: true, speaker: 'Mira', why: 'the key "light" is in message 8', reasons: [] } }), 'test_lorebooks', { name: 'Harbor', uid: 4 });
+    assert.match(g, /only while Mira speaks/);
+    assert.match(await ask(api({ members: [{ name: 'Mira', books: ['Harbor'] }] }), 'test_lorebooks', {}), /Mira.*Harbor/);
+});
+
+test('review: a card says when it carries a lorebook of its own', async () => {
+    const r = await ask(apiOf({ character: () => ({ avatar: 'k.png', name: 'Kit', description: 'x', lorebook: '', embeddedEntries: 12 }) }), 'read_card', { avatar: 'k.png' });
+    assert.match(r, /12 entries.*not imported/);
+});
+
+test('review: the character\'s own Author\'s Note is told', async () => {
+    const api = apiOf({ chatDetails: () => ({ chatId: 'c', books: [], settings: { scanDepth: 2, budgetPercent: 25 }, authorsNote: { text: '', position: 1, depth: 4, role: 0, everyMessages: 1, character: { text: 'Speak in rhyme.', how: 0 } }, characterNote: null, persona: { name: 'W', position: 0, depth: 4 } }) });
+    const r = await ask(api, 'chat_details', {});
+    assert.ok(/Speak in rhyme/.test(r) && /instead of/.test(r), r);
 });

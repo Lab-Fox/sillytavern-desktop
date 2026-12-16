@@ -15,11 +15,11 @@ Each entry
 - comment: a short title.
 - secondaryKeys only to keep a common key in check: the entry then fires only when one of them is there too.
 - constant only for the one or two facts that matter in every scene; it costs tokens with every reply.
-- order 100 is normal; higher is stronger when several fire. position: leave it out, or 4 for something that must steer the very next reply.
+- order 100 is normal; higher is stronger when several fire. position: leave it out, or 4 with a depth of 1 to 4 for something that must steer the very next reply.
 
 Check before you propose
 - Entries don't contradict each other, the card or the chat.
 - No entry needs another one to be understood.
 
 Tell the user
-- It works only when the lorebook is active: World Info at the top of SillyTavern, or linked to the character. <now> says which ones are active.
+- It works only when the lorebook is active: switched on under World Info, or linked to the character (you can propose that: edit_card, field lorebook, when no other is linked). <now> says which ones are active.

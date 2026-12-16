@@ -77,7 +77,8 @@ function show(stWin, p) {
     wc.on('will-frame-navigate', e => { if (!e.isMainFrame && !/^(about|data|file):/i.test(e.url)) e.preventDefault(); });
     owner.set(wc.id, { id: p.id, stWin });
     open.set(stWin, { id: p.id, view });
-    wc.on('will-navigate', e => e.preventDefault());
+    // A link in the panel opens in the browser; the panel itself stays.
+    wc.on('will-navigate', e => { e.preventDefault(); if (/^https?:/i.test(e.url)) host.openExternal(e.url); });
     wc.setWindowOpenHandler(({ url }) => {
         if (/^https?:/i.test(url)) host.openExternal(url);
         return { action: 'deny' };

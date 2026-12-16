@@ -1,0 +1,118 @@
+// Co-pilot: the lorebook entry and card fields it can read and change, in one
+// place: our names, SillyTavern's, what a value may be, and what has to be
+// set with it. (Facts from SillyTavern's newWorldInfoEntryDefinition, 1.19.)
+'use strict';
+
+const ROLES = ['system', 'user', 'assistant'];
+const LOGIC = ['and_any', 'not_all', 'not_any', 'and_all']; // by SillyTavern's numbers
+const MAX_TEXT = 100000;
+const UNSET = '__@@UNSET@@__'; // SillyTavern's merge route deletes a field given this value
+
+// kind: text, list, bool, int, word; none: null is allowed ("as World Info's
+// settings say"); also(value): what must be set along for it to count.
+const ENTRY = {
+    content: { raw: 'content', kind: 'text' }, comment: { raw: 'comment', kind: 'text' },
+    keys: { raw: 'key', kind: 'list' }, secondaryKeys: { raw: 'keysecondary', kind: 'list', also: v => (v.length ? { selective: true } : {}) },
+    constant: { raw: 'constant', kind: 'bool' }, disabled: { raw: 'disable', kind: 'bool' },
+    order: { raw: 'order', kind: 'int', usual: 100 }, position: { raw: 'position', kind: 'int', max: 7 },
+    depth: { raw: 'depth', kind: 'int', usual: 4, max: 10000 }, role: { raw: 'role', kind: 'word', words: ROLES },
+    outletName: { raw: 'outletName', kind: 'text', max: 100 },
+    selectiveLogic: { raw: 'selectiveLogic', kind: 'word', words: LOGIC },
+    probability: { raw: 'probability', kind: 'int', usual: 100, max: 100, also: () => ({ useProbability: true }) },
+    scanDepth: { raw: 'scanDepth', kind: 'int', none: true, max: 1000 },
+    caseSensitive: { raw: 'caseSensitive', kind: 'bool', none: true }, matchWholeWords: { raw: 'matchWholeWords', kind: 'bool', none: true },
+    group: { raw: 'group', kind: 'text', max: 200 }, groupWeight: { raw: 'groupWeight', kind: 'int', usual: 100, min: 1, max: 10000 },
+    sticky: { raw: 'sticky', kind: 'int', none: true, max: 100000 }, cooldown: { raw: 'cooldown', kind: 'int', none: true, max: 100000 }, delay: { raw: 'delay', kind: 'int', none: true, max: 100000 },
+    excludeRecursion: { raw: 'excludeRecursion', kind: 'bool' }, preventRecursion: { raw: 'preventRecursion', kind: 'bool' },
+};
+
+// Cards: [path at the top of the card (null: none), path in "data"].
+const CARD = {
+    description: { top: 'description', data: ['description'], kind: 'text' }, personality: { top: 'personality', data: ['personality'], kind: 'text' },
+    scenario: { top: 'scenario', data: ['scenario'], kind: 'text' }, first_mes: { top: 'first_mes', data: ['first_mes'], kind: 'text' },
+    mes_example: { top: 'mes_example', data: ['mes_example'], kind: 'text' }, creator_notes: { top: 'creatorcomment', data: ['creator_notes'], kind: 'text' },
+    system_prompt: { data: ['system_prompt'], kind: 'text' }, post_history_instructions: { data: ['post_history_instructions'], kind: 'text' },
+    alternate_greetings: { data: ['alternate_greetings'], kind: 'list' }, tags: { top: 'tags', data: ['tags'], kind: 'list' },
+    character_note: { data: ['extensions', 'depth_prompt', 'prompt'], kind: 'text', create: 'depth_prompt_prompt' },
+    character_note_depth: { data: ['extensions', 'depth_prompt', 'depth'], kind: 'int', usual: 4, max: 10000, create: 'depth_prompt_depth' },
+    character_note_role: { data: ['extensions', 'depth_prompt', 'role'], kind: 'word', words: ROLES, asWord: true, create: 'depth_prompt_role' },
+    lorebook: { data: ['extensions', 'world'], kind: 'text', max: 200, create: 'world' },
+};
+
+const n = v => v.toLocaleString('en-US');
+// What is wrong with a value (null: nothing).
+function problem(spec, v) {
+    if (v === null && spec.none) return null;
+    switch (spec.kind) {
+        case 'text': return typeof v === 'string' && v !== UNSET && v.length <= (spec.max ?? MAX_TEXT) ? null : `must be text (at most ${n(spec.max ?? MAX_TEXT)} characters)`;
+        case 'list': return Array.isArray(v) && v.length <= 200 && v.every(x => typeof x === 'string' && x !== UNSET && x.length <= 20000) ? null : 'must be a list of texts (at most 200)';
+        case 'bool': return typeof v === 'boolean' ? null : spec.none ? 'must be true, false or null (null: as World Info\'s settings say)' : 'must be true or false';
+        case 'word': return spec.words.includes(v) ? null : `must be one of ${spec.words.join(', ')}`;
+        case 'int': {
+            const min = spec.min ?? 0, max = spec.max ?? 100000;
+            return Number.isInteger(v) && v >= min && v <= max ? null : `must be a whole number from ${min} to ${max}${spec.none ? ', or null' : ''}`;
+        }
+        default: return 'has an unknown kind';
+    }
+}
+
+// Other ways models write a value: "AND ANY", 1 for "user", "50%", "null".
+function coerce(spec, v) {
+    if (spec.none && typeof v === 'string' && /^\s*(null|none|default)\s*$/i.test(v)) return null;
+    if (spec.kind === 'word') {
+        if (Number.isInteger(v) && v >= 0 && v < spec.words.length) return spec.words[v];
+        if (typeof v === 'string') { const w = v.trim().toLowerCase().replace(/[\s-]+/g, '_'); if (spec.words.includes(w)) return w; if (/^\d$/.test(w) && spec.words[Number(w)]) return spec.words[Number(w)]; }
+        return v;
+    }
+    if (typeof v !== 'string') return v;
+    if (spec.kind === 'bool') return { true: true, false: false }[v.trim().toLowerCase()] ?? v;
+    if (spec.kind === 'int' && /^\s*-?\d+\s*%?\s*$/.test(v)) return parseInt(v, 10);
+    return v;
+}
+
+const usualOf = spec => (spec.none ? null : { text: '', list: [], bool: false, int: spec.usual ?? 0, word: spec.words?.[0] }[spec.kind]);
+// An entry field as SillyTavern keeps it, with what it needs.
+function toRaw(field, v) {
+    const s = ENTRY[field];
+    return { [s.raw]: s.kind === 'word' ? s.words.indexOf(v) : v, ...(s.also ? s.also(v) : {}) };
+}
+// An entry field out of SillyTavern's entry. (Older books miss some.)
+function fromRaw(field, e) {
+    const s = ENTRY[field], v = e?.[s.raw];
+    if (field === 'probability' && e?.useProbability === false) return 100;
+    if (v === undefined || v === null) return usualOf(s);
+    return s.kind === 'word' ? s.words[Number(v)] ?? s.words[0] : v;
+}
+// The fields of an entry that a reader wouldn't expect: not as in a new one.
+// (content, keys and the switches are always shown, see material.cjs)
+const ALWAYS = ['content', 'comment', 'keys', 'secondaryKeys', 'constant', 'disabled', 'order', 'position'];
+function special(e) {
+    const out = {};
+    for (const [k, s] of Object.entries(ENTRY)) {
+        if (ALWAYS.includes(k)) continue;
+        const v = fromRaw(k, e), same = JSON.stringify(v) === JSON.stringify(usualOf(s));
+        if (k === 'depth' || k === 'role') { if (Number(e?.position) === 4) out[k] = v; continue; }
+        if (k === 'selectiveLogic' && !e?.keysecondary?.length) continue;
+        if (!same) out[k] = v;
+    }
+    return out;
+}
+
+// ---- cards ----
+const at = (o, keys) => keys.reduce((x, k) => (x == null ? undefined : x[k]), o);
+function cardValue(card, field) {
+    const s = CARD[field];
+    const v = at(card?.data, s.data) ?? (s.top ? card?.[s.top] : undefined);
+    return v ?? usualOf(s);
+}
+// The body for SillyTavern's merge route.
+function cardPatch(avatar, field, value) {
+    const s = CARD[field];
+    const data = s.data.slice().reverse().reduce((v, k) => ({ [k]: v }), value);
+    return { avatar, data, ...(s.top ? { [s.top]: value } : {}) };
+}
+
+// The kinds as the prompt and the reply check name them.
+const kinds = table => Object.fromEntries(Object.entries(table).map(([k, s]) => [k, s.kind]));
+
+module.exports = { ENTRY, CARD, ROLES, LOGIC, problem, coerce, toRaw, fromRaw, special, cardValue, cardPatch, usualOf, kinds };

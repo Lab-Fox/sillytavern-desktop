@@ -248,3 +248,74 @@ test('"Put back" of a removed prompt never makes a second copy; of an edit whose
     const m = await apply.undoChange(s.api, ed.change, { choice: 'mine' });
     assert.equal(m.ok, false); assert.match(m.error, /isn't in the preset/);
 });
+
+// ---- Batch 5: an existing prompt on or off, its role and place ----
+test('a preset prompt can be turned off, moved into the chat and given a role; Undo is byte for byte', async () => {
+    const s = fakePresets();
+    const f = s.file('Default'), h = sha(f);
+    const o = (key, value, identifier = 'tone') => ({ op: 'set_preset_prompt_option', name: 'Default', identifier, key, value, why: 'x' });
+    const now = () => JSON.parse(fs.readFileSync(f, 'utf8'));
+    const order = () => now().prompt_order[1].order.find(x => x.identifier === 'tone').enabled;
+    for (const [key, value, read] of [['enabled', false, order], ['role', 'user', () => now().prompts[2].role], ['injection_position', 1, () => now().prompts[2].injection_position], ['injection_depth', 2, () => now().prompts[2].injection_depth]]) {
+        const p = o(key, value);
+        p.shown = await apply.currentOf(s.api, p);
+        assert.ok('current' in p.shown, key);
+        const r = await apply.applyProposal(s.api, p);
+        assert.equal(r.ok, true, `${key}: ${r.error}`);
+        assert.equal(read(), value, key);
+        const u = await apply.undoChange(s.api, r.change);
+        assert.equal(u.ok, true, u.error);
+        assert.equal(sha(f), h, key);
+    }
+    assert.match((await apply.applyProposal(s.api, o('enabled', true))).error, /already/);
+    assert.match((await apply.applyProposal(s.api, o('role', 'user', 'chatHistory'))).error, /placeholder/);
+    assert.equal((await apply.applyProposal(s.api, o('enabled', false, 'chatHistory'))).ok, true);
+    assert.match((await apply.applyProposal(s.api, o('enabled', false, 'nope'))).error, /no prompt "nope"/);
+    assert.deepEqual(await apply.currentOf(s.api, o('enabled', false, 'nope')), { absent: true });
+});
+
+test('turning on a prompt that isn\'t in the order yet puts it at the end', async () => {
+    const s = fakePresets();
+    const p = JSON.parse(fs.readFileSync(s.file('Story'), 'utf8'));
+    p.prompts.push({ identifier: 'extra', name: 'Extra', content: 'x', role: 'system' });
+    fs.writeFileSync(s.file('Story'), JSON.stringify(p, null, 4));
+    const r = await apply.applyProposal(s.api, { op: 'set_preset_prompt_option', name: 'Story', identifier: 'extra', key: 'enabled', value: true, why: 'x' });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(JSON.parse(fs.readFileSync(s.file('Story'), 'utf8')).prompt_order[1].order.at(-1), { identifier: 'extra', enabled: true });
+});
+
+test('review: one switch undone out of order leaves the others, and a conflict can be read', async () => {
+    const s = fakePresets();
+    const o = (key, value, identifier) => ({ op: 'set_preset_prompt_option', name: 'Default', identifier, key, value, why: 'x' });
+    const now = () => JSON.parse(fs.readFileSync(s.file('Default'), 'utf8'));
+    const on = id => now().prompt_order[1].order.find(x => x.identifier === id).enabled;
+    const a = await apply.applyProposal(s.api, o('enabled', false, 'tone')), b = await apply.applyProposal(s.api, o('enabled', false, 'main'));
+    assert.ok(a.ok && b.ok);
+    const u = await apply.undoChange(s.api, a.change);
+    assert.equal(u.ok, true, JSON.stringify(u));
+    assert.deepEqual([on('tone'), on('main')], [true, false]);
+    // place and depth of one prompt
+    const p = await apply.applyProposal(s.api, o('injection_position', 1, 'tone')), d = await apply.applyProposal(s.api, o('injection_depth', 2, 'tone'));
+    assert.ok(p.ok && d.ok);
+    assert.equal((await apply.undoChange(s.api, p.change)).ok, true);
+    assert.deepEqual([now().prompts[2].injection_position, now().prompts[2].injection_depth], [0, 2]);
+    // changed by hand since: readable, and only this one goes back
+    const r = await apply.applyProposal(s.api, o('role', 'user', 'tone'));
+    const f = now(); f.prompts[2].role = 'assistant'; f.prompts[2].content = 'By hand.'; s.write('Default', f); s.st.memory.Default = f; s.select('Default');
+    const c = await apply.undoChange(s.api, r.change);
+    assert.deepEqual(c.conflict, { current: 'assistant', before: 'system', after: 'user' });
+    assert.equal((await apply.undoChange(s.api, r.change, { choice: 'mine' })).ok, true);
+    assert.deepEqual([now().prompts[2].role, now().prompts[2].content], ['system', 'By hand.']);
+});
+
+test('review: a prompt that was in no order is taken out of it again', async () => {
+    const s = fakePresets();
+    const p = JSON.parse(fs.readFileSync(s.file('Story'), 'utf8'));
+    p.prompts.push({ identifier: 'extra', name: 'Extra', content: 'x', role: 'system' });
+    s.write('Story', p); s.st.memory.Story = p;
+    const r = await apply.applyProposal(s.api, { op: 'set_preset_prompt_option', name: 'Story', identifier: 'extra', key: 'enabled', value: true, why: 'x' });
+    await apply.applyProposal(s.api, { op: 'edit_preset_setting', name: 'Story', key: 'temperature', value: 0.5, why: 'x' });
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    const n = JSON.parse(fs.readFileSync(s.file('Story'), 'utf8'));
+    assert.deepEqual([n.prompt_order[1].order.some(x => x.identifier === 'extra'), n.temperature], [false, 0.5]);
+});

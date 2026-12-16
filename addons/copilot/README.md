@@ -14,6 +14,8 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 
 You don't have to explain SillyTavern or what is open: the co-pilot starts every session knowing how cards, lorebooks, personas, presets and chats work, what you have, and which character, chat, persona and preset are in use. "Make this character's greeting shorter" is enough. Write in your own language; changes to existing things keep the language they are in.
 
+A few things people ask that it can answer by looking instead of guessing: "Why does this lorebook entry never show up?" (it runs SillyTavern's own lorebook scan without sending anything and tells you the reason), "Which entries would fire now?", "Is there an Author's Note in this chat?", "Where is the old mill in my big lorebook?". It knows about sticky entries and cooldowns, and in a group chat it says which lorebooks count only while one member speaks. With a small context it reads long texts in parts that fit. A card that carries its own lorebook which you haven't imported yet isn't linked to another one (SillyTavern would replace the one inside): import it first with the globe button.
+
 **📖 Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, setting samplers, personas, cleaning up or summarizing a chat.
 
 - The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Playbooks view.)

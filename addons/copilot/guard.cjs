@@ -20,73 +20,88 @@
 //   numbers, only those messages; a new message only with a word for adding.
 'use strict';
 
-const KIND_WORDS = {
-    card: ['card', 'cards', 'character', 'characters', 'char', 'bot', 'description', 'personality', 'scenario', 'first message', 'greeting', 'first greeting',
-        'example dialogue', 'examples', 'dialogue', 'creator notes', 'tags', 'tag', 'system prompt', 'post history', 'alternate greetings'],
-    lorebook: ['lorebook', 'lorebooks', 'lore', 'world info', 'worldinfo', 'entry', 'entries', 'keyword', 'keywords'],
-    chat: ['chat', 'chats', 'message', 'messages', 'conversation', 'swipe', 'swipes'],
-    persona: ['persona', 'personas', 'persona description', 'my description'],
-    playbook: ['playbook', 'playbooks'],
-    preset: ['preset', 'presets', 'sampler', 'samplers', 'prompt', 'prompts', 'temperature', 'top p', 'top k', 'min p', 'penalty', 'max tokens', 'context size'],
-};
-// Card phrases that hold other kinds' words ("first message", "system prompt").
-const CARD_PHRASES = ['first message', 'system prompt', 'post history', 'example dialogue', 'example messages', 'creator notes'];
-// Phrases about the user's own persona: taken out before card words are looked
-// for ("make my persona description longer" is not about the card's description).
-const PERSONA_PHRASES = ['persona description', 'my description', 'my persona', 'my personas'];
-const MAKE_WORDS = ['make', 'create', 'new', 'another', 'build', 'generate', 'add', 'write', 'start'];
-// "make the preset temperature lower": a determiner after the making word means
-// it changes something that exists.
-const DETERMINERS = ['the', 'this', 'that', 'these', 'those', 'my', 'his', 'her', 'their', 'its', 'your', 'our'];
-const MAKE_KIND = { card: ['card', 'cards', 'character', 'characters', 'bot', 'bots'], lorebook: ['lorebook', 'lorebooks', 'lore', 'world info'], persona: ['persona', 'personas'], preset: ['preset', 'presets'] };
-// "split the description into lorebook entries", "move the lore into a lorebook":
-// asks for the lorebook too.
-const MOVE_WORDS = ['move', 'split', 'turn', 'convert', 'extract', 'transfer', 'put', 'pull', 'break'];
-const ADD_WORDS = ['add', 'insert', 'write', 'new'];
-const FIELDS = {
-    description: ['description'], personality: ['personality'], scenario: ['scenario'], first_mes: ['first message', 'greeting', 'first greeting'],
-    mes_example: ['example dialogue', 'example messages', 'examples', 'dialogue'], creator_notes: ['creator notes'], tags: ['tags', 'tag'],
-    alternate_greetings: ['alternate greetings', 'alternate greeting'], system_prompt: ['system prompt'], post_history_instructions: ['post history'],
-};
+// The words per language: guard-words.cjs.
+const W = require('./guard-words.cjs');
+const { KIND_WORDS, FIELDS, MAKE_KIND, MOVE_WORDS, ADD_WORDS } = W;
 const SENSITIVE = ['system_prompt', 'post_history_instructions'];
-const FIELD_LABEL = { first_mes: 'first message', mes_example: 'example dialogue', creator_notes: 'creator notes', alternate_greetings: 'alternate greetings', system_prompt: 'system prompt', post_history_instructions: 'post-history instructions' };
+const FIELD_LABEL = { first_mes: 'first message', mes_example: 'example dialogue', creator_notes: 'creator notes', alternate_greetings: 'alternate greetings', system_prompt: 'system prompt', post_history_instructions: 'post-history instructions', character_note: 'Character\'s Note', character_note_depth: 'Character\'s Note', character_note_role: 'Character\'s Note', lorebook: 'linked lorebook' };
 const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset', playbook: 'playbook' };
 
-// Ranges ("3-10") are kept as "3 to 10" before hyphens become spaces.
-const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
+// Ranges ("3-10") are kept as "3 to 10" before hyphens become spaces. Full-width
+// letters and digits become plain ones, accents go.
+const fold = s => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wordRe = w => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(fold(w).trim()).replace(/\s+/g, '\\s+')}($|[^\\p{L}\\p{N}])`, 'u');
-// A word or phrase on its own in the text ("card" is not in "cardinal").
-const has = (text, word) => fold(word).trim().length >= 2 && wordRe(word).test(text);
+const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
+const made = new Map(); // the words' patterns, made once
+function wordRe(word) {
+    let re = made.get(word);
+    if (!re) {
+        const ends = word.endsWith('~'), w = escape(fold(ends ? word.slice(0, -1) : word).trim()).replace(/\s+/g, '\\s+');
+        // A word on its own ("card" is not in "cardinal"); inside the text where words have no spaces.
+        re = CJK.test(word) ? new RegExp(w, 'u') : new RegExp(`(^|[^\\p{L}\\p{N}])${w}${ends ? '(?:nya|ku|mu)?' : ''}($|[^\\p{L}\\p{N}])`, 'u');
+        if (made.size > 2000) made.clear();
+        made.set(word, re);
+    }
+    return re;
+}
+const has = (text, word) => fold(word).trim().length >= (CJK.test(word) ? 1 : 2) && wordRe(word).test(text);
 const stem = file => String(file ?? '').replace(/\.[a-z0-9]+$/i, '');
 const without = phrases => text => phrases.reduce((t, ph) => t.replace(new RegExp(wordRe(ph).source, 'gu'), ' '), text);
-const withoutCardPhrases = without(CARD_PHRASES);
-const withoutPersonaPhrases = without(PERSONA_PHRASES);
+const withoutCardPhrases = without(W.CARD_PHRASES);
+const withoutPersonaPhrases = without(W.PERSONA_PHRASES);
 // A making word that governs one of the kind's words: the kind word comes at
-// most 3 words after it, with no determiner in between, and isn't possessive
-// ("make a new character" yes; "make this character's greeting nicer" no).
+// most 3 words after it, with no determiner or preposition in between, and
+// isn't possessive ("make a new character" yes; "make this character's
+// greeting nicer", "add an entry to lorebook X" no).
 function makes(text, kindWords) {
     const words = text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+    const kinds = kindWords.map(fold);
     for (let i = 0; i < words.length; i++) {
-        if (!MAKE_WORDS.includes(words[i])) continue;
+        if (!W.MAKE_WORDS.includes(words[i])) continue;
+        if (words[i] === 'buat' && i > 0 && !W.LEAD.includes(words[i - 1])) continue;
         for (let j = i + 1; j <= i + 4 && j < words.length; j++) {
-            if (DETERMINERS.includes(words[j])) break;
+            if (W.STOPS.includes(words[j])) break;
             const rest = words.slice(j, j + 4).join(' '); // (a kind is at most two words)
-            const hit = kindWords.map(fold).find(k => rest === k || rest.startsWith(`${k} `) || rest.startsWith(`${k}'s`));
-            if (hit && !rest.startsWith(`${hit}'s`)) return true;
+            const hit = kinds.find(k => rest === k || rest.startsWith(`${k} `) || rest.startsWith(`${k}'s`));
+            if (!hit || rest.startsWith(`${hit}'s`)) continue;
+            // ("buat kartu ini …": this card)
+            if (W.AFTER.includes(words[j + hit.split(' ').length])) break;
+            return true;
         }
     }
     return false;
 }
+const cjkMakes = Object.fromEntries(Object.entries(W.CJK_KIND).map(([kind, by]) => [kind, Object.entries(by).flatMap(([lang, k]) => W.CJK_MAKE[lang](k.replace(/ /g, ' ?')).map(re => new RegExp(fold(re), 'u')))]));
+// Does the (folded) text ask to make a card, a lorebook, a persona or a preset?
+const makesA = (text, kind) => Object.hasOwn(MAKE_KIND, kind) && (makes(text, MAKE_KIND[kind]) || (CJK.test(text) && cjkMakes[kind].some(re => re.test(text))));
+
+// The (folded) text in plain words: names that hold another kind's word,
+// verbs that look like a thing, and "the last 3 messages" as numbers.
+// count: how many messages the open chat has (unknown: no limit from "last").
+const rules = { verbs: W.VERBS, first: W.FIRST, last: W.LAST, nth: W.NTH };
+for (const k of Object.keys(rules)) rules[k] = rules[k].map(re => new RegExp(fold(re), 'gu'));
+const wholeCard = new RegExp(W.WHOLE_CARD, 'u');
+const renames = W.RENAME.map(([re, to]) => [new RegExp(fold(re), 'gu'), to]);
+function plain(text, count = 0) {
+    let t = text;
+    for (const [re, to] of renames) t = t.replace(re, to);
+    for (const re of rules.verbs) t = t.replace(re, ' ');
+    for (const re of rules.first) t = t.replace(re, (m, n) => ` messages 0 to ${n} `);
+    for (const re of rules.last) t = t.replace(re, (m, n) => (count ? ` messages ${Math.max(0, count - Number(n))} to ${count - 1} ` : ' messages '));
+    for (const re of rules.nth) t = t.replace(re, (m, n) => ` messages ${Math.max(0, Number(n) - 1)} and ${n} `);
+    return t;
+}
 
 // Message numbers the text names: "message 5", "messages 3-4", "#12", "messages 2, 3 and 7".
+// (the text is folded, so these words are too)
+const MESSAGE = ['messages?', 'msgs?', 'pesan', 'メッセージ', '메시지', '消息', '訊息', '讯息'].map(fold).join('|');
 function numbersIn(text) {
     const out = new Set();
-    const span = /(?:messages?|msgs?)\s*#?\s*(\d+(?:\s*(?:,|and|to|-|–)\s*#?\s*\d+)*)|#\s*(\d+)/gu;
+    const span = new RegExp(`(?:${MESSAGE})\\s*(?:ke\\s*)?#?\\s*(\\d+(?:\\s*(?:,|、|and|to|dan|sampai|hingga|と|から|과|와|부터|和|到|至|-|–|~|〜)\\s*#?\\s*\\d+)*)|#\\s*(\\d+)|(\\d+)\\s*(?:번|番)\\s*(?:の\\s*)?(?:${MESSAGE})`, 'gu');
     for (const m of text.matchAll(span)) {
-        const part = m[1] ?? m[2];
-        for (const piece of part.split(/\s*(?:,|and)\s*/)) {
-            const r = piece.match(/(\d+)\s*(?:to|-|–)\s*#?\s*(\d+)/);
+        const part = m[1] ?? m[2] ?? m[3];
+        for (const piece of part.split(/\s*(?:,|、|and|dan|と|과|와|和)\s*/)) {
+            const r = piece.match(/(\d+)\s*(?:to|sampai|hingga|から|부터|到|至|-|–|~|〜)\s*#?\s*(\d+)/);
             if (r) { for (let i = Number(r[1]); i <= Math.min(Number(r[2]), Number(r[1]) + 200); i++) out.add(i); } else if (/\d/.test(piece)) out.add(Number(piece.replace(/\D/g, '')));
         }
     }
@@ -131,11 +146,11 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
 
 // null when the proposal is part of what the user asked, else a short reason.
 function outside(p, c) {
-    const raw = fold(c.text);
+    const raw = plain(fold(c.text), c.current?.messageCount);
     const t = targetOf(p, c);
     const text = t.kind === 'card' ? withoutPersonaPhrases(raw) : withoutCardPhrases(raw);
-    const moved = t.kind === 'lorebook' && MOVE_WORDS.some(w => has(raw, w)) && MAKE_KIND.lorebook.some(w => has(raw, w));
-    if (t.make) return moved || makes(text, MAKE_KIND[t.kind]) ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
+    const moved = t.kind === 'lorebook' && MOVE_WORDS.some(w => has(raw, w)) && [...MAKE_KIND.lorebook, ...FIELDS.lorebook].some(w => has(raw, w));
+    if (t.make) return moved || makesA(text, t.kind) ? null : `A new ${LABEL[t.kind]} wasn't part of what you asked.`;
     const named = t.names.some(n => n && has(text, n));
     const kindNamed = KIND_WORDS[t.kind].some(w => has(text, w)) || (t.words || []).some(w => has(text, w));
     if (!named && !(t.near && kindNamed)) {
@@ -143,7 +158,16 @@ function outside(p, c) {
         return `The ${LABEL[t.kind]} "${t.label}" wasn't part of what you asked.`;
     }
     if (p.op === 'edit_card') {
-        const fieldsNamed = Object.keys(FIELDS).filter(f => FIELDS[f].some(w => has(text, w)));
+        const named5 = f => FIELDS[f].some(w => has(text, w));
+        // Linking a lorebook, or the Character's Note: only when named. (A lorebook in the
+        // message doesn't narrow the rest: "move lore from this card into a lorebook".)
+        if (p.field === 'lorebook') return named5('lorebook') ? null : 'The card\'s linked lorebook wasn\'t part of what you asked.';
+        // (it steers as strongly as a system prompt)
+        if (/^character_note/.test(p.field)) return named5('character_note') ? null : 'The card\'s Character\'s Note wasn\'t part of what you asked.';
+        const fieldsNamed = Object.keys(FIELDS).filter(f => f !== 'lorebook' && named5(f));
+        if (wholeCard.test(fold(c.text)) && !SENSITIVE.includes(p.field)) return null;
+        // ("add a greeting": an alternate one)
+        if (fieldsNamed.includes('first_mes') && W.MORE_WORDS.some(w => has(raw, w))) fieldsNamed.push('alternate_greetings');
         if ((SENSITIVE.includes(p.field) || fieldsNamed.length) && !fieldsNamed.includes(p.field)) return `The card's ${FIELD_LABEL[p.field] || p.field} wasn't part of what you asked.`;
     }
     if (t.kind === 'chat') {
@@ -192,4 +216,4 @@ function askedText(messages) {
     return k >= 0 ? `${messages[k].content}\n${text}` : text;
 }
 
-module.exports = { outside, madeHere, asks, askedText, numbersIn, makes, fold, MAKE_KIND, KIND_WORDS };
+module.exports = { outside, madeHere, asks, askedText, numbersIn, makes, makesA, fold, MAKE_KIND, KIND_WORDS };

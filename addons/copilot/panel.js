@@ -194,7 +194,8 @@ async function lineAct(key, what, text) {
     if (bad) showError(`That didn't work: ${bad}.`);
 }
 
-// A proposed change, shown only: applying comes in the next version.
+// A proposed change.
+const OPTION = { enabled: 'on or off', role: 'role', injection_position: 'place', injection_depth: 'depth' };
 const TARGET = {
     save_playbook: p => (p.shown?.current !== undefined ? `Playbook "${p.name}"` : `New playbook "${p.name}"`),
     edit_card: p => `Card ${p.avatar}: ${p.field}`, create_card: p => `New card "${p.name}"`,
@@ -204,10 +205,17 @@ const TARGET = {
     delete_messages: p => `Delete messages ${p.indexes.join(', ')}`, hide_messages: p => `Hide messages ${p.indexes.join(', ')}`, unhide_messages: p => `Unhide messages ${p.indexes.join(', ')}`,
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
-    edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.identifier}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
-    remove_preset_prompt: p => `Preset ${p.name}: remove prompt ${p.identifier}`, reorder_preset_prompts: p => `Preset ${p.name}: prompt order`,
+    edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}`, set_preset_prompt_option: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}: ${OPTION[p.key] || p.key}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
+    remove_preset_prompt: p => `Preset ${p.name}: remove prompt ${p.shown?.label || p.identifier}`, reorder_preset_prompts: p => `Preset ${p.name}: prompt order`,
 };
-const show = v => (typeof v === 'string' ? v : JSON.stringify(v, null, 1));
+// A value as a person reads it. What an entry's empty value means is said.
+const show = v => (typeof v === 'string' ? v : v === null ? '(as in World Info\'s settings)' : v === true ? 'on' : v === false ? 'off' : JSON.stringify(v, null, 1));
+// Numbers that stand for something, in words.
+const POSITION = ['before the character', 'after the character', 'top of the Author\'s Note', 'bottom of the Author\'s Note', 'in the chat, at a depth', 'before the example messages', 'after the example messages', 'in an outlet'];
+const inWords = (key, v) => (key === 'position' && POSITION[v] ? `${v} (${POSITION[v]})` : key === 'injection_position' && (v === 0 || v === 1) ? (v ? 'in the chat, at a depth' : 'where it stands in the list')
+    : /^(depth|injection_depth|character_note_depth)$/.test(key) && Number.isInteger(v) ? `${v} message${v === 1 ? '' : 's'} from the end` : key === 'probability' ? `${v} %` : show(v));
+// A new card, entry or prompt: one line per field instead of JSON.
+const fieldsText = o => Object.entries(o).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.some(x => String(x).length > 40) ? v.map((x, i) => `\n${i + 1}. ${x}`).join('') : v.join(', ')) : inWords(k, v)}`).join('\n');
 const cut = (t, n) => (String(t).length > n ? `${String(t).slice(0, n)}…` : String(t));
 const targetOf = p => cut((TARGET[p.op] || (() => p.op))(p), 100);
 const isOpen = p => p.state === 'pending' || (p.state === 'failed' && !p.change);
@@ -217,9 +225,9 @@ const isOpen = p => p.state === 'pending' || (p.state === 'failed' && !p.change)
 // What a change touches (as the main part counts it): a second change to the
 // same thing would find it changed since its card was shown.
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
-const keyOf = p => ({ edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
+const keyOf = p => ({ edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
     edit_message: `message:${p.index}${passage(p)}`, edit_persona: `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`, edit_preset_setting: `preset:${p.name}:${p.key}`,
-    edit_preset_prompt: `prompt:${p.name}:${p.identifier}${passage(p)}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
+    edit_preset_prompt: `prompt:${p.name}:${p.identifier}${passage(p)}`, set_preset_prompt_option: `option:${p.name}:${p.identifier}:${p.key}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
 function applyAllRow(d, proposals) {
     const open = proposals.filter(p => p.id && isOpen(p) && APPLIES.has(p.op));
     const seen = new Set();
@@ -268,7 +276,7 @@ function applyAllRow(d, proposals) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 function proposal(p) {
@@ -280,9 +288,9 @@ function proposal(p) {
     // What goes (as read when the reply came) and what comes.
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
     if ('find' in p) { c.append(el('div', 'del', show(p.find)), el('div', 'add', show(p.replace))); }
-    else if ('set' in p) { if (now !== undefined && now !== '') c.append(el('div', 'del', show(now))); c.append(el('div', 'add', show(p.set))); }
+    else if ('set' in p) { if (now !== undefined && now !== '' && !(Array.isArray(now) && !now.length)) c.append(el('div', 'del', inWords(p.field, now))); c.append(el('div', 'add', inWords(p.field, p.set))); }
     else if (p.op === 'delete_lorebook_entry' && now) c.append(el('div', 'del', [now.comment, now.content].filter(Boolean).join('\n')));
-    else if ('value' in p) { if (now !== undefined && now !== null) c.append(el('div', 'del', show(now))); c.append(el('div', 'add', show(p.value))); }
+    else if ('value' in p) { if (now !== undefined && now !== null) c.append(el('div', 'del', inWords(p.key, now))); c.append(el('div', 'add', inWords(p.key, p.value))); }
     else if (p.op === 'remove_preset_prompt' && now) c.append(el('div', 'del', show(now)));
     else if (['delete_messages', 'hide_messages', 'unhide_messages'].includes(p.op)) {
         // The messages it touches, as they were when the reply came (cut short).
@@ -300,7 +308,7 @@ function proposal(p) {
         c.append(el('div', 'add', p.text));
     }
     else if (p.text != null) c.append(el('div', 'add', `${p.isUser ? 'You' : (p.name || 'Character')}: ${p.text}`));
-    else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', show(p.entry || p.fields || p.prompt)));
+    else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', fieldsText(p.entry || p.fields || p.prompt)));
     else if (p.description != null) c.append(el('div', 'add', show(p.description)));
     else if (p.order) { if (Array.isArray(now)) c.append(el('div', 'del', now.join(' → '))); c.append(el('div', 'add', p.order.join(' → '))); }
     c.append(el('div', 'why', p.why));

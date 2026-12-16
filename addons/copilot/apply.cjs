@@ -14,20 +14,10 @@
 const fs = require('fs');
 const path = require('path');
 
-// Our card field names → where SillyTavern keeps them: [top level, data.*].
-const CARD = {
-    description: ['description', 'description'], personality: ['personality', 'personality'], scenario: ['scenario', 'scenario'],
-    first_mes: ['first_mes', 'first_mes'], mes_example: ['mes_example', 'mes_example'], creator_notes: ['creatorcomment', 'creator_notes'],
-    tags: ['tags', 'tags'], alternate_greetings: [null, 'alternate_greetings'], system_prompt: [null, 'system_prompt'],
-    post_history_instructions: [null, 'post_history_instructions'],
-};
-const CARD_LISTS = new Set(['tags', 'alternate_greetings']);
-// Our lorebook entry field names → SillyTavern's, and their kind.
-const ENTRY = {
-    content: ['content', 'text'], comment: ['comment', 'text'], keys: ['key', 'list'], secondaryKeys: ['keysecondary', 'list'],
-    constant: ['constant', 'bool'], disabled: ['disable', 'bool'], order: ['order', 'int'], position: ['position', 'int'],
-};
-const { MAX_TEXT, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, checkValue, edited, handleOf, written } = require('./apply-util.cjs');
+// Card and lorebook entry fields, our names and SillyTavern's: fields.cjs.
+const F = require('./fields.cjs');
+const { CARD, ENTRY, cardValue, cardPatch, toRaw, fromRaw } = F;
+const { UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, edited, handleOf, written } = require('./apply-util.cjs');
 const chat = require('./apply-chat.cjs');
 const persona = require('./apply-persona.cjs');
 const preset = require('./apply-preset.cjs');
@@ -35,18 +25,6 @@ const MAX_NAME = 100;
 
 const cardRel = (h, avatar) => `data/${h}/characters/${avatar}`;
 const bookRel = (h, name) => `data/${h}/worlds/${name}.json`;
-const cardValue = (card, field) => {
-    const [top, d] = CARD[field];
-    const v = card?.data?.[d] ?? (top ? card?.[top] : undefined);
-    return v ?? (CARD_LISTS.has(field) ? [] : '');
-};
-const cardPatch = (avatar, field, value) => {
-    const [top, d] = CARD[field];
-    const body = { avatar, data: { [d]: value } };
-    if (top) body[top] = value;
-    return body;
-};
-
 // A file name for a new card: unique in the folder whatever the case
 // (Windows ignores it), and not the name of a chats folder an older
 // character left behind (SillyTavern would put the new card's chats there).
@@ -86,16 +64,27 @@ function entryValues(given) {
     const out = {};
     for (const [k, v] of Object.entries(given)) {
         if (!Object.hasOwn(ENTRY, k)) return { error: `"${k}" isn't a lorebook entry field the co-pilot can set (${Object.keys(ENTRY).join(', ')}).` };
-        const [raw, kind] = ENTRY[k];
-        const bad = checkValue(kind, v);
+        const bad = F.problem(ENTRY[k], v);
         if (bad) return { error: `"${k}" ${bad}.` };
-        if (k === 'position' && v > 7) return { error: '"position" must be 0 to 7.' };
-        out[raw] = v;
+        Object.assign(out, toRaw(k, v));
     }
+    if (out.position === 7 && !String(out.outletName ?? '').trim()) return { error: 'Position 7 (an outlet) needs an "outletName".' };
     return { values: out };
+}
+// The value a change leads to: "find" and "replace" for texts, else "set".
+function newValue(spec, current, p) {
+    if ('set' in p) { const bad = F.problem(spec, p.set); return bad ? { error: `The new value ${bad}.` } : { value: p.set }; }
+    return edited(current, p, spec.kind);
 }
 
 const lists = api => api.sillytavern.page('lists');
+// Entries of a lorebook the card carries itself and that exists nowhere else
+// (never imported): SillyTavern replaces it by the linked one when it saves the card.
+function ownEntries(card, books) {
+    const n = card?.data?.character_book?.entries?.length || 0, linked = cardValue(card, 'lorebook');
+    return n && !(linked && (books || []).includes(linked)) ? n : 0;
+}
+const OWN_BOOK = n => `This card carries a lorebook of its own (${n} entr${n === 1 ? 'y' : 'ies'}) that isn't imported yet, and linking another one would replace it. Import it in SillyTavern first (the globe button in the character panel), or put the new entries into it after that.`;
 // (find and replace depend only on their own passage, which is looked for when
 // they are written: several of them for one text can all be applied)
 const changedSince = (p, now) => !('find' in p) && p.shown && Object.hasOwn(p.shown, 'current') && !same(p.shown.current, now);
@@ -107,10 +96,13 @@ async function currentOf(api, p, turn = {}) {
         if (chat.OPS.has(p.op)) return await chat.currentOf(api, p, turn);
         if (persona.OPS.has(p.op)) return await persona.currentOf(api, p, turn);
         if (preset.OPS.has(p.op)) return await preset.currentOf(api, p);
-        if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) return { current: cardValue(await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar }), p.field) };
+        if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) {
+            const c = await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar });
+            return { current: cardValue(c, p.field), ...(p.field === 'lorebook' ? { embedded: ownEntries(c, (await lists(api)).lorebooks) } : {}) };
+        }
         if (p.op === 'edit_lorebook_entry' && Object.hasOwn(ENTRY, p.field)) {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
-            return e ? { current: e[ENTRY[p.field][0]] } : { absent: true };
+            return e ? { current: fromRaw(p.field, e), ...(p.field === 'position' ? { outlet: String(e.outletName ?? '') } : {}) } : { absent: true };
         }
         if (p.op === 'delete_lorebook_entry') {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
@@ -149,13 +141,17 @@ async function editCard(api, folder, p) {
     if (!fs.existsSync(path.join(folder, rel))) return fail(`The card ${p.avatar} isn't in this SillyTavern's data folder, so no copy could be kept: nothing was written.`);
     await api.sillytavern.page('characterFlush', { avatar: p.avatar }); // the user's typing in the open form goes first
     const card = await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar });
-    const kind = CARD_LISTS.has(p.field) ? 'list' : 'text';
     const current = cardValue(card, p.field);
     if (changedSince(p, current)) return fail(CHANGED);
-    const r = edited(current, p, kind);
+    const r = newValue(CARD[p.field], current, p);
     if (r.error) return fail(r.error);
     if (same(r.value, current)) return fail('It is already like that: nothing to change.');
-    const journal = await api.changes.record({ folder, kind: 'card-field', target: { avatar: p.avatar, field: p.field }, before: { value: current }, after: { value: r.value }, files: [rel] });
+    if (p.field === 'lorebook' && r.value && !((await lists(api)).lorebooks || []).includes(r.value)) return fail(`There is no lorebook called ${r.value}.`);
+    const own = p.field === 'lorebook' && r.value ? ownEntries(card, (await lists(api)).lorebooks) : 0;
+    if (own) return fail(OWN_BOOK(own));
+    // (SillyTavern writes the linked lorebook into the card when it saves it: Undo puts the old one back)
+    const before = { value: current, ...(p.field === 'lorebook' ? { book: card?.data?.character_book ?? null } : {}) };
+    const journal = await api.changes.record({ folder, kind: 'card-field', target: { avatar: p.avatar, field: p.field }, before, after: { value: r.value }, files: [rel] });
     const change = { journal, op: p.op, target: { avatar: p.avatar, field: p.field, name: card.name }, file: rel };
     return written(api, journal, change, async () => {
         await api.sillytavern.request('POST', '/api/characters/merge-attributes', cardPatch(p.avatar, p.field, r.value));
@@ -173,10 +169,11 @@ async function createCard(api, folder, p) {
     const body = { ch_name: name };
     for (const [k, v] of Object.entries(p.fields || {})) {
         if (!Object.hasOwn(CARD, k)) return fail(`"${k}" isn't a card field the co-pilot can set.`);
-        const bad = checkValue(CARD_LISTS.has(k) ? 'list' : 'text', v);
+        const bad = F.problem(CARD[k], v);
         if (bad) return fail(`"${k}" ${bad}.`);
-        body[k] = v;
+        body[CARD[k].create || k] = v;
     }
+    if (body.world && !((await lists(api)).lorebooks || []).includes(body.world)) return fail(`There is no lorebook called ${body.world}.`);
     const h = await handleOf(api);
     const userDir = path.join(folder, 'data', h);
     if (!fs.existsSync(path.join(userDir, 'characters'))) return fail('This SillyTavern\'s characters aren\'t in its data folder, so no copy could be kept: nothing was made.');
@@ -219,21 +216,25 @@ const bookNow = (api, name) => api.sillytavern.request('POST', '/api/worldinfo/g
 
 async function editEntry(api, folder, p) {
     if (!Object.hasOwn(ENTRY, p.field)) return fail(`"${p.field}" isn't a lorebook entry field the co-pilot can change.`);
-    const [raw, kind] = ENTRY[p.field];
     const { data, rel } = await readBook(api, folder, p.book);
     const entry = entryOf(data, p.uid);
     if (!entry) return fail(`The lorebook ${p.book} has no entry ${p.uid} (or more than one).`);
-    if (changedSince(p, entry[raw])) return fail(CHANGED);
-    const r = edited(entry[raw], p, kind);
+    const current = fromRaw(p.field, entry);
+    if (changedSince(p, current)) return fail(CHANGED);
+    const r = newValue(ENTRY[p.field], current, p);
     if (r.error) return fail(r.error);
-    if (p.field === 'position' && r.value > 7) return fail('"position" must be 0 to 7.');
-    if (same(r.value, entry[raw])) return fail('It is already like that: nothing to change.');
-    const afterEntry = { ...entry, [raw]: r.value };
+    const values = toRaw(p.field, r.value);
+    // (already so, also in what it needs: a probability that is turned off isn't)
+    if (same(r.value, current) && Object.entries(values).every(([k, v]) => k === ENTRY[p.field].raw || same(entry[k], v))) return fail('It is already like that: nothing to change.');
+    if (p.field === 'content' && !r.value.trim()) return fail('The content can\'t be empty (an entry without content does nothing): turn the entry off, or delete it.');
+    if (p.field === 'position' && r.value === 7 && !String(entry.outletName ?? '').trim()) return fail('Position 7 (an outlet) needs an outlet name: set "outletName" first.');
+    if (p.field === 'outletName' && !r.value.trim() && entry.position === 7) return fail('This entry goes to an outlet, so it needs its name: change its position first.');
+    const afterEntry = { ...entry, ...values };
     const journal = await api.changes.record({ folder, kind: 'lorebook-entry', target: { book: p.book, uid: p.uid, field: p.field }, before: { entry }, after: { entry: afterEntry }, files: [rel] });
     const change = { journal, op: p.op, target: { book: p.book, uid: p.uid, field: p.field }, file: rel };
     return written(api, journal, change,
-        () => api.sillytavern.page('lorebookEntry', { name: p.book, op: 'set', uid: p.uid, values: { [raw]: r.value }, expect: entry }),
-        async () => { const now = entryOf(await bookNow(api, p.book), p.uid); return now && same(now[raw], r.value) ? null : 'SillyTavern saved something else than proposed. Undo puts the entry back.'; });
+        () => api.sillytavern.page('lorebookEntry', { name: p.book, op: 'set', uid: p.uid, values, expect: entry }),
+        async () => { const now = entryOf(await bookNow(api, p.book), p.uid); return now && Object.entries(values).every(([k, v]) => same(now[k], v)) ? null : 'SillyTavern saved something else than proposed. Undo puts the entry back.'; });
 }
 
 async function addEntry(api, folder, p) {
@@ -261,7 +262,7 @@ async function deleteEntry(api, folder, p) {
     const journal = await api.changes.record({ folder, kind: 'lorebook-entry-delete', target: { book: p.book, uid: p.uid }, before: { entry }, after: null, files: [rel] });
     const change = { journal, op: p.op, target: { book: p.book, uid: p.uid, comment: entry.comment }, file: rel };
     return written(api, journal, change,
-        () => api.sillytavern.page('lorebookEntry', { name: p.book, op: 'delete', uid: p.uid, expect: entry }),
+        async () => { const r = await api.sillytavern.page('lorebookEntry', { name: p.book, op: 'delete', uid: p.uid, expect: entry }); if (r?.original) change.original = r.original; },
         async () => (entryOf(await bookNow(api, p.book), p.uid) ? 'The entry is still there.' : null));
 }
 
@@ -309,19 +310,32 @@ async function undoChange(api, change, { choice } = {}) {
             case 'edit_card': {
                 if (!f.existed) return fail('No copy of this card was kept, so it can\'t be put back.');
                 if (unchanged && !choice) return await wholeFile();
-                const current = cardValue(await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: t.avatar }), t.field);
+                const card = await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: t.avatar });
+                const current = cardValue(card, t.field);
                 if (!same(current, e.after.value) && choice !== 'mine') return { conflict: { current, before: e.before.value, after: e.after.value } };
-                await api.sillytavern.request('POST', '/api/characters/merge-attributes', cardPatch(t.avatar, t.field, e.before.value));
+                const patch = cardPatch(t.avatar, t.field, e.before.value);
+                // (the merge route joins objects, so the book in the card goes first)
+                if (t.field === 'lorebook' && 'book' in e.before && !same(card?.data?.character_book, e.before.book)) {
+                    await api.sillytavern.request('POST', '/api/characters/merge-attributes', { avatar: t.avatar, data: { character_book: UNSET } });
+                    if (e.before.book) patch.data.character_book = e.before.book;
+                }
+                await api.sillytavern.request('POST', '/api/characters/merge-attributes', patch);
                 await refresh();
                 return { ok: true, how: 'item' };
             }
             case 'edit_lorebook_entry': {
                 if (unchanged && !choice) return await wholeFile();
-                const raw = ENTRY[t.field][0];
+                const was = e.before.entry, left = e.after.entry;
+                // Everything this change touched (a probability also turns its switch on).
+                const touched = Object.keys(left).filter(k => !same(left[k], was[k]));
+                const say = x => fromRaw(t.field, x);
                 const now = entryOf(await bookNow(api, t.book), t.uid);
-                if (!now) return { conflict: { current: '(the entry was deleted)', before: e.before.entry[raw], after: e.after.entry[raw] }, noMine: true };
-                if (!same(now[raw], e.after.entry[raw]) && choice !== 'mine') return { conflict: { current: now[raw], before: e.before.entry[raw], after: e.after.entry[raw] } };
-                await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'set', uid: t.uid, values: { [raw]: e.before.entry[raw] }, expect: now });
+                if (!now) return { conflict: { current: '(the entry was deleted)', before: say(was), after: say(left) }, noMine: true };
+                // (one that is back already is fine: SillyTavern's editor empties "role" by itself)
+                if (!touched.every(k => same(now[k], left[k]) || same(now[k], was[k])) && choice !== 'mine') return { conflict: { current: say(now), before: say(was), after: say(left) } };
+                // (undefined: the entry didn't have it; SillyTavern's own value for that)
+                const back = touched.filter(k => !same(now[k], was[k]));
+                if (back.length) await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'set', uid: t.uid, values: Object.fromEntries(back.filter(k => was[k] !== undefined).map(k => [k, was[k]])), drop: back.filter(k => was[k] === undefined), expect: now });
                 return { ok: true, how: 'item' };
             }
             case 'add_lorebook_entry': {
@@ -337,7 +351,7 @@ async function undoChange(api, change, { choice } = {}) {
                 if (unchanged && !choice) return await wholeFile();
                 const now = entryOf(await bookNow(api, t.book), t.uid);
                 if (now) return { conflict: { current: now.content, before: e.before.entry.content, after: '(deleted)' }, noMine: true };
-                await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'put', uid: t.uid, entry: e.before.entry });
+                await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'put', uid: t.uid, entry: e.before.entry, ...(change.original ? { original: change.original } : {}) });
                 return { ok: true, how: 'item' };
             }
             case 'create_card': {

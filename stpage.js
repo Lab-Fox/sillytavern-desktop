@@ -128,6 +128,9 @@ export const FUNCTIONS = {
             alternate_greetings: Array.isArray(d.alternate_greetings) ? d.alternate_greetings.map(s) : [],
             creator_notes: s(d.creator_notes ?? ch.creatorcomment), system_prompt: s(d.system_prompt), post_history_instructions: s(d.post_history_instructions),
             tags: Array.isArray(d.tags) ? d.tags.map(s) : [],
+            // The Character's Note (a text put into the chat at a depth), and the linked lorebook.
+            character_note: s(d.extensions?.depth_prompt?.prompt), character_note_depth: Number(d.extensions?.depth_prompt?.depth ?? 4), character_note_role: s(d.extensions?.depth_prompt?.role || 'system'),
+            lorebook: s(d.extensions?.world), embeddedEntries: Array.isArray(d.character_book?.entries) ? d.character_book.entries.length : 0,
         };
     }`,
     // A persona: avatar null = the one in use now.
@@ -155,8 +158,151 @@ export const FUNCTIONS = {
             uid: e.uid, keys: Array.isArray(e.key) ? e.key.map(String) : [], secondaryKeys: Array.isArray(e.keysecondary) ? e.keysecondary.map(String) : [],
             comment: String(e.comment || ''), content: String(e.content || ''), constant: !!e.constant, disabled: !!e.disable,
             order: Number(e.order) || 0, position: Number(e.position) || 0,
+            // the rest as SillyTavern keeps it (the co-pilot shows what isn't as usual)
+            raw: Object.fromEntries(['position', 'depth', 'role', 'outletName', 'keysecondary', 'selective', 'selectiveLogic', 'probability', 'useProbability', 'scanDepth', 'caseSensitive', 'matchWholeWords',
+                'group', 'groupWeight', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion'].filter(k => e[k] !== undefined).map(k => [k, e[k]])),
         }));
         return { name, entries };
+    }`,
+    // What else goes into the open chat's prompt: where its lorebooks come
+    // from, World Info's settings, the Author's Note, the Character's Note and
+    // the persona's place. Read only.
+    chatDetails: `async () => {
+        const wi = await import('/scripts/world-info.js'), P = await import('/scripts/personas.js');
+        const c = SillyTavern.getContext(), pu = c.powerUserSettings, md = c.chatMetadata || {};
+        const group = c.groupId ? c.groups.find(g => g.id === c.groupId) : null;
+        const ch = !group && c.characterId !== undefined ? c.characters[c.characterId] : null;
+        const who = group ? (group.members || []).map(a => c.characters.find(x => x.avatar === a)).filter(Boolean) : ch ? [ch] : [];
+        const names = c.getWorldInfoNames();
+        const books = [];
+        const add = (name, from) => { if (name) books.push({ name: String(name), from, exists: names.includes(name) }); };
+        for (const n of wi.selected_world_info || []) add(n, 'World Info (every chat)');
+        for (const x of who) {
+            add(x.data?.extensions?.world, 'linked to the character ' + x.name);
+            for (const n of wi.world_info?.charLore?.find(l => l.name === x.avatar.replace(/[.][^.]+$/, ''))?.extraBooks || []) add(n, 'extra lorebook of ' + x.name);
+        }
+        add(md.world_info, 'linked to this chat');
+        add(pu.persona_description_lorebook, 'linked to the persona in use');
+        const depthOf = v => (v === undefined || v === null ? null : Number(v));
+        const note = ch?.data?.extensions?.depth_prompt;
+        // (the Author's Note panel keeps one per character too; groups don't use it)
+        const own = ch ? (c.extensionSettings?.note?.chara || []).find(x => x.name === ch.avatar.replace(/[.][^.]+$/, '')) : null;
+        return {
+            chatId: c.getCurrentChatId?.() || null, books,
+            settings: { scanDepth: wi.world_info_depth, budgetPercent: wi.world_info_budget, budgetCap: wi.world_info_budget_cap, recursive: !!wi.world_info_recursive, maxRecursionSteps: wi.world_info_max_recursion_steps,
+                minActivations: wi.world_info_min_activations, caseSensitive: !!wi.world_info_case_sensitive, matchWholeWords: !!wi.world_info_match_whole_words, includeNames: !!wi.world_info_include_names },
+            authorsNote: { text: String(md.note_prompt || ''), everyMessages: depthOf(md.note_interval), position: depthOf(md.note_position), depth: depthOf(md.note_depth), role: depthOf(md.note_role), ...(own?.useChara && own.prompt ? { character: { text: String(own.prompt), how: Number(own.position) || 0 } } : {}) },
+            characterNote: note?.prompt ? { text: String(note.prompt), depth: Number(note.depth ?? 4), role: String(note.role || 'system') } : null,
+            persona: { name: String(c.name1 || ''), avatar: P.user_avatar || null, position: Number(pu.persona_description_position ?? 0), depth: Number(pu.persona_description_depth ?? 4) },
+        };
+    }`,
+    // SillyTavern's own lorebook scan for the next reply, as a dry run: which
+    // entries would fire now. With book and uid: that entry, and what keeps
+    // it from firing. Nothing is sent or saved.
+    loreScan: `async ({ book = null, uid = null } = {}) => {
+        const wi = await import('/scripts/world-info.js'), S = await import('/script.js'), an = await import('/scripts/authors-note.js');
+        for (const f of ['checkWorldInfo', 'getSortedEntries', 'loadWorldInfo']) if (typeof wi[f] !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
+        const c = SillyTavern.getContext();
+        if (!c.getCurrentChatId?.()) throw new Error('No chat is open.');
+        const pu = c.powerUserSettings, ch = !c.groupId && c.characterId !== undefined ? c.characters[c.characterId] : null, d = ch?.data || {};
+        const sub = t => { try { return c.substituteParams(String(t ?? '')); } catch { return String(t ?? ''); } };
+        // The messages as SillyTavern scans them: newest first, hidden ones left out.
+        const seen = (c.chat || []).map((m, i) => ({ i, m })).filter(x => x.m && !x.m.is_system);
+        const lines = seen.map(x => (wi.world_info_include_names ? x.m.name + ': ' + x.m.mes : String(x.m.mes ?? ''))).reverse();
+        const scanData = { personaDescription: sub(pu.persona_description), characterDescription: sub(d.description), characterPersonality: sub(d.personality), characterDepthPrompt: sub(d.extensions?.depth_prompt?.prompt),
+            scenario: sub(d.scenario), creatorNotes: sub(d.creator_notes), trigger: 'normal' };
+        // (even a dry run writes what fired for the Author's Note into the note: put back)
+        const NOTE = an.NOTE_MODULE_NAME || '2_floating_prompt';
+        const kept = c.extensionPrompts?.[NOTE] ? { ...c.extensionPrompts[NOTE] } : null;
+        let r;
+        try { r = await wi.checkWorldInfo(lines, S.getMaxPromptTokens?.() || S.getMaxContextSize?.() || 4096, true, scanData); } finally { if (kept) c.extensionPrompts[NOTE] = kept; }
+        const all = await wi.getSortedEntries();
+        const depth = e => Number(e.scanDepth ?? wi.world_info_depth);
+        // Where a key stands (for the reason): the same rules as SillyTavern's, on the messages it scans.
+        const hit = (key, e) => {
+            const text = sub(key).trim();
+            if (!text) return null;
+            const re = wi.parseRegexFromString?.(text);
+            const cs = e.caseSensitive ?? wi.world_info_case_sensitive, whole = e.matchWholeWords ?? wi.world_info_match_whole_words;
+            const esc = s => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
+            const test = s => {
+                if (re) return new RegExp(re.source, re.flags.replace('g', '')).test(s);
+                const a = cs ? s : s.toLowerCase(), b = cs ? text : text.toLowerCase();
+                return whole && b.split(/\\s+/).length === 1 ? new RegExp('(?:^|\\\\W)' + esc(b) + '(?:$|\\\\W)').test(a) : a.includes(b);
+            };
+            const n = Math.min(depth(e), lines.length);
+            for (let k = 0; k < n; k++) if (test(lines[k])) return { message: seen[seen.length - 1 - k].i };
+            for (let k = n; k < lines.length; k++) if (test(lines[k])) return { message: seen[seen.length - 1 - k].i, tooFar: true };
+            return null;
+        };
+        // Sticky and cooldown: SillyTavern's dry run doesn't look at them, so they are
+        // read here from what the chat keeps (book.uid: from which message to which).
+        const timed = (kind, e) => {
+            const x = c.chatMetadata?.timedWorldInfo?.[kind]?.[e.world + '.' + e.uid];
+            if (!x || !e[kind] || (e.hash !== undefined && String(x.hash) !== String(e.hash)) || (lines.length <= Number(x.start) && !x.protected)) return null;
+            return Number(x.end) - lines.length;
+        };
+        const sticks = e => Math.max(0, timed('sticky', e) ?? 0);
+        // (a sticky entry whose time is over starts its cooldown right then)
+        const cools = e => { const s = timed('sticky', e); return s > 0 ? 0 : s !== null && e.cooldown ? Number(e.cooldown) : Math.max(0, timed('cooldown', e) ?? 0); };
+        const waits = e => Number(e.delay) > 0 && lines.length < Number(e.delay);
+        const why = e => {
+            if (String(e.content || '').startsWith('@@activate') || (e.decorators || []).includes('@@activate')) return 'its text starts with @@activate';
+            if (e.constant) return 'constant';
+            if (sticks(e)) return 'it is sticky: it fired a short while ago and stays for ' + sticks(e) + ' more messages';
+            for (const key of e.key || []) { const h = hit(key, e); if (h && !h.tooFar) return 'the key "' + key + '" is in message ' + h.message; }
+            if (Number(wi.world_info_min_activations) > 0) for (const key of e.key || []) { const h = hit(key, e); if (h) return 'the key "' + key + '" is in message ' + h.message + ' (SillyTavern looks further back here until ' + wi.world_info_min_activations + ' entries fire)'; }
+            return 'a key is in another entry that fired, or in the card or persona';
+        };
+        const short = e => ({ book: String(e.world), uid: e.uid, comment: String(e.comment || '') });
+        const fired = [...(r.allActivatedEntries || [])].filter(e => !cools(e));
+        for (const e of all) if (sticks(e) && !e.disable && !waits(e) && !fired.some(x => x.world === e.world && x.uid === e.uid)) fired.push(e);
+        // In a group the lorebooks linked to a member are used only while that one speaks.
+        const group = c.groupId ? c.groups.find(g => g.id === c.groupId) : null;
+        const common = new Set([...(wi.selected_world_info || []), c.chatMetadata?.world_info, pu.persona_description_lorebook].filter(Boolean));
+        const members = (group?.members || []).map(a => c.characters.find(x => x.avatar === a)).filter(Boolean).map(x => ({ name: String(x.name || ''),
+            books: [...new Set([x.data?.extensions?.world, ...(wi.world_info?.charLore?.find(l => l.name === x.avatar.replace(/[.][^.]+$/, ''))?.extraBooks || [])])].filter(b => b && !common.has(b)).map(String) }));
+        const out = { ...(group ? { members } : {}), chatId: c.getCurrentChatId(), scanned: Math.min(wi.world_info_depth, lines.length), entries: all.length, fired: fired.map(e => ({ ...short(e), position: Number(e.position) || 0, why: why(e) })) };
+        if (book !== null && uid !== null) {
+            if (!c.getWorldInfoNames().includes(book)) throw new Error('No such lorebook.');
+            const e = Object.values((await wi.loadWorldInfo(book))?.entries || {}).find(x => x && x.uid === uid);
+            if (!e) throw new Error('The lorebook ' + book + ' has no entry ' + uid + '.');
+            const speaker = members.filter(m => m.books.includes(book)).map(m => m.name).join(' or ');
+            const active = all.some(x => x.world === book) || !!speaker;
+            const own = all.find(x => x.world === book && x.uid === uid) || { ...e, world: book };
+            // reasons: what keeps it from firing; notes: what else to know about it
+            const reasons = [], notes = [];
+            if (!active) reasons.push('its lorebook is not active in this chat');
+            if (e.disable) reasons.push('it is disabled');
+            if (!String(e.content || '').trim()) reasons.push('it has no content');
+            if (String(e.content || '').startsWith('@@dont_activate') || (own.decorators || []).includes('@@dont_activate')) reasons.push('its text starts with @@dont_activate');
+            if (cools(own)) reasons.push('it is cooling down: it fired a short while ago and can fire again in ' + cools(own) + ' more messages');
+            if (waits(e)) reasons.push('it waits until the chat has ' + e.delay + ' messages');
+            if (e.delayUntilRecursion) reasons.push('it can only be fired by another entry');
+            if (!e.constant && !sticks(own) && !String(e.content || '').startsWith('@@activate')) {
+                const hits = (e.key || []).map(k => [k, hit(k, e)]);
+                if (!hits.length) reasons.push('it has no keys');
+                else if (!hits.some(([, h]) => h && !h.tooFar)) {
+                    const far = hits.find(([, h]) => h?.tooFar);
+                    reasons.push('none of its keys is in the last ' + depth(e) + ' messages that are searched' + (far ? ' (the key "' + far[0] + '" was last in message ' + far[1].message + ')' : ''));
+                } else if (e.selective !== false && (e.keysecondary || []).length) {
+                    const got = e.keysecondary.map(k => { const h = hit(k, e); return !!h && !h.tooFar; }), logic = Number(e.selectiveLogic) || 0;
+                    const ok = logic === 0 ? got.some(Boolean) : logic === 1 ? got.some(x => !x) : logic === 2 ? !got.some(Boolean) : got.every(Boolean);
+                    if (!ok) reasons.push('its secondary keys do not fit (' + ['and_any: one of them must be there', 'not_all: at least one must be missing', 'not_any: none may be there', 'and_all: all must be there'][logic] + ')');
+                }
+            }
+            if (e.useProbability !== false && Number(e.probability ?? 100) < 100) notes.push('it fires only ' + Number(e.probability) + '% of the time');
+            if (Number(e.cooldown) > 0 && !cools(own)) notes.push('it has a cooldown of ' + e.cooldown + ' messages after it fired');
+            const cf = e.characterFilter;
+            if (cf && ((cf.names || []).length || (cf.tags || []).length)) notes.push('it has a character filter (' + (cf.isExclude ? 'not for ' : 'only for ') + [...(cf.names || []), ...((cf.tags || []).length ? ['some tags'] : [])].join(', ') + ')');
+            if ((e.triggers || []).length) notes.push('it fires only for these kinds of replies: ' + e.triggers.join(', '));
+            if (e.group) notes.push('only one entry of its group "' + e.group + '" fires at a time');
+            if (e.position === 7) notes.push('it goes to the outlet "' + (e.outletName || '') + '": its text is only where {{outlet::' + (e.outletName || 'name') + '}} stands');
+            // (the scan knows best; a member's lorebook isn't in it: there the reasons decide)
+            const fires = speaker ? !reasons.length : fired.some(x => x.world === book && x.uid === uid);
+            out.entry = { ...short(own), fires, why: fires ? why(own) : null, reasons: [...(fires ? [] : reasons), ...notes], ...(speaker ? { speaker } : {}) };
+        }
+        return out;
     }`,
     // What there is to pick from.
     lists: `async () => {
@@ -186,13 +332,18 @@ export const FUNCTIONS = {
         const d = ch.data || {};
         const form = { description_textarea: d.description ?? ch.description, personality_textarea: d.personality ?? ch.personality, scenario_pole: d.scenario ?? ch.scenario,
             firstmessage_textarea: d.first_mes ?? ch.first_mes, mes_example_textarea: d.mes_example ?? ch.mes_example, creator_notes_textarea: d.creator_notes ?? ch.creatorcomment,
-            system_prompt_textarea: d.system_prompt, post_history_instructions_textarea: d.post_history_instructions };
+            system_prompt_textarea: d.system_prompt, post_history_instructions_textarea: d.post_history_instructions,
+            depth_prompt_prompt: d.extensions?.depth_prompt?.prompt, depth_prompt_depth: d.extensions?.depth_prompt?.depth ?? st.depth_prompt_depth_default ?? 4, depth_prompt_role: d.extensions?.depth_prompt?.role ?? st.depth_prompt_role_default ?? 'system',
+            talkativeness_slider: (d.extensions?.talkativeness ?? ch.talkativeness) || (st.talkativeness_default ?? 0.5), creator_textarea: d.creator ?? ch.creator, character_version_textarea: d.character_version ?? ch.character_version, character_world: d.extensions?.world };
+        // (a slider rounds what the card says, a list shows nothing for a role it doesn't have: compared with what it would show)
+        const NUMBERS = new Set(['depth_prompt_depth', 'talkativeness_slider']);
+        const asShown = (el, v) => { const p = el.cloneNode(true); p.value = String(v); return p.value; };
         // (a text box turns CR LF into LF: compare without that difference)
         const norm = v => String(v ?? '').replace(/\\r\\n?/g, '\\n');
-        const changed = Object.entries(form).some(([id, v]) => { const el = document.getElementById(id); return el && norm(el.value) !== norm(v); });
-        if (!changed) return { flushed: false };
+        const boxes = Object.entries(form).filter(([id, v]) => { const el = document.getElementById(id); return el && (NUMBERS.has(id) ? Number(el.value) !== Number(asShown(el, v)) : norm(el.value) !== norm(el.tagName === 'SELECT' ? asShown(el, v) : v)); }).map(x => x[0]);
+        if (!boxes.length) return { flushed: false };
         await st.createOrEditCharacter();
-        return { flushed: true };
+        return { flushed: true, boxes };
     }`,
     // After a change through the server: the page's copy of the card, and
     // the form when it shows this card. With a field that has its own text
@@ -205,11 +356,16 @@ export const FUNCTIONS = {
         const i = st.characters.findIndex(c => c.avatar === avatar);
         if (i < 0 || String(st.this_chid) !== String(i) || st.menu_type === 'create') return { ok: i >= 0 };
         const BOX = { description: 'description_textarea', personality: 'personality_textarea', scenario: 'scenario_pole', first_mes: 'firstmessage_textarea',
-            mes_example: 'mes_example_textarea', creator_notes: 'creator_notes_textarea', system_prompt: 'system_prompt_textarea', post_history_instructions: 'post_history_instructions_textarea' };
+            mes_example: 'mes_example_textarea', creator_notes: 'creator_notes_textarea', system_prompt: 'system_prompt_textarea', post_history_instructions: 'post_history_instructions_textarea',
+            character_note: 'depth_prompt_prompt', character_note_depth: 'depth_prompt_depth', character_note_role: 'depth_prompt_role', lorebook: 'character_world' };
         const el = field && Object.hasOwn(BOX, field) ? document.getElementById(BOX[field]) : null;
         if (el) {
             const ch = st.characters[i], d = ch.data || {};
-            el.value = String(d[field] ?? (field === 'creator_notes' ? ch.creatorcomment : ch[field]) ?? '');
+            const note = d.extensions?.depth_prompt || {};
+            const nested = { character_note: note.prompt ?? '', character_note_depth: note.depth ?? 4, character_note_role: note.role ?? 'system', lorebook: d.extensions?.world ?? '' };
+            el.value = String(Object.hasOwn(nested, field) ? nested[field] : d[field] ?? (field === 'creator_notes' ? ch.creatorcomment : ch[field]) ?? '');
+            // the globe button shows whether a lorebook is linked
+            if (field === 'lorebook') (await import('/scripts/world-info.js')).setWorldInfoButtonClass?.(undefined, !!el.value);
             return { ok: true, box: true };
         }
         await st.selectCharacterById(i, { switchMenu: false });
@@ -273,7 +429,7 @@ export const FUNCTIONS = {
     // card copy in step). op: 'set' (values), 'add' (values → the new uid),
     // 'delete', 'put' (an entry back under its old uid). expect: the entry as
     // last read; anything else there now and nothing is written.
-    lorebookEntry: `async ({ name, op, uid, values = {}, entry = null, expect = null } = {}) => {
+    lorebookEntry: `async ({ name, op, uid, values = {}, drop = [], entry = null, expect = null, original = null } = {}) => {
         const wi = await import('/scripts/world-info.js');
         for (const f of ['saveWorldInfo', 'loadWorldInfo', 'createWorldInfoEntry', 'setWIOriginalDataValue', 'deleteWIOriginalDataValue', 'reloadEditor']) {
             if (typeof wi[f] !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
@@ -283,8 +439,15 @@ export const FUNCTIONS = {
         const shownBook = document.querySelector('#world_editor_select');
         const shownName = shownBook && shownBook.value !== '' ? (wi.world_names || [])[Number(shownBook.value)] : null;
         if (shownName && wi.worldInfoCache.has(shownName)) await wi.saveWorldInfo(shownName, wi.worldInfoCache.get(shownName), true);
-        if (wi.worldInfoCache.has(name)) wi.worldInfoCache.delete(name);
-        const data = structuredClone(await wi.loadWorldInfo(name));
+        // The file as it is now. SillyTavern's copy in memory is never taken away for that: a scan of the
+        // chat at that moment would load the old text again and keep it after the change is written.
+        const stored = async () => {
+            const r = await fetch('/api/worldinfo/get', { method: 'POST', headers: SillyTavern.getContext().getRequestHeaders(), body: JSON.stringify({ name }), cache: 'no-cache' });
+            if (!r.ok) throw new Error('SillyTavern could not read the lorebook.');
+            return r.json();
+        };
+        const data = await stored();
+        wi.worldInfoCache.set(name, structuredClone(data));
         if (!data || typeof data.entries !== 'object') throw new Error('Not a lorebook.');
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const keyOf = u => {
@@ -303,6 +466,14 @@ export const FUNCTIONS = {
             const k = keyOf(uid);
             if (expect && !same(data.entries[k], expect)) throw new Error('The entry changed meanwhile: nothing was written.');
             for (const [key, v] of Object.entries(values)) put(uid, data.entries[k], key, v);
+            // (a field an Undo takes out goes from the imported copy of the entry too)
+            const copyOf = (data.originalData && Array.isArray(data.originalData.entries) ? data.originalData.entries : []).find(x => x && x.uid == uid);
+            for (const key of drop) {
+                delete data.entries[k][key];
+                const at = String(map[key] || '').split('.'), last = at.pop();
+                const o = copyOf && last ? at.reduce((x, p) => (x && typeof x === 'object' ? x[p] : null), copyOf) : null;
+                if (o && typeof o === 'object') delete o[last];
+            }
         } else if (op === 'add') {
             const e = wi.createWorldInfoEntry(name, data);
             if (!e) throw new Error('SillyTavern could not make a new entry.');
@@ -312,13 +483,30 @@ export const FUNCTIONS = {
             const k = keyOf(uid);
             if (expect && !same(data.entries[k], expect)) throw new Error('The entry changed meanwhile: nothing was written.');
             delete data.entries[k];
+            // A book made from a card keeps the card's copy of each entry too: given back for Undo.
+            const os = data.originalData && Array.isArray(data.originalData.entries) ? data.originalData.entries : [];
+            const at = os.findIndex(x => x && x.uid == uid);
+            if (at >= 0) out.original = { at, entry: structuredClone(os[at]) };
             wi.deleteWIOriginalDataValue(data, uid);
         } else if (op === 'put') {
             if (!entry || typeof entry !== 'object' || !Number.isInteger(uid) || uid < 0) throw new Error('Nothing to put back.');
             if (String(uid) in data.entries || Object.values(data.entries).some(e => e && e.uid === uid)) throw new Error('The lorebook has an entry ' + uid + ' again: nothing was written.');
             data.entries[String(uid)] = { ...entry, uid };
+            const os = data.originalData && Array.isArray(data.originalData.entries) ? data.originalData.entries : null;
+            if (os && original && original.entry && !os.some(x => x && x.uid == uid)) os.splice(Math.min(Math.max(0, Number(original.at) || 0), os.length), 0, original.entry);
         } else throw new Error('Unknown change.');
-        await wi.saveWorldInfo(name, data, true);
+        // SillyTavern doesn't look whether its save worked (a virus scanner can hold the file for a moment).
+        let saved = false;
+        for (let k = 0; k < 3 && !saved; k++) {
+            if (k) await new Promise(r => setTimeout(r, 200));
+            await wi.saveWorldInfo(name, data, true);
+            saved = same(await stored(), data);
+        }
+        if (!saved) {
+            wi.worldInfoCache.delete(name);
+            throw new Error('SillyTavern could not save the lorebook (is its file open in another program?). Try again in a moment.');
+        }
+        if (!same(wi.worldInfoCache.get(name), data)) wi.worldInfoCache.set(name, data);
         wi.reloadEditor(name);
         return out;
     }`,
@@ -754,9 +942,10 @@ const TABLE = `(() => {
     const wake = c => { const w = c.wake; c.wake = null; w?.(); };
     window.__stDesktopCalls = Object.freeze({
         start(id, fn, args) {
+            const add = (q, d) => { const t = x => x && typeof x === 'object' && typeof x.text === 'string' && Object.keys(x).length === 1; if (q.length && t(d) && t(q[q.length - 1])) q[q.length - 1] = d; else q.push(d); };
             const c = { q: [], done: false, result: undefined, error: null, aborted: false, wake: null, ctl: new AbortController() };
             calls.set(id, c);
-            Promise.resolve().then(() => fn(args, { chunk: d => { c.q.push(d); wake(c); }, signal: c.ctl.signal })).then(
+            Promise.resolve().then(() => fn(args, { chunk: d => { add(c.q, d); wake(c); }, signal: c.ctl.signal })).then(
                 r => { c.result = r; c.done = true; wake(c); },
                 e => { c.error = String(e?.message || e); c.aborted = c.ctl.signal.aborted || e?.name === 'AbortError'; c.done = true; wake(c); });
         },

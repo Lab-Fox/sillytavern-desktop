@@ -378,7 +378,8 @@ test('a new card: only known fields of the right type', () => {
     const bad = one({ op: 'create_card', name: 'Kit', fields: { greeting: 'Hi' } });
     assert.equal(bad.ok, false);
     assert.match(bad.error, /"greeting".*first_mes/);
-    assert.match(one({ op: 'create_card', name: 'Kit', fields: { tags: 'a, b' } }).error, /"tags".*list/);
+    assert.deepEqual(one({ op: 'create_card', name: 'Kit', fields: { tags: 'a, b' } }).reply.proposals[0].fields.tags, ['a', 'b']);
+    assert.match(one({ op: 'create_card', name: 'Kit', fields: { tags: 7 } }).error, /"tags".*list/);
     assert.match(one({ op: 'create_card', name: ' ', fields: {} }).error, /name/);
 });
 
@@ -388,9 +389,10 @@ test('a new lorebook entry: known fields, some content, and something that makes
     assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { title: 'x', keys: ['a'], content: 'x' } }).error, /"title".*comment/);
     assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['ferry'] } }).error, /content/);
     assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { content: 'Never fires.' } }).error, /keys/);
-    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['a'], content: 'x', position: 9 } }).error, /0 to 6/);
+    assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['a'], content: 'x', position: 9 } }).error, /0 to 7/);
     assert.match(one({ op: 'add_lorebook_entry', book: 'B', entry: { keys: ['a'], content: 'x', position: 7 } }).error, /outlet/);
-    assert.match(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', set: 7 }).error, /outlet/);
+    // (an existing entry may have its outlet name already: checked against the entry)
+    assert.equal(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', set: 7 }).ok, true);
     assert.equal(one({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'position', set: 4 }).ok, true);
 });
 
@@ -442,7 +444,8 @@ test('numbers and true/false written as text are read as what they are', () => {
     assert.equal(one({ op: 'edit_preset_setting', name: 'P', key: 'send_if_empty', value: '0.9' }).reply.proposals[0].value, '0.9', 'a text setting stays text');
     const e = one({ op: 'edit_lorebook_entry', book: 'B', uid: '7', field: 'order', set: '50' }).reply.proposals[0];
     assert.deepEqual([e.uid, e.set], [7, 50]);
-    assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: 'mill, old mill', content: 'x', position: '1', constant: 'false' }).reply, undefined, 'a list as one text is not guessed at');
+    // (keys and tags: a comma is SillyTavern's own separator there)
+    assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: 'mill, old mill', content: 'x', position: '1', constant: 'false' }).reply.proposals[0].entry.keys, ['mill', 'old mill']);
     assert.deepEqual(one({ op: 'add_lorebook_entry', book: 'B', keys: ['a'], content: '5', position: '1', constant: 'false' }).reply.proposals[0].entry, { keys: ['a'], content: '5', position: 1, constant: false });
     assert.equal(one({ op: 'edit_card', avatar: 'a.png', field: 'scenario', set: '12' }).reply.proposals[0].set, '12');
     assert.deepEqual(one({ op: 'hide_messages', indexes: ['1', 2] }).reply.proposals[0].indexes, [1, 2]);
@@ -592,4 +595,73 @@ test('remember is replayed with what happened to it', () => {
 
 test('review: remember with an id of the model\'s own making is a new line', () => {
     assert.deepEqual(rem([{ id: 'new', about: 'setup', text: 'House is for GLM.' }, { id: 'm1', about: 'user', text: 'Likes tea.' }]).reply.remember, [{ about: 'setup', text: 'House is for GLM.' }, { id: 'm1', text: 'Likes tea.', about: 'user' }]);
+});
+
+// ---- Batch 5: more entry and card fields, preset prompt options ----
+const one5 = x => { const r = p.parse(JSON.stringify({ say: 'ok', proposals: [{ why: 'x', ...x }] })); return r.ok ? r.reply.proposals[0] : r.error; };
+test('entry fields: words, null and what belongs together', () => {
+    const e = x => one5({ op: 'edit_lorebook_entry', book: 'B', uid: 1, ...x });
+    assert.equal(e({ field: 'role', set: 'User' }).set, 'user');
+    assert.equal(e({ field: 'selectiveLogic', set: 'AND ALL' }).set, 'and_all');
+    assert.equal(e({ field: 'scanDepth', set: null }).set, null, 'null is a value here');
+    assert.equal(e({ field: 'probability', set: '40%' }).set, 40);
+    assert.match(e({ field: 'depth', set: null }), /depth|set/);
+    assert.match(e({ field: 'probability', set: 400 }), /0 to 100/);
+    assert.match(e({ field: 'role', set: 'bot' }), /system, user, assistant/);
+    assert.match(e({ field: 'content', set: ' ' }), /empty/);
+    assert.equal(e({ field: 'position', set: 7 }).set, 7);
+    const a = x => one5({ op: 'add_lorebook_entry', book: 'B', keys: ['a'], content: 'x', ...x });
+    assert.deepEqual(a({ position: 4, depth: 2, role: 'assistant' }).entry, { keys: ['a'], content: 'x', position: 4, depth: 2, role: 'assistant' });
+    assert.match(a({ position: 7 }), /outletName/);
+    assert.equal(a({ position: 7, outletName: 'weather' }).entry.outletName, 'weather');
+    assert.match(a({ sticky: -2 }), /sticky/);
+});
+
+test('card fields: the Character\'s Note and the linked lorebook', () => {
+    assert.equal(one5({ op: 'edit_card', avatar: 'k.png', field: 'character_note', set: 'She limps.' }).set, 'She limps.');
+    assert.equal(one5({ op: 'edit_card', avatar: 'k.png', field: 'character_note_depth', set: '2' }).set, 2);
+    assert.match(one5({ op: 'edit_card', avatar: 'k.png', field: 'character_note_role', set: 'narrator' }), /system, user, assistant/);
+    assert.equal(one5({ op: 'create_card', name: 'Kit', description: 'x', lorebook: 'Harbor' }).fields.lorebook, 'Harbor');
+});
+
+test('set_preset_prompt_option: on/off, role and place', () => {
+    const s = x => one5({ op: 'set_preset_prompt_option', name: 'House', identifier: 'nsfw', ...x });
+    assert.equal(s({ key: 'enabled', value: 'false' }).value, false);
+    assert.equal(s({ key: 'role', value: 'User' }).value, 'user');
+    assert.equal(s({ key: 'injection_position', value: 1 }).value, 1);
+    assert.match(s({ key: 'injection_position', value: 2 }), /0 .*1/);
+    assert.match(s({ key: 'injection_depth', value: -1 }), /whole number/);
+    assert.match(s({ key: 'name', value: 'x' }), /enabled, role/);
+});
+
+test('lookups: the optional parts', () => {
+    const l = x => p.parse(JSON.stringify({ say: '', lookups: [x] }));
+    assert.deepEqual(l({ tool: 'read_lorebook', args: { name: 'B', from: '40' } }).reply.lookups[0].args, { name: 'B', from: 40 });
+    assert.deepEqual(l({ tool: 'read_card', args: { avatar: 'k.png', fields: 'first_mes' } }).reply.lookups[0].args.fields, ['first_mes'], 'one name instead of a list');
+    for (const t of ['chat_details', 'test_lorebooks']) assert.equal(l({ tool: t, args: {} }).ok, true, t);
+    assert.equal(l({ tool: 'search_lorebook', args: { text: 'mill' } }).ok, true);
+});
+
+test('a lookup or a change sent bare, without the reply around it, is taken', () => {
+    const a = p.parse('<tool_call>\n{"tool": "test_lorebooks", "args": {"name": "B", "uid": 7}}\n</tool_call>');
+    assert.deepEqual([a.ok, a.reply.lookups, a.reply.say], [true, [{ tool: 'test_lorebooks', args: { name: 'B', uid: 7 } }], '']);
+    assert.equal(p.parse('{"tool": "chat_details"}').reply.lookups.length, 1);
+    assert.equal(p.parse('{"tool":"list_presets","args":{}}\n{"tool":"list_personas","args":{}}').reply.lookups.length, 2);
+    assert.equal(p.parse('{"tool": "nonsense", "args": {}}').ok, false);
+    const c = p.parse('{"op": "create_lorebook", "name": "Harbor", "why": "asked"}');
+    assert.equal(c.reply.proposals[0].name, 'Harbor');
+    // a change in the middle of prose stays a draft; beside a whole reply, the reply counts
+    assert.equal(p.parse('I could do {"op": "create_lorebook", "name": "Harbor"} but first tell me more.').ok, false);
+    assert.deepEqual(p.parse('{"say":"Hello."}\n{"tool":"list_presets"}').reply.lookups, []);
+});
+
+test('review and model runs: lists as text, several fields in one change', () => {
+    assert.deepEqual(one5({ op: 'add_lorebook_entry', book: 'B', content: 'x', keys: 'mill, old wheel' }).entry.keys, ['mill', 'old wheel']);
+    assert.deepEqual(one5({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'keys', set: 'mill, wheel' }).set, ['mill', 'wheel']);
+    assert.deepEqual(one5({ op: 'edit_lorebook_entry', book: 'B', uid: 1, field: 'keys', set: '/mi(l|n){1,2}/i' }).set, ['/mi(l|n){1,2}/i']);
+    assert.deepEqual(one5({ op: 'edit_card', avatar: 'k.png', field: 'alternate_greetings', set: 'Hello, you. Sit.' }).set, ['Hello, you. Sit.'], 'a greeting isn\'t cut at its commas');
+    const r = p.parse(JSON.stringify({ say: 'ok', proposals: [{ op: 'edit_card', avatar: 'k.png', field: 'character_note', set: 'She limps.', character_note_depth: 1, why: 'asked' }, { op: 'edit_lorebook_entry', book: 'B', uid: 3, position: 4, depth: 2 }] }));
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.reply.proposals.map(x => [x.op, x.field, x.set]), [['edit_card', 'character_note', 'She limps.'], ['edit_card', 'character_note_depth', 1], ['edit_lorebook_entry', 'position', 4], ['edit_lorebook_entry', 'depth', 2]]);
+    assert.equal(r.dropped.length, 0);
 });

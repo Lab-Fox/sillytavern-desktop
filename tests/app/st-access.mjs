@@ -207,6 +207,133 @@ if (ONLY !== 'requests') {
     await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, scenario: card0.scenario, description: card0.description, data: { scenario: card0.data.scenario, description: card0.data.description } });
     await call('page', 'characterRefresh', { avatar: SERA });
 
+    // ---- Batch 5: typing in a box the old flush didn't look at (its pending save was cancelled) ----
+    await sleep(1500);
+    await P.ev(`(() => { const n = document.querySelector('#depth_prompt_prompt'); n.value = 'TYPED NOTE'; n.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`);
+    r = await call('page', 'characterFlush', { avatar: SERA });
+    const noteNow = (await getCard())?.data?.extensions?.depth_prompt?.prompt;
+    check('characterFlush saves typing in the Character\'s Note too', r.ok?.flushed === true && noteNow === 'TYPED NOTE', JSON.stringify({ r, noteNow }));
+    r = await call('page', 'characterFlush', { avatar: SERA });
+    check('and nothing is saved again after it', r.ok?.flushed === false, JSON.stringify(r));
+    // The talkativeness slider moves in steps: a card with something between them isn't "changed".
+    const talk0 = (await getCard())?.data?.extensions?.talkativeness ?? '0.5';
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, talkativeness: 0.333, data: { extensions: { talkativeness: 0.333 } } });
+    await call('page', 'characterRefresh', { avatar: SERA });
+    r = await call('page', 'characterFlush', { avatar: SERA });
+    check('a value the slider rounds is not typing', r.ok?.flushed === false, JSON.stringify(r));
+    // (SillyTavern shows 0.5 for a card that says 0, and no role for one it doesn't know)
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, talkativeness: 0, data: { extensions: { talkativeness: 0, depth_prompt: { prompt: 'x', depth: 4, role: 'narrator' } } } });
+    await call('page', 'characterRefresh', { avatar: SERA });
+    r = await call('page', 'characterFlush', { avatar: SERA });
+    check('a talkativeness of 0 and an unknown role are not typing', r.ok?.flushed === false, JSON.stringify(r));
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, talkativeness: talk0, data: { extensions: { talkativeness: talk0 } } });
+    await call('page', 'characterRefresh', { avatar: SERA });
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, data: { extensions: { depth_prompt: { prompt: 'BY THE SERVER', depth: 2, role: 'user' } } } });
+    for (const field of ['character_note', 'character_note_depth', 'character_note_role']) await call('page', 'characterRefresh', { avatar: SERA, field });
+    const noteForm = await P.ev(`['#depth_prompt_prompt', '#depth_prompt_depth', '#depth_prompt_role'].map(q => document.querySelector(q).value)`);
+    check('the form shows a changed Character\'s Note', noteForm.join('|') === 'BY THE SERVER|2|user', noteForm.join('|'));
+    r = await call('page', 'character', { avatar: SERA });
+    check('a card\'s note and linked lorebook are read', r.ok?.character_note === 'BY THE SERVER' && r.ok.character_note_depth === 2 && r.ok.character_note_role === 'user' && typeof r.ok.lorebook === 'string', JSON.stringify({ n: r.ok?.character_note, l: r.ok?.lorebook }));
+
+    // What else shapes the chat, and the dry run of the lorebooks.
+    const note0 = await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chatMetadata.world_info = '${LORE}'; c.chatMetadata.note_prompt = 'Keep it rainy.'; const { setFloatingPrompt } = await import('/scripts/authors-note.js'); setFloatingPrompt(); return c.extensionPrompts['2_floating_prompt']?.value ?? null; })()`);
+    r = await call('page', 'chatDetails');
+    check('chatDetails: the lorebook and where it comes from, the settings, the notes, the persona', r.ok?.books.some(b => b.name === LORE && b.from === 'linked to this chat' && b.exists) && Number.isInteger(r.ok.settings.scanDepth) && r.ok.authorsNote.text === 'Keep it rainy.' && r.ok.characterNote?.text === 'BY THE SERVER' && r.ok.persona.name.length > 0, JSON.stringify(r).slice(0, 500));
+    const ownNote = await P.ev(`await (async () => { const c = SillyTavern.getContext(), n = c.extensionSettings.note, had = n.chara; n.chara = [{ name: 'default_Seraphina', prompt: 'Speak in rhyme.', useChara: true, position: 1 }]; window.__had = had; return 'ok'; })()`);
+    r = await call('page', 'chatDetails');
+    await P.ev(`(() => { const n = SillyTavern.getContext().extensionSettings.note; if (window.__had === undefined) delete n.chara; else n.chara = window.__had; return 'ok'; })()`);
+    check('chatDetails: the character\'s own Author\'s Note', ownNote === 'ok' && r.ok?.authorsNote.character?.text === 'Speak in rhyme.' && r.ok.authorsNote.character.how === 1, JSON.stringify(r.ok?.authorsNote));
+    // An entry for the Author's Note whose key stands in the newest message, one with a key that is far back.
+    const adds = [];
+    adds.push(await call('page', 'lorebookEntry', { name: LORE, op: 'add', values: { key: ['Test message 24'], content: 'INTO THE NOTE', comment: 'Newest', position: 2 } }));
+    adds.push(await call('page', 'lorebookEntry', { name: LORE, op: 'add', values: { key: ['message 3'], matchWholeWords: false, content: 'Far back.', comment: 'Far' } }));
+    adds.push(await call('page', 'lorebookEntry', { name: LORE, op: 'add', values: { key: ['zeppelin'], content: 'Nowhere.', comment: 'Nowhere' } }));
+    check('three entries added in a row', adds.every((x, i) => x.ok?.uid === 2 + i), JSON.stringify(adds));
+    const lb = (await call('page', 'lorebook', { name: LORE })).ok.entries;
+    const uidOf = c => lb.find(e => e.comment === c)?.uid;
+    check('lorebook entries come with the rest of their fields', lb.find(e => e.comment === 'Far')?.raw?.matchWholeWords === false && lb.find(e => e.comment === 'Newest')?.raw?.position === 2, JSON.stringify(lb.at(-1)));
+    r = await call('page', 'loreScan');
+    const fired = (r.ok?.fired || []).map(x => x.comment);
+    check('loreScan: the constant entry and the one whose key is in the newest message', fired.includes('The cellar') && fired.includes('Newest') && !fired.includes('Nowhere') && !fired.includes('Far') && /message 24/.test(r.ok.fired.find(x => x.comment === 'Newest').why) && r.ok.fired.find(x => x.comment === 'The cellar').why === 'constant', JSON.stringify(r).slice(0, 600));
+    // (SillyTavern runs its own dry run now and then, which writes the note too: tried again then)
+    let was = note0, note1 = await P.ev(`SillyTavern.getContext().extensionPrompts['2_floating_prompt']?.value ?? null`);
+    for (let k = 0; k < 3 && note1 !== was; k++) {
+        await sleep(1500);
+        const now = () => P.ev(`SillyTavern.getContext().extensionPrompts['2_floating_prompt']?.value ?? null`);
+        was = await now(); await call('page', 'loreScan'); note1 = await now();
+    }
+    check('and the Author\'s Note is as it was before the dry run', note1 === was, JSON.stringify({ note0, was, note1 }));
+    r = await call('page', 'loreScan', { book: LORE, uid: uidOf('Far') });
+    check('why an entry doesn\'t fire: its key is too far back', r.ok?.entry.fires === false && /last 2 messages/.test(r.ok.entry.reasons.join()) && /was last in message/.test(r.ok.entry.reasons.join()), JSON.stringify(r.ok?.entry));
+    r = await call('page', 'loreScan', { book: LORE, uid: uidOf('Nowhere') });
+    check('why an entry doesn\'t fire: its key is nowhere', r.ok?.entry.fires === false && /none of its keys/.test(r.ok.entry.reasons.join()) && !/was last/.test(r.ok.entry.reasons.join()), JSON.stringify(r.ok?.entry));
+    // ---- after the review: sticky and cooldown (a dry run of SillyTavern's skips them), decorators ----
+    const setEntry = (comment, values) => call('page', 'lorebookEntry', { name: LORE, op: 'set', uid: uidOf(comment), values });
+    const timed = (kind, comment, from, to, more = {}) => P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'), c = SillyTavern.getContext(); const n = c.chat.filter(m => !m.is_system).length, e = (await wi.getSortedEntries()).find(x => x.world === '${LORE}' && x.uid === ${uidOf(comment)}); c.chatMetadata.timedWorldInfo = { sticky: {}, cooldown: {} }; c.chatMetadata.timedWorldInfo['${kind}']['${LORE}.${uidOf(comment)}'] = { hash: e.hash, start: n + ${from}, end: n + ${to}, protected: false, ...${JSON.stringify(more)} }; return 'ok'; })()`);
+    const scan = async comment => { const x = (await call('page', 'loreScan', comment ? { book: LORE, uid: uidOf(comment) } : {})).ok; return { list: (x?.fired || []).map(f => f.comment), why: Object.fromEntries((x?.fired || []).map(f => [f.comment, f.why])), entry: x?.entry }; };
+    await setEntry('Nowhere', { sticky: 3 });
+    await timed('sticky', 'Nowhere', -1, 2);
+    let t = await scan('Nowhere');
+    check('loreScan: a sticky entry stays without its key', t.entry?.fires === true && t.list.includes('Nowhere') && /sticky.*2 more/.test(t.entry.why) && !/none of its keys/.test(t.entry.reasons.join()), JSON.stringify(t));
+    await timed('sticky', 'Nowhere', -4, -1);
+    t = await scan('Nowhere');
+    check('and not any more when its time is over', t.entry?.fires === false && !t.list.includes('Nowhere'), JSON.stringify(t));
+    await setEntry('Newest', { cooldown: 5 });
+    await timed('cooldown', 'Newest', -1, 4);
+    t = await scan('Newest');
+    check('loreScan: an entry that cools down doesn\'t fire, and why', t.entry?.fires === false && !t.list.includes('Newest') && /cool.*4 more/.test(t.entry.reasons.join()), JSON.stringify(t));
+    await timed('cooldown', 'Newest', 0, 5);
+    t = await scan('Newest');
+    check('but it does when the chat went back to before that', t.entry?.fires === true && t.list.includes('Newest') && !/4 more|5 more/.test(t.entry.reasons.join()), JSON.stringify(t));
+    const left = await P.ev(`Object.keys(SillyTavern.getContext().chatMetadata.timedWorldInfo.cooldown).length`);
+    check('and the test changes nothing about it', left === 1, String(left));
+    await P.ev(`(() => { delete SillyTavern.getContext().chatMetadata.timedWorldInfo; return 'ok'; })()`);
+    await setEntry('Newest', { content: '@@dont_activate\nINTO THE NOTE' });
+    t = await scan('Newest');
+    check('loreScan: @@dont_activate is named as the reason', t.entry?.fires === false && /@@dont_activate/.test(t.entry.reasons.join()), JSON.stringify(t));
+    await setEntry('Newest', { content: 'INTO THE NOTE', probability: 100 });
+    // an entry fired by another one: no "none of its keys" next to "would fire"
+    await setEntry('Nowhere', { key: ['INTO THE NOTE'] });
+    const rec = await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); return !!wi.world_info_recursive; })()`);
+    t = await scan('Nowhere');
+    check('loreScan: an entry fired by another entry has no reason against it', rec ? t.entry?.fires === true && !/none of its keys/.test(t.entry.reasons.join()) : t.entry?.fires === false, JSON.stringify({ rec, t }));
+    // SillyTavern scans the chat's lorebooks whenever it likes: what it keeps in memory must be
+    // what was written, or the change looks undone and a later save puts the old text back.
+    await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); window.__scan = setInterval(() => { wi.loadWorldInfo('${LORE}').catch(() => {}); }, 1); return 'ok'; })()`);
+    let stale = 0, lost = 0;
+    for (let k = 0; k < 15; k++) {
+        const w = await setEntry('Far', { content: 'Round ' + k });
+        await sleep(40);
+        const seen = await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); return Object.values((await wi.loadWorldInfo('${LORE}')).entries).find(e => e.uid === ${uidOf('Far')})?.content; })()`);
+        if (seen !== 'Round ' + k) stale++;
+        if (!w.ok || !fs.readFileSync(path.join(CLONE, 'data', 'default-user', 'worlds', LORE + '.json'), 'utf8').includes('"Round ' + k + '"')) lost++;
+    }
+    await P.ev(`(() => { clearInterval(window.__scan); return 'ok'; })()`);
+    check('lorebook changes while SillyTavern scans: none is lost or shown as it was before', stale === 0 && lost === 0, `${stale} stale, ${lost} lost of 15`);
+    // SillyTavern doesn't look whether its save worked (a file another program holds open)
+    const failing = n => P.ev(`(() => { const real = window.__fetch || (window.__fetch = window.fetch); let n = ${n}; window.fetch = (u, o) => (String(u).includes('/api/worldinfo/edit') && n-- > 0 ? Promise.resolve(new Response('EPERM', { status: 500 })) : real(u, o)); return 'ok'; })()`);
+    await failing(1);
+    const once = await setEntry('Far', { content: 'Saved at the second try' });
+    await failing(99);
+    const never = await setEntry('Far', { content: 'Never saved' });
+    await P.ev(`(() => { window.fetch = window.__fetch; return 'ok'; })()`);
+    const kept = (await call('page', 'lorebook', { name: LORE })).ok.entries.find(e => e.comment === 'Far').content;
+    check('a lorebook save that fails is tried again, and said when it stays that way', once.ok?.ok === true && /could not save/.test(never.err || '') && kept === 'Saved at the second try', JSON.stringify({ once, never, kept }));
+    // fields taken out by an Undo go from the imported copy of the entry too
+    const origin = await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); const d = structuredClone(await wi.loadWorldInfo('${LORE}')); d.originalData = { entries: [{ uid: ${uidOf('Far')}, extensions: { depth: 2 } }] }; d.entries[Object.keys(d.entries).find(k => d.entries[k].uid === ${uidOf('Far')})].depth = 2; await wi.saveWorldInfo('${LORE}', d, true); return 'ok'; })()`);
+    await call('page', 'lorebookEntry', { name: LORE, op: 'set', uid: uidOf('Far'), values: {}, drop: ['depth'] });
+    const dropped = await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); const d = await wi.loadWorldInfo('${LORE}'); return { own: 'depth' in Object.values(d.entries).find(e => e.uid === ${uidOf('Far')}), copy: d.originalData.entries[0] }; })()`);
+    check('a field that is dropped goes from the imported copy too', origin === 'ok' && dropped.own === false && dropped.copy.extensions && !('depth' in dropped.copy.extensions), JSON.stringify(dropped));
+    await P.ev(`(() => { const c = SillyTavern.getContext(); delete c.chatMetadata.world_info; c.chatMetadata.note_prompt = ''; return 'ok'; })()`);
+    r = await call('page', 'loreScan', { book: LORE, uid: uidOf('Newest') });
+    check('why an entry doesn\'t fire: its lorebook is off', r.ok?.entry.fires === false && /not active/.test(r.ok.entry.reasons.join()), JSON.stringify(r.ok?.entry));
+    r = await call('page', 'loreScan', { book: LORE, uid: 999 });
+    check('an entry that isn\'t there is an error', /no entry 999/.test(r.err || ''), JSON.stringify(r));
+    await addLorebook(P);
+    await P.ev(`(async () => { const wi = await import('/scripts/world-info.js'); wi.worldInfoCache.delete('${LORE}'); return 'ok'; })()`);
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: SERA, data: { extensions: { depth_prompt: { prompt: card0.data?.extensions?.depth_prompt?.prompt ?? '', depth: card0.data?.extensions?.depth_prompt?.depth ?? 4, role: card0.data?.extensions?.depth_prompt?.role ?? 'system' } } } });
+    await call('page', 'characterRefresh', { avatar: SERA });
+
     // Lorebook: open it in the World Info editor first.
     await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); wi.reloadEditor(${JSON.stringify(LORE)}, true); await new Promise(r => setTimeout(r, 1500)); return 'ok'; })()`);
     const book0 = (await call('req', 'POST', '/api/worldinfo/get', { name: LORE })).ok;
@@ -245,6 +372,21 @@ if (ONLY !== 'requests') {
     r = await call('page', 'lorebookEntry', { name: LORE, op: 'delete', uid: newUid, expect: added });
     bk = await bookNow();
     check('lorebookEntry delete', !r.err && !(String(newUid) in bk.entries), JSON.stringify(r));
+    // A book made from a card: its copy of the entry goes with it, and comes back with it.
+    {
+        const CB = 'Desktop test card book';
+        const orig = [{ uid: 0, keys: ['a'], content: 'A' }, { uid: 1, keys: ['b'], content: 'B' }, { uid: 2, keys: ['c'], content: 'C' }];
+        const ents = Object.fromEntries(orig.map(o => [o.uid, { uid: o.uid, key: o.keys, keysecondary: [], comment: '', content: o.content, constant: false, disable: false, order: 100, position: 0 }]));
+        await call('req', 'POST', '/api/worldinfo/edit', { name: CB, data: { entries: ents, originalData: { entries: orig } } });
+        await call('page', 'lorebookReload', { name: CB });
+        const was = JSON.stringify((await call('req', 'POST', '/api/worldinfo/get', { name: CB })).ok);
+        const gone = await call('page', 'lorebookEntry', { name: CB, op: 'delete', uid: 1, expect: ents[1] });
+        const mid = (await call('req', 'POST', '/api/worldinfo/get', { name: CB })).ok;
+        await call('page', 'lorebookEntry', { name: CB, op: 'put', uid: 1, entry: ents[1], original: gone.ok?.original });
+        const back = JSON.stringify((await call('req', 'POST', '/api/worldinfo/get', { name: CB })).ok);
+        check('an entry of a card-made book comes back with the card\'s copy of it', mid.originalData.entries.length === 2 && back === was, back.slice(0, 300));
+        await call('page', 'lorebookDelete', { name: CB });
+    }
     r = await call('page', 'lorebookEntry', { name: LORE, op: 'put', uid: newUid, entry: added });
     bk = await bookNow();
     check('lorebookEntry put back with its uid', !r.err && bk.entries[String(newUid)]?.content === 'A new entry.', JSON.stringify(r));
@@ -347,6 +489,14 @@ if (ONLY !== 'requests') {
     const gMade = r.ok?.made?.[0];
     const gLines = gFile && fs.existsSync(gFile) ? fs.readFileSync(gFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
     const gOk = !!grp?.id && gs?.groupId === grp.id && JSON.stringify(gs.members) === JSON.stringify(['Seraphina']) && /^group chats\//.test(gs.file) && gMade?.name === 'Seraphina' && gLines.at(-1)?.mes === 'Said in the test group.';
+    // after the review: a member's lorebook counts only while that member speaks
+    await addLorebook(P);
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: 'default_Seraphina.png', data: { extensions: { world: LORE } } });
+    await P.ev(`await (async () => { await SillyTavern.getContext().getCharacters(); return 'ok'; })()`);
+    const gScan = (await call('page', 'loreScan', { book: LORE, uid: 1 })).ok;
+    check('loreScan in a group: the member\'s lorebook is named, its entry fires while that one speaks', gScan?.members?.some(m => m.name === 'Seraphina' && m.books.includes(LORE)) && gScan.entry?.fires === true && gScan.entry.speaker === 'Seraphina' && !gScan.fired.some(f => f.book === LORE) && !/not active/.test(gScan.entry.reasons.join()), JSON.stringify(gScan));
+    await call('req', 'POST', '/api/characters/merge-attributes', { avatar: 'default_Seraphina.png', data: { extensions: { world: '' } } });
+    await P.ev(`await (async () => { await SillyTavern.getContext().getCharacters(); return 'ok'; })()`);
     r = await call('page', 'chatApply', { chatId: gs?.chatId, ops: [{ kind: 'remove', index: gLen, expect: gMade }] });
     gs = (await call('page', 'chatState')).ok;
     check('a group chat: its members, a member\'s message in the group\'s own file, and out again', gOk && !r.ok?.refused && gs.length === gLen, JSON.stringify({ id: grp?.id, groupId: gs?.groupId, members: gs?.members, file: gs?.file, made: gMade?.name, last: gLines.at(-1)?.mes, r }).slice(0, 300));

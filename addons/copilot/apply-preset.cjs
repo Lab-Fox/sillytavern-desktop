@@ -17,7 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { fail, same, copy, fold, checkValue, edited, handleOf, written, hashNow, CHANGED, RESERVED, BAD_NAME, MAX_TEXT } = require('./apply-util.cjs');
 
-const OPS = new Set(['create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts']);
+const OPS = new Set(['create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'set_preset_prompt_option', 'remove_preset_prompt', 'reorder_preset_prompts']);
 const ORDER = '100001'; // the prompt order Chat Completion uses
 // Preset settings the co-pilot may change, and their kind.
 const SETTINGS = {
@@ -146,6 +146,25 @@ async function plan(api, p) {
         const next = { ...b.file, prompts: b.file.prompts.map(x => (x.identifier === p.identifier ? after : x)) };
         return { b, touch: { prompts: [p.identifier] }, next, item: { kind: 'prompt', identifier: p.identifier, before: pr, after }, working: { prompts: [p.identifier] } };
     }
+    if (p.op === 'set_preset_prompt_option') {
+        const b = await load(api, p.name);
+        if (b.error) return b;
+        const pr = promptOf(b.file, p.identifier);
+        if (!pr) return { error: `The preset "${p.name}" has no prompt "${p.identifier}".` };
+        if (same(optionOf(b.file, p), p.value)) return { error: 'It is already like that: nothing to change.' };
+        if (p.key === 'enabled') {
+            const ord = orderOf(b.file);
+            if (!ord) return { error: 'This preset has no prompt order yet: open it once in SillyTavern and save it, then try again.' };
+            // (one that isn't in the order yet goes to its end)
+            const there = (ord.order || []).some(x => x.identifier === p.identifier);
+            const after = there ? ord.order.map(x => (x.identifier === p.identifier ? { ...x, enabled: p.value } : x)) : [...(ord.order || []), { identifier: p.identifier, enabled: p.value }];
+            const next = { ...b.file, prompt_order: b.file.prompt_order.map(e => (String(e.character_id) === ORDER ? { ...e, order: after } : e)) };
+            return { b, touch: { order: true }, next, item: { kind: 'option', identifier: p.identifier, key: p.key, before: optionOf(b.file, p), after: p.value, absent: !there }, working: { order: true } };
+        }
+        if (pr.marker) return { error: `"${p.identifier}" is a placeholder SillyTavern fills in: it can only be turned on or off.` };
+        const after = { ...pr, [p.key]: p.value };
+        return { b, touch: { prompts: [p.identifier] }, next: { ...b.file, prompts: b.file.prompts.map(x => (x.identifier === p.identifier ? after : x)) }, item: { kind: 'option', identifier: p.identifier, key: p.key, before: optionOf(b.file, p), after: p.value, absent: pr[p.key] === undefined }, working: { prompts: [p.identifier] } };
+    }
     if (p.op === 'add_preset_prompt') {
         const g = p.prompt;
         if (!g || typeof g !== 'object' || Array.isArray(g)) return { error: '"prompt" must be an object.' };
@@ -200,14 +219,22 @@ async function plan(api, p) {
     return { error: 'Applying this kind of change comes in the next version of the co-pilot.' };
 }
 
+// A prompt's on/off (kept in the order), role or place, as SillyTavern reads them.
+function optionOf(file, { identifier, key }) {
+    if (key === 'enabled') return !!orderOf(file)?.order?.find(x => x.identifier === identifier)?.enabled;
+    const pr = promptOf(file, identifier);
+    return pr?.[key] ?? { role: 'system', injection_position: 0, injection_depth: 4 }[key];
+}
+
 // What the card shows before Apply.
 async function currentOf(api, p) {
+    if (p.op === 'set_preset_prompt_option') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: optionOf(b.file, p), label: String(pr.name || '') } : { absent: true }; }
     if (p.op === 'edit_preset_setting' && Object.hasOwn(SETTINGS, p.key)) {
         const b = await load(api, p.name, [p.key]);
         if (b.error) return null;
         return { current: b.file[p.key] !== undefined ? b.file[p.key] : b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null };
     }
-    if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: pr.content ?? '' } : { absent: true }; }
+    if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: pr.content ?? '', label: String(pr.name || '') } : { absent: true }; }
     if (p.op === 'reorder_preset_prompts') { const b = await load(api, p.name); return b.error ? null : { current: (orderOf(b.file)?.order || []).map(x => x.identifier) }; }
     return null;
 }
@@ -267,11 +294,12 @@ function itemNow(file, item) {
     if (item.kind === 'prompt' || item.kind === 'prompt-add') return promptOf(file, item.identifier);
     if (item.kind === 'prompt-remove') return promptOf(file, item.identifier);
     if (item.kind === 'order') return orderOf(file)?.order || null;
+    if (item.kind === 'option') return promptOf(file, item.identifier) ? optionOf(file, item) : null;
     return null;
 }
 const itemAfter = item => (item.kind === 'prompt-remove' ? null : item.after ?? null);
 const itemBefore = item => (item.kind === 'setting' ? item.before : item.kind === 'prompt-add' ? null : item.before ?? null);
-const show = v => (v == null ? '(none)' : typeof v === 'string' ? v : Array.isArray(v) ? v.map(x => x.identifier ?? x).join(', ') : JSON.stringify(v));
+const show = v => (v == null ? '(none)' : typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? 'on' : 'off') : Array.isArray(v) ? v.map(x => x.identifier ?? x).join(', ') : JSON.stringify(v));
 
 // The preset file with the item put back as it was.
 function putBack(file, item) {
@@ -292,6 +320,12 @@ function putBack(file, item) {
             return { ...e, order };
         });
         return { ...file, prompts, prompt_order };
+    }
+    // One switch, role or place of one prompt: nothing else of it.
+    if (item.kind === 'option') {
+        if (!promptOf(file, item.identifier)) return null;
+        if (item.key === 'enabled') return { ...file, prompt_order: (file.prompt_order || []).map(e => (String(e.character_id) !== ORDER ? e : { ...e, order: item.absent ? (e.order || []).filter(x => x.identifier !== item.identifier) : (e.order || []).map(x => (x.identifier === item.identifier ? { ...x, enabled: item.before } : x)) })) };
+        return { ...file, prompts: file.prompts.map(x => { if (x.identifier !== item.identifier) return x; const n = { ...x }; if (item.absent) delete n[item.key]; else n[item.key] = item.before; return n; }) };
     }
     if (item.kind === 'order') return { ...file, prompt_order: file.prompt_order.map(e => (String(e.character_id) === ORDER ? { ...e, order: item.before } : e)) };
     return file;
@@ -330,7 +364,7 @@ async function undoPreset(api, change, e, { choice } = {}) {
         const keys = item.kind === 'setting' ? [item.key] : [];
         const b = await load(api, t.name, keys);
         if (b.error) return fail(b.error);
-        const touch = change.touch || (item.kind === 'setting' ? { settings: [item.key] } : item.kind === 'order' ? { order: true } : { prompts: [item.identifier], order: item.kind !== 'prompt' });
+        const touch = change.touch || (item.kind === 'setting' ? { settings: [item.key] } : item.kind === 'order' || (item.kind === 'option' && item.key === 'enabled') ? { order: true } : { prompts: [item.identifier], order: !['prompt', 'option'].includes(item.kind) });
         const working = change.working || (item.kind === 'setting' ? { settings: { [item.key]: item.before } } : { prompts: item.identifier ? [item.identifier] : [], order: !!touch.order });
         // The selected preset with unsaved edits in this item: those stay unless the user says so.
         const busy = unsaved(b, touch);

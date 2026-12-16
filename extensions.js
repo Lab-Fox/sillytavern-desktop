@@ -152,7 +152,7 @@ function makeApi(id, entry) {
         log: msg => say(id, String(msg)),
         storage: Object.freeze({
             get: (key, fallback) => { const d = readData(); return key in d ? d[key] : fallback; },
-            set: (key, value) => { const d = readData(); d[key] = value; fs.writeFileSync(dataFile, JSON.stringify(d, null, 2)); },
+            set: (key, value) => { const d = readData(); d[key] = value; const tmp = `${dataFile}.tmp`; fs.writeFileSync(tmp, JSON.stringify(d, null, 2)); fs.renameSync(tmp, dataFile); }, // (whole or not at all: a crash in between would lose every setting)
             all: () => readData(),
         }),
         // Events: 'server-started', 'server-stopped', 'profile-switched' ({ folder }),

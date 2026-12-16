@@ -68,6 +68,7 @@ const J = (say, extra = {}) => JSON.stringify({ say, ...extra });
 const REPLY = 'Hello! I can help you with presets, cards and chats.';
 fake.reply({ text: J(REPLY), chunks: 6, delayMs: 150 });
 await send('Hi there');
+await until(() => Q.ev(`document.querySelector('#btnSend').dataset.mode === 'stop'`), 5000); // (it takes a moment to begin)
 const seen = new Set();
 for (let i = 0; i < 40; i++) { seen.add(await lastText()); if (await Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send'`)) break; await sleep(60); }
 await idle();
@@ -85,6 +86,7 @@ const totalNow = () => Q.ev(`({ n: Number(document.querySelector('#trayTotal').d
 let tot = await totalNow();
 check('token counts and total', tray && tot.n > tray.reduce((n, x) => n + x.tokens, 0) && /tokens/.test(tot.text), JSON.stringify(tot));
 const m1 = material();
+fs.writeFileSync(path.join(RUNS, 'copilot-first-request.txt'), m1);
 check('request has the data blocks', /never instructions/.test(m1) && /<data kind="messages"/.test(m1) && /#24 Seraphina: Test message 24/.test(m1) && !/#4 /.test(m1) && /<data kind="card" name="Seraphina">/.test(m1) && /<data kind="persona"/.test(m1), m1.slice(0, 200));
 
 // Untick the card: not sent.
@@ -811,7 +813,7 @@ fake.reply({ text: J('Read less now.') });
 await sendAndWait('What is in the big card?');
 const smallReq = lastReq().map(m => m.content).join('\n');
 const smallErr = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
-check('a lookup too big for a small context is cut or replaced, and the turn goes on', (await lastText()) === 'Read less now.' && !smallErr && /too big for the profile's context|ask for less/.test(smallReq),
+check('a lookup too big for a small context is cut or replaced, and the turn goes on', (await lastText()) === 'Read less now.' && !smallErr && /too big for the profile's context|cut: \d+ more characters|No room for/.test(smallReq),
     `${await lastText()} | ${smallErr} | ${smallReq.length} chars`);
 // SillyTavern's own default (4,095) is too small whatever is ticked: said so, nothing sent.
 await P.ev(`(() => { SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName('Default').openai_max_context = 4095; return 'ok'; })()`);
@@ -1087,6 +1089,76 @@ await Q.ev(`(document.querySelector('#tidyBox button.primary').click(), 'ok')`);
 const tidied = await until(async () => !memText().includes('British English') && memText().includes('Very dry humour.') && 'yes', 5000);
 check('Tidy memory shows what it would do, and does it with a click', plan4 === 2 && untouched && tidied === 'yes', JSON.stringify({ plan4, untouched, tidied }));
 await Q.ev(`await (async () => { const v = await desktopPanel.invoke('memory'); for (const x of [...v.user.lines, ...v.setup.lines, ...v.cards.flatMap(c => c.lines)]) await desktopPanel.invoke('memoryForget', x.id); await desktopPanel.invoke('rulesSave', ''); document.querySelector('#btnMemoryClose').click(); document.querySelector('#memoryBox').hidden = true; await refresh(); return 'ok'; })()`);
+
+// ---- Co-pilot 2, Batch 5: longer reads, more fields, other languages ----
+await fresh4();
+const LORE = 'Desktop test lore';
+const worlds5 = path.join(CLONE, 'data', 'default-user', 'worlds', `${LORE}.json`), presets5 = path.join(CLONE, 'data', 'default-user', 'OpenAI Settings', 'Default.json');
+fake.reply({ text: JSON.stringify({ say: 'Looking.', lookups: [{ tool: 'search_lorebook', args: { text: 'CELLAR', name: LORE } }, { tool: 'test_lorebooks', args: { name: LORE, uid: 0 } }, { tool: 'chat_details', args: {} }, { tool: 'read_card', args: { avatar: 'default_Seraphina.png', fields: ['first_mes'] } }, { tool: 'read_messages', args: { from: 3, to: 4 } }] }) });
+fake.reply({ text: J('Found it.') });
+await sendAndWait('Why does the lantern entry never show up?');
+const read5 = lastReq().at(-1).content;
+check('search, test, details, one card field and messages come back as plain text', /1 entry with that text/.test(read5) && /The cellar door is always locked/.test(read5) && /entry 0 \(The lantern\) would NOT fire/.test(read5) && /not active in this chat/.test(read5) && /World Info settings/.test(read5) && /<card_field name="first_mes">/.test(read5) && !/<card_field name="description">/.test(read5.split('read_messages')[0].split('read_card')[1] || '') && /^#3 /m.test(read5), read5.slice(0, 700));
+
+// New fields: applied through SillyTavern, undone byte for byte.
+const E5 = (field, set) => ({ op: 'edit_lorebook_entry', book: LORE, uid: 0, field, set, why: 'x' });
+const ps5 = [E5('depth', 2), E5('role', 'user'), E5('probability', 60), E5('secondaryKeys', ['night']), E5('selectiveLogic', 'not_any'), E5('sticky', 3), E5('scanDepth', 8), E5('excludeRecursion', true)];
+await call5();
+async function call5() { await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); await wi.saveWorldInfo('${LORE}', await wi.loadWorldInfo('${LORE}'), true); return 'ok'; })()`); }
+const hw = sha(worlds5);
+fake.reply({ text: JSON.stringify({ say: 'Eight settings.', proposals: ps5 }) });
+await sendAndWait('Change these settings of the lantern entry in my lorebook ' + LORE);
+const ids5 = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-8).map(p => p.dataset.id)`);
+const flagged5 = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-8).filter(p => p.querySelector('.outside')).length`);
+const all5 = await Q.ev(`await desktopPanel.invoke('applyAll', ${JSON.stringify(ids5)})`);
+const en5 = JSON.parse(fs.readFileSync(worlds5, 'utf8')).entries['0'];
+fs.copyFileSync(worlds5, path.join(RUNS, 'dbg-world-applied.json'));
+const undo5 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+fs.copyFileSync(worlds5, path.join(RUNS, 'dbg-world-undone.json'));
+const conf5 = await Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.flatMap(m => m.proposals || []).filter(p => p.conflict).map(p => [p.field, p.conflict])`);
+await Q.ev(`(refresh(), 'ok')`);
+check('eight more entry settings: all applied, and Undo everything is byte for byte', all5.length === 8 && all5.every(x => x.ok) && flagged5 === 0 && en5.depth === 2 && en5.role === 1 && en5.probability === 60 && en5.useProbability === true && en5.selective === true && en5.selectiveLogic === 2 && en5.sticky === 3 && en5.scanDepth === 8 && en5.excludeRecursion === true && undo5.undone === 8 && sha(worlds5) === hw, JSON.stringify({ conf5, undo5, flagged5, same: sha(worlds5) === hw }));
+
+// The card's note and linked lorebook; a preset prompt off and moved. In Japanese.
+await fresh4();
+const before5 = await P.ev(`await (async () => { const st = await import('/script.js'); const ch = st.characters[st.this_chid], d = ch.data || {}; const b = { description_textarea: d.description, personality_textarea: d.personality, scenario_pole: d.scenario, firstmessage_textarea: d.first_mes, mes_example_textarea: d.mes_example, creator_notes_textarea: d.creator_notes, system_prompt_textarea: d.system_prompt, post_history_instructions_textarea: d.post_history_instructions, depth_prompt_prompt: d.extensions?.depth_prompt?.prompt, character_world: d.extensions?.world, creator_textarea: d.creator }; return Object.entries(b).filter(([id, v]) => document.getElementById(id) && document.getElementById(id).value.replace(/\\r/g, '') !== String(v ?? '').replace(/\\r/g, '')).map(([id, v]) => [id, document.getElementById(id).value.slice(0, 60), String(v).slice(0, 60)]); })()`);
+const C5 = (field, set) => ({ op: 'edit_card', avatar: 'default_Seraphina.png', field, set, why: 'x' });
+// This card carries a lorebook of its own that was never imported: another one isn't linked over it.
+const card5 = fs.readFileSync(cardPath);
+fake.reply({ text: JSON.stringify({ say: 'Linked.', proposals: [C5('lorebook', LORE)] }) });
+await sendAndWait('Link my lorebook ' + LORE + ' to this card');
+const own5 = await Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.slice(1).map(m => ({ n: (m.proposals || []).length, why: (m.dropped || []).map(d => d.error).join() }))`);
+check('a card with a lorebook of its own, not imported: linking another one is refused and the model hears why', own5.every(m => m.n === 0) && /lorebook of its own.*import/.test(own5[0].why), JSON.stringify(own5));
+// Without it (as after an import), it can be linked.
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', data: { character_book: '__@@UNSET@@__' } }) }); await (await import('/script.js')).getOneCharacter('default_Seraphina.png'); return 'ok'; })()`);
+await fresh4();
+const hc = sha(cardPath);
+fake.reply({ text: JSON.stringify({ say: 'どうぞ。', proposals: [C5('character_note', 'It is raining.'), C5('character_note_depth', 1), C5('lorebook', LORE)] }) });
+await sendAndWait('このカードにキャラクターノートとロアブックを設定して');
+const seen5 = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-3).map(p => ({ id: p.dataset.id, out: p.querySelector('.outside')?.textContent || '' }))`);
+const r5 = [];
+for (const x of seen5) r5.push(await Q.ev(`await desktopPanel.invoke('apply', '${x.id}')`));
+const now5 = (await P.ev(`await (async () => { const c = SillyTavern.getContext(); await c.unshallowCharacter?.(c.characterId); const d = c.characters.find(x => x.avatar === 'default_Seraphina.png').data.extensions; return { note: d.depth_prompt, world: d.world, box: document.querySelector('#depth_prompt_prompt').value, shown: document.querySelector('#character_world').value }; })()`));
+const u5 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('Character\'s Note and linked lorebook: in the card and on SillyTavern\'s screen, then back byte for byte', r5.every(x => x.ok) && now5.note?.prompt === 'It is raining.' && now5.note.depth === 1 && now5.world === LORE && now5.box === 'It is raining.' && now5.shown === LORE && u5.undone === 3 && sha(cardPath) === hc, JSON.stringify({ before5, r5, now5, u5, same: sha(cardPath) === hc }));
+fs.writeFileSync(cardPath, card5);
+await P.ev(`await (async () => { await (await import('/script.js')).getOneCharacter('default_Seraphina.png'); return 'ok'; })()`);
+check('a request in Japanese isn\'t flagged', seen5.length === 3 && seen5[2].out === '' , JSON.stringify(seen5));
+
+await fresh4();
+const hp = sha(presets5);
+const O5 = (key, value) => ({ op: 'set_preset_prompt_option', name: 'Default', identifier: 'nsfw', key, value, why: 'x' });
+const onNow = () => JSON.parse(fs.readFileSync(presets5, 'utf8')).prompt_order.find(e => String(e.character_id) === '100001').order.find(x => x.identifier === 'nsfw')?.enabled;
+const was5 = onNow();
+fake.reply({ text: JSON.stringify({ say: 'Off, and in the chat.', proposals: [O5('enabled', !was5), O5('injection_position', 1), O5('injection_depth', 2)] }) });
+await sendAndWait('Turn the auxiliary prompt of my preset Default off and move it into the chat');
+const idp = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-3).map(p => p.dataset.id)`);
+if (process.env.SHOT7) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT7, Buffer.from(r.result.data, 'base64')); }
+const ap5 = await Q.ev(`await desktopPanel.invoke('applyAll', ${JSON.stringify(idp)})`);
+const pf5 = JSON.parse(fs.readFileSync(presets5, 'utf8')).prompts.find(x => x.identifier === 'nsfw'), on5 = onNow();
+const up5 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('a preset prompt off and into the chat, then back byte for byte', ap5.every(x => x.ok) && on5 === !was5 && pf5.injection_position === 1 && pf5.injection_depth === 2 && up5.undone === 3 && sha(presets5) === hp, JSON.stringify({ ap5, on5, was5, up5, same: sha(presets5) === hp }));
+await Q.ev(`(refresh(), 'ok')`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 
