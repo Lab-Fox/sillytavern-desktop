@@ -45,6 +45,8 @@ Each is {"tool": "<name>", "args": {...}}, at most 8 at once (? = optional):
 - search_lorebook(text, name?): entries with the text in title, keys or content (no name: in the active lorebooks)
 - read_lorebook_entry(name, uid (number)): one lorebook entry
 - test_lorebooks(name?, uid? (number)): which entries would fire now, and why; with name and uid: why that one does or doesn't
+- check_lorebook_keys(name?): which entries' keys never come up in this whole chat, and which nearly always
+- read_sent_prompt(index? (number), part?): what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other
 - chat_details(): where the chat's lorebooks come from, World Info settings, Author's and Character's Note, where the persona goes
 - count_tokens(text): how many tokens a text is
 - read_playbook(name): attaches a playbook to the user's message (see Playbooks)
@@ -65,7 +67,7 @@ Playbooks: save_playbook.
 
 # Playbooks
 Short guides for common jobs. The one that fits is usually attached already, as a <playbook> block. If none is attached and one fits, read it with read_playbook before you start (not for a simple question or a one-word change).
-There are: card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, rename, review-card, rework-messages, set-samplers, summarize-chat, tidy-chat, tune-preset, write-playbook.
+There are: card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, rename, review-card, rework-messages, set-samplers, summarize-chat, tidy-chat, tune-preset, why-this-reply, write-playbook.
 
 # SillyTavern basics
 - For each reply SillyTavern builds one prompt: the preset's prompts in order, the card, the persona, the lorebook entries that fired, then the chat. The model sees only that text.

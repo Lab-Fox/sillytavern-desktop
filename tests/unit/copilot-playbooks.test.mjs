@@ -49,6 +49,7 @@ test('the right playbook for what the user types', () => {
         'make-persona': ['Make a persona for me: a tired detective', 'Improve my persona', 'Shorten the description of my persona', 'Buatkan persona untukku'],
         'tidy-chat': ['Fix the typos in the last messages', 'Clean up this chat'],
         'summarize-chat': ['Summarize this chat', 'Write a summary of the story so far', 'Can you write a summary for me'],
+        'why-this-reply': ['Why did she forget the letter?', 'Why did Brindle forget about the wound?', 'She keeps forgetting my name', 'Why is the last reply so strange?', 'Why does he ignore my persona?', 'He is out of character again', 'What was sent for this reply?', 'Was that message sent at all?', 'Kenapa dia lupa suratnya?', 'なぜ彼女は手紙のことを忘れたの？', '为什么她忘了那封信？'],
         rename: ['Rename Elara to Sarah', 'Rename Elara to Sarah in the last 100 messages', 'Change her name to Sarah everywhere', 'Replace "mill" with "factory" everywhere', 'Change every "colour" to "color" in the chat', 'Ganti nama Elara jadi Sarah', 'Elaraの名前をSarahに変えて', 'Elara의 이름을 Sarah로 바꿔줘', '把 Elara 的名字改成 Sarah', '把 Elara 替换成 Sarah'],
         'rework-messages': ['Translate the last 30 messages into German', 'Translate this chat to English', 'Rewrite messages 10 to 40 in past tense', 'Make the messages first person', '最後の10件のメッセージを翻訳して', '把最近的消息翻译成英文'],
         'write-playbook': ['Make a playbook for how I like my cards', 'Save this as a playbook'],
@@ -56,7 +57,7 @@ test('the right playbook for what the user types', () => {
     const wrong = [];
     for (const [name, texts] of Object.entries(CASES)) for (const t of texts) { const got = b.pick(t)?.name || null; if (got !== name) wrong.push(`${t} -> ${got}, not ${name}`); }
     assert.deepEqual(wrong, []);
-    for (const t of ['What does Brindle do for a living?', 'Change her hair from red to black in the description', 'Hi', 'Thanks!', 'Hide messages 2 to 4', 'Suggest a new name for this town', 'What does her name mean?', 'Change the description to be shorter', '把描述改成更短的', 'Switch my model', 'Switch my persona to Anna', 'Shorten the description', 'Add character tags for elf', 'Cut off the last sentence', 'What happened to my lorebook?', 'salam, tolong ubah deskripsi kartu', 'このキャラの作品名は？', 'Write the next message for me', 'Fix typos in the description']) assert.equal(b.pick(t), null, t);
+    for (const t of ['What does Brindle do for a living?', 'Change her hair from red to black in the description', 'Hi', 'Thanks!', 'Hide messages 2 to 4', 'Suggest a new name for this town', 'Why did you write it in past tense?', 'Make the character forget the war and write why', 'What does her name mean?', 'Change the description to be shorter', '把描述改成更短的', 'Switch my model', 'Switch my persona to Anna', 'Shorten the description', 'Add character tags for elf', 'Cut off the last sentence', 'What happened to my lorebook?', 'salam, tolong ubah deskripsi kartu', 'このキャラの作品名は？', 'Write the next message for me', 'Fix typos in the description']) assert.equal(b.pick(t), null, t);
 });
 
 test('/name picks one by hand, and an unknown name is an error', () => {

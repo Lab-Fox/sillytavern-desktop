@@ -239,7 +239,9 @@ export const FUNCTIONS = {
         const c = SillyTavern.getContext();
         if (!c.getCurrentChatId?.()) throw new Error('No chat is open.');
         const pu = c.powerUserSettings, ch = !c.groupId && c.characterId !== undefined ? c.characters[c.characterId] : null, d = ch?.data || {};
-        const sub = t => { try { return c.substituteParams(String(t ?? '')); } catch { return String(t ?? ''); } };
+        // (nothing that writes a variable: a look must not change the chat)
+        const tame = t => String(t ?? '').replace(/{{\\s*(?:(?:set|add|inc|dec|delete|flush)(?:global)?var|[.$])/gi, '{{//');
+        const sub = t => { try { return c.substituteParams(tame(t)); } catch { return String(t ?? ''); } };
         // The messages as SillyTavern scans them: newest first, hidden ones left out.
         const seen = (c.chat || []).map((m, i) => ({ i, m })).filter(x => x.m && !x.m.is_system);
         const lines = seen.map(x => (wi.world_info_include_names ? x.m.name + ': ' + x.m.mes : String(x.m.mes ?? ''))).reverse();
@@ -336,6 +338,56 @@ export const FUNCTIONS = {
             const fires = speaker ? !reasons.length : fired.some(x => x.world === book && x.uid === uid);
             out.entry = { ...short(own), fires, why: fires ? why(own) : null, reasons: [...(fires ? [] : reasons), ...notes], ...(speaker ? { speaker } : {}) };
         }
+        return out;
+    }`,
+    // The entries of the lorebooks active in this chat, as SillyTavern would scan
+    // them (macros filled in), with its settings. content: their texts too.
+    loreEntries: `async ({ content = false } = {}) => {
+        const wi = await import('/scripts/world-info.js'), c = SillyTavern.getContext();
+        if (typeof wi.getSortedEntries !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
+        if (!c.getCurrentChatId?.()) throw new Error('No chat is open.');
+        // Only the names are filled in. (SillyTavern's own macros can write: {{setvar}} in an
+        // entry that never fired would change the chat's variables just by being looked at.)
+        const sub = t => String(t ?? '').replace(/{{user}}|<USER>/gi, () => c.name1).replace(/{{char}}|<BOT>|<CHAR>/gi, () => c.name2);
+        // (a text may begin with decorator lines, @@activate: they are never sent)
+        const body = t => String(t ?? '').replace(/^(?:@@[^\\n]*\\n)+/, '');
+        const all = [...await wi.getSortedEntries()], had = new Set(all.map(e => e.world)), group = c.groupId ? c.groups.find(g => g.id === c.groupId) : null;
+        // (in a group, a member's lorebooks count while that one speaks)
+        for (const a of group?.members || []) {
+            const x = c.characters.find(y => y.avatar === a);
+            for (const b of [x?.data?.extensions?.world, ...(wi.world_info?.charLore?.find(l => l.name === String(a).replace(/[.][^.]+$/, ''))?.extraBooks || [])]) {
+                if (!b || had.has(b)) continue;
+                had.add(b);
+                for (const e of Object.values((await wi.loadWorldInfo(b))?.entries || {})) all.push({ ...e, world: b });
+            }
+        }
+        // (what else makes an entry fire, besides its keys in the messages)
+        const LOOKS = ['matchPersonaDescription', 'matchCharacterDescription', 'matchCharacterPersonality', 'matchCharacterDepthPrompt', 'matchScenario', 'matchCreatorNotes'];
+        const ways = e => [e.vectorized && 'Vector Storage', ((e.decorators || []).includes('@@activate') || String(e.content || '').startsWith('@@activate')) && 'its @@activate line', LOOKS.some(k => e[k]) && 'the card or the persona', e.delayUntilRecursion && 'another entry that fires first'].filter(Boolean);
+        return { chatId: c.getCurrentChatId(), entries: all.map(e => ({ book: String(e.world), uid: e.uid, comment: String(e.comment || ''), keys: (e.key || []).map(sub), secondary: (e.keysecondary || []).map(sub),
+            constant: !!e.constant, disabled: !!e.disable || (e.decorators || []).includes('@@dont_activate'), ways: ways(e), noRecurse: !!e.preventRecursion, alone: !!e.excludeRecursion, position: Number(e.position) || 0, caseSensitive: e.caseSensitive ?? null, wholeWords: e.matchWholeWords ?? null, scanDepth: e.scanDepth ?? null, ...(content ? { text: body(e.content) } : {}) })),
+            settings: { depth: Number(wi.world_info_depth) || 0, includeNames: !!wi.world_info_include_names, caseSensitive: !!wi.world_info_case_sensitive, wholeWords: !!wi.world_info_match_whole_words, recursive: !!wi.world_info_recursive } };
+    }`,
+    // The prompt SillyTavern sent for a reply of the open chat, from its own
+    // record (what the Prompt button on a message shows). No index: the newest
+    // reply that has one. records: the replies that have one; record null: none.
+    sentPrompt: `async ({ index = null } = {}) => {
+        const ip = await import('/scripts/itemized-prompts.js').catch(() => null) || await import('/script.js'), c = SillyTavern.getContext(), chat = c.chat || [];
+        if (!c.getCurrentChatId?.()) throw new Error('No chat is open.');
+        // (a quiet request, or one for the user's own message, leaves a record at a place where no reply is)
+        const all = (Array.isArray(ip.itemizedPrompts) ? ip.itemizedPrompts : []).filter(r => { const m = chat[Number(r?.mesId)]; return r?.rawPrompt && m && !m.is_user && !m.is_system; });
+        const records = [...new Set(all.map(r => Number(r.mesId)))].sort((a, b) => a - b), at = index ?? records.at(-1) ?? null;
+        const out = { chatId: c.getCurrentChatId(), total: chat.length, records, index: at, record: null }, r = all.find(x => Number(x.mesId) === at);
+        if (!r) return out;
+        const m = chat[at], s = v => String(v ?? ''), ch = c.characters[c.characterId], names = t => s(t).replace(/{{user}}|<USER>/gi, () => c.name1).replace(/{{char}}|<BOT>|<CHAR>/gi, () => c.name2);
+        let pictures = 0;
+        const text = v => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(p => (p?.type === 'text' ? s(p.text) : (pictures++, ''))).filter(Boolean).join('\\n') : s(v?.content));
+        const messages = Array.isArray(r.rawPrompt) ? r.rawPrompt.map(x => ({ role: x?.role ?? null, ...(x?.name ? { name: s(x.name) } : {}), text: text(x?.content) })) : [{ role: null, text: text(r.rawPrompt) }];
+        out.record = { index: at, name: s(m.name), api: s(m.extra?.api), model: s(m.extra?.model), preset: s(r.presetName), mainApi: s(r.main_api), maxContext: Number(r.this_max_context) || 0, pictures, messages, messagesCount: Number(r.messagesCount) || 0, injected: !!r.chatInjects,
+            // (SillyTavern's record leaves these out when they stand at a depth: as they are now)
+            now: { persona: names(c.powerUserSettings?.persona_description), characterNote: names(ch?.data?.extensions?.depth_prompt?.prompt) },
+            swipes: { count: Array.isArray(m.swipes) ? m.swipes.length : 1, shown: Number(m.swipe_id) || 0 },
+            strings: { description: s(r.charDescription), personality: s(r.charPersonality), scenario: s(r.scenarioText), persona: s(r.userPersona), examples: s(r.examplesString), authorsNote: s(r.authorsNoteString), summary: s(r.summarizeString), vectors: s(r.chatVectorsString), dataBank: s(r.dataBankVectorsString) } };
         return out;
     }`,
     // What there is to pick from.

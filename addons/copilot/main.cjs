@@ -13,6 +13,7 @@ const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
+const sent = require('./sent.cjs');
 const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
@@ -1303,6 +1304,7 @@ module.exports = {
         });
         h('contextChoices', kind => ctx.choices(page, String(kind)));
         // The exact messages the next request would send (with the text being written).
+        h('sentView', async (index, chatId = null) => sent.view(await sent.gather(page, Number.isInteger(index) ? index : null, { chatId })));
         h('preview', async (text, opts = {}) => {
             const s = currentSession(), t = String(text || '').trim() || null;
             return s ? requestFor(s, t, { playbooks: t ? booksFor(s, t, { playbook: opts?.playbook !== false }) : [] }) : [];

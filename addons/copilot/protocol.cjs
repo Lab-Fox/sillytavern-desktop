@@ -33,6 +33,8 @@ const TOOLS = {
     search_lorebook: { args: { text: 'string', name: 'string?' }, about: 'entries with the text in title, keys or content (no name: in the active lorebooks)' },
     read_lorebook_entry: { args: { name: 'string', uid: 'int' }, about: 'one lorebook entry' },
     test_lorebooks: { args: { name: 'string?', uid: 'int?' }, about: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t' },
+    check_lorebook_keys: { args: { name: 'string?' }, about: 'which entries\' keys never come up in this whole chat, and which nearly always' },
+    read_sent_prompt: { args: { index: 'int?', part: 'string?' }, about: 'what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other' },
     chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },

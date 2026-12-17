@@ -183,3 +183,33 @@ test('review: the character\'s own Author\'s Note is told', async () => {
     const r = await ask(api, 'chat_details', {});
     assert.ok(/Speak in rhyme/.test(r) && /instead of/.test(r), r);
 });
+
+// ---- co-pilot 3, Batch 9 ----
+const CHAT9 = Array.from({ length: 600 }, (_, i) => ({ index: i, name: i % 2 ? 'Wren' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: i === 12 ? 'She hides the sealed letter in the tin.' : `The tide turns at the harbor, hour ${i}.` }));
+const RECORD9 = (index, from) => ({ index, name: 'Kit', api: 'custom', model: 'm', preset: 'House', mainApi: 'openai', maxContext: 8000, pictures: 0, swipes: { count: 1, shown: 0 }, strings: { description: 'Kit is a courier.' },
+    messages: [{ role: 'system', text: 'Write.' }, { role: 'system', text: 'Kit is a courier.' }, ...CHAT9.slice(from, index).map(m => ({ role: 'user', text: m.text }))] });
+const world9 = (more = {}) => apiOf({
+    sentPrompt: ({ index }) => ({ chatId: 'c', total: 600, records: [596, 598], index: index ?? 598, record: index === 596 ? RECORD9(596, 395) : index == null || index === 598 ? RECORD9(598, 400) : null }),
+    loreEntries: () => ({ entries: [{ book: 'Harbor', uid: 3, comment: 'Ferry', keys: ['ferry'], secondary: [], text: 'A ferry.' }, { book: 'Harbor', uid: 4, comment: 'Tide', keys: ['tide'], secondary: [], text: 'High water.' }], settings: { depth: 2 } }),
+    chatMessages: ({ from, to }) => ({ chatId: 'c', total: 600, messages: CHAT9.slice(from, Math.min(to, from + 499) + 1) }),
+    tokenCounts: ({ texts }) => ({ counts: texts.map(t => Math.ceil(t.length / 4)) }), ...more });
+const ask9 = async (tool, args, api = world9()) => (await lookups.run(api, [{ tool, args }])).content;
+test('read_sent_prompt: a table first, one part on request, plain words when there is no record', async () => {
+    const t = await ask9('read_sent_prompt', {});
+    assert.match(t, /Reply 598 \(Kit\)[\s\S]*NOT sent: 0 to 399[\s\S]*Against the reply before \(596\)/);
+    assert.ok(t.length < 2500, 'no texts in the table');
+    assert.match(await ask9('read_sent_prompt', { part: 'card' }), /Kit is a courier\./);
+    const chat = await ask9('read_sent_prompt', { index: 598, part: 'chat' });
+    assert.ok(chat.includes('#400 Kit: The tide') && chat.includes('#597 Wren') && !chat.includes('#399 '));
+    assert.match(await ask9('read_sent_prompt', { part: 'notes' }), /not found/);
+    assert.match(await ask9('read_sent_prompt', { part: 'preset' }), /NOT sent: 0 to 399[\s\S]*system: Write\./);
+    assert.match(await ask9('read_sent_prompt', { part: 'all' }), /Against the reply before/, 'the table');
+    assert.match(await ask9('read_sent_prompt', { part: 'soup' }), /ERROR: There is no part "soup".*chat, card/);
+    assert.match(await ask9('read_sent_prompt', { index: 10 }), /ERROR: SillyTavern has no record of message 10.*596, 598/);
+    assert.match(await ask9('read_sent_prompt', {}, world9({ sentPrompt: () => ({ total: 3, records: [], index: null, record: null }) })), /ERROR: SillyTavern has no record of a reply in this chat/);
+});
+test('check_lorebook_keys: the whole chat', async () => {
+    const t = await ask9('check_lorebook_keys', {});
+    assert.match(t, /600 messages[\s\S]*NEVER[\s\S]*Harbor 3 "Ferry"[\s\S]*OFTEN[\s\S]*"tide"[^\n]*599 of 600/);
+    assert.match(await ask9('check_lorebook_keys', { name: 'Other' }), /ERROR: The lorebook Other isn't active in this chat\. Active: Harbor/);
+});

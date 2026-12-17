@@ -3,6 +3,8 @@
 // error is reported to the model as text, not thrown.
 'use strict';
 const show = require('./material.cjs');
+const sent = require('./sent.cjs');
+const keys = require('./keys.cjs');
 // None of the request's own blocks can be opened or closed by what was read.
 const { fence } = require('./context.cjs');
 const { CARD } = require('./fields.cjs');
@@ -26,6 +28,8 @@ const SUMMARY = {
     list_lorebooks: () => 'Listed lorebooks',
     read_lorebook: a => `Read the lorebook ${a.name}${a.from ? ` from entry ${a.from + 1} on` : ''}`,
     search_lorebook: a => `Searched ${a.name ? `the lorebook ${a.name}` : 'the active lorebooks'} for "${a.text}"`,
+    read_sent_prompt: a => `Looked at what ${a.index != null ? `reply ${a.index}` : 'the last reply'} was made from${a.part ? ` (${a.part})` : ''}`,
+    check_lorebook_keys: a => `Checked the lorebook keys against the whole chat${a.name ? ` (${a.name})` : ''}`,
     test_lorebooks: a => (a.uid != null ? `Tested entry ${a.uid} of ${a.name}` : 'Tested which lorebook entries fire'),
     chat_details: () => 'Looked at what else shapes this chat',
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
@@ -36,7 +40,7 @@ const SUMMARY = {
 // api: the add-on's api (api.sillytavern.page / request).
 // playbook(name): attaches one to the running message and says so. Its text
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
-async function runOne(api, tool, a, { playbook = null } = {}) {
+async function runOne(api, tool, a, { playbook = null, signal = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -84,7 +88,7 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
                     if (found.length >= limit) break;
                 }
             }
-            if (!found.length) return `No message holds that text${c.messageCount > SEARCH_SCAN ? ` (the newest ${SEARCH_SCAN} were searched)` : ''}.`;
+            if (!found.length) return `No message holds that text${c.messageCount > SEARCH_SCAN ? ` (the newest ${SEARCH_SCAN} were searched)` : ''}. Try a shorter word, or one in the language of the chat.`;
             return { head: `${found.length} message${found.length === 1 ? '' : 's'} with that text (only the part around it; read_messages gives the whole message):`, parts: found.sort((x, y) => x.index - y.index).map(m => [m.index, show.message(m)]), more: left => `(${left.length} more.)` };
         }
         case 'list_presets': return { presets: (await page('lists')).presets };
@@ -118,10 +122,28 @@ async function runOne(api, tool, a, { playbook = null } = {}) {
             return { head: `${found.length} entr${found.length === 1 ? 'y' : 'ies'} with that text in ${books.map(b => `"${b}"`).join(', ')}.`, parts: found.slice(0, MAX_FOUND), more: left => `(${left.length} more: search for something more exact.)`, rest: found.slice(MAX_FOUND).map(x => x[0]) };
         }
         case 'chat_details': return show.details(await page('chatDetails'));
+        case 'check_lorebook_keys': {
+            const lore = await page('loreEntries', { content: true }), list = a.name == null ? lore.entries : lore.entries.filter(e => e.book === a.name);
+            if (!list.length) throw new Error(a.name == null ? 'No lorebook is active in this chat.' : `The lorebook ${a.name} isn't active in this chat. Active: ${[...new Set(lore.entries.map(e => e.book))].join(', ') || 'none'}.`);
+            const chat = [];
+            for (let from = 0; ;) { const r = await page('chatMessages', { from, to: from + 499 }); chat.push(...r.messages); from += 500; if (!r.messages.length || from >= r.total) break; }
+            return keys.text(await keys.wholeChat(chat, list, lore.settings, signal));
+        }
         case 'test_lorebooks': {
             if (a.name == null && a.uid != null) throw new Error('Give the lorebook\'s "name" with the "uid".');
             const r = await page('loreScan', a.uid == null ? {} : { book: a.name, uid: a.uid });
             return show.scan(r, a.uid == null ? a.name : null);
+        }
+        case 'read_sent_prompt': {
+            const said = String(a.part ?? '').trim().toLowerCase(), part = ({ '': null, all: null, full: null, everything: null, table: null, preset: 'other', rest: 'other', system: 'other', messages: 'chat', character: 'card', lorebook: 'lorebooks', world_info: 'lorebooks', note: 'notes' })[said] ?? (['', 'all', 'full', 'everything', 'table'].includes(said) ? null : said);
+            if (part !== null && !sent.PARTS.includes(part)) throw new Error(`There is no part "${part.slice(0, 40)}". The parts: ${sent.PARTS.join(', ')}.`);
+            const g = await sent.gather(page, a.index ?? null, { compare: part === null });
+            if (part === null) return `${sent.text(g.analysis, g.tokens, g.before)}\n(The text of a part: read_sent_prompt with "index": ${g.index} and "part": ${g.analysis.parts.map(p => p.key).join(', ')}. Prompts of replies it can read: ${g.records.slice(-12).join(', ')}.)`;
+            const p = g.analysis.parts.find(x => x.key === part), head = `${sent.sentLine(g.analysis)}\n${sent.LABEL[part]}, as sent for reply ${g.index}:`;
+            if (!p) return `${head} not found in it as a part of its own (it may be empty, or stand inside another part: look at "other").`;
+            if (part === 'chat') return { head, parts: g.analysis.chatText, more: left => `(More messages of it: ${left[0]} to ${left.at(-1)}. Read them with read_messages.)` };
+            if (part === 'lorebooks') return { head, parts: g.analysis.entries.map((e, i) => [i, `${keys.name(e)} (${e.why}):\n${e.text}`]), more: left => `(${left.length} more entries: read_lorebook_entry.)` };
+            return `${head}\n${p.text}`;
         }
         case 'read_lorebook_entry': {
             const b = await page('lorebook', { name: a.name });
@@ -173,7 +195,7 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         const same = JSON.stringify([tool, args]);
         if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook });
+            const got = await runOne(api, tool, args, { playbook, signal });
             const made = got?.parts ? assemble(got, each) : null;
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);
             seen.set(same, (made ? !made.cut : text.length <= each) ? Infinity : each);

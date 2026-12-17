@@ -916,6 +916,57 @@ async function command(text) {
     return memoryCommand(text);
 }
 
+// ---- what a reply was made from (read from SillyTavern's own record, no AI) ----
+let sentNow = null, sentJob = 0;
+async function showSent(index = null, chatId = null) {
+    const job = ++sentJob, body = $('#sentBody');
+    $('#sentBox').hidden = false;
+    if (!sentNow) body.replaceChildren(el('div', 'where', 'Reading…'));
+    let v = null, bad = '';
+    try { v = await P.invoke('sentView', index, chatId); } catch (e) { bad = String(e.message || e).replace(/^Error: /, ''); }
+    if (job !== sentJob) return;
+    sentNow = v;
+    const at = v ? v.records.indexOf(v.index) : -1;
+    $('#btnSentPrev').disabled = !(at > 0); $('#btnSentNext').disabled = !v || at >= v.records.length - 1;
+    $('#sentAskRow').hidden = !v;
+    if (!v) { body.replaceChildren(el('div', 'where', bad)); return; }
+    const n = x => x.toLocaleString('en-US'), out = [], c = v.chat;
+    out.push(el('div', 'sent-head', `Reply #${v.index} (${v.name})`));
+    out.push(el('div', 'where', [v.model, v.preset && `preset ${v.preset}`, `${n(v.total)} tokens${v.maxContext ? ` of ${n(v.maxContext)}` : ''}`].filter(Boolean).join(' · ')));
+    if (v.swipes.count > 1 && v.swipes.shown !== v.swipes.count - 1) out.push(el('div', 'warnline', `SillyTavern keeps only the newest of its ${v.swipes.count} swipes: the one on screen may have been made from something else.`));
+    if (v.fits === false) out.push(el('div', 'warnline', 'SillyTavern\'s record doesn\'t fit the messages before this reply (some were added, deleted or rewritten since), so this may be wrong.'));
+    // The messages: what people look for first.
+    if (!c.n) out.push(el('div', 'warnline', c.total ? 'No message of the chat was recognised in it.' : 'It is the first message.'));
+    else if (!c.notCount) out.push(el('div', 'sent-line', `The whole chat was sent (${num(c.total, 'message')}).`));
+    else out.push(el('div', 'warnline', `Not sent: ${c.notSent}. The AI didn't know these messages.${c.hidden ? ` (Hidden: ${c.hidden}.)` : ''}`), el('div', 'sent-line', `Sent: ${c.sent}.`));
+    const more = [c.altered ? `Sent in another form (edited since, or changed by a script): ${c.altered}` : '', c.hiddenSince ? `Hidden now, but sent then: ${c.hiddenSince}` : '', v.pictures ? `${num(v.pictures, 'picture')} (not counted)` : ''].filter(Boolean).join(' · ');
+    if (more) out.push(el('div', 'where', more));
+    for (const p of v.parts) {
+        const d = el('details', 'sent-part'), s = el('summary'), share = v.total ? Math.round(p.tokens / v.total * 100) : 0, bar = el('span', 'bar');
+        d.dataset.part = p.key;
+        s.append(el('span', 'label', `${p.label}${p.of.length ? ` (${p.of.join(', ')})` : ''}`), el('span', 'tokens', `${n(p.tokens)} · ${share || !p.tokens ? share : '<1'} %`));
+        bar.style.setProperty('--w', `${Math.min(100, share)}%`);
+        s.append(bar);
+        d.append(s);
+        d.addEventListener('toggle', () => { if (d.open && !d.querySelector('pre')) d.append(el('pre', null, p.text)); });
+        out.push(d);
+    }
+    out.push(el('h3', null, 'Lorebook entries'));
+    if (!v.entries.length) out.push(el('div', 'where', 'No entry of the lorebooks active now was recognised in it.'));
+    const row = (e, cls, mark) => { const d = el('div', `sent-entry ${cls}`); d.append(el('span', 'label', `${e.comment || `Entry ${e.uid}`}${mark ? ` (${mark})` : ''}`), el('span', 'where', cls === 'gone' ? e.book : `${e.book} · ${e.why}`)); return d; };
+    for (const e of v.entries) out.push(row(e, e.fresh ? 'fresh' : '', e.fresh ? 'new' : ''));
+    if (v.gone.length) { out.push(el('h3', null, `In the reply before (#${v.before}), not in this one`)); for (const e of v.gone) out.push(row(e, 'gone', '')); }
+    body.replaceChildren(...out);
+    body.scrollTop = 0;
+}
+$('#btnSent').addEventListener('click', () => { sentNow = null; showSent(); $('#btnSentClose').focus(); });
+const closeSent = () => { sentJob++; $('#sentBox').hidden = true; $('#btnSent').focus(); };
+$('#btnSentClose').addEventListener('click', closeSent);
+$('#sentBox').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSent(); } });
+$('#btnSentPrev').addEventListener('click', () => { if (sentNow) showSent(sentNow.records[sentNow.records.indexOf(sentNow.index) - 1], sentNow.chatId); });
+$('#btnSentNext').addEventListener('click', () => { if (sentNow) showSent(sentNow.records[sentNow.records.indexOf(sentNow.index) + 1], sentNow.chatId); });
+$('#btnSentAsk').addEventListener('click', () => { const i = $('#input'); $('#sentBox').hidden = true; const q = `Why is reply ${sentNow.index} like that? `; i.value = i.value.trim() ? `${q}\n${i.value}` : q; i.focus(); lookForBook(); });
+
 // ---- all sessions ----
 let findJob = 0;
 async function findSessions() {

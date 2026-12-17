@@ -19,6 +19,7 @@
     <div class="row warn" id="deleteBox" hidden><span id="deleteQ">Delete this session?</span><button id="btnDeleteYes">Delete</button><button id="btnDeleteNo">Keep</button></div>
     <div class="row">
       <select id="profileSel" title="Connection Profile the co-pilot uses"></select>
+      <button id="btnSent" class="icon" title="What the last reply in your chat was made from">🧾</button>
       <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
       <button id="btnBooks" class="icon" title="Playbooks: guides the co-pilot follows for common jobs">📖</button>
       <button id="btnMemory" class="icon" title="Memory and house rules">🧠</button>
@@ -93,6 +94,11 @@
       <div class="row">Keep backups for <input id="keepDays" type="number" min="1" max="3650"> days or the last <input id="keepCount" type="number" min="10" max="100000"> changes <button id="btnKeepSave">Save</button></div>
       <div class="where" id="keepSize"></div>
     </div>
+  </div>
+  <div id="sentBox" hidden>
+    <div class="row"><strong>What the AI got</strong><button id="btnSentPrev" class="icon" title="The reply before">‹</button><button id="btnSentNext" class="icon" title="The next reply">›</button><button id="btnSentClose">Close</button></div>
+    <div id="sentBody" role="status"></div>
+    <div class="row" id="sentAskRow" hidden><button id="btnSentAsk">Ask the co-pilot about this reply</button></div>
   </div>
   <div id="sessionsBox" hidden>
     <div class="row"><strong>Sessions</strong><button id="btnSessionsClose">Close</button></div>

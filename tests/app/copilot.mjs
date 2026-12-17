@@ -1417,6 +1417,48 @@ check('a word that isn\'t there: the model is told, no card is left', /Elarra.* 
 // The long tail goes again (the rest of the test uses the short chat).
 await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chat.splice(${first8}); await c.saveChat(); await c.reloadCurrentChat(); return 'ok'; })()`);
 
+// ---- Co-pilot 3, Batch 9: what a reply was made from ----
+// Real replies of SillyTavern, written by the stand-in model, with a context too small for the chat.
+await fresh4();
+await Q.ev(`(document.querySelector('#btnSent').click(), 'ok')`);
+const noneR = await until(() => Q.ev(`(t => /no record/.test(t) && t)(document.querySelector('#sentBody').textContent)`));
+check('a chat without a record says so', /no record of a reply in this chat/.test(noneR || '') && await Q.ev(`document.querySelector('#sentAskRow').hidden`), noneR);
+const beforeR = await P.ev(`await (async () => { const c = SillyTavern.getContext(), o = (await import('/scripts/openai.js')).oai_settings, was = { n: c.chat.length, ctx: o.openai_max_context, max: o.openai_max_tokens };
+    await c.executeSlashCommandsWithOptions('/profile await=true Desktop test (fake model)'); await c.executeSlashCommandsWithOptions('/world Desktop test lore');
+    for (let i = 0; i < 60; i++) c.chat.push({ name: i % 2 ? c.name2 : c.name1, is_user: i % 2 === 0, is_system: false, send_date: new Date().toISOString(), mes: 'Story line ' + i + ': the rain fell on the harbor and nobody in the tavern spoke about the letter or the lantern.', extra: {} });
+    await c.saveChat(); await c.reloadCurrentChat(); o.openai_max_context = 2600; o.openai_max_tokens = 300; return was; })()`);
+await sleep(1500);
+const writeR = async text => { const n = fake.requests.length; fake.reply({ text }); await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chat.push({ name: c.name1, is_user: true, is_system: false, send_date: new Date().toISOString(), mes: 'And what then? Tell me more about the harbor.', extra: {} }); await c.generate('normal'); return 'ok'; })()`); await until(async () => fake.requests.length > n); await sleep(800); return fake.requests[n].body.messages; };
+await writeR('First made-up reply.');
+const realR = await writeR('Second made-up reply.');
+const vR = await Q.ev(`await desktopPanel.invoke('sentView', null)`);
+const chatR = await P.ev(`SillyTavern.getContext().chat.map(m => m.mes)`), gotR = new Set(realR.map(m => m.content));
+const firstR = chatR.findIndex((t, i) => i > 0 && gotR.has(t));
+const ownR = await P.ev(`await (async () => { const ip = await import('/scripts/itemized-prompts.js'), i = ip.itemizedPrompts.findIndex(x => Number(x.mesId) === ${vR.index}), p = await ip.itemizedParams(ip.itemizedPrompts, i, ${vR.index}); return { total: p.finalPromptTokens, chat: p.ActualChatHistoryTokens, card: p.charDescriptionTokens, lore: p.worldInfoStringTokens }; })()`);
+const partR = k => vR.parts.find(p => p.key === k)?.tokens || 0, near = (a, b) => Math.abs(a - b) <= Math.max(6, b * 0.02);
+check('which messages the AI got: exactly those SillyTavern sent', vR.index === chatR.length - 1 && firstR > 3 && vR.chat.sent === `${firstR} to ${chatR.length - 2}` && vR.chat.notSent === `0 to ${firstR - 1}` && vR.chat.n === realR.filter(m => chatR.includes(m.content)).length && vR.fits && !vR.chat.altered, JSON.stringify({ c: vR.chat, firstR, n: realR.length }));
+check('the parts add up as in SillyTavern\'s own Prompt Itemization', near(vR.total, ownR.total) && near(partR('chat'), ownR.chat) && near(partR('card'), ownR.card) && near(partR('lorebooks'), ownR.lore), JSON.stringify({ v: [vR.total, partR('chat'), partR('card'), partR('lorebooks')], ownR }));
+check('the lorebook entries in it, with the reason, and what went since the reply before', vR.entries.some(e => e.comment === 'The cellar' && e.why === 'constant') && vR.gone.some(e => e.comment === 'The lantern') && vR.records.length === 2, JSON.stringify([vR.entries, vR.gone, vR.records]));
+await Q.ev(`(document.querySelector('#btnSentClose').click(), document.querySelector('#btnSent').click(), 'ok')`);
+await until(() => Q.ev(`!!document.querySelector('#sentBody .sent-part')`));
+await Q.ev(`(document.querySelector('#sentBody .sent-part').open = true, 'ok')`);
+await until(() => Q.ev(`!!document.querySelector('#sentBody .sent-part pre')`));
+if (process.env.SHOT11) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT11, Buffer.from(r.result.data, 'base64')); }
+const seenR = await Q.ev(`({ warn: document.querySelector('#sentBody .warnline')?.textContent, pre: document.querySelector('#sentBody .sent-part pre').textContent.slice(0, 40), next: document.querySelector('#btnSentNext').disabled })`);
+await Q.ev(`(document.querySelector('#btnSentPrev').click(), 'ok')`);
+const prevR = await until(() => Q.ev(`(t => t.includes('#${vR.records[0]} ') && t)(document.querySelector('#sentBody .sent-head').textContent)`));
+await Q.ev(`(document.querySelector('#btnSentAsk').click(), 'ok')`);
+const askR = await Q.ev(`({ text: document.querySelector('#input').value, hidden: document.querySelector('#sentBox').hidden })`);
+check('the view: what wasn\'t sent, the texts, the reply before, and a question about it', seenR.warn.startsWith(`Not sent: 0 to ${firstR - 1}.`) && seenR.pre.startsWith('#' + firstR + ' ') && seenR.next && !!prevR && askR.hidden && askR.text.startsWith(`Why is reply ${vR.records[0]}`), JSON.stringify({ seenR, prevR, askR }));
+await Q.ev(`(document.querySelector('#input').value = '', 'ok')`);
+const sentBack = n => fake.requests.at(-n).body.messages.map(m => (typeof m.content === 'string' ? m.content : '')).join('\n');
+fake.reply({ text: J('Looking.', { lookups: [{ tool: 'read_sent_prompt', args: {} }, { tool: 'check_lorebook_keys', args: {} }] }) });
+fake.reply({ text: J('That message wasn\'t sent any more.') });
+await sendAndWait('Why did she forget the letter?');
+const backR = sentBack(1);
+check('the co-pilot reads it too, with the guide for that question', backR.includes(`NOT sent: 0 to ${firstR - 1}:`) && /<playbook name="why-this-reply">/.test(backR) && /Looked through \d+ messages/.test(backR) && /"lantern"/.test(backR), backR.slice(-1500));
+await P.ev(`await (async () => { const c = SillyTavern.getContext(), o = (await import('/scripts/openai.js')).oai_settings; o.openai_max_context = ${beforeR.ctx}; o.openai_max_tokens = ${beforeR.max}; await c.executeSlashCommandsWithOptions('/world state=off silent=true Desktop test lore'); c.chat.splice(${beforeR.n}); await c.saveChat(); await c.reloadCurrentChat(); return 'ok'; })()`);
+
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 
 // Server stopped and started again while the panel is open.

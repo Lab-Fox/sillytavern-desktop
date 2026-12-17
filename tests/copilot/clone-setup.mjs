@@ -19,7 +19,8 @@ export const addLorebook = P => P.ev(`await (async () => {
     } };
     await fetch('/api/worldinfo/edit', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ name: '${LORE}', data }) });
     const wi = await import('/scripts/world-info.js');
-    await wi.updateWorldInfoList?.();
+    // (an answer from SillyTavern's own start may come later and drop it again: looked at until it stays)
+    for (let same = 0, k = 0; same < 3 && k < 20; k++) { if (c.getWorldInfoNames().includes('${LORE}')) same++; else { same = 0; await wi.updateWorldInfoList?.(); } await new Promise(r => setTimeout(r, 300)); }
     return 'ok';
 })()`);
 
