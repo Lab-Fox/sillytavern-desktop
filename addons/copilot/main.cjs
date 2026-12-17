@@ -13,6 +13,8 @@ const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
+const textFiles = require('./texts.cjs');
+const oneMore = require('./version.cjs');
 const sent = require('./sent.cjs');
 const story = require('./apply-story.cjs');
 const fieldsOf = require('./fields.cjs');
@@ -32,6 +34,9 @@ const IDLE = 60 * 60 * 1000;                       // providers have forgotten a
 let api = null;
 let books = null; // the playbooks (the user's own are in user/playbooks, for every SillyTavern folder)
 const MAX_BOOKS = 2;
+const SOURCE = 'card-from-text';
+const MAKERS = { card: 'make-card', lorebook: 'make-lorebook', persona: 'make-persona' };
+const MAKE = /\b(make|create|write|turn|build|generate|buat|buatkan|bikin|jadikan)\b|作|做|写|寫|创建|創建|生成|만들/i;
 let mem = null; // memory and house rules (user/memory.json, for every SillyTavern folder)
 const page = (name, args) => api.sillytavern.page(name, args);
 let busy = null; // { sessionId, text, ctl }
@@ -311,14 +316,25 @@ function booksFor(s, text, { playbook = true, choice } = {}) {
     // (an answer, or "go on": the job isn't finished; a new wish can add one)
     const on = guard.asks(s?.messages.at(-1)) || guard.goesOn(text);
     const before = on ? s?.messages.findLast(m => m.role === 'user')?.playbooks || [] : [];
-    return [...before, ...(picked && !before.some(p => p.name === picked.name) ? [picked] : [])].slice(0, MAX_BOOKS);
+    const all = [...before, ...(picked && !before.some(p => p.name === picked.name) ? [picked] : [])];
+    // (something new from a text: the guide for what is made, and the one for sources)
+    if (choice === undefined && autoBooks()) {
+        const source = !!s?.context?.some(i => i.kind === 'text' && i.on), kinds = guard.kindsIn(text);
+        const maker = MAKERS[['persona', 'lorebook', 'card'].find(k => kinds.includes(k))];
+        if (picked && Object.values(MAKERS).includes(picked.name) ? source || books.matches(text, SOURCE) : !picked && source && maker && MAKE.test(text)) all.push({ ...books.get(picked ? SOURCE : maker), by: 'auto' }, { ...books.get(SOURCE), by: 'auto' });
+        else if (picked?.name === SOURCE) all.unshift({ ...books.get(maker || MAKERS.card), by: 'auto' });
+    }
+    return all.filter((p, i) => p.name && all.findIndex(x => x.name === p.name) === i).slice(0, MAX_BOOKS).map(p => ({ name: p.name, title: p.title, by: p.by }));
 }
 // extra: a message being typed (preview). retry: the retry message, sent after
 // the running turn; room: tokens kept for the reply (default replyRoom).
 // playbooks: those of the message being typed (a sent one keeps its own).
 async function requestFor(s, extra = null, { retry = null, room = null, playbooks: typed = [] } = {}) {
-    const c = await page('context').catch(() => null);
+    const c = { ...await page('context').catch(() => null) };
+    const profile = await profileInfo();
+    c.maxContext = profile.maxContext;
     const items = (s.context || []).filter(i => i.on);
+    c.texts = items.filter(i => i.kind === 'text').length;
     const made = []; // each item's parts, or a note as text
     for (const item of items) {
         try { made.push(await ctx.parts(page, item, c)); } catch (e) { made.push(ctx.noteBlock(item, e)); }
@@ -326,7 +342,6 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     const blocks = made.map(x => (typeof x === 'string' ? x : ctx.assemble(x)));
     // What is open and the material change as the user chats on, so they go in the
     // tail: the start of the request (instructions + conversation) stays the same.
-    const profile = await profileInfo();
     const maxContext = profile.maxContext;
     const now = prompt.nowText(await page('now').catch(() => null));
     // ("Go on." may be the button's: the message before it tells the language)
@@ -410,6 +425,15 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     return Object.assign(request.build({ base, session: sessionOf(), history: fitted.history, tail }), { room: space, left: fitted.left, older: fitted.older, forgot });
 }
 
+// A text the user added to the session and ticked, by its name.
+function textOf(s, name) {
+    const q = String(name ?? '').trim().toLowerCase(), all = (s?.context || []).filter(i => i.kind === 'text'), list = all.filter(i => i.on);
+    const same = i => i.ref.name.toLowerCase() === q;
+    if (!list.some(same) && all.some(same)) throw new Error(`The user has the text "${name}", but it isn't ticked: ask them to tick it if you need it.`);
+    const item = list.find(same) || (list.length === 1 ? list[0] : null);
+    // (another name, and there is only one: that one, and it says which)
+    return item ? { text: texts.read(item.ref.text), note: same(item) ? '' : `(From the text "${item.ref.name}", the only one that is ticked.)\n` } : null;
+}
 // Runs a reply's lookups, with results as big as the next request has room for
 // (a text's tokens are only known once it is there: too big is read again, shorter).
 async function lookUp(wanted, { messages, limit, signal, attach, seen, session }) {
@@ -421,7 +445,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -441,8 +465,10 @@ let view = { key: '', at: 0, value: null };
 async function contextView() {
     const s = currentSession();
     if (!s) return { items: [], system: 0, conversation: 0, total: 0, maxContext: 0, over: false };
-    const c = await page('context').catch(() => null);
+    const c = { ...await page('context').catch(() => null) };
     const profile = await profileInfo();
+    c.maxContext = profile.maxContext;
+    c.texts = (s.context || []).filter(i => i.on && i.kind === 'text').length;
     const tier = tierOf(s, profile);
     const mine = prompt.ownPlaybooks(books.list().filter(p => p.own));
     const { snap } = memoryOf(s), can = hasNotes(s, c);
@@ -471,6 +497,7 @@ async function contextView() {
     view = { key, at: Date.now(), value };
     return value;
 }
+const dropText = i => { if (i?.kind === 'text') texts.remove(i.ref?.text); };
 function changeContext(fn) {
     const s = currentSession();
     if (!s) throw new Error('No session.');
@@ -487,6 +514,7 @@ function changeContext(fn) {
 // answers they picked to the co-pilot's questions don't add to it: both the
 // question and its choices were written by the model.
 const askedText = guard.askedText;
+let texts = null; // the texts users added (texts.cjs)
 // The items the user ticked in the tray, as the guard names them.
 // Items that follow what is open name the chat and character open this turn.
 const tickedOf = (context, turn) => (context || []).filter(i => i.on).map(i => ({
@@ -734,7 +762,7 @@ async function again(text = null, { at: sent = null, playbook = true, sid = null
 // The older part of a session becomes its record (summary.cjs), with notes by
 // the model when it can write some. all: everything but the last turn, asked
 // for with /compact; else only when that part takes too much of the room.
-async function summarize(id, dir, { signal, all = false } = {}) {
+async function summarize(id, dir, { signal, all = false, cost = null } = {}) {
     const s = readSession(id, dir), { maxContext } = await profileInfo();
     const start = s.messages.findLastIndex(m => m.role === 'user'), from = summedUp(s, start);
     const part = s.messages.slice(from, Math.max(start, 0));
@@ -759,8 +787,11 @@ async function summarize(id, dir, { signal, all = false } = {}) {
         let max = room * 4, text = summary.transcript(fresh, { notes, max }), n = await tokens(text);
         if (!all && n < summary.WORTH) throw new Error('too short for notes');
         for (let k = 0; k < 6 && n > room; k++) { max = Math.floor(Math.min(max, text.length) * (room / n) * 0.93); text = summary.transcript(fresh, { notes, max }); n = await tokens(text); }
-        const r = await api.sillytavern.page('generate', { profileId: perFolder('profile'), messages: [{ role: 'system', content: prompt.NOTES }, { role: 'user', content: `<conversation>\n${ctx.fence(text)}\n</conversation>\nWrite the notes.` }],
+        const sent = [{ role: 'system', content: prompt.NOTES }, { role: 'user', content: `<conversation>\n${ctx.fence(text)}\n</conversation>\nWrite the notes.` }];
+        if (cost) await countSent(cost, sent);
+        const r = await api.sillytavern.page('generate', { profileId: perFolder('profile'), messages: sent,
             maxTokens: budget.replyRoom(maxContext), stream: true, steady: perProfile('steadyOff', false) !== true }, { signal });
+        if (cost) cost.written += await count([`${r.text || ''}${r.reasoning || ''}`]).then(x => x[0], () => 0);
         const got = summary.readNotes(r.text, r.reasoningTemplate);
         if (got) { notes = got; notesTo = from + upTo; }
     } catch (e) { if (signal?.aborted) throw e; /* the record goes without new notes */ }
@@ -801,6 +832,118 @@ function inPlainWords(text) {
     const tip = [401, 403].includes(n) ? ' Check it in SillyTavern under API Connections.' : n === 404 ? ' Check the model in the Connection Profile.' : '';
     return !what ? text : what.endsWith('?') ? `${what} (${n})` : `${what} (${n}).${tip}`;
 }
+// What a turn sent, in tokens, and the biggest part of it (for the line under a
+// reply). Counted by SillyTavern's tokenizer: the provider's own count differs a little.
+async function countSent(cost, messages) {
+    const [system, ...talk] = messages;
+    const looked = talk.filter(m => /^<lookup_results>/.test(m.content)), rest = talk.filter(m => !looked.includes(m));
+    // In the last message: blocks of material, our own instructions, and what was typed.
+    let last = rest.at(-1)?.content || '';
+    const take = re => { const found = last.match(re) || []; last = last.replace(re, ''); return found; };
+    const parts = { material: take(/<data [\s\S]*?<\/data>/g), instructions: [system.content, ...take(/<(playbook|how_to|steps|reminder)\b[\s\S]*?<\/\1>/g)], lookups: looked.map(m => m.content), conversation: [...rest.slice(0, -1).map(m => m.content), last] };
+    cost.requests++;
+    cost.parts ??= {};
+    for (const [k, list] of Object.entries(parts)) {
+        const n = await count(list.filter(Boolean)).then(x => x.reduce((a, b) => a + b, 0), () => 0);
+        cost.parts[k] = (cost.parts[k] || 0) + n;
+        cost.sent += n;
+    }
+}
+// Another version of one part of an open card: one small request of its own.
+// part, n: where the text stands (version.cjs partsOf); wish: in the user's words.
+async function anotherVersion(id, part, n = null, wish = '') {
+    ready();
+    const { at, p, s } = locate(id), spot = oneMore.partsOf(p).find(x => x.part === part && (x.n ?? null) === (n ?? null));
+    if (!open(p)) throw new Error('That proposal was already decided.');
+    if (applying) throw new Error('A change is being applied: wait a moment.');
+    if (!spot) throw new Error('That part can\'t be written again.');
+    const key = oneMore.keyOf(part, n), ctl = new AbortController(), dir = at.dir, before = JSON.stringify(proposalFields(p));
+    const cost = { requests: 0, sent: 0, written: 0 }, home = s.messages.findIndex(m => (m.proposals || []).some(x => x.id === id));
+    busy = { sessionId: s.id, text: '', ctl, what: 'version', proposal: id };
+    push({ type: 'step', sessionId: s.id });
+    try {
+        const profile = mustExist(await profileInfo()), { maxContext } = profile, c = { ...await page('context').catch(() => null), maxContext };
+        c.texts = (s.context || []).filter(i => i.on && i.kind === 'text').length;
+        const blocks = [], inChat = /_message$|_story$/.test(p.op);
+        // (a message needs the chat around it; what follows the open chat is left out when another one is open by now)
+        const moved = (p.op === 'edit_card' && p.avatar !== c.characterAvatar) || (!!p.shown?.chatId && p.shown.chatId !== c.chatId);
+        for (const i of (s.context || []).filter(x => x.on && (x.kind !== 'messages' || inChat) && !(moved && x.ref?.follow))) { try { blocks.push(await ctx.resolve(page, i, c)); } catch { /* not there: the draft is enough */ } }
+        const ask = { draft: p, at: spot, asked: guard.askedText(s.messages.slice(0, home + 1)), rules: memoryOf(s).snap?.rules || '', earlier: p.versions?.[key]?.list || [], wish: String(wish || '').trim().slice(0, 1000), fence: ctx.fence };
+        const long = (await count([spot.text]))[0];
+        if (long > 8000) throw new Error('That text is too long to be written again in one go. Ask for a change of one passage in the chat, or use Edit.');
+        const room = Math.max(budget.replyRoom(maxContext), Math.ceil(long * 1.5) + 300), size = async m => (await count(m.map(x => x.content))).reduce((a, b) => a + b, 0) + 8;
+        let messages = oneMore.request({ ...ask, material: blocks.join('\n\n') });
+        // Too big: the material goes, the biggest first.
+        for (blocks.sort((a, b) => a.length - b.length); maxContext && blocks.length && await size(messages) + room > maxContext * 0.97; blocks.pop()) messages = oneMore.request({ ...ask, material: blocks.slice(0, -1).join('\n\n') });
+        if (maxContext && await size(messages) + room > maxContext * 0.97) throw new Error('This draft is too big for the profile\'s context.');
+        const steady = perProfile('steadyOff', false) !== true;
+        let thought = false, cut = false; // only reasoning came back; the text stops before its end
+        const write = async (room) => {
+            await countSent(cost, messages);
+            // (steady answers are meant for exact work: another version may wander a little)
+            const r = await api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens: room, stream: true, steady, ...(steady ? { overridePayload: { temperature: 0.9 } } : {}) }, { signal: ctl.signal, onChunk: x => { busy.text = String(x.text || '').slice(-400); } });
+            const written = await count([`${r.text || ''}${r.reasoning || ''}`]).then(x => x[0], () => 0);
+            cost.written += written;
+            const text = oneMore.read(r.text, spot, r.reasoningTemplate);
+            thought = !text && !!String(r.reasoning || r.text || '').trim();
+            cut = !!text && oneMore.cutOff(text, spot, { written, room });
+            return text;
+        };
+        let text = await write(room);
+        const old = new Set([spot.text, ...ask.earlier].map(x => x.replace(/\s+/g, ' ').trim()));
+        // The same again, nothing, or only the beginning: once more.
+        if (!ctl.signal.aborted && (!text || cut || old.has(text.replace(/\s+/g, ' ').trim()))) {
+            const more = Math.max(room, budget.retryRoom(maxContext, room));
+            text = await write((thought || cut) && (!maxContext || await size(messages) + more <= maxContext * 0.97) ? more : room);
+        }
+        if (ctl.signal.aborted) throw new Error('Stopped.');
+        if (!text) throw new Error(thought ? 'The model used all its room for thinking and never wrote the text. Turn its reasoning down, or pick another Connection Profile.' : 'The model sent no text. Try again, or pick another Connection Profile.');
+        if (cut) throw new Error('The new text was cut off before its end, twice: the model has too little room for it. Turn its reasoning down, or pick another Connection Profile.');
+        if (old.has(text.replace(/\s+/g, ' ').trim())) throw new Error('The model wrote the same text again. Say what should be different.');
+        while (applying) await working; // (another card: this one waits, the text was paid for)
+        const now = locate(id, at).p;
+        if (!open(now) || JSON.stringify(proposalFields(now)) !== before) throw new Error('The card changed while the new version was written: nothing was replaced.');
+        await setPart(id, part, n, text, at);
+        withProposal(at, id, x => {
+            const v = (x.versions ??= {})[key] ??= { list: [spot.text], at: 0 };
+            v.list[v.at] = spot.text; // (edited by hand meanwhile: the edit is that version now)
+            v.list.push(text);
+            while (v.list.length > oneMore.MAX_KEPT) v.list.splice(1, 1); // (the first one stays)
+            v.at = v.list.length - 1;
+        });
+        return { ok: true };
+    } catch (e) {
+        throw new Error(ctl.signal.aborted ? 'Stopped: the text is as it was.' : inPlainWords(String(e.message || e)));
+    } finally {
+        try { if (cost.requests) addCost(s.id, dir, home, cost); } catch { /* only the line under the reply */ }
+        busy = null;
+        push({ type: 'turn', sessionId: s.id, done: true });
+    }
+}
+// What a version cost, finished or not: on the last reply of its turn, where the line is.
+function addCost(sid, dir, home, cost) {
+    const s = readSession(sid, dir), end = s?.messages.findIndex((m, i) => i > home && m.role === 'user'), m = s?.messages.slice(home, end < 0 ? undefined : end).findLast(x => x.role === 'assistant');
+    if (!m) return;
+    const k = m.cost ||= { requests: 0, sent: 0, written: 0 };
+    for (const x of ['requests', 'sent', 'written']) k[x] += cost[x];
+    for (const [a, b] of Object.entries(cost.parts || {})) (k.parts ||= {})[a] = (k.parts[a] || 0) + b;
+    saveSession(s, dir);
+}
+// One part of a proposal set to a text (n: one item of a list).
+async function setPart(id, part, n, text, at) {
+    const { p } = locate(id, at), [a, b] = part.split('.'), now = b ? p[a]?.[b] : p[a];
+    return editProposal(id, { [part]: n === null || n === undefined ? text : now.map((x, i) => (i === n ? text : x)) }, { by: 'version', at });
+}
+// Back to a version there was, or forth.
+async function pickVersion(id, part, n = null, to = 0) {
+    const { at, p } = locate(id), key = oneMore.keyOf(part, n), v = p.versions?.[key], text = v?.list[to];
+    if (typeof text !== 'string') throw new Error('That version isn\'t there.');
+    // (edited by hand meanwhile: the edit is this version now)
+    const spot = oneMore.partsOf(p).find(x => x.part === part && (x.n ?? null) === (n ?? null));
+    await setPart(id, part, n, text, at);
+    withProposal(at, id, x => { const w = x.versions[key]; if (spot) w.list[w.at] = spot.text; w.at = to; });
+    return { ok: true };
+}
 // The running turn: the session's last user message is there already.
 async function run(s) {
     const dir = sessionsDir();
@@ -811,11 +954,12 @@ async function run(s) {
     const ctl = new AbortController();
     busy = { sessionId: s.id, text: '', ctl };
     let saveError = '';
+    const cost = { requests: 0, sent: 0, written: 0 };
     // Saved to the session's own folder (a profile switch doesn't move it).
     const append = msg => {
         try {
             const latest = readSession(s.id, dir);
-            if (latest) { latest.messages.push(msg); saveSession(latest, dir); }
+            if (latest) { latest.messages.push(msg.role === 'assistant' && cost.requests ? { ...msg, cost: { ...cost } } : msg); saveSession(latest, dir); }
             return latest;
         } catch (e) {
             saveError = `The reply couldn't be saved: ${e.message || e}`;
@@ -842,13 +986,16 @@ async function run(s) {
         busy.text = '';
         // Steady settings (low temperature, no repetition tricks) unless turned off for this profile.
         const steady = perProfile('steadyOff', false) !== true;
-        return api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens, stream: true, steady }, {
+        await countSent(cost, messages);
+        const r = await api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens, stream: true, steady }, {
             signal: ctl.signal,
             onChunk: c => {
                 const say = protocol.partialSay(c.text);
                 if (say !== busy.text) { busy.text = say; push({ type: 'turn', sessionId: s.id, text: say, done: false }); }
             },
         });
+        cost.written += await count([`${r.text || ''}${r.reasoning || ''}`]).then(n => n[0], () => 0);
+        return r;
     };
     (async () => {
         let last = { role: 'assistant', content: '' };
@@ -867,7 +1014,7 @@ async function run(s) {
             maxContext = profile.maxContext;
             // (which character a session is about, for the list)
             { const x = readSession(s.id, dir); if (x && !x.about && turn.char) { x.about = { name: turn.char, avatar: turn.avatar }; saveSession(x, dir); } }
-            await summarize(s.id, dir, { signal: ctl.signal });
+            await summarize(s.id, dir, { signal: ctl.signal, cost });
             // The setup snapshot is kept with the session from its first request on.
             const setup = { ...(await setupOf(readSession(s.id, dir) || s, profile)), usedAt: Date.now() };
             const started = readSession(s.id, dir);
@@ -1025,6 +1172,7 @@ async function run(s) {
         } catch (e) {
             if (!e.saveFailed) {
                 const msg = { role: 'assistant', content: busy?.text || '', at: Date.now() };
+                if (cost.requests && msg.content) cost.written += await count([msg.content]).then(x => x[0], () => 0);
                 if (ctl.signal.aborted) msg.stopped = true;
                 else msg.error = inPlainWords(e.message || String(e));
                 try { append(msg); } catch { /* saveError says it */ }
@@ -1074,7 +1222,7 @@ async function oneAtATime(id, fn) {
     try { return await fn(); } finally { applying = null; applyingIn = ''; writing.delete(id); end(); }
 }
 // What the model proposed, without anything only the co-pilot sets.
-const proposalFields = p => { const { id, state, change, writing, error, conflict, undoError, undoNote, undoRest, shown, outside, chainTo, stepId, edited, skip, note, ...rest } = p; return rest; };
+const proposalFields = p => { const { id, state, change, versions, writing, error, conflict, undoError, undoNote, undoRest, shown, outside, chainTo, stepId, edited, skip, note, ...rest } = p; return rest; };
 // Still open: never decided, or failed before anything was written (a
 // failure after writing has a change, which is undone, not applied again).
 const open = p => p.state === 'pending' || (p.state === 'failed' && !p.change);
@@ -1150,9 +1298,10 @@ function skipMessages(id, indexes) {
 // the text is ("set", "replace", "entry.content"); the rest of it stays.
 const PART = /^(replace|set|text|add|description|value|(entry|fields|prompt)\.[A-Za-z_]+)$/;
 // parts: { part: value }, all of them or none.
-async function editProposal(id, parts) {
+// by: 'version' (the co-pilot wrote it: not "Changed by you").
+async function editProposal(id, parts, { by = 'user', at: where = null } = {}) {
     const c = await page('context').catch(() => null);
-    const { at, p } = locate(id);
+    const { at, p } = locate(id, where);
     if (!open(p)) throw new Error('That proposal was already decided.');
     if (applying) throw new Error('A change is being applied: wait a moment.');
     const fields = structuredClone(proposalFields(p));
@@ -1166,7 +1315,17 @@ async function editProposal(id, parts) {
     if (named.problem) throw new Error(`That can't be applied: ${named.problem}`);
     const neat = protocol.tidy(named.fields), bad = protocol.problem(neat);
     if (bad) throw new Error(`That can't be applied: ${bad.replace(/^proposals\[\d+\]( \([a-z_]+\))?:? /, '')}`);
-    withProposal(at, id, x => { for (const k of Object.keys(neat)) x[k] = neat[k]; x.edited = true; x.state = 'pending'; x.error = ''; });
+    withProposal(at, id, x => {
+        // (decided while this was looked at)
+        if (!open(x)) throw new Error('That proposal was already decided.');
+        if (applying) throw new Error('A change is being applied: wait a moment.');
+        // A list with other items now: the versions of its items would go to the wrong ones.
+        for (const key of Object.keys(x.versions || {})) { const [part] = key.split('#'), [a, b] = part.split('.'), of = o => (b ? o[a]?.[b] : o[a]); if (key.includes('#') && of(neat)?.length !== of(x)?.length) delete x.versions[key]; }
+        for (const k of Object.keys(neat)) x[k] = neat[k];
+        if (by === 'user') x.edited = true;
+        x.state = 'pending';
+        x.error = '';
+    });
     return { ok: true };
 }
 
@@ -1290,6 +1449,8 @@ module.exports = {
     activate(a) {
         api = a;
         books = playbooks.open(path.join(api.dir, 'user', 'playbooks'));
+        texts = textFiles.open(() => path.join(api.dir, 'user', 'texts'));
+        ctx.useTexts(texts);
         mem = memory.open(path.join(api.dir, 'user', 'memory.json'));
         count = ctx.counter(page);
         // SillyTavern was moved by the app: what belongs to its folder follows. (Moves
@@ -1333,9 +1494,9 @@ module.exports = {
         h('sessionNew', async tab => { await newSession(); push({ type: 'sessions' }); return state(tab); });
         h('context', () => contextView());
         h('contextToggle', (id, on) => changeContext(list => list.map(i => (i.id === id ? { ...i, on: !!on } : i))));
-        h('contextRemove', id => changeContext(list => list.filter(i => i.id !== id)));
+        h('contextRemove', id => changeContext(list => { for (const i of list) if (i.id === id) dropText(i); return list.filter(i => i.id !== id); }));
         h('contextAdd', async spec => {
-            const item = await ctx.itemFrom(page, spec);
+            const item = await ctx.itemFrom(page, { ...spec, taken: (currentSession()?.context || []).filter(i => i.kind === 'text').map(i => i.ref.name) });
             // The same item twice would be sent twice.
             if ((currentSession()?.context || []).some(i => i.kind === item.kind && JSON.stringify(i.ref) === JSON.stringify(item.ref))) throw new Error('That is in the list already.');
             changeContext(list => [...list, item]);
@@ -1428,6 +1589,7 @@ module.exports = {
             if (busy?.sessionId === id) throw new Error('Stop the reply first.');
             if (applying && applyingIn === id) throw new Error('A change from this session is being applied: wait a moment.');
             if (SESSION_ID.test(String(id))) {
+                for (const i of readSession(id)?.context || []) dropText(i);
                 fs.rmSync(path.join(sessionsDir(), `${id}.json`), { force: true });
                 indexPut(sessionsDir(), { id }, true);
             }
@@ -1445,6 +1607,9 @@ module.exports = {
         h('setAskOnly', on => { const s = currentSession(); if (!s) throw new Error('No session.'); s.askOnly = !!on; saveSession(s); return true; });
         h('sessionSearch', q => searchSessions(q));
         h('proposalEdit', (id, part, value) => editProposal(String(id), part && typeof part === 'object' ? part : { [String(part)]: value }));
+        h('proposalAgain', (id, part, n, wish) => anotherVersion(String(id), String(part), Number.isInteger(n) ? n : null, wish));
+        h('proposalVersion', (id, part, n, to) => pickVersion(String(id), String(part), Number.isInteger(n) ? n : null, Number(to)));
+        h('proposalParts', id => oneMore.partsOf(locate(String(id)).p).map(({ part, n, label }) => ({ part, n, label })));
         h('proposalSkip', (id, indexes) => skipMessages(String(id), indexes));
         h('apply', id => applyOne(String(id)));
         h('applyAll', ids => applyAll(ids));

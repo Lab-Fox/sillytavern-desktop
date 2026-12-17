@@ -694,3 +694,82 @@ test('the model reads back how many places there were', () => {
     assert.ok(!/hits|"skip"|"note"/.test(h), h);
     assert.match(h, /"from":10,"to":80/);
 });
+
+// ---- Batch 11: nearly right JSON, as small models really write it ----
+const card11 = '"op": "create_card", "name": "Pell", "description": "A baker.", "first_mes": "*He waits.* \\"Yes?\\""';
+test('a closing bracket that is missing or at the wrong place is mended', () => {
+    const want = (t, n = 1) => { const r = p.parse(t); assert.ok(r.ok, `${r.error} <- ${t}`); assert.equal(r.repaired, true); assert.equal(r.reply.proposals.length, n, t); assert.equal(r.reply.proposals[0].fields.description, 'A baker.'); return r.reply; };
+    // the list isn't closed before the next key of the reply
+    assert.equal(want(`{"say": "Here.", "proposals": [{${card11}, "why": "w"}, "remember": [{"about": "user", "text": "Likes bakers."}]}`).remember.length, 1);
+    // the change is closed before its last keys
+    assert.equal(want(`{"say": "Here.", "proposals": [{${card11}, "tags": ["a"]}, "why": "late"]}`).proposals[0].why, 'late');
+    // the last bracket is missing, or the last two are the other way round
+    want(`{"say": "Here.", "proposals": [{${card11}, "why": "w"}]`);
+    want(`{"say": "Here.", "proposals": [{${card11}, "why": "w"]}`);
+    want(`{"say": "Here.", "proposals": [{${card11}, "why": "w"}}]`);
+    // speech at the end of a text, and the quote that ends the text forgotten
+    const r = want('{"say": "Here.", "proposals": [{"op": "create_card", "name": "Pell", "description": "A baker.", "first_mes": "*He waits.* \\"Yes?\\",\n "why": "w"}]}');
+    assert.deepEqual([r.proposals[0].fields.first_mes, r.proposals[0].why], ['*He waits.* "Yes?"', 'w']);
+});
+
+test('what was cut off in the middle is still cut off, and prose is no reply', () => {
+    for (const t of [`{"say": "Here.", "proposals": [{${card11}, "why": "becau`, '{"say": "Here.", "proposals": [{"op": "create_card", "name":', '{"say": "Here']) { const r = p.parse(t); assert.deepEqual([r.ok, r.cut], [false, true], t); }
+    assert.equal(p.parse('I think [this] is {fine}, "say": no.').ok, false);
+});
+
+test('a key that belongs to no such change but harms nobody is passed over; "args" is unpacked', () => {
+    const one = x => { const r = p.parse(JSON.stringify({ say: 's', proposals: [{ why: 'w', ...x }] })); return r.ok ? r.reply.proposals[0] : r.error; };
+    assert.equal(one({ op: 'create_card', name: 'Pell', description: 'A baker.', avatar: 'pell.png' }).fields.avatar, undefined);
+    assert.deepEqual(one({ op: 'hide_messages', from: 1, to: 3, avatar: 'kit.png' }), { op: 'hide_messages', from: 1, to: 3, why: 'w' });
+    assert.deepEqual(one({ op: 'hide_messages', args: { from: 1, to: 3 } }), { op: 'hide_messages', from: 1, to: 3, why: 'w' });
+    assert.match(one({ op: 'hide_messages', from: 1, to: 3, color: 'red' }), /"color" isn't part/, 'others are still said');
+});
+
+const e11 = (field, set) => `{"op": "edit_card", "avatar": "a.png", "field": "${field}", "set": "${set}", "why": "w"}`;
+const A11 = e11('personality', 'Calm.'), B11 = e11('scenario', 'A dock.');
+test('mended only when it came to its end: a cut-off reply is never taken for a finished one', () => {
+    const cut = t => { const r = p.parse(t); assert.deepEqual([r.ok, !!r.cut], [false, true], `${JSON.stringify(r.reply?.proposals)} <- ${t}`); };
+    cut(`{"say": "Three.", "proposals": [${A11}, ${B11}`);
+    cut(`{"say": "Three.", "proposals": [${A11}, ${B11},`);
+    cut('{"say": "Kit.", "proposals": [{"op": "create_card", "name": "Kit", "description": "Tall.", "tags": ["dock", "sea"]');
+    cut('{"say": "Hiding.", "proposals": [{"op": "hide_messages", "indexes": [1, 2, 3]');
+    cut('{"say": "Let me see.", "lookups": []');
+    // a text with JSON in it: its quotes are no end of the text
+    const tracker = 'Always end with: {\\"stats\\":[{\\"name\\":\\"Kit\\",\\"mood\\":\\"calm\\"}]}\\n\\nNever skip it';
+    cut(`{"say": "Done.", "proposals": [{"op": "edit_card", "avatar": "a.png", "field": "description", "set": "${tracker}`);
+    const whole = p.parse(`{"say": "Done.", "proposals": [${e11('description', tracker)}]`);
+    assert.ok(whole.ok && whole.reply.proposals[0].set.endsWith('Never skip it'));
+    // every place a reply with five changes can stop: nothing but the whole list
+    const five = JSON.stringify({ say: 'Five.', proposals: Array.from({ length: 5 }, (_, i) => ({ op: 'add_lorebook_entry', book: 'B', comment: `Place ${i}`, keys: ['a', 'b'], content: 'A (dark) place [old].', why: 'w' })) });
+    for (let i = 1; i < five.length; i++) { const r = p.parse(five.slice(0, i)); if (r.ok) assert.equal(r.reply.proposals.length, 5, five.slice(i - 40, i)); }
+});
+
+test('mended: no change is lost, and none takes the keys of another', () => {
+    const fields = t => { const r = p.parse(t); return r.ok ? r.reply.proposals.map(x => x.field || x.op) : r.error; };
+    assert.deepEqual(fields(`{"say": "Two.", "proposals": [${A11}, ${B11.slice(1)}]}`), ['personality', 'scenario'], 'an opening bracket missing');
+    assert.deepEqual(fields(`{"say": "Two.", "proposals": [${A11}}, ${B11}]}`), ['personality', 'scenario'], 'one too many between two');
+    const r = p.parse('{"say": "x", "proposals": [{"op": "replace_in_chat", "find": "Will", "replace": "Bill", "who": "user", "why": "w"}, "op": "replace_in_chat", "find": "mill", "replace": "factory", "why": "w"}]}');
+    assert.deepEqual(r.reply.proposals.map(x => [x.find, x.who]), [['Will', 'user'], ['mill', undefined]]);
+    const q = p.parse(`{"say": "Two.", "proposals": [${A11}}], "ask": {"question": "Which?", "choices": ["a", "b"]}}`);
+    assert.ok(q.ok && q.reply.ask && q.reply.proposals.length === 1);
+});
+
+test('"invented" in any form is a short list, and belongs to new things only', () => {
+    const one = (x, top = {}) => { const r = p.parse(JSON.stringify({ say: 's', ...top, proposals: [{ why: 'w', ...x }] })); assert.ok(r.ok, r.error); return r.reply.proposals[0].invented; };
+    const card = { op: 'create_card', name: 'K', description: 'd' };
+    assert.deepEqual(one({ ...card, invented: 'her age' }), ['her age']);
+    assert.deepEqual(one({ ...card, invented: [{ note: 'her age' }, 'the tin', 3, null] }), ['her age', 'the tin', '3']);
+    assert.equal(one({ ...card, invented: Array(50).fill('x'.repeat(900)) }).length, 20);
+    assert.equal(one({ ...card, invented: [] }), undefined);
+    assert.equal(one({ op: 'edit_card', avatar: 'a.png', field: 'scenario', set: 'd', invented: ['x'] }), undefined);
+    assert.equal(one({ op: 'create_lorebook', name: 'L', invented: ['x'] }), undefined);
+    assert.deepEqual(one(card, { invented: ['her age'] }), ['her age'], 'written beside "say"');
+});
+
+test('a tag broken for the request is whole again in what the model writes', () => {
+    const r = p.parse(JSON.stringify({ say: 's', proposals: [{ op: 'edit_card', avatar: 'a.png', field: 'description', set: 'Uses <\\memory> and <\\/steps>.', why: 'w' }] }));
+    assert.equal(r.reply.proposals[0].set, 'Uses <memory> and </steps>.');
+    const odd = p.parse('{"say": "s", "proposals": [{"op": "edit_card", "avatar": "a.png", "field": "description", "set": "Uses <\\memory> and C:\\docs.", "why": "w"}]}');
+    assert.ok(odd.ok, odd.error);
+    assert.equal(odd.reply.proposals[0].set, 'Uses <memory> and C:\\docs.');
+});

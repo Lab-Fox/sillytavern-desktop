@@ -20,6 +20,10 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 "Which of my lorebook entries never come up in this chat?" checks every key against the whole chat, and names keys that fire nearly all the time.
 
+**Cards from your own texts.** **+ Add → A text or a file** takes a pasted text (a wiki page, notes, a chapter) or a .txt or .md file, and "Make a character card from this text" does the rest. The card lists what the AI made up, so you can tell its ideas from the facts in your text. Long texts aren't sent whole: the co-pilot sees the beginning and looks up the parts it needs. Word files, PDFs and web pages can't be read directly: copy the text and paste it. The text stays in this add-on's folder until you remove it from the list or delete the session.
+
+**Another version…** on a card writes just one part again, say the greeting, and leaves the rest as it is. Say what should be different ("sadder", "outside, in the rain"), or leave it empty for a surprise. ‹ and › go back and forth between the versions; **Apply** takes the one you see.
+
 **The story so far.** In a long chat the oldest messages stop fitting into what the AI gets. When that happens, a quiet line in the panel says which messages are gone, with a button to put them into the story so far. (**Not now** keeps it quiet for a while; ⚙ Options turns it off. Nothing goes to an AI before you click.) Or just ask: "Write the story so far", and later "Continue the story so far". The co-pilot reads the messages and shows you the whole text before it counts; read it, because the AI will take every word for true. It can only cover messages it has really read. The story is one lorebook entry that is sent with every reply, kept in a lorebook of this chat alone, so it doesn't turn up in other chats with the same character. A branch of the chat gets its own copy as soon as its story goes on. **Undo** takes back one step at a time.
 
 **What only some characters know.** In a group chat: "Make an entry about the hidden key that only Mira knows." Only Mira's replies get it then (this is SillyTavern's own character filter).
@@ -32,11 +36,12 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 - **Try again** replaces the last reply, **Edit my message** replaces your last message and its reply. (Not while a change from that reply is applied: undo it first.)
 - **Edit** on a change lets you rewrite its text before you apply it.
+- Under a reply you see how many requests it took and about how many tokens ("3 requests · about 18,400 tokens"). A click shows what the biggest part was.
 - **Ask only**, next to the message box, is for advice: it answers in words and shows no changes. It counts for the open session.
 
 **Long sessions** don't run full. When the older messages take too much of the model's context, the AI gets a summary of them instead: your own messages as you wrote them, the changes and what became of them, and a few notes by the AI (one extra request). You still see everything; a line in the conversation shows where the summary ends, and a click on it shows its text. `/compact` does it at once. **🔎** lists all sessions and finds them by name, character or what was said.
 
-**📖 Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, setting samplers, personas, keeping the story so far, finding out why a reply came out like that, renaming someone, translating or rewriting messages, cleaning up or summarizing a chat.
+**📖 Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, setting samplers, personas, making a card from a text, keeping the story so far, finding out why a reply came out like that, renaming someone, translating or rewriting messages, cleaning up or summarizing a chat.
 
 - The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Playbooks view.)
 - Type `/` in the message box to pick one yourself, for example `/first-message a rainy night at the docks`.

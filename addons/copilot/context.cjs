@@ -5,8 +5,11 @@
 'use strict';
 const crypto = require('crypto');
 const show = require('./material.cjs');
+const texts = require('./texts.cjs');
 
-const KINDS = ['messages', 'card', 'persona', 'preset', 'lorebook'];
+const KINDS = ['messages', 'card', 'persona', 'preset', 'lorebook', 'text'];
+let store = null; // where the user's texts are kept (texts.cjs open)
+const useTexts = s => { store = s; };
 const DEFAULT_LAST = 20;
 const MAX_LAST = 2000;
 
@@ -18,6 +21,9 @@ const attr = v => String(v ?? '').replace(/["<>&\r\n]/g, ' ').slice(0, 120);
 const TAG_NAMES = ['data', 'now', 'setup', 'reminder', 'playbook', 'my_playbooks', 'lookup_results', 'earlier_lookups', 'house_rules', 'memory', 'memory_changes', 'card_notes', 'how_to', 'steps', 'session_record', 'conversation'];
 const FENCE = new RegExp(`<(?=/?(${TAG_NAMES.join('|')})\\b)`, 'gi');
 const fence = text => String(text).replace(FENCE, '<\\');
+// What the model copies of it is whole again: a text, or all texts in an object.
+const BROKEN = new RegExp(`<\\\\(?=/?(${TAG_NAMES.join('|')})\\b)`, 'gi');
+const unbreak = v => (typeof v === 'string' ? v.replace(BROKEN, '<') : Array.isArray(v) ? v.map(unbreak) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unbreak(x)])) : v);
 const head = (kind, name) => `<data kind="${kind}" name="${attr(name)}">`;
 const assemble = p => `${p.head}\n${p.pieces.map(fence).join('\n')}\n</data>`;
 
@@ -47,6 +53,13 @@ async function itemFrom(page, spec = {}) {
         const to = Math.max(from, Math.floor(Number(spec.to)) || from);
         if (to - from + 1 > MAX_LAST) throw new Error(`At most ${MAX_LAST} messages at once.`);
         return { id: newId(), kind, ref: { chatId: c.chatId, from, to }, label: `Messages ${from}–${to} of this chat`, on: true };
+    }
+    if (kind === 'text') {
+        const t = store.save(spec.name, spec.text);
+        // (the name is how the model asks for more of it: each its own)
+        let name = t.name;
+        for (let i = 2; (spec.taken || []).some(x => x.toLowerCase() === name.toLowerCase()); i++) name = `${t.name} (${i})`;
+        return { id: newId(), kind, ref: { text: t.id, name }, label: `Text: ${name}`, on: true };
     }
     const lists = await page('lists');
     if (kind === 'card') {
@@ -114,6 +127,7 @@ async function parts(page, item, ctx) {
     if (item.kind === 'persona') { const p = await page('persona', { avatar: r.avatar ?? null }); return { head: head('persona', p.name), pieces: [show.persona(p)] }; }
     if (item.kind === 'preset') { const p = await page('preset', { name: r.name }); return { head: head('preset', p.name), pieces: [show.preset(p.name, p.preset)] }; }
     if (item.kind === 'lorebook') { const b = await page('lorebook', { name: r.name }); return { head: head('lorebook', b.name), pieces: [show.lorebook(b)] }; }
+    if (item.kind === 'text') return { head: head('text', r.name), pieces: [texts.shown(r.name, store.read(r.text), ctx?.maxContext, ctx?.texts)] };
     throw new Error('Unknown kind of item.');
 }
 const resolve = async (page, item, ctx) => assemble(await parts(page, item, ctx));
@@ -166,4 +180,4 @@ The item "${attr(item.label)}" couldn't be read: ${fence(err?.message || err)}
 
 const material = blocks => (blocks.length ? `${MATERIAL_RULE}\n\n${blocks.join('\n\n')}` : '');
 
-module.exports = { KINDS, defaults, itemFrom, choices, parts, assemble, resolve, canShorten, shorten, fence, measure, counter, material, noteBlock, MATERIAL_RULE, TAG_NAMES };
+module.exports = { KINDS, useTexts, defaults, itemFrom, choices, parts, assemble, resolve, canShorten, shorten, fence, unbreak, measure, counter, material, noteBlock, MATERIAL_RULE, TAG_NAMES };

@@ -70,6 +70,7 @@
           <option value="persona">A persona</option>
           <option value="preset">A chat completion preset</option>
           <option value="lorebook">A lorebook</option>
+          <option value="text">A text or a file</option>
         </select>
         <button id="btnAddCancel">Cancel</button>
       </div>
@@ -81,6 +82,13 @@
       <div id="addPick" hidden>
         <input id="addSearch" placeholder="Search">
         <select id="addList" size="6"></select>
+      </div>
+      <div id="addText" hidden>
+        <div class="where">A wiki page, notes, a chapter: the co-pilot can make cards and entries from it. It goes to your AI provider with your messages while it is ticked.</div>
+        <div class="row"><button id="btnAddFile">Choose a file (.txt, .md)…</button><input id="addFile" type="file" accept=".txt,.md,.markdown,.text,text/plain,text/markdown" hidden></div>
+        <input id="addTextName" maxlength="80" placeholder="Name (optional)" aria-label="Name" spellcheck="false">
+        <textarea id="addTextBody" rows="7" placeholder="Or paste the text here" aria-label="Text" spellcheck="false"></textarea>
+        <div class="where" id="addTextSize"></div>
       </div>
       <div class="row"><button id="btnAddOk" disabled>Add</button></div>
     </div>

@@ -68,7 +68,7 @@ Playbooks: save_playbook.
 
 # Playbooks
 Short guides for common jobs. The one that fits is usually attached already, as a <playbook> block. If none is attached and one fits, read it with read_playbook before you start (not for a simple question or a one-word change).
-There are: card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, rename, review-card, rework-messages, set-samplers, story-so-far, summarize-chat, tidy-chat, tune-preset, why-this-reply, write-playbook.
+There are: card-from-text, card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, rename, review-card, rework-messages, set-samplers, story-so-far, summarize-chat, tidy-chat, tune-preset, why-this-reply, write-playbook.
 
 # SillyTavern basics
 - For each reply SillyTavern builds one prompt: the preset's prompts in order, the card, the persona, the lorebook entries that fired, then the chat. The model sees only that text.

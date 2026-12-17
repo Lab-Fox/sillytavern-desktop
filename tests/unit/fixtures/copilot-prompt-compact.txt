@@ -94,6 +94,7 @@ Only what is in "remember" is saved: never say you'll remember something without
 
 # Playbooks
 Short guides for common jobs. The one that fits is usually attached already, as a <playbook> block. If none is attached and one fits, read it with read_playbook before you start (not for a simple question or a one-word change).
+- card-from-text: Use when a card, entries or a persona should come from a text or file the user added.
 - card-to-lorebook: Use when a card is too long or its background should become lorebook entries.
 - first-message: Use when the user wants a first message or greeting written, changed, or more of them.
 - fix-lorebook: Use when a lorebook entry never fires, fires too often, or is ignored.

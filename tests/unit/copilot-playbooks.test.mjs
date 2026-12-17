@@ -61,6 +61,13 @@ test('the right playbook for what the user types', () => {
     for (const t of ['What does Brindle do for a living?', 'Change her hair from red to black in the description', 'Hi', 'Thanks!', 'Hide messages 2 to 4', 'Suggest a new name for this town', 'Why did you write it in past tense?', 'Make the character forget the war and write why', 'What does her name mean?', 'Change the description to be shorter', '把描述改成更短的', 'Switch my model', 'Switch my persona to Anna', 'Shorten the description', 'Add character tags for elf', 'Cut off the last sentence', 'What happened to my lorebook?', 'salam, tolong ubah deskripsi kartu', 'このキャラの作品名は？', 'Write the next message for me', 'Fix typos in the description']) assert.equal(b.pick(t), null, t);
 });
 
+test('the guide for sources fits beside the one for cards', () => {
+    const b = fresh();
+    for (const t of ['Make a card from this text', 'Make a character from the wiki page', 'Make lorebook entries based on the file', 'Buat kartu dari teks ini']) assert.ok(b.matches(t, 'card-from-text'), t);
+    for (const t of ['Make a card about a baker', 'Fix this card']) assert.ok(!b.matches(t, 'card-from-text'), t);
+    assert.equal(b.matches('x', 'nope'), false);
+});
+
 test('/name picks one by hand, and an unknown name is an error', () => {
     const b = fresh();
     assert.deepEqual([b.pick('/first-message shorter, please')?.name, b.pick('/first-message shorter, please')?.by], ['first-message', 'user']);
@@ -168,4 +175,9 @@ test('review: matching stays quick on a long paste', () => {
     const t0 = Date.now();
     b.pick('make new add write start '.repeat(8000));
     assert.ok(Date.now() - t0 < 200, String(Date.now() - t0));
+});
+
+test('every file in playbooks/ is a playbook that loads', () => {
+    const files = fs.readdirSync(new URL('../../addons/copilot/playbooks/', import.meta.url)).filter(f => f.endsWith('.md')).map(f => f.replace('.md', '')).sort();
+    assert.deepEqual(fresh().list().filter(p => !p.own).map(p => p.name).sort(), files);
 });

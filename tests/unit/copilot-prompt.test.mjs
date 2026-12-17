@@ -29,8 +29,8 @@ for (const tier of TIERS) {
     test(`${tier}: names every lookup, change, argument, field and setting`, () => {
         const s = all(tier);
         const says = w => assert.match(s, new RegExp(`(^|[^A-Za-z_])${w}([^A-Za-z_]|$)`), w);
-        for (const [k, t] of Object.entries(protocol.TOOLS)) { says(k); for (const a of Object.keys(t.args)) says(a); }
-        for (const [k, o] of Object.entries(protocol.OPS)) { says(k); for (const [a, type] of Object.entries(o.args)) if (type !== 'object') says(a); }
+        for (const [k, t] of Object.entries(protocol.TOOLS)) if (!t.quiet) { says(k); for (const a of Object.keys(t.args)) says(a); }
+        for (const [k, o] of Object.entries(protocol.OPS)) { says(k); for (const [a, type] of Object.entries(o.args)) if (type !== 'object' && a !== 'invented') says(a); }
         // (what goes into a new card, entry or prompt is taught flat)
         for (const k of [...Object.keys(protocol.CARD_FIELDS), ...Object.keys(protocol.ENTRY_FIELDS), ...Object.keys(protocol.PROMPT_FIELDS), 'prompt_name', ...Object.keys(SETTINGS)]) says(k);
         for (const w of ['find', 'replace', 'set', 'why', 'say', 'think', 'every', 'lookups', 'proposals', 'ask', 'choices', 'remember', 'forget', 'about', 'house_rules', 'memory', 'card_notes']) says(w);
@@ -54,8 +54,8 @@ for (const tier of TIERS) {
 
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
-    assert.ok(n.full <= 5640 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 4620, JSON.stringify(n));
+    assert.ok(n.full <= 5670 && n.full > n.compact, JSON.stringify(n));
+    assert.ok(n.compact <= 4640, JSON.stringify(n));
     assert.ok(n.guided <= 4720, JSON.stringify(n));
     assert.ok(n.small <= 2560, JSON.stringify(n));
     // with the details of a usual message (a card and a lorebook) still far below guided

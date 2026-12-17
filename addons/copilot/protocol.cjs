@@ -38,6 +38,8 @@ const TOOLS = {
     read_sent_prompt: { args: { index: 'int?', part: 'string?' }, about: 'what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other' },
     chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
+    // (quiet: told only in the block of a long text, not in the instructions)
+    read_text: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'more of a text the user added', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
@@ -55,9 +57,9 @@ const ROLES = ['system', 'user', 'assistant'];
 // A text edit is either { find, replace } (find must match exactly once) or { set }.
 const OPS = {
     edit_card: { args: { avatar: 'string', field: 'string' }, edit: CARD_FIELDS },
-    create_card: { args: { name: 'string', fields: 'object' } },
+    create_card: { args: { invented: 'string[]?', name: 'string', fields: 'object' } },
     create_lorebook: { args: { name: 'string' } },
-    add_lorebook_entry: { args: { book: 'string', entry: 'object' } },
+    add_lorebook_entry: { args: { invented: 'string[]?', book: 'string', entry: 'object' } },
     edit_lorebook_entry: { args: { book: 'string', uid: 'int', field: 'string' }, edit: ENTRY_FIELDS },
     delete_lorebook_entry: { args: { book: 'string', uid: 'int' } },
     edit_message: { args: { index: 'int' }, edit: { text: 'text' } },
@@ -68,7 +70,7 @@ const OPS = {
     delete_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
     hide_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
     unhide_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
-    create_persona: { args: { name: 'string', description: 'string' } },
+    create_persona: { args: { invented: 'string[]?', name: 'string', description: 'string' } },
     edit_persona: { args: { avatar: 'string|null' }, edit: { description: 'text' } },
     create_preset: { args: { name: 'string', from: 'string?' } },
     edit_preset_setting: { args: { name: 'string', key: 'string', value: 'any' } },
@@ -142,8 +144,18 @@ const WHO = { user: 'user', me: 'user', persona: 'user', character: 'character',
 // always there, and no keys that say nothing (null or "").
 function tidy(x) {
     if (!isObject(x) || !own(OPS, x.op)) return x;
-    const out = nested(x);
     const { args } = OPS[x.op];
+    // (written like a lookup, with everything in "args")
+    if (isObject(x.args) && !own(args, 'args')) { const { args: inner, ...rest } = x; x = { ...inner, ...rest }; }
+    // (which card it is about, for a change that isn't about a card: nothing to do with it)
+    if (own(x, 'avatar') && !own(args, 'avatar')) { const { avatar: _a, ...rest } = x; x = rest; }
+    // (what was made up: a short list, whatever it came as; only new things have one)
+    if (own(x, 'invented')) {
+        const { invented, ...rest } = x;
+        const list = own(args, 'invented') ? (Array.isArray(invented) ? invented : [invented]).map(v => String((isObject(v) ? Object.values(v).find(t => typeof t === 'string') : v) ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean).slice(0, 20) : [];
+        x = list.length ? { ...rest, invented: list } : rest;
+    }
+    const out = nested(x);
     const known = new Set(['op', 'why', 'find', 'replace', 'set', 'every', ...Object.keys(args)]);
     for (const k of Object.keys(out)) {
         // ("set": null is a value for some entry fields: as World Info's settings say)
@@ -361,14 +373,15 @@ function clean(text, { prefix = '', suffix = '' } = {}, state = {}) {
 }
 
 // Syntax-only repair of a candidate that didn't parse: raw line breaks and
-// tabs inside strings, commas before a closing bracket. The validator still
+// tabs inside strings, a backslash that escapes nothing, commas before a closing
+// bracket. The validator still
 // checks everything.
 function repair(candidate) {
     let out = '', inStr = false, esc = false;
     for (let i = 0; i < candidate.length; i++) {
         const ch = candidate[i];
         if (inStr) {
-            if (esc) { esc = false; out += ch; continue; }
+            if (esc) { esc = false; out += '"\\/bfnrtu'.includes(ch) ? ch : `\\${ch}`; continue; }
             if (ch === '\\') { esc = true; out += ch; continue; }
             if (ch === '"') { inStr = false; out += ch; continue; }
             out += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : ch;
@@ -384,6 +397,73 @@ function repair(candidate) {
     }
     return out;
 }
+
+// The second try, for a whole reply that isn't JSON by a bracket or a quote
+// (small models lose count in long texts): a list that isn't closed before the
+// reply's next key, a change closed before its last keys or without its opening
+// bracket, a closing bracket too many, the very last one missing, and a text
+// that ends with speech and has no quote of its own at the end. Only for a reply
+// that came to its end (null otherwise): one that stops in the middle is cut off.
+// ops: how many changes stand in it, so that none gets lost on the way.
+const TOP = ['think', 'say', 'lookups', 'proposals', 'ask', 'remember', 'steps'];
+const KEYS = new Set([...TOP, 'op', 'why', 'find', 'replace', 'set', 'every', ...Object.values(OPS).flatMap(o => Object.keys(o.args)), ...Object.keys(CARD_FIELDS), ...Object.keys(ENTRY_FIELDS), ...Object.keys(PROMPT_FIELDS)]);
+function mend(raw) {
+    const start = raw.indexOf('{'), open = [], PAIR = { '}': '{', ']': '[' }, SHUT = { '{': '}', '[': ']' };
+    if (start < 0) return null;
+    const lastQuote = raw.lastIndexOf('"');
+    let out = '', last = '', closed = new Set(), ops = 0; // closed: the keys of the object that was closed last
+    const push = (ch, keys = new Set()) => open.push({ ch, keys });
+    const pop = () => { const o = open.pop(); if (o.ch === '{') closed = o.keys; return SHUT[o.ch]; };
+    // The key that begins at p ("name" and a colon after it), else null.
+    const keyAt = p => /^\s*"([a-z_]{1,40})"\s*:/i.exec(raw.slice(p, p + 80))?.[1] ?? null;
+    for (let i = start; i < raw.length; i++) {
+        const ch = raw[i];
+        if (ch === '"') {
+            const key = open.at(-1)?.ch === '{' ? keyAt(i) : null;
+            if (key !== null) { open.at(-1).keys.add(key); if (key === 'op') ops++; }
+            let j = i + 1, ended = false;
+            for (; j < raw.length && raw[j] !== '"'; j++) {
+                if (raw[j] !== '\\') continue;
+                // (…\", "why": … : the quote that ends the text is the one that is missing)
+                if (raw[j + 1] === '"' && KEYS.has(/^\s*,\s*"([a-z_]{1,40})"\s*:/i.exec(raw.slice(j + 2, j + 90))?.[1])) { ended = true; break; }
+                j++;
+            }
+            if (j >= raw.length) return null;
+            out += ended ? `${raw.slice(i, j + 2)}"` : raw.slice(i, j + 1);
+            i = ended ? j + 1 : j;
+            last = '"';
+            continue;
+        }
+        if (ch === '{' || ch === '[') push(ch);
+        else if (ch === '}' || ch === ']') {
+            const at = open.findLastIndex(o => o.ch === PAIR[ch]);
+            // (one too many: there is no such bracket, or the reply goes on after it)
+            if (at < 0 || (at === 0 && lastQuote > i)) continue;
+            while (open.length - 1 > at) out += pop();
+            pop();
+            out += ch;
+            last = ch;
+            if (!open.length) return { text: out, ops };
+            continue;
+        } else if (ch === ',' && open.at(-1)?.ch === '[') {
+            const key = keyAt(i + 1);
+            if (key !== null && TOP.includes(key)) { while (open.length > 1) out += pop(); } else if (key !== null && last === '}') {
+                // The key belongs to the change that was just closed, unless it has one like it: then a new one begins.
+                if (key === 'op' || key === 'tool' || closed.has(key)) { out += ',{'; push('{'); last = '{'; continue; }
+                out = out.trimEnd().slice(0, -1);
+                push('{', closed);
+            }
+        }
+        out += ch;
+        if (/\S/.test(ch)) last = ch;
+    }
+    // At the end only the very last bracket may be missing.
+    if (open.length !== 1 || open[0].ch !== '{' || (last !== '}' && last !== ']')) return null;
+    return { text: `${out}}`, ops, short: true };
+}
+// Is what was mended the whole reply? Every change that was written is there,
+// and one without its last bracket says more than "let me see".
+const wholeReply = (o, m) => isReply(o) && (Array.isArray(o.proposals) ? o.proposals.length : 0) >= m.ops && (!m.short || o.proposals?.length > 0 || o.lookups?.length > 0 || isObject(o.ask));
 
 const isReply = o => o && typeof o === 'object' && !Array.isArray(o) && ['say', 'lookups', 'proposals', 'ask', 'remember', 'steps'].some(k => own(o, k));
 
@@ -448,6 +528,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
         try { take(JSON.parse(candidate)); continue; } catch { /* try a repair */ }
         try { if (take(JSON.parse(repair(candidate)))) repaired = true; } catch { /* not a reply */ }
     }
+    if (!found.length && /^[^{]{0,200}\{\s*"/.test(raw)) { const m = mend(raw); for (const t of m ? [m.text, repair(m.text)] : []) { try { const o = JSON.parse(t); if (wholeReply(o, m) && take(o)) { repaired = true; state.unclosed = false; state.rest = ''; break; } } catch { /* not that either */ } } }
     // A second part that never ends: the reply was cut off, not finished.
     if (found.length && /^\{\s*"(think|say|lookups|proposals|ask|remember|steps)"/.test(state.rest || '')) return { ok: false, cut: true, error: 'The reply was cut off before its last JSON object ended.' };
     // Parts of one reply in objects of their own (the question after the reply)
@@ -490,6 +571,9 @@ function parse(text, template = {}, { maxRemember } = {}) {
     }
     notes.push(...badLookups.slice(0, 3).map(x => `(Not run: ${x})`));
     if (cleanLookups.length > MAX_LOOKUPS) { cleanLookups.length = MAX_LOOKUPS; notes.push(`(Only the first ${MAX_LOOKUPS} lookups ran: that is the most at once. To find something, read the whole lorebook or search.)`); }
+    // ("invented" written beside "say": of the only new thing there is)
+    const makes = obj.invented ? proposals.filter(x => isObject(x) && own(OPS, x.op) && 'invented' in OPS[x.op].args) : [];
+    if (makes.length === 1 && !makes[0].invented) makes[0].invented = obj.invented;
     // A bad proposal among good ones is dropped (its reason goes back to the
     // model); when none is good, the reply is an error as before.
     const written = new Set();
@@ -504,7 +588,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
         }
         let step = null;
         if (isObject(x) && 'step' in x) { const { step: n, ...r3 } = x; x = r3; n != null && Number.isInteger(Number(n)) && (step = Number(n)); }
-        x = tidy(x);
+        x = tidy(require('./context.cjs').unbreak(x));
         // (the same change written twice)
         const sorted = v => (isObject(v) ? Object.keys(v).sort().map(k => [k, sorted(v[k])]) : v);
         const twin = JSON.stringify(sorted({ ...x, why: '' }));
@@ -593,7 +677,7 @@ function targetText(x) {
 }
 const OUTCOME = x => ({ applied: x.edited ? 'applied, after the user changed its text' : 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
 // Fields only the co-pilot sets: never sent back to the model.
-const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest']);
+const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest', 'versions']);
 const EARLIER_ITEM = 200;
 const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.like ? ` (it looks like ${x.like.id}: if it replaces that one, forget ${x.like.id})` : ''}`, held: 'the user hasn\'t said yet whether to keep it', refused: `not saved: ${x.error}`, undone: 'the user took it back: don\'t send it again', dismissed: 'the user doesn\'t want this saved: don\'t send it again' })[x.state] || x.state;
 

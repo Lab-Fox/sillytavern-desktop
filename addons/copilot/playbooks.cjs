@@ -129,6 +129,11 @@ function open(dir) {
             for (const p of list()) for (const trigger of p.triggers) { const n = fits(trigger, folded, has); if (n > top) { top = n; best = p; } }
             return best ? { name: best.name, title: best.title, by: 'auto' } : null;
         },
+        // Does a certain one fit too, whichever was picked?
+        matches(text, name) {
+            const part = String(text ?? '').slice(0, LOOK_AT), folded = guard.fold(part), has = new Set(words(part));
+            return !!get(name)?.triggers.some(t => fits(t, folded, has) > 0);
+        },
         // ---- one the model proposed (save_playbook) ----
         // What is there now (builtin: the new one would be used instead of ours).
         shown: p => { const now = get(p.name); return now ? { current: now.text, description: now.description, triggers: now.triggers, ...(now.own ? {} : { builtin: true }) } : {}; },

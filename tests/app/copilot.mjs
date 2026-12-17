@@ -1506,6 +1506,55 @@ await Q.ev(`await desktopPanel.invoke('undoAll')`);
 check('an entry only some characters know: SillyTavern\'s own filter, named as the reason, and Undo', filterR?.isExclude === true && filterR.names.join() === 'default_Seraphina' && /only for all characters but Seraphina/.test(scanR) && sha(loreFileR) === loreR, JSON.stringify({ filterR, t: scanR.slice(-700) }));
 await P.ev(`await (async () => { const c = SillyTavern.getContext(), o = (await import('/scripts/openai.js')).oai_settings; o.openai_max_context = ${beforeR.ctx}; o.openai_max_tokens = ${beforeR.max}; await c.executeSlashCommandsWithOptions('/world state=off silent=true Desktop test lore'); c.chat.splice(${beforeR.n}); await c.saveChat(); await c.reloadCurrentChat(); return 'ok'; })()`);
 
+// ---- Co-pilot 3, Batch 11: texts as material, another version, what a turn cost ----
+await fresh4();
+const cardsW = () => fs.readdirSync(path.join(CLONE, 'data', 'default-user', 'characters')).filter(f => f.endsWith('.png')).sort().join('|'), hadW = cardsW();
+check('a profile that is back is seen by itself', !!await until(async () => { await Q.ev(`await refresh(); 'ok'`); return /^Sends to: /.test(await Q.ev(`document.querySelector('#profileWhere').textContent`)); }, 10000), await Q.ev(`document.querySelector('#profileWhere').textContent`));
+// A file picked in the panel, written by an old Windows program.
+await Q.ev(`(() => { document.querySelector('#btnAdd').click(); const k = document.querySelector('#addKind'); k.value = 'text'; k.dispatchEvent(new Event('change')); const d = new DataTransfer(); d.items.add(new File([new Uint8Array([...'Ilse Harrow pilots the ferry Marigold. She says '].map(c => c.charCodeAt(0)).concat([0x93, 0x47, 0x72, 0xFC, 0xDF, 0x94, 0x2E]))], 'ilse.txt', { type: 'text/plain' })); const i = document.querySelector('#addFile'); i.files = d.files; i.dispatchEvent(new Event('change')); return 'ok'; })()`);
+await until(() => Q.ev(`document.querySelector('#addTextBody').value.length > 10`));
+const fileW = await Q.ev(`({ body: document.querySelector('#addTextBody').value, name: document.querySelector('#addTextName').value, size: document.querySelector('#addTextSize').textContent })`);
+if (process.env.SHOT13) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT13.replace('.png', '-add.png'), Buffer.from(r.result.data, 'base64')); }
+await Q.ev(`(document.querySelector('#btnAddOk').click(), 'ok')`);
+const trayW = await until(() => Q.ev(`[...document.querySelectorAll('#trayList .label')].map(x => x.textContent).find(x => x === 'Text: ilse.txt')`));
+check('a file is read and added as material', fileW.body.endsWith('She says “Grüß”.') && fileW.name === 'ilse.txt' && /characters, about/.test(fileW.size) && !!trayW && await Q.ev(`document.querySelector('#addTextBody').value`) === '', JSON.stringify({ fileW, trayW }));
+fake.reply({ text: J('Here she is.', { proposals: [{ op: 'create_card', name: 'Desktop test Ilse', description: 'Ilse Harrow pilots the ferry Marigold and counts the passengers twice.', first_mes: '*She ties the rope.* "You are late."', invented: ['that she counts twice', 'the greeting'], why: 'From your text.' }] }) });
+await sendAndWait('Make a character card from this file');
+const sentW = fake.requests.at(-1).body.messages.map(m => m.content).join('\n');
+const lastCardW = () => Q.ev(`(() => { const c = [...document.querySelectorAll('#log .proposal')].at(-1); return { text: c.textContent, made: c.querySelector('.invented')?.textContent, versions: c.querySelector('.versions')?.textContent, add: c.querySelector('.add')?.textContent, edited: /Changed by you/.test(c.textContent), box: !!c.querySelector('.versionbox') }; })()`);
+const cW = await lastCardW(), costW = await Q.ev(`[...document.querySelectorAll('#log .cost')].map(c => c.querySelector('summary').textContent)`);
+check('a card from a text says what was made up; the line under the reply what it cost', /ilse\.txt/.test(sentW) && /<playbook name="card-from-text">/.test(sentW) && cW.made === 'Made up, not in your text: that she counts twice; the greeting' && costW.length === 1 && /^1 request · about [\d,]{4,} tokens$/.test(costW[0]), JSON.stringify({ cW, costW }));
+const clickW = label => Q.ev(`(() => { const c = [...document.querySelectorAll('#log .proposal')].at(-1), b = [...c.querySelectorAll('button')].find(x => x.textContent === '${label}'); if (!b || b.disabled) return 'no'; b.click(); return 'ok'; })()`);
+await clickW('Another version…');
+const partsW = await Q.ev(`[...document.querySelectorAll('.versionbox option')].map(o => o.textContent)`);
+await Q.ev(`(() => { const s = document.querySelector('.versionbox select'); s.value = String([...s.options].findIndex(o => o.textContent === 'greeting')); s.dispatchEvent(new Event('change')); const i = document.querySelector('.versionbox input'); i.value = 'in the rain'; i.dispatchEvent(new Event('input')); return 'ok'; })()`);
+if (process.env.SHOT13) { await Q.ev(`(document.querySelector('#log').scrollTop = 1e6, 'ok')`); const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT13.replace('.png', '-again.png'), Buffer.from(r.result.data, 'base64')); }
+fake.reply({ text: '*She stands in the rain.* "Well?"' });
+await clickW('Write it');
+const vW = await until(async () => { const c = await lastCardW(); return c.versions && c; });
+const askW = fake.requests.at(-1).body.messages;
+check('another version of one part: one small request, the rest stays', partsW.includes('description') && partsW.includes('greeting') && vW && /She stands in the rain/.test(vW.add) && /counts the passengers twice/.test(vW.add) && /greeting: ‹2 of 2›/.test(vW.versions) && !vW.edited && askW.length === 2 && /wish: in the rain$/.test(askW[1].content) && /Ilse Harrow pilots/.test(askW[1].content), JSON.stringify({ partsW, vW, n: askW.length }));
+await clickW('‹');
+const backW = await until(async () => { const c = await lastCardW(); return /1 of 2/.test(c.versions || '') && c; });
+check('one click back to the version before', /You are late/.test(backW?.add || ''), JSON.stringify(backW));
+await clickW('›');
+await until(async () => /2 of 2/.test((await lastCardW()).versions || ''));
+// Stopped in the middle: nothing is lost.
+fake.reply({ text: 'A very slow new text. '.repeat(40), chunks: 40, delayMs: 200 });
+await clickW('Another version…');
+await clickW('Write it');
+await until(() => Q.ev(`document.querySelector('#btnSend').dataset.mode === 'stop'`), 5000);
+await sleep(500);
+await Q.ev(`(document.querySelector('#btnSend').click(), 'ok')`);
+const stopW = await until(() => Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send' && document.querySelector('#log > .msg.err')?.textContent`));
+check('Stop while a version is written: the text is as it was', /Stopped: the text is as it was/.test(stopW || '') && /She stands in the rain/.test((await lastCardW()).add), JSON.stringify(stopW));
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state));
+const madeW = await P.ev(`await (async () => { const c = SillyTavern.getContext(), r = await fetch('/api/characters/get', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: 'Desktop test Ilse.png' }) }); const d = await r.json(); return { m: d.data?.first_mes, all: JSON.stringify(d).includes('counts twice') }; })()`);
+await press('Undo');
+await waitProp(x => x.state === 'Undone.');
+check('Apply takes the version that is shown; what was made up isn\'t written anywhere', madeW.m === '*She stands in the rain.* "Well?"' && madeW.all === false && cardsW() === hadW, JSON.stringify({ madeW }));
+
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 
 // Server stopped and started again while the panel is open.

@@ -31,15 +31,21 @@ function refresh() {
 }
 function drawAll() {
     render();
-    if (st.available && (!profiles || profiles.error)) loadProfiles();
+    if (st.available && (!profiles || profiles.error || profileLost())) loadProfiles();
     loadTray();
     if ($('#input').value.trim()) lookForBook(); // (another session, or a reply came in)
 }
 
 // Asked again whenever it failed (SillyTavern's page still loading after a
 // server start) and when the picker gets focus (profiles edited meanwhile).
+// The picked profile wasn't in the list last time (deleted, or SillyTavern was
+// still loading): looked for again now and then, so the panel doesn't go on
+// saying so when it is back.
+let looked = 0;
+const profileLost = () => !!st.profileId && !profiles?.profiles?.some(p => p.id === st.profileId) && Date.now() - looked > 3000;
 async function loadProfiles() {
     clearTimeout(retry);
+    looked = Date.now();
     try { profiles = await P.invoke('profiles'); } catch (e) { profiles = { available: false, profiles: [], selected: null, error: String(e.message || e) }; }
     if (st && 'profileId' in profiles) st.profileId = profiles.profileId;
     renderProfiles();
@@ -59,6 +65,8 @@ function render() {
     // (a change being edited keeps its cursor, and the list its place)
     const box = document.activeElement?.closest?.('.edit') ? document.activeElement : null;
     const writing = box && { part: box.dataset.part, n: box.dataset.n, a: box.selectionStart, b: box.selectionEnd };
+    // (so do the wish for another version, and the arrows between the versions)
+    const wished = document.activeElement?.closest?.('.versionbox input') && { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd }, arrow = document.activeElement?.dataset?.focus;
     const s = $('#state');
     s.dataset.state = st.available ? 'ok' : st.reason;
     s.hidden = st.available;
@@ -78,11 +86,11 @@ function render() {
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
     const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
-    const items = msgs.map((m, i) => message(m, false, i === lastAsk, leftOut(msgs, i, busyHere)));
+    const items = msgs.map((m, i) => message(m, false, i === lastAsk, leftOut(msgs, i, busyHere), (!msgs[i + 1] || msgs[i + 1].role === 'user') && !(busyHere && i === msgs.length - 1)));
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : '') }, true));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
@@ -98,6 +106,8 @@ function render() {
     log.scrollTop = !cardEditing && (fresh || atEnd || busyHere && atEnd) ? log.scrollHeight : top;
     drawn = { id: st.current?.id, n: msgs.length };
     if (sticky) sticky.seen = true;
+    if (wished) { const i = log.querySelector('.versionbox input'); if (i) { i.focus(); i.setSelectionRange(wished.a, wished.b); } }
+    if (arrow) { const all = [...log.querySelectorAll('[data-focus]')], b = all.find(x => x.dataset.focus === arrow); (b?.disabled ? all.find(x => !x.disabled && x.parentNode === b.parentNode) : b)?.focus(); }
     if (writing) { const i = log.querySelector(`.edit [data-part="${writing.part}"][data-n="${writing.n}"]`); if (i) { i.focus(); i.setSelectionRange(writing.a, writing.b); } }
     renderSteps(busyHere, lastAsk >= 0);
     $('#askOnly').checked = !!st.current?.askOnly;
@@ -216,7 +226,20 @@ function rich(text) {
     return out;
 }
 
-function message(m, pending = false, askable = false, lost = 0) {
+// "3 requests · about 18,400 tokens": all requests of a turn, with a word on a big one.
+const COST = { instructions: 'the co-pilot\'s instructions, your house rules and its memory', material: 'what is ticked below and what is open', lookups: 'what it looked up', conversation: 'this conversation' };
+function costLine(c) {
+    const all = (c.sent || 0) + (c.written || 0), [what, n] = Object.entries(c.parts || {}).sort((a, b) => b[1] - a[1])[0] || [];
+    const d = el('details', 'cost'), most = what ? `Most of it: ${COST[what]} (${fmt(n)})` : '';
+    d.append(el('summary', null, `${num(c.requests, 'request')} · about ${fmt(all)} tokens`));
+    d.append(el('div', null, `Sent: ${fmt(c.sent)}. Written by the AI: ${fmt(c.written)}. ${most}.`));
+    if (what === 'material') d.append(el('div', null, 'Untick what it doesn\'t need to make it smaller.'));
+    else if (what === 'conversation') d.append(el('div', null, 'A new session, or /compact, makes it smaller.'));
+    if (c.requests > 1) d.append(el('div', null, 'Each lookup takes one more request, with everything sent again.'));
+    return d;
+}
+
+function message(m, pending = false, askable = false, lost = 0, end = false) {
     // What the co-pilot looked up: one quiet line per lookup.
     if (m.role === 'lookup') {
         const d = el('div', 'step');
@@ -257,6 +280,7 @@ function message(m, pending = false, askable = false, lost = 0) {
     if (m.stopped) d.append(el('span', 'note', 'Stopped.'));
     if (m.fallback) d.append(el('span', 'note', 'Sent through SillyTavern\'s current connection (no Connection Profile).'));
     if (m.error) d.append(el('span', 'err', m.error));
+    if (end && m.role === 'assistant' && m.cost?.requests) d.append(costLine(m.cost));
     return d;
 }
 
@@ -483,7 +507,8 @@ function editBox(p) {
             const parts = {};
             for (const x of partsOf(p)) {
                 const { part, v } = x, t = cardEditing.drafts[part];
-                if (JSON.stringify(t) === JSON.stringify(draftOf(x))) continue; // (not touched)
+                // (not touched since the box was opened; the co-pilot may have written it again meanwhile)
+                if (JSON.stringify(t) === cardEditing.from[part] || JSON.stringify(t) === JSON.stringify(draftOf(x))) continue;
                 const now = Array.isArray(v) && !Array.isArray(t) ? t.split(/[,、，]/).map(x => x.trim()).filter(Boolean) : t;
                 parts[part] = now;
             }
@@ -502,6 +527,49 @@ const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lor
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
     'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
+// Another version of one part of a card, and back to the ones there were.
+let againOn = null; // { id, i: which part, wish }
+const PART_NAME = { set: '', text: 'text', add: 'text', replace: 'new text', value: 'value', description: 'description' };
+function againParts(p) {
+    if (p.op === 'save_playbook') return [];
+    const out = [], nice = k => k.replace('first_mes', 'greeting').replace('mes_example', 'example dialogue').replace(/_/g, ' ');
+    const add = (part, v, label) => { if (typeof v === 'string' && v.trim()) out.push({ part, n: null, label, size: v.length }); else if (Array.isArray(v) && /greeting/.test(part + (p.field || ''))) v.forEach((x, n) => { if (String(x).trim()) out.push({ part, n, label: `other greeting ${n + 1}`, size: x.length }); }); };
+    for (const k of Object.keys(PART_NAME)) if (k in p && !(k === 'replace' && (p.every || p.op === 'replace_in_chat'))) add(k, p[k], PART_NAME[k] || nice(p.field || 'text'));
+    for (const k of ['entry', 'fields', 'prompt']) for (const [f, v] of Object.entries(p[k] || {})) if (!['identifier', 'role', 'position', 'automationId'].includes(f)) add(`${k}.${f}`, v, nice(f));
+    return out.sort((a, b) => (b.size > 40) - (a.size > 40));
+}
+function againBox(p) {
+    const d = el('div', 'versionbox'), parts = againParts(p), sel = el('select'), wish = el('input'), go = el('button', 'primary', 'Write it');
+    parts.forEach((x, i) => { const o = el('option', null, x.label); o.value = String(i); sel.append(o); });
+    sel.value = String(Math.min(againOn.i, parts.length - 1));
+    sel.setAttribute('aria-label', 'Which part');
+    sel.addEventListener('change', () => { againOn.i = Number(sel.value); });
+    wish.placeholder = 'What should be different? (optional)';
+    wish.setAttribute('aria-label', 'What should be different');
+    wish.maxLength = 1000;
+    wish.value = againOn.wish;
+    wish.addEventListener('input', () => { againOn.wish = wish.value; });
+    const run = async () => {
+        const x = parts[Number(sel.value)], text = wish.value;
+        go.disabled = true;
+        sticky = null;
+        let bad = '';
+        try { await P.invoke('proposalAgain', p.id, x.part, x.n, text); againOn = null; } catch (e) { bad = e; }
+        await refresh();
+        if (bad) showError(bad);
+    };
+    go.addEventListener('click', run);
+    wish.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run(); } if (e.key === 'Escape') { againOn = null; render(); } });
+    if (parts.length > 1) d.append(sel);
+    d.append(wish, go);
+    return d;
+}
+function versionRow(p, key, v) {
+    const [part, n] = key.split('#'), at = n === undefined ? null : Number(n), name = againParts(p).find(x => x.part === part && (x.n ?? null) === at)?.label || part;
+    const d = el('div', 'versions'), go = (label, to, title) => { const b = el('button', 'icon', label); b.title = title; b.setAttribute('aria-label', title); b.dataset.focus = `${p.id} ${key} ${label}`; b.disabled = to < 0 || to >= v.list.length || !!st.busy; b.addEventListener('click', async () => { let bad = ''; try { await P.invoke('proposalVersion', p.id, part, at, to); } catch (e) { bad = e; } await refresh(); if (bad) showError(bad); }); return b; };
+    d.append(el('span', null, `${name}: `), go('‹', v.at - 1, 'The version before'), el('span', 'count', `${v.at + 1} of ${v.list.length}`), go('›', v.at + 1, 'The next version'));
+    return d;
+}
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 function proposal(p) {
     const c = el('div', `proposal ${p.state || 'pending'}${DELETES.has(p.op) ? ' delete' : ''}`);
@@ -559,10 +627,12 @@ function proposal(p) {
     else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', fieldsText(p.entry || p.fields || p.prompt)));
     else if (p.description != null) c.append(el('div', 'add', show(p.description)));
     else if (p.order) { if (Array.isArray(now)) c.append(el('div', 'del', now.join(' → '))); c.append(el('div', 'add', p.order.join(' → '))); }
+    if (p.invented?.length) { const i = el('div', 'invented'); i.append(el('b', null, `Made up, not in your text${Object.values(p.versions || {}).some(v => v.at > 0) ? ' (in the first version)' : ''}: `), p.invented.join('; ')); c.append(i); }
     if (p.shown?.replaces && isOpen(p)) c.append(el('div', 'outside', `An entry has one such filter: this replaces the one there is (${p.shown.replaces}).`));
     if (p.edited) c.append(el('div', 'note', 'Changed by you.'));
     c.append(el('div', 'why', p.why));
     if (!p.id) return c;
+    if (isOpen(p)) for (const [key, v] of Object.entries(p.versions || {})) c.append(versionRow(p, key, v));
     if (!APPLIES.has(p.op)) { c.append(el('div', 'later', 'Applying this kind of change comes in the next version.')); return c; }
     const BUSY = { Apply: 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
     const act = (label, cls, fn) => {
@@ -587,14 +657,22 @@ function proposal(p) {
         if (partsOf(p).length) {
             const e = el('button', 'edits', 'Edit');
             e.title = 'Change the text before it is applied';
-            e.addEventListener('click', () => { cardEditing = { id: p.id, drafts: Object.fromEntries(partsOf(p).map(x => [x.part, draftOf(x)])) }; render(); $(`.proposal[data-id="${p.id}"] .edit textarea, .proposal[data-id="${p.id}"] .edit input`)?.focus(); });
+            e.addEventListener('click', () => { cardEditing = { id: p.id, drafts: Object.fromEntries(partsOf(p).map(x => [x.part, draftOf(x)])), from: Object.fromEntries(partsOf(p).map(x => [x.part, JSON.stringify(draftOf(x))])) }; render(); $(`.proposal[data-id="${p.id}"] .edit textarea, .proposal[data-id="${p.id}"] .edit input`)?.focus(); });
             row.append(e);
         }
+    }
+    if (isOpen(p) && againParts(p).length) {
+        const b = el('button', 'edits', 'Another version…');
+        b.title = 'Have the co-pilot write one part of this again; the rest stays';
+        b.disabled = !!st.busy;
+        b.addEventListener('click', () => { againOn = againOn?.id === p.id ? null : { id: p.id, i: 0, wish: '' }; render(); $(`.proposal[data-id="${p.id}"] .versionbox input`)?.focus(); });
+        row.append(b);
     }
     if (p.change && (p.state === 'applied' || p.state === 'failed') && !p.conflict) row.append(act('Undo', '', () => P.invoke('undo', p.id)));
     // (messages an Undo had to leave, because another change had touched them since)
     if (p.change && p.state === 'undone' && p.undoRest) row.append(act('Undo the rest', '', () => P.invoke('undo', p.id)));
     c.append(row);
+    if (isOpen(p) && againOn?.id === p.id && !st.busy) c.append(againBox(p));
     if (p.note && p.state === 'applied') c.append(el('div', 'note', p.note));
     if (p.error && p.state === 'failed') c.append(el('div', 'err', p.error));
     if (p.undoError) c.append(el('div', 'err', p.undoError));
@@ -1220,17 +1298,19 @@ const ACTIVE = '__in-use__';
 $('#btnAdd').addEventListener('click', () => {
     $('#addBox').hidden = false;
     $('#addKind').value = '';
-    $('#addRange').hidden = $('#addPick').hidden = true;
+    $('#addRange').hidden = $('#addPick').hidden = $('#addText').hidden = true;
     $('#btnAddOk').disabled = true;
 });
 $('#btnAddCancel').addEventListener('click', () => { $('#addBox').hidden = true; });
 $('#addKind').addEventListener('change', async () => {
     const kind = $('#addKind').value;
     $('#addRange').hidden = kind !== 'messages';
-    $('#addPick').hidden = !kind || kind === 'messages';
+    $('#addPick').hidden = !kind || kind === 'messages' || kind === 'text';
+    $('#addText').hidden = kind !== 'text';
     $('#btnAddOk').disabled = true;
     addItems = [];
     $('#addList').replaceChildren();
+    if (kind === 'text') { addJob++; sizeText(); return; }
     if (!kind) return;
     const job = ++addJob;
     try {
@@ -1247,6 +1327,29 @@ $('#addKind').addEventListener('change', async () => {
         fillList();
     } catch (e) { showError(e); }
 });
+// A text: pasted, or a file of the user's (read here, and only its text goes on).
+function sizeText() {
+    const n = $('#addTextBody').value.trim().length;
+    $('#addTextSize').textContent = n ? `${fmt(n)} characters, about ${fmt(Math.ceil(n / 4))} tokens.${n > 60000 ? ' Long texts aren\'t sent whole: the co-pilot looks up the parts it needs.' : ''}` : '';
+    $('#btnAddOk').disabled = !n;
+}
+function decodeFile(buffer) {
+    const b = new Uint8Array(buffer);
+    if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+}
+async function takeFile(file) {
+    if (!file) return;
+    if (!/\.(txt|md|markdown|text)$/i.test(file.name) && !/^text\//.test(file.type)) { showError('Only text files work here (.txt, .md). From Word, a PDF or a web page: copy the text and paste it.'); return; }
+    if (file.size > 4000000) { showError('That file is too big. Copy the part you need and paste it.'); return; }
+    try { $('#addTextBody').value = decodeFile(await file.arrayBuffer()); $('#addTextName').value = file.name.slice(0, 80); sizeText(); } catch (e) { showError(e); }
+}
+$('#addTextBody').addEventListener('input', sizeText);
+$('#btnAddFile').addEventListener('click', () => $('#addFile').click());
+$('#addFile').addEventListener('change', e => { takeFile(e.target.files[0]); e.target.value = ''; });
+$('#addText').addEventListener('dragover', e => e.preventDefault());
+$('#addText').addEventListener('drop', e => { e.preventDefault(); takeFile(e.dataTransfer.files[0]); });
 function fillList() {
     const q = $('#addSearch').value.trim().toLowerCase();
     // Characters with the same name are told apart by their file name.
@@ -1266,12 +1369,14 @@ $('#btnAddOk').addEventListener('click', async () => {
     const v = $('#addList').value;
     const spec = kind === 'messages'
         ? ($('#addModeRange').checked ? { kind, from: $('#addFrom').value, to: $('#addTo').value } : { kind, last: $('#addLast').value })
+        : kind === 'text' ? { kind, name: $('#addTextName').value, text: $('#addTextBody').value }
         : kind === 'card' ? { kind, avatar: v }
         : kind === 'persona' ? { kind, avatar: v === ACTIVE ? null : v }
         : { kind, name: v };
     try {
         await P.invoke('contextAdd', spec);
         $('#addBox').hidden = true;
+        $('#addTextName').value = $('#addTextBody').value = '';
         loadTray();
     } catch (e) { showError(e); }
 });

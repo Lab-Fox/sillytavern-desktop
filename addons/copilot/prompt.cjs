@@ -87,7 +87,7 @@ Only what is in "remember" is saved: never say you'll remember something without
 const TYPE = { string: '', int: ' (number)', number: ' (number)', bool: ' (true/false)', 'string|null': ' (or null)', 'string[]': ' [list]', 'int[]': ' [list of numbers]', any: '' };
 const argText = ([name, type]) => { const opt = type.endsWith('?'); return `${name}${opt ? '?' : ''}${TYPE[opt ? type.slice(0, -1) : type] ?? ''}`; };
 const lookupList = () => [`# Lookups`, `Each is {"tool": "<name>", "args": {...}}, at most ${MAX_LOOKUPS} at once (? = optional):`,
-    ...Object.entries(TOOLS).map(([k, t]) => `- ${k}(${Object.entries(t.args).map(argText).join(', ')}): ${t.about}`)].join('\n');
+    ...Object.entries(TOOLS).filter(([, t]) => !t.quiet).map(([k, t]) => `- ${k}(${Object.entries(t.args).map(argText).join(', ')}): ${t.about}`)].join('\n');
 
 const fieldText = fields => Object.entries(fields).map(([k, s]) => `${k}${{ list: ' [list]', bool: ' (true/false)', int: ' (number)' }[s.kind] ?? ''}`).join(', ');
 // The entry fields most entries leave alone, with what they do.
@@ -125,7 +125,7 @@ const GROUPS = { 'Cards:': /_card$/, 'Lorebooks:': /lorebook/, 'The open chat:':
 // (these three are alike: one line. What a replace_in_chat may have besides is only in its
 // note: a small model fills in every key that is listed, and "who" would leave out half the chat)
 const ALIKE = 'delete_messages, hide_messages, unhide_messages: indexes [list of numbers], or a range: from, to (both included). Hidden ones stay in the chat, but SillyTavern sends them no longer.';
-const opLine = tier => ([k, o]) => (k === 'delete_messages' ? `- ${ALIKE}` : k === 'hide_messages' || k === 'unhide_messages' ? null : `- ${k}: ${[...Object.entries(o.args).filter(([, type]) => type !== 'object' && !(['replace_in_chat', 'update_story'].includes(k) && type.endsWith('?'))).map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`);
+const opLine = tier => ([k, o]) => (k === 'delete_messages' ? `- ${ALIKE}` : k === 'hide_messages' || k === 'unhide_messages' ? null : `- ${k}: ${[...Object.entries(o.args).filter(([name, type]) => type !== 'object' && name !== 'invented' && !(['replace_in_chat', 'update_story'].includes(k) && type.endsWith('?'))).map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`);
 const opLines = (re, tier) => opsOf(re).map(opLine(tier)).filter(Boolean);
 const opHead = [`Each is {"op": "<name>", its keys side by side, "why": "<short reason>"}, at most ${MAX_PROPOSALS} at once.`,
         'A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. For every place of one word in it, find only the word and add "every": true. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].'];
