@@ -263,3 +263,20 @@ test('a failed record leaves nothing behind', async () => {
     assert.deepEqual(left, []);
     assert.equal(j.size(), 0);
 });
+
+test('changes follow a SillyTavern folder that was moved', async () => {
+    const base = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'cm-')), from = path.join(base, 'a', 'st'), to = path.join(base, 'b', 'st');
+    process.on('exit', () => fs.rmSync(base, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(from, 'data', 'u'), { recursive: true });
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(path.join(from, 'server.js'), ''); fs.writeFileSync(path.join(from, 'package.json'), '{"name":"sillytavern"}');
+    fs.writeFileSync(path.join(from, 'data', 'u', 'x.json'), 'one');
+    const j = openJournal(path.join(base, 'addon')), id = await j.record({ folder: from, kind: 't', files: ['data/u/x.json'] });
+    fs.writeFileSync(path.join(from, 'data', 'u', 'x.json'), 'two');
+    await j.finish(id);
+    fs.renameSync(from, to);
+    assert.equal(j.moved(from, to), 1);
+    assert.equal(j.list({ folder: to }).length, 1);
+    await j.restoreFile(id, path.join(to, 'data', 'u', 'x.json'));
+    assert.equal(fs.readFileSync(path.join(to, 'data', 'u', 'x.json'), 'utf8'), 'one');
+});

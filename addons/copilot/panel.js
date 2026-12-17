@@ -14,9 +14,22 @@ const REASONS = {
     'server-stopped': 'SillyTavern isn\'t running. Start it from the launcher.',
 };
 
-async function refresh() {
-    tab = await P.tab();
-    st = await P.invoke('state', tab);
+// Several at once (a click, a push, another window): only the newest answer is
+// drawn, an older one that comes in late never goes over it. Everyone waits
+// for the newest.
+let newest = null;
+function refresh() {
+    const job = (async () => {
+        const t = await P.tab(), s = await P.invoke('state', t);
+        if (newest !== job) return newest; // (null: an action's own answer was drawn meanwhile)
+        tab = t;
+        st = s;
+        return drawAll();
+    })();
+    newest = job;
+    return job;
+}
+function drawAll() {
     render();
     if (st.available && (!profiles || profiles.error)) loadProfiles();
     loadTray();
@@ -61,7 +74,7 @@ function render() {
     $('#btnRename').disabled = $('#btnDelete').disabled = !st.current;
     // Conversation
     const log = $('#log');
-    const msgs = st.current?.messages || [], top = log.scrollTop;
+    const msgs = st.current?.messages || [], top = log.scrollTop, atEnd = log.scrollHeight - top - log.clientHeight < 60;
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
     const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
@@ -77,7 +90,14 @@ function render() {
     }
     if (!items.length) items.push(welcome());
     log.replaceChildren(...items);
-    log.scrollTop = cardEditing ? top : log.scrollHeight;
+    if (sticky && (sticky.sid !== st.current?.id || sticky.n !== msgs.length)) sticky = null;
+    if (sticky) log.append(el('div', 'msg err', sticky.text));
+    // Down for something new, or when it was there already; else the place stays
+    // (a click on a change in a long reply doesn't lose it).
+    const fresh = drawn.id !== st.current?.id || drawn.n !== msgs.length || !!sticky && !sticky.seen;
+    log.scrollTop = !cardEditing && (fresh || atEnd || busyHere && atEnd) ? log.scrollHeight : top;
+    drawn = { id: st.current?.id, n: msgs.length };
+    if (sticky) sticky.seen = true;
     if (writing) { const i = log.querySelector(`.edit [data-part="${writing.part}"][data-n="${writing.n}"]`); if (i) { i.focus(); i.setSelectionRange(writing.a, writing.b); } }
     renderSteps(busyHere, lastAsk >= 0);
     $('#askOnly').checked = !!st.current?.askOnly;
@@ -92,6 +112,8 @@ function render() {
     $('#trayPrivate').hidden = !st.current?.private;
 }
 
+let drawn = { id: null, n: 0 }; // what the list showed last
+let sticky = null;              // an error under the conversation: it stays when the list is drawn again
 // ---- the plan of a big job ----
 const MARK = { todo: '○', doing: '◐', waiting: '◐', done: '✓', dropped: '–' };
 let stepsShut = false;
@@ -110,7 +132,8 @@ function renderSteps(busy, asking) {
     // (a question is answered first, open changes are decided first)
     $('#btnGoOn').hidden = busy || !!st.busy || asking || !left.length || left.some(x => x.state === 'waiting') || !st.available;
 }
-const goOn = () => { stopReplacing({ back: true }); return P.invoke('goOn').then(refresh, showError); };
+const sid = () => st?.current?.id ?? null; // (a second window may open another session: the main part refuses then)
+const goOn = () => { stopReplacing({ back: true }); return P.invoke('goOn', sid()).then(refresh, showError); };
 $('#stepsHead').addEventListener('click', () => { stepsShut = !stepsShut; render(); });
 $('#btnGoOn').addEventListener('click', goOn);
 $('#btnStepsClose').addEventListener('click', () => P.invoke('stepsDismiss').then(refresh, showError));
@@ -123,7 +146,7 @@ function turnActions(msgs) {
     if (at < 0 || msgs.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) return row;
     const b = el('button', 'again', '↻ Try again');
     b.title = 'Ask the same once more: the last reply is replaced';
-    b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at }).then(refresh, e => { b.disabled = false; showError(e); }); });
+    b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at, sid: sid() }).then(refresh, e => { b.disabled = false; showError(e); }); });
     row.append(b);
     if (!msgs[at].answer) {
         const e = el('button', 'change', '✎ Edit my message');
@@ -175,6 +198,24 @@ function leftOut(msgs, i, busy) {
     return Math.max(0, m.dropped.length - back);
 }
 
+// Models write some Markdown out of habit: bold, code, headings and list dots.
+// Built as text in elements, never as HTML.
+function rich(text) {
+    const out = el('span', 'text');
+    String(text || '').split('\n').forEach((line, i) => {
+        if (i) out.append('\n');
+        const h = /^#{1,4}\s+(.*)$/.exec(line), t = h ? h[1] : line.replace(/^(\s*)[*-]\s+(?=\S)/, '$1• ');
+        const into = h ? el('b') : out;
+        for (const p of t.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
+            if (/^\*\*[^*]+\*\*$/.test(p)) into.append(el('b', null, p.slice(2, -2)));
+            else if (/^`[^`]+`$/.test(p)) into.append(el('code', null, p.slice(1, -1)));
+            else if (p) into.append(p);
+        }
+        if (h) out.append(into);
+    });
+    return out;
+}
+
 function message(m, pending = false, askable = false, lost = 0) {
     // What the co-pilot looked up: one quiet line per lookup.
     if (m.role === 'lookup') {
@@ -188,7 +229,7 @@ function message(m, pending = false, askable = false, lost = 0) {
     const d = el('div', `msg${pending ? ' pending' : ''}${m.stopped ? ' stopped' : ''}${m.invalid ? ' invalid' : ''}`);
     d.dataset.role = m.role;
     if (m.think) { const t = el('details', 'think'); t.append(el('summary', null, 'Thinking'), el('div', null, m.think)); d.append(t); }
-    d.append(el('span', 'text', m.content || ''));
+    d.append(!pending && m.role === 'assistant' ? rich(m.content) : el('span', 'text', m.content || ''));
     if (m.lookups?.length && !m.content) d.querySelector('.text').textContent = 'Looking things up…';
     else if (m.again && !m.content) d.querySelector('.text').textContent = 'Checking a change again…';
     for (const p of m.proposals || []) d.append(proposal(p));
@@ -202,7 +243,7 @@ function message(m, pending = false, askable = false, lost = 0) {
             const b = el('button', 'choice', c);
             b.disabled = !askable;
             // Sent as an answer to the question; what is typed in the box stays.
-            b.addEventListener('click', () => { stopReplacing({ back: true }); P.invoke('answer', m.ask.question, c).then(refresh, showError); });
+            b.addEventListener('click', () => { stopReplacing({ back: true }); P.invoke('answer', m.ask.question, c, sid()).then(refresh, showError); });
             a.append(b);
         }
         d.append(a);
@@ -349,7 +390,7 @@ function applyAllRow(d, proposals) {
                 const bad = res.filter(x => !x.ok);
                 await refresh();
                 if (bad.length) showError(`Applied ${res.length - bad.length} of ${res.length}. ${bad.map(x => x.error).join(' ')}`);
-            } catch (e) { showError(e); await refresh(); }
+            } catch (e) { await refresh(); showError(e); }
         });
     });
     d.append(row);
@@ -389,12 +430,14 @@ function editBox(p) {
         ok.disabled = true;
         let bad = '';
         try {
+            const parts = {};
             for (const x of partsOf(p)) {
                 const { part, v } = x, t = cardEditing.drafts[part];
                 if (JSON.stringify(t) === JSON.stringify(draftOf(x))) continue; // (not touched)
                 const now = Array.isArray(v) && !Array.isArray(t) ? t.split(/[,、，]/).map(x => x.trim()).filter(Boolean) : t;
-                await P.invoke('proposalEdit', p.id, part, now);
+                parts[part] = now;
             }
+            if (Object.keys(parts).length) await P.invoke('proposalEdit', p.id, parts); // (all of it or nothing)
             cardEditing = null;
         } catch (e) { bad = e; }
         await refresh();
@@ -457,8 +500,11 @@ function proposal(p) {
         b.addEventListener('click', async () => {
             b.disabled = true;
             if (BUSY[label]) b.textContent = BUSY[label];
-            try { const r = await fn(); if (r && r.ok === false && r.error) showError(r.error); } catch (e) { showError(e); }
+            let bad = '';
+            sticky = null;
+            try { const r = await fn(); if (r && r.ok === false && r.error) bad = r.error; } catch (e) { bad = e; }
             await refresh();
+            if (bad) showError(bad);
         });
         return b;
     };
@@ -514,14 +560,19 @@ function renderProfiles() {
     opts[0].value = '';
     for (const p of list) { const o = el('option', null, p.name); o.value = p.id; opts.push(o); }
     sel.replaceChildren(...opts);
-    sel.value = list.some(p => p.id === st?.profileId) ? st.profileId : '';
+    // The picked one isn't there: shown, so nobody thinks another connection is used.
+    if (st?.profileId && !list.some(p => p.id === st.profileId)) { const o = el('option', null, '(the profile you picked is missing)'); o.value = st.profileId; sel.append(o); }
+    sel.value = st?.profileId || '';
     renderWhere();
     $('#log .empty')?.replaceWith(welcome()); // (its tip depends on the profiles)
 }
 
 function renderWhere() {
     const p = profiles?.profiles?.find(x => x.id === $('#profileSel').value);
+    const picked = $('#profileSel').value, other = profiles?.mainApi && profiles.mainApi !== 'openai';
     $('#profileWhere').textContent = profiles?.error ? profiles.error
+        : picked && !p ? 'Nothing is sent until you pick another one (it was deleted, or Connection Manager is off).'
+        : !picked && profiles && other ? (profiles.available ? 'SillyTavern isn\'t set to Chat Completion: pick a Connection Profile here (Chat or Text Completion).' : 'SillyTavern isn\'t set to Chat Completion: turn on Connection Manager under Extensions and make a Connection Profile for the co-pilot.')
         : p ? `Sends to: ${[p.api, p.model].filter(Boolean).join(' · ')}${p.preset ? ` (sampler settings of "${p.preset}")` : ''}`
         : profiles && !profiles.available ? 'Connection Manager is off: SillyTavern\'s current Chat Completion connection is used.'
         : 'Sends through SillyTavern\'s current Chat Completion connection.';
@@ -529,7 +580,7 @@ function renderWhere() {
 
 // ---- actions ----
 async function act(fn) {
-    try { st = await fn(); render(); } catch (e) { showError(e); }
+    try { const s = await fn(); newest = null; st = s; render(); } catch (e) { showError(e); } // (newer than any refresh still on its way)
 }
 function showNote(text) {
     const log = $('#log');
@@ -537,8 +588,10 @@ function showNote(text) {
     log.scrollTop = log.scrollHeight;
 }
 function showError(e) {
-    const log = $('#log');
-    log.append(el('div', 'msg err', String(e.message || e)));
+    const log = $('#log'), text = String(e.message || e).replace(/^Error: /, '');
+    if (sticky) log.querySelector(':scope > .msg.err')?.remove();
+    sticky = { sid: st?.current?.id, n: st?.current?.messages.length ?? 0, text, seen: true };
+    log.append(el('div', 'msg err', text));
     log.scrollTop = log.scrollHeight;
 }
 
@@ -562,7 +615,10 @@ $('#renameInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); rename(); }
     if (e.key === 'Escape') $('#renameBox').hidden = true;
 });
-$('#btnDelete').addEventListener('click', () => { target = st.current?.id || null; $('#renameBox').hidden = true; $('#deleteBox').hidden = false; });
+$('#btnDelete').addEventListener('click', () => {
+    const n = (st.current?.messages || []).flatMap(m => m.proposals || []).filter(p => p.change && ['applied', 'failed'].includes(p.state)).length;
+    $('#deleteQ').textContent = n ? `Delete this session? ${n === 1 ? 'The change' : `The ${n} changes`} made in it can't be undone any more then.` : 'Delete this session?';
+    target = st.current?.id || null; $('#renameBox').hidden = true; $('#deleteBox').hidden = false; });
 $('#btnDeleteNo').addEventListener('click', () => { $('#deleteBox').hidden = true; });
 $('#btnDeleteYes').addEventListener('click', () => {
     $('#deleteBox').hidden = true;
@@ -610,7 +666,7 @@ async function sendOrStop({ fromKey = false } = {}) {
     const instead = replacing?.id === st.current?.id ? replacing : null;
     stopReplacing();
     try {
-        await P.invoke(instead ? 'again' : 'send', text, { playbook, ...(instead ? { at: instead.at } : {}) });
+        await P.invoke(instead ? 'again' : 'send', text, { playbook, sid: sid(), ...(instead ? { at: instead.at } : {}) });
         await refresh();
     } catch (e) {
         if (!input.value) { input.value = text; lookForBook(); }
@@ -627,7 +683,7 @@ $('#input').addEventListener('keydown', e => {
 // Pushed by the main part: a reply streaming in, or a state change.
 P.onMessage(m => {
     if (m?.type === 'state') { profiles = null; refresh(); return; }
-    if (m?.type === 'step') { refresh(); return; }
+    if (m?.type === 'step' || m?.type === 'sessions') { refresh(); return; }
     if (m?.type !== 'turn' || !st) return;
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }
     if (m.sessionId !== st.current?.id) return;
@@ -635,9 +691,12 @@ P.onMessage(m => {
     if (last) last.textContent = m.text;
     else { st.busy = { sessionId: m.sessionId, text: m.text }; render(); }
     const log = $('#log');
-    log.scrollTop = log.scrollHeight;
+    if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // (not while the user reads further up)
 });
 P.onTab(() => refresh());
+// Another chat was opened meanwhile: the list of what is sent follows when the mouse comes over.
+let lookedAt = 0;
+document.addEventListener('pointerenter', () => { if (!st || st.busy || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); if (st.current?.messages.length) loadTray(); else refresh(); });
 
 // ---- playbooks: the "/" list, the one the message being typed gets, and the view ----
 let bookList = [];
@@ -786,7 +845,7 @@ refresh();
 // "/remember …" saves the line as it is typed, without asking the AI; "/forget" opens the view.
 // "/compact" summarizes the older part of the session now.
 async function compact() {
-    const job = P.invoke('compact');
+    const job = P.invoke('compact', sid());
     refresh();
     try { await job; } catch (e) { await refresh(); showError(e); }
 }

@@ -20,10 +20,14 @@ const world = { context: 64000, messages: 2, long: 0, cardFails: false, books: [
 const H = {}, store = {};
 let replies = [], requests = [], finished = null, sentMax = 0;
 const msg = i => ({ index: i, name: i % 2 ? 'Me' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: `Message ${i}. ${'word '.repeat(world.long)}` });
+let pushed = () => {};
+const events = {};
 async function page(n, a = {}) {
+    if (world.onPage) await world.onPage(n, a);
     switch (n) {
-        case 'context': return { chatId: 'c', characterAvatar: world.avatar, characterName: 'Kit', groupId: null, messageCount: world.messages, userName: 'Me' };
-        case 'profiles': return { available: true, profiles: [], currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context } };
+        case 'lorebookSave': return { ok: true };
+        case 'context': if (world.noChat) return { chatId: null, characterAvatar: null, characterName: null, groupId: null, messageCount: 0, userName: 'Me' }; return { chatId: 'c', characterAvatar: world.avatar, characterName: 'Kit', groupId: null, messageCount: world.messages, userName: 'Me' };
+        case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context } };
         case 'personaState': return { current: 'me.png', exists: true, avatar: 'me.png', descriptor: { description: '' } };
         case 'presetState': return { ready: true, exists: a.name === 'Harbor', selected: 'Harbor', isSelected: false, names: ['Harbor'], characters: [], groups: [], controls: {} };
         case 'version': return { version: '1.19.0' };
@@ -40,20 +44,21 @@ async function page(n, a = {}) {
         case 'chatState': return { chatId: 'c', length: 2, messages: (a.indexes || []).filter(i => i < 2).map(i => ({ index: i, message: { name: 'Kit', mes: `Message ${i}.` } })) };
         case 'generate': {
             requests.push(a.messages);
+            world.sentTo = a.profileId;
             sentMax = a.maxTokens;
             const r = world.reply ? world.reply(a.messages) : replies.shift();
             if (r === undefined) throw new Error('no reply scripted');
-            return { text: typeof r === 'string' ? r : JSON.stringify(r) };
+            return { text: typeof r === 'string' ? r : JSON.stringify(r), reasoning: world.reasoning || '' };
         }
         default: throw new Error(`page ${n}`);
     }
 }
 const api = {
-    dir: W, appVersion: '1.9.0', changes: { prune() {}, get: () => null }, on() {},
+    dir: W, appVersion: '1.9.0', changes: { prune() {}, get: () => null }, on(e, f) { events[e] = f; },
     storage: { get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = v; } },
-    sidepanel: { handle: (n, f) => { H[n] = f; }, send: m => { if (m.type === 'turn' && m.done) finished?.(); } },
+    sidepanel: { handle: (n, f) => { H[n] = f; }, send: m => { pushed(m); if (m.type === 'turn' && m.done) finished?.(); } },
     sillytavern: {
-        folder: () => ST, info: () => ({ running: true }), page,
+        folder: () => world.folder || ST, moves: () => world.moves || [], info: () => ({ running: true }), page,
         request: async (m, u, b) => {
             if (u.includes('users/me')) return { handle: 'default-user' };
             if (u.includes('characters/get')) { if (world.cardFails) throw new Error('User accounts are on.'); if (b.avatar_url !== 'kit.png') throw new Error('404'); return { name: 'Kit', data: { description: 'Kit is tall.', scenario: 'A dock.', tags: ['dock'] } }; }
@@ -1082,4 +1087,208 @@ test('review: {{user}} in a chat message the user edits becomes the real name', 
     const r = await turn('Fix message 0', [{ say: 'x', proposals: [{ op: 'edit_message', index: 0, find: 'Message 0.', replace: 'Hi.' }] }]);
     await H.proposalEdit(r.proposals[0].id, 'replace', 'Hi {{user}}, says {{char}}.');
     assert.equal((await H.state(tab)).current.messages.at(-1).proposals[0].replace, 'Hi Me, says Kit.');
+});
+
+// ---- Batch 7: from whole sessions with real models ----
+test('real session: a line that is remembered already isn\'t asked about again', async () => {
+    await clearMemory();
+    await turn('I always want short answers', [{ say: 'Ok.', remember: [{ about: 'user', text: 'Always wants short answers.' }] }]);
+    // (said longer ago than the messages a wish is looked for in)
+    for (let i = 0; i < 6; i++) await again(`Something else ${i}`, [{ say: 'ok' }]);
+    const s = await again('How do I like your answers?', [{ say: 'Short.', remember: [{ about: 'user', text: 'always wants short answers' }, { about: 'user', text: 'Lives in a lighthouse.' }] }]);
+    assert.deepEqual((s.messages.at(-1).remembered || []).map(r => [r.state, r.text]), [['held', 'Lives in a lighthouse.']]);
+    await clearMemory();
+});
+
+test('real session: /compact says when everything is summarized already', async () => {
+    await turn('One', [{ say: '1' }]);
+    await again('Two', [{ say: '2' }]);
+    replies = [NOTES];
+    await H.compact();
+    await assert.rejects(async () => H.compact(), /summarized already/);
+});
+
+// ---- Batch 7: after the review of the whole co-pilot ----
+const MINE = [{ id: 'local', name: 'Local', mode: 'cc', url: '', api: 'custom', model: 'm', maxContext: 64000 }];
+test('review: the chosen profile is never dropped by itself, and nothing goes elsewhere', async () => {
+    Object.assign(world, { profiles: MINE });
+    await H.setProfile('local');
+    await turn('Hi', [{ say: 'ok' }]);
+    assert.equal(world.sentTo, 'local');
+    // SillyTavern is loading: an empty list, or an error
+    world.profiles = [];
+    assert.equal((await H.profiles()).profileId, 'local');
+    assert.equal((await H.state(tab)).profileId, 'local');
+    for (const cm of [true, false]) {
+        world.cm = cm;
+        const r = await turn('Hi again', []);
+        assert.equal(requests.length, 0, 'nothing is sent to another connection');
+        assert.match(r.msgs.at(-1).error, /profile you picked/i);
+    }
+    Object.assign(world, { profiles: MINE, cm: true });
+    assert.equal((await turn('Hi', [{ say: 'ok' }])).msgs[0].content, 'ok');
+    world.profiles = null;
+    await H.setProfile(null);
+    await turn('Hi', [{ say: 'ok' }]);
+    assert.equal(world.sentTo, null);
+});
+
+fs.mkdirSync(path.join(ST, 'data', 'default-user', 'worlds'), { recursive: true });
+const sessionFile = async id => { const root = path.join(W, 'user', 'sessions'); return fs.readdirSync(root).map(d => path.join(root, d, `${id}.json`)).find(f => fs.existsSync(f)); };
+test('review: what the provider answers is told in plain words', async () => {
+    const said = async e => { world.reply = () => { throw new Error(e); }; const r = await turn('Hi', []); world.reply = null; return r.msgs.at(-1).error; };
+    assert.match(await said('API request failed: Got response status 401'), /key.*\(401\)/i);
+    assert.match(await said('API request failed: Got response status 402'), /credit.*\(402\)/i);
+    assert.match(await said('API request failed: Got response status 429'), /too many requests.*\(429\)/i);
+    assert.match(await said('API request failed: Got response status 502'), /provider.*\(502\)/i);
+    assert.match(await said('API request failed: Got response status 404'), /model.*\(404\)/i);
+    assert.equal(await said('Something else broke'), 'Something else broke');
+    // (a number in another message isn't a status)
+    assert.equal(await said('The chat has 429 messages'), 'The chat has 429 messages');
+});
+
+test('review: an empty reply, and one that only thinks', async () => {
+    const r = await turn('Hi', ['', '']);
+    assert.match(r.msgs.at(-1).error, /empty reply/);
+    world.reasoning = 'Let me think about it.';
+    const t = await turn('Hi', ['', '']);
+    world.reasoning = '';
+    assert.match(t.msgs.at(-1).error, /thinking/);
+    assert.doesNotMatch(t.msgs.at(-1).error, /JSON/);
+});
+
+test('review: a session opened before a chat gets the chat once one is open', async () => {
+    world.noChat = true;
+    await H.sessionNew(tab);
+    const kinds = async () => ((await H.state(tab)).current.context || []).map(i => i.kind).sort().join();
+    assert.equal(await kinds(), 'persona');
+    world.noChat = false;
+    assert.equal(await kinds(), 'card,messages,persona');
+    // the first message typed straight after opening the chat
+    world.noChat = true;
+    await H.sessionNew(tab);
+    world.noChat = false;
+    const s = await again('Hi', [{ say: 'ok' }]);
+    assert.equal(s.context.length, 3);
+    // what the user chose stays
+    world.noChat = true;
+    await H.sessionNew(tab);
+    await H.contextRemove((await H.state(tab)).current.context[0].id);
+    world.noChat = false;
+    assert.equal(await kinds(), '');
+});
+
+test('review: two windows: a message only goes into the session that is shown', async () => {
+    await turn('First', [{ say: '1' }]);
+    const mine = (await H.state(tab)).current.id;
+    let told = 0;
+    const was = pushed; pushed = m => { if (m.type === 'sessions') told++; };
+    await H.sessionNew(tab); // the other window
+    pushed = was;
+    assert.ok(told >= 1, 'the other panels hear it');
+    for (const f of [() => H.send('Hi', { sid: mine }), () => H.again(null, { sid: mine }), () => H.goOn(mine), () => H.answer('q', 'c', mine)]) await assert.rejects(async () => f(), /another session/i);
+    assert.equal((await H.state(tab)).current.messages.length, 0);
+});
+
+test('review: a change left half applied is found again and can be undone', async () => {
+    const r = await turn('Fix the card description', [{ say: 'x', proposals: [good] }]);
+    const f = await sessionFile(r.s.id), s = JSON.parse(fs.readFileSync(f, 'utf8'));
+    s.messages[1].proposals[0].writing = { journal: 'abc-12345678', op: 'edit_card', target: { avatar: 'kit.png', field: 'description' } };
+    fs.writeFileSync(f, JSON.stringify(s));
+    const p = (await H.state(tab)).current.messages[1].proposals[0];
+    assert.equal(p.state, 'failed');
+    assert.match(p.error, /closed|stopped/i);
+    assert.deepEqual([p.change.journal, p.change.half], ['abc-12345678', true]);
+    await assert.rejects(async () => H.apply(p.id), /already decided/);
+});
+
+test('review: the journal is noted before anything is written', async () => {
+    const r = await turn('Make a lorebook Mills', [{ say: 'x', proposals: [{ op: 'create_lorebook', name: 'Mills' }] }]);
+    const f = await sessionFile(r.s.id);
+    let seen = null;
+    api.changes.record = async () => 'zz-00000001';
+    api.changes.finish = async () => {};
+    world.onPage = n => { if (n === 'lorebookSave') seen = JSON.parse(fs.readFileSync(f, 'utf8')).messages[1].proposals[0].writing; };
+    await H.apply(r.proposals[0].id);
+    world.onPage = null;
+    assert.equal(seen?.journal, 'zz-00000001');
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).messages[1].proposals[0].writing, undefined);
+});
+
+test('review: memory that can\'t be written doesn\'t cost the reply', async () => {
+    await clearMemory();
+    const real = fs.renameSync;
+    fs.renameSync = (a, b) => { if (String(b).endsWith('memory.json')) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); return real(a, b); };
+    let r;
+    try { r = await turn('I always want short answers', [{ say: 'Noted.', remember: [{ about: 'user', text: 'Always wants short answers.' }] }]); } finally { fs.renameSync = real; }
+    assert.equal(r.msgs[0].content, 'Noted.');
+    assert.equal(r.msgs[0].remembered[0].state, 'refused');
+    assert.match(r.msgs[0].remembered[0].error, /couldn't be saved/);
+    await clearMemory();
+});
+
+test('review: a damaged session says so and leaves the list', async () => {
+    const r = await turn('Hi', [{ say: 'ok' }]), f = await sessionFile(r.s.id);
+    await H.sessionNew(tab);
+    fs.writeFileSync(f, '{"id":');
+    await assert.rejects(async () => H.sessionOpen(r.s.id, tab), /damaged/);
+    assert.ok(!(await H.state(tab)).sessions.some(x => x.id === r.s.id));
+    assert.ok(fs.existsSync(`${f}.damaged`), 'its file is kept');
+});
+
+test('review: several parts of a change are changed together or not at all', async () => {
+    const r = await turn('Add a lorebook entry about the mill to my lorebook Harbor', [{ say: 'x', proposals: [entry] }]), id = r.proposals[0].id;
+    const now = async () => (await H.state(tab)).current.messages.at(-1).proposals[0].entry;
+    await assert.rejects(async () => H.proposalEdit(id, { 'entry.content': 'New.', 'entry.keys': [] }), /keys/);
+    assert.deepEqual([(await now()).content, (await now()).keys], ['The old mill.', ['mill']]);
+    await H.proposalEdit(id, { 'entry.content': 'New.', 'entry.keys': ['wheel'] });
+    assert.deepEqual([(await now()).content, (await now()).keys], ['New.', ['wheel']]);
+});
+
+test('review: Try again after a change was kept, or its backup is gone', async () => {
+    for (const state of ['kept', 'expired']) {
+        const r = await turn('Fix the card description', [{ say: 'x', proposals: [good] }]);
+        const f = await sessionFile(r.s.id), s = JSON.parse(fs.readFileSync(f, 'utf8'));
+        Object.assign(s.messages[1].proposals[0], { state, change: { journal: 'x' } });
+        fs.writeFileSync(f, JSON.stringify(s));
+        assert.equal((await redo([], [{ say: 'ok' }])).messages.at(-1).content, 'ok', state);
+    }
+});
+
+test('review: a moved SillyTavern keeps its sessions, profile and memory', async () => {
+    await clearMemory();
+    await H.setProfile('local');
+    await addLine({ about: 'setup', text: 'House is for the big model.' });
+    const r = await turn('Remember me', []);
+    const to = path.join(W, 'moved', 'st');
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(ST, to);
+    world.folder = to;
+    world.moves = [{ from: ST, to }];
+    events['install-moved']?.({ from: ST, to });
+    const now = await H.state({ kind: 'main', folder: to });
+    const lines = (await H.memory()).setup.lines.length;
+    fs.renameSync(to, ST);
+    Object.assign(world, { folder: null, moves: [{ from: ST, to }, { from: to, to: ST }] });
+    events['install-moved']?.({ from: to, to: ST });
+    assert.equal(now.current.id, r.s.id);
+    assert.equal(now.profileId, 'local');
+    assert.equal(lines, 1);
+    assert.equal((await H.state(tab)).current.id, r.s.id, 'and back');
+    await H.setProfile(null);
+    await clearMemory();
+});
+
+test('review: deleting a session waits for a running change', async () => {
+    const r = await turn('Make a lorebook Mills', [{ say: 'x', proposals: [{ op: 'create_lorebook', name: 'Mills 2' }] }]);
+    let refused = '';
+    world.onPage = async n => { if (n === 'lorebookSave') await H.sessionDelete(r.s.id, tab).catch?.(e => { refused = e.message; }); };
+    api.changes.record = async () => 'zz-00000002';
+    const del = H.sessionDelete;
+    H.sessionDelete = async (...a) => del(...a);
+    await H.apply(r.proposals[0].id);
+    H.sessionDelete = del;
+    world.onPage = null;
+    assert.match(refused, /being applied/);
+    assert.ok((await H.state(tab)).sessions.some(x => x.id === r.s.id));
 });

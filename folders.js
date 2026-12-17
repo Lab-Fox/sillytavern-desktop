@@ -75,3 +75,40 @@ export function isElevated() {
         return !!koffi.load('shell32.dll').func('bool __stdcall IsUserAnAdmin()')();
     } catch { return false; }
 }
+
+// Puts a new version (tmp) in place of dest. What the old one saved (keep) is
+// moved over, not copied: an add-on can have gigabytes of backups. Cut off in
+// between, recoverKept finishes it at the next start.
+export function swapKeeping(tmp, dest, keep) {
+    const old = `${dest}.old`;
+    if (fs.existsSync(old)) recoverOne(dest, keep);
+    fs.rmSync(old, { recursive: true, force: true });
+    const had = fs.existsSync(dest);
+    if (had) fs.renameSync(dest, old);
+    try { fs.renameSync(tmp, dest); } catch (e) {
+        if (had) fs.renameSync(old, dest);
+        throw e;
+    }
+    for (const k of keep) {
+        if (!fs.existsSync(path.join(old, k))) continue;
+        fs.rmSync(path.join(dest, k), { recursive: true, force: true });
+        fs.renameSync(path.join(old, k), path.join(dest, k));
+    }
+    fs.rmSync(old, { recursive: true, force: true });
+}
+function recoverOne(dest, keep) {
+    const old = `${dest}.old`;
+    if (!fs.existsSync(dest)) { fs.renameSync(old, dest); return; }
+    let left = false;
+    for (const k of keep) {
+        if (!fs.existsSync(path.join(old, k))) continue;
+        if (fs.existsSync(path.join(dest, k))) left = true; // (both there: nothing is thrown away)
+        else fs.renameSync(path.join(old, k), path.join(dest, k));
+    }
+    if (!left) fs.rmSync(old, { recursive: true, force: true });
+}
+export function recoverKept(dir, keep) {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter(n => n.endsWith('.old')); } catch { return; }
+    for (const n of names) { try { recoverOne(path.join(dir, n.slice(0, -4)), keep); } catch { /* next start */ } }
+}

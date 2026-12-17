@@ -267,6 +267,7 @@ async function deleteEntry(api, folder, p) {
 }
 
 // ---- taking it back ----
+const GONE = 'It isn\'t there under that name any more (renamed or deleted).';
 // choice: undefined (decide), 'mine' (put mine back over a later change),
 // 'file' (put the whole file back as it was), 'keep' (leave it as it is now).
 async function undoChange(api, change, { choice } = {}) {
@@ -295,6 +296,8 @@ async function undoChange(api, change, { choice } = {}) {
         // The user's pending typing goes first, so nothing of it is lost or saved over the undo.
         if (op === 'edit_card') await api.sillytavern.page('characterFlush', { avatar: t.avatar });
         else if (!isCard) await api.sillytavern.page('lorebookFlush');
+        // Renamed (or deleted) since: nothing under the old name is made anew.
+        if (f.existed && !fs.existsSync(f.path)) return fail('It isn\'t there under that name any more (renamed or deleted?), so nothing was changed.');
         const unchanged = e.finished && f.existed !== undefined && hashNow(f.path) === f.afterSha256 && (f.afterSha256 !== null || !f.existed);
         const refresh = async () => {
             if (op === 'edit_card') await api.sillytavern.page('characterRefresh', { avatar: t.avatar, field: t.field });
@@ -341,6 +344,8 @@ async function undoChange(api, change, { choice } = {}) {
             case 'add_lorebook_entry': {
                 if (unchanged && !choice) return await wholeFile();
                 const uid = change.target?.uid;
+                // (the app closed while it was written: which entry it became isn't known)
+                if (uid == null) return hashNow(f.path) === f.sha256 ? { ok: true, how: 'nothing to undo', note: 'It was never written.' } : { conflict: { current: '(the app closed while the entry was added: look in the lorebook)', before: '(no entry)', after: e.after?.values?.content ?? '' }, noMine: true };
                 const now = entryOf(await bookNow(api, t.book), uid);
                 if (!now) return { ok: true, how: 'gone already' };
                 if (!same(now, change.added) && choice !== 'mine') return { conflict: { current: now.content, before: '(no entry)', after: change.added?.content ?? '' } };
@@ -355,7 +360,7 @@ async function undoChange(api, change, { choice } = {}) {
                 return { ok: true, how: 'item' };
             }
             case 'create_card': {
-                if (!fs.existsSync(f.path)) return { ok: true, how: 'gone already' };
+                if (!fs.existsSync(f.path)) return { ok: true, how: 'gone already', note: GONE };
                 if (!unchanged && choice !== 'mine') return { conflict: { current: 'The card was changed after it was made (perhaps by chatting with it).', before: '(no card)', after: change.target?.name ?? t.avatar } };
                 // Chats made with it stay: only the card goes.
                 const chatsDir = path.join(path.dirname(path.dirname(f.path)), 'chats', change.target?.chats ?? t.avatar.replace(/\.png$/i, ''));
@@ -365,7 +370,7 @@ async function undoChange(api, change, { choice } = {}) {
                 return { ok: true, how: 'item', note: keepChats ? 'The card is deleted; its chats were kept.' : '' };
             }
             case 'create_lorebook': {
-                if (!fs.existsSync(f.path)) return { ok: true, how: 'gone already' };
+                if (!fs.existsSync(f.path)) return { ok: true, how: 'gone already', note: GONE };
                 if (!unchanged && choice !== 'mine') return { conflict: { current: 'The lorebook was changed after it was made.', before: '(no lorebook)', after: t.book } };
                 await api.sillytavern.page('lorebookDelete', { name: t.book });
                 return { ok: true, how: 'item' };

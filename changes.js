@@ -169,6 +169,18 @@ export function openJournal(addonDir) {
             const { before = null, after = null } = readJson(path.join(dirOf(id), 'item.json'), {});
             return { ...view(e), before, after };
         },
+        // SillyTavern was moved by the app: its changes are about the new folder now.
+        moved(from, to) {
+            let n = 0;
+            for (const e of all()) {
+                if (!same(e.folder, from)) continue;
+                const file = path.join(dirOf(e.id), 'entry.json');
+                fs.writeFileSync(`${file}.moved.tmp`, JSON.stringify({ ...e, folder: path.resolve(to) }));
+                fs.renameSync(`${file}.moved.tmp`, file);
+                n++;
+            }
+            return n;
+        },
         list({ folder } = {}) { return all().filter(e => !folder || same(e.folder, folder)).map(view); },
         safetyCopy(id, file) {
             const e = read(id);

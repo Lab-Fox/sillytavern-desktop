@@ -15,6 +15,18 @@ const MAX_MESSAGES = 200;
 const NOT_OPEN = 'The chat the co-pilot worked on isn\'t open in SillyTavern now: open it, then try again.';
 
 const state = (api, indexes = []) => api.sillytavern.page('chatState', { indexes });
+// SillyTavern saves and loads a chat in a moment: that is waited for (up to 6 s).
+// What takes longer (a reply being written, an edit) is said at once.
+const MOMENT = /is (saving|loading) the chat/;
+async function settled(look, busyOf) {
+    for (let k = 0; ; k++) {
+        const x = await look();
+        if (k >= 30 || !MOMENT.test(busyOf(x) || '')) return x;
+        await new Promise(r => setTimeout(r, 200));
+    }
+}
+const calm = (api, indexes) => settled(() => state(api, indexes), st => st.busy);
+const send = (api, chatId, ops) => settled(() => api.sillytavern.page('chatApply', { chatId, ops }), res => (res?.changed ? '' : res?.refused));
 // The messages a proposal is about (shown on its card, checked at Apply).
 const touched = p => (p.op === 'edit_message' ? [p.index] : p.op === 'add_message' ? [p.after] : Array.isArray(p.indexes) ? p.indexes : [])
     .filter(i => Number.isInteger(i) && i >= 0);
@@ -54,7 +66,7 @@ async function currentOf(api, p, turn = {}) {
 // shown, the file in the data folder. need: indexes that must exist; extra:
 // indexes read too (the neighbours of deleted messages).
 async function begin(api, p, need, extra = []) {
-    const st = await state(api, [...need, ...extra].filter(i => i >= 0));
+    const st = await calm(api, [...need, ...extra].filter(i => i >= 0));
     if (!st.chatId || !st.file) return { error: 'No chat is open in SillyTavern: open the chat first.' };
     // A card is only applied to the chat and messages it was checked against.
     if (!p.shown?.chatId) return { error: 'This card wasn\'t checked against a chat when it was made (no chat was open, or SillyTavern didn\'t answer): ask the co-pilot again with the chat open.' };
@@ -69,7 +81,31 @@ async function begin(api, p, need, extra = []) {
     for (const [i, m] of shown) if (!sameMsg(at.get(i), m) && !('find' in p && sameOne(at.get(i), m))) return { error: CHANGED };
     const rel = `data/${await handleOf(api)}/${st.file}`;
     if (!fs.existsSync(path.join(api.sillytavern.folder(), rel))) return { error: 'This chat\'s file isn\'t in this SillyTavern\'s data folder, so no copy could be kept: nothing was written.' };
+    if (await isNewer(api, rel)) return { error: NEWER };
     return { st, at, rel };
+}
+
+// The same chat may have gone on somewhere else (the phone, a second tab): its
+// file then has messages this page doesn't know, and a save from here would cut
+// them off. The file's last message has to be in the page's chat, at its place.
+// (Looked at twice: SillyTavern's own save of something just deleted or swiped
+// may still be on its way.)
+const NEWER = 'This chat has newer messages in its file than SillyTavern shows here (from your phone, or another tab?). Reload the SillyTavern page, then try again: nothing was written.';
+async function isNewer(api, rel) {
+    const look = async () => {
+        let all;
+        try { all = lines(api, rel); } catch { return false; }
+        const n = all.length - 1;
+        if (n < 1) return false;
+        const st = await state(api, [n - 1]);
+        const here = st.messages[0]?.message;
+        let last;
+        try { last = JSON.parse(all[n]); } catch { return false; }
+        return n > st.length || !here || here.send_date !== last.send_date || here.name !== last.name || !!here.is_user !== !!last.is_user;
+    };
+    if (!await look()) return false;
+    await new Promise(r => setTimeout(r, 1500));
+    return look();
 }
 
 // The chat file's lines: [header, ...messages].
@@ -86,7 +122,7 @@ async function run(api, b, p, { kind, target, before, after, ops, check }) {
     const change = { journal, op: p.op, target: { chatId: b.st.chatId, ...target }, file: b.rel };
     let res = null;
     const r = await written(api, journal, change, async () => {
-        res = await api.sillytavern.page('chatApply', { chatId: b.st.chatId, ops });
+        res = await send(api, b.st.chatId, ops);
         if (res?.refused) throw new Error(res.changed ? CHANGED : res.refused);
         if (res?.made?.[0]) change.added = res.made[0];
     }, async () => {
@@ -190,10 +226,12 @@ async function applyChat(api, p) {
 // Undo, per message. choice: undefined (decide), 'mine' (put it back over a
 // later change), 'keep' is handled by the caller.
 async function undoChat(api, change, e, { choice } = {}) {
-    const st = await state(api);
+    const st = await calm(api);
     if (!st.chatId) return fail('Open the chat this change was made in, then Undo.');
     if (st.chatId !== change.target.chatId) return fail('The chat this change was made in isn\'t open in SillyTavern: open it, then Undo.');
     if (st.busy) return fail(st.busy);
+    const file = change.file || e.files[0].rel;
+    if (await isNewer(api, file)) return fail(NEWER);
     const mine = choice === 'mine';
     let ops, check, conflict;
     if (change.op === 'add_message') {
@@ -223,13 +261,13 @@ async function undoChat(api, change, e, { choice } = {}) {
         check = all => { const have = fps(all); return sets.every(x => have.has(fp(x.before))) ? null : 'SillyTavern saved something else than expected.'; };
     }
     try {
-        const res = await api.sillytavern.page('chatApply', { chatId: change.target.chatId, ops });
+        const res = await send(api, change.target.chatId, ops);
         if (res?.refused) {
             if (!res.changed) return fail(res.refused);
             if (mine) return fail('That message can\'t be found for sure (it is gone, or several messages look the same): nothing was written.');
             return { conflict: await conflict() };
         }
-        const problem = check(lines(api, change.file));
+        const problem = check(lines(api, file));
         return problem ? fail(problem) : { ok: true, how: 'item' };
     } catch (err) {
         return fail(err.message || String(err));

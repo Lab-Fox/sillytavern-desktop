@@ -45,11 +45,31 @@ function readSession(id, dir = sessionsDir()) {
     try { s = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')); } catch { return null; }
     // A damaged or foreign file is skipped, never shown half.
     if (!s || s.id !== id || typeof s.name !== 'string' || !Array.isArray(s.messages)) return null;
-    return s;
+    return heal(s);
 }
-function writeJson(file, value) {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value));
-    fs.renameSync(`${file}.tmp`, file);
+// Written beside and put in place, so a file is whole or the old one. (A virus
+// scanner can hold a file for a moment.) flush: on the disk before that, for a
+// power cut; it takes 20-40 ms, so only where it counts: the end of a turn, a
+// change that was made.
+function writeJson(file, value, flush = false) {
+    const fd = fs.openSync(`${file}.tmp`, 'w');
+    try { fs.writeFileSync(fd, JSON.stringify(value)); if (flush) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    for (let k = 0; ; k++) {
+        try { fs.renameSync(`${file}.tmp`, file); return; } catch (e) {
+            if (k >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60);
+        }
+    }
+}
+// A change that was being written when the app closed (or couldn't note the end):
+// what is known is its copy, so it can be looked at and taken back.
+function heal(s) {
+    for (const p of s.messages.flatMap(m => m.proposals || [])) {
+        if (!p.writing || writing.has(p.id)) continue;
+        Object.assign(p, { state: 'failed', error: 'The app was closed while this was being written, so it isn\'t sure whether all of it is there. Look at it, or take it back with Undo.', change: { ...p.writing, half: true } });
+        delete p.writing;
+    }
+    return s;
 }
 // A small index of the sessions (id, name, when, how many messages), so the
 // list doesn't read every session file (they hold whole conversations).
@@ -71,10 +91,10 @@ function indexPut(dir, s, remove = false) {
     if (!remove) list.push(entryOf(s));
     writeJson(path.join(dir, INDEX), list);
 }
-function saveSession(s, dir = sessionsDir()) {
+function saveSession(s, dir = sessionsDir(), flush = false) {
     s.updatedAt = Date.now();
     fs.mkdirSync(dir, { recursive: true });
-    writeJson(path.join(dir, `${s.id}.json`), s);
+    writeJson(path.join(dir, `${s.id}.json`), s, flush);
     indexPut(dir, s);
 }
 function listSessions() {
@@ -105,6 +125,36 @@ async function newSession() {
     saveSession(s);
     setOpen(s.id);
     return s;
+}
+
+// The chat's items for a session that was opened before a chat was: only while
+// it is empty and the user chose nothing.
+async function withChat(s) {
+    if (!s || s.messages.length || s.touched || (s.context || []).some(i => i.kind === 'messages')) return s;
+    const items = await ctx.defaults(page).catch(() => []);
+    if (items.length > (s.context || []).length) { s.context = items; saveSession(s); }
+    return s;
+}
+
+// The sessions, choices, memory and change copies of a SillyTavern folder that was moved.
+function followMove({ from, to }) {
+    const a = hashOf(from), b = hashOf(to), dir = h => path.join(api.dir, 'user', 'sessions', h);
+    if (a === b) return;
+    try {
+        if (fs.existsSync(dir(a))) {
+            fs.mkdirSync(dir(b), { recursive: true });
+            for (const f of fs.readdirSync(dir(a))) if (f !== INDEX && !fs.existsSync(path.join(dir(b), f))) fs.renameSync(path.join(dir(a), f), path.join(dir(b), f));
+            fs.rmSync(path.join(dir(b), INDEX), { force: true }); // (made again from the files)
+            fs.rmSync(path.join(dir(a), INDEX), { force: true });
+            if (!fs.readdirSync(dir(a)).length) fs.rmdirSync(dir(a));
+        }
+        for (const key of ['openSession', 'profile']) {
+            const m = api.storage.get(key, {});
+            if (m[a] !== undefined) { m[b] = m[a]; delete m[a]; api.storage.set(key, m); }
+        }
+        mem.moved(a, b);
+        api.changes.moved?.(from, to);
+    } catch (e) { api.log?.(`Couldn't bring everything along after SillyTavern was moved: ${e.message}`); }
 }
 
 // Per folder, in the add-on's own settings: the open session and the chosen profile.
@@ -144,6 +194,7 @@ async function state(tab) {
     const reason = availability(tab);
     // Where it can work, there is always a session (with the open chat's items).
     if (!reason && !currentSession()) await (creating ??= newSession().finally(() => { creating = null; }));
+    if (!reason) await withChat(currentSession());
     return {
         available: !reason, reason, folder: folder(),
         sessions: listSessions(), current: shownLines(currentSession()),
@@ -161,9 +212,13 @@ async function profileInfo() {
         const p = await page('profiles');
         const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
         if (chosen) return { ...chosen, maxContext: chosen.maxContext || p.currentMaxContext || 0 };
+        if (perFolder('profile')) return { id: perFolder('profile'), missing: true, maxContext: 0 };
         return { ...(p.current || {}), id: '', maxContext: p.currentMaxContext || 0 };
     } catch { return { id: '', maxContext: 0 }; }
 }
+// The chosen profile is gone: nothing goes to another connection by itself.
+const MISSING = 'The Connection Profile you picked isn\'t there (deleted, or SillyTavern\'s Connection Manager is off). Pick another one at the top: nothing was sent.';
+const mustExist = profile => { if (profile.missing) throw new Error(MISSING); return profile; };
 // Options kept per profile ('' = no profile).
 const perProfile = (key, fallback) => { const m = api.storage.get(key, {}); const k = perFolder('profile') || ''; return Object.hasOwn(m, k) ? m[k] : fallback; };
 const setPerProfile = (key, value) => { const m = api.storage.get(key, {}); m[perFolder('profile') || ''] = value; api.storage.set(key, m); };
@@ -416,6 +471,7 @@ function changeContext(fn) {
     const s = currentSession();
     if (!s) throw new Error('No session.');
     s.context = fn(s.context || []);
+    s.touched = true; // (the user's own choice from here on)
     saveSession(s);
     return true;
 }
@@ -455,6 +511,9 @@ const readFor = (messages, s) => [...messages.flatMap(m => String(m.content).mat
 // What the user typed lately (a picked choice was the model's words).
 const typedBy = s => (s?.messages || []).filter(m => m.role === 'user' && !m.answer).slice(-5).map(m => m.content);
 function keep(where, x, opts) {
+    try { return write(where, x, opts); } catch (e) { return { ok: false, error: `it couldn't be saved (${e.code || e.message})` }; }
+}
+function write(where, x, opts) {
     return x.forget ? mem.forget(x.id, where.folder, opts) : x.id ? mem.change(x.id, x.text, where.folder, opts) : mem.add(where, x.text, opts);
 }
 // The lines of a reply's "remember": saved at once when they are the user's
@@ -496,6 +555,8 @@ async function rememberAll(items, { s, turn, read, done }) {
         if (where.avatar) Object.assign(rec, { avatar: where.avatar, name: where.name });
         const bad = x.forget ? null : memory.problem(x.text);
         if (bad) { refuse(bad); continue; }
+        // (remembered already: nothing to ask)
+        if (!x.id && !x.forget && mem.lines(where).some(l => memory.sameLine(l.text, x.text))) continue;
         let from = x.forget ? (memory.mayForget(rec.was, turn.text) ? 'save' : 'guess') : memory.origin(x.text, { typed: typedBy(s), now: turn.text, read });
         if (from === 'save' && rec.was && !x.forget && !memory.mayChange(rec.was, x.text, turn.text)) from = 'guess';
         if (from !== 'save') { out.push({ ...rec, state: 'held', from, where }); continue; }
@@ -568,7 +629,7 @@ async function memoryTidy() {
     const snap = { ...mem.snapshot(hashOf(folder())), rules: '' };
     const now = new Map([...snap.user, ...snap.setup].map(x => [x.id, x.text]));
     if (now.size < 2) throw new Error('There is nothing to tidy yet.');
-    const { maxContext } = await profileInfo();
+    const { maxContext } = mustExist(await profileInfo());
     tidying = new AbortController();
     let r;
     try {
@@ -587,16 +648,21 @@ async function memoryTidy() {
     }
     return { changes };
 }
-function ready() {
+// sid: the session the panel shows (a second window may have opened another).
+function ready(sid = null) {
+    if (sid != null && currentSession()?.id !== sid) {
+        push({ type: 'sessions' });
+        throw new Error('This panel showed another session than the one that is open now (a second window?). Look again, then send.');
+    }
     if (busy) throw new Error('The co-pilot is still answering.');
     if (tidying) throw new Error('Memory is being tidied: wait a moment.');
     if (!api.sillytavern.info().running) throw new Error('SillyTavern isn\'t running.');
 }
-async function send(text, { choice, playbook = true } = {}) {
+async function send(text, { choice, playbook = true, sid = null } = {}) {
     text = String(text || '').trim();
     if (!text) throw new Error('Write a message first.');
-    ready();
-    return post(currentSession() || await newSession(), text, { choice, playbook });
+    ready(sid);
+    return post(await withChat(currentSession()) || await newSession(), text, { choice, playbook });
 }
 // s: the session as it goes on; nothing is saved before all of it is sure.
 function post(s, text, { choice, playbook = true, more = {} } = {}) {
@@ -613,13 +679,13 @@ function post(s, text, { choice, playbook = true, more = {} } = {}) {
 // The last turn once more: its reply goes, and with a text the message too
 // (the user changed it). Never over a change that is applied: its Undo would be lost.
 // at: when the message was sent that is meant (another one may be the last by now).
-async function again(text = null, { at: sent = null, playbook = true } = {}) {
-    ready();
+async function again(text = null, { at: sent = null, playbook = true, sid = null } = {}) {
+    ready(sid);
     const s = currentSession();
     const at = s ? s.messages.findLastIndex(m => m.role === 'user') : -1;
     if (at < 0) throw new Error('There is nothing to try again yet.');
     if (sent != null && s.messages[at].at !== sent) throw new Error('That message isn\'t the last one any more.');
-    if (s.messages.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) throw new Error('Changes from that reply are applied: undo them first.');
+    if (s.messages.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && !['undone', 'kept', 'expired'].includes(p.state)))) throw new Error('Changes from that reply are applied: undo them first.');
     if (applying) throw new Error('A change is being applied: wait a moment.');
     if (text != null && !String(text).trim()) throw new Error('Write a message first.');
     const { plan } = s.messages[at];
@@ -679,18 +745,31 @@ async function summarize(id, dir, { signal, all = false } = {}) {
     return { messages: upTo };
 }
 // "/compact"
-async function compact() {
-    ready();
+async function compact(sid = null) {
+    ready(sid);
     const s = currentSession(), dir = sessionsDir();
-    if (!s || s.messages.findLastIndex(m => m.role === 'user') <= summedUp(s)) throw new Error('There is nothing to summarize yet: the last message and its answer always stay as they are.');
+    if (s && summedUp(s) > 0 && s.messages.findLastIndex(m => m.role === 'user') <= summedUp(s)) throw new Error('The older messages are summarized already: the last message and its answer always stay as they are.');
+    if (!s || s.messages.findLastIndex(m => m.role === 'user') <= 0) throw new Error('There is nothing to summarize yet: the last message and its answer always stay as they are.');
     busy = { sessionId: s.id, text: '', ctl: new AbortController(), what: 'summary' };
     try {
-        const { maxContext } = await profileInfo();
+        const { maxContext } = mustExist(await profileInfo());
         const size = async () => (await count(talk(readSession(s.id, dir), maxContext).map(m => m.content))).reduce((n, x) => n + x, 0);
         const before = await size();
         const r = await summarize(s.id, dir, { signal: busy.ctl.signal, all: true });
         return { ...r, before, after: await size() };
     } finally { busy = null; push({ type: 'turn', sessionId: s.id, done: true }); }
+}
+// What a provider's status number means to the user.
+const STATUS = {
+    401: 'The provider didn\'t accept the key', 403: 'The provider refused this key or model', 402: 'Your credit with the provider is used up', 404: 'The provider doesn\'t know this model or address',
+    408: 'The provider took too long to answer', 429: 'Too many requests, or your quota with the provider is used up: wait a moment', 413: 'The request was too big for the provider',
+    502: 'The provider didn\'t answer. If the model runs in a program on your PC, is that program running?',
+};
+function inPlainWords(text) {
+    const n = Number(/(?:response status|status code|HTTP)\D{0,3}(\d{3})\b/i.exec(text)?.[1]) || 0;
+    const what = STATUS[n] || (n >= 500 ? 'The provider (or the connection to it) has a problem right now: try again in a moment' : '');
+    const tip = [401, 403].includes(n) ? ' Check it in SillyTavern under API Connections.' : n === 404 ? ' Check the model in the Connection Profile.' : '';
+    return !what ? text : what.endsWith('?') ? `${what} (${n})` : `${what} (${n}).${tip}`;
 }
 // The running turn: the session's last user message is there already.
 async function run(s) {
@@ -754,7 +833,7 @@ async function run(s) {
             try { turn.preset = (await page('presetState', { name: '' })).selected || null; } catch { /* no page */ }
             turn.text = askedText(s.messages);
             turn.ticked = tickedOf(s.context, turn);
-            const profile = await profileInfo();
+            const profile = mustExist(await profileInfo());
             maxContext = profile.maxContext;
             // (which character a session is about, for the list)
             { const x = readSession(s.id, dir); if (x && !x.about && turn.char) { x.about = { name: turn.char, avatar: turn.avatar }; saveSession(x, dir); } }
@@ -785,7 +864,8 @@ async function run(s) {
                 let r = await generate(messages);
                 let parsed = protocol.parse(r.text, r.reasoningTemplate);
                 // Only reasoning came back (SillyTavern split it off): the reply ran out while thinking.
-                if (!parsed.ok && !String(r.text || '').trim() && String(r.reasoning || '').trim()) parsed = { ...parsed, cut: true, error: 'The reply was cut off while still thinking, before the JSON object.' };
+                const onlyThought = x => !String(x.text || '').trim() && !!String(x.reasoning || '').trim();
+                if (!parsed.ok && onlyThought(r)) parsed = { ...parsed, cut: true, error: 'The reply was cut off while still thinking, before the JSON object.' };
                 if (!parsed.ok) {
                     // One more try, told what was wrong (with the start of the bad
                     // reply, never all of it); the bad reply isn't kept. It is fitted
@@ -807,7 +887,9 @@ async function run(s) {
                     // The answer is fine, only its changes aren't: the answer is shown.
                     if (!p2.ok && p2.answer) { p2 = { ok: true, reply: p2.answer, dropped: p2.dropped, notes: [] }; fixed = true; }
                     if (!p2.ok) {
-                        const error = p2.cut ? 'The reply was cut off twice: it is longer than the room this profile leaves for one. Ask for less at once (fewer or shorter changes), or raise the context size in the profile\'s preset if the model can take more.' : `The model couldn't produce a valid reply: ${p2.error}`;
+                        const error = onlyThought(again) ? 'The model used all its room for thinking and never got to an answer. Turn its reasoning down, or raise the context size in the profile\'s preset if the model can take more.'
+                            : !String(again.text || '').trim() ? 'The model sent an empty reply, twice. The provider may have had an error it didn\'t pass on: check the model, your credit and SillyTavern\'s console, or try again.'
+                            : p2.cut ? 'The reply was cut off twice: it is longer than the room this profile leaves for one. Ask for less at once (fewer or shorter changes), or raise the context size in the profile\'s preset if the model can take more.' : `The model couldn't produce a valid reply: ${p2.error}`;
                         append({ role: 'assistant', content: '', raw: again.text, invalid: true, error, at: Date.now() });
                         break;
                     }
@@ -910,10 +992,11 @@ async function run(s) {
             if (!e.saveFailed) {
                 const msg = { role: 'assistant', content: busy?.text || '', at: Date.now() };
                 if (ctl.signal.aborted) msg.stopped = true;
-                else msg.error = e.message || String(e);
+                else msg.error = inPlainWords(e.message || String(e));
                 try { append(msg); } catch { /* saveError says it */ }
             }
         } finally {
+            try { const x = readSession(s.id, dir); if (x) saveSession(x, dir, true); } catch { /* saved before, only not flushed */ }
             // Whatever happened, the co-pilot is free again.
             busy = null;
             push({ type: 'turn', sessionId: s.id, done: true, saveError });
@@ -924,6 +1007,8 @@ async function run(s) {
 
 // ---- applying proposals (one at a time: they may touch the same file) ----
 let applying = null; // the id of the proposal being applied or undone
+const writing = new Set(); // changes this run of the app is writing right now
+let applyingIn = '', working = Promise.resolve(); // its session, and its end (the app waits for it when it quits)
 // Where a proposal is: its session, in the folder it was found in. An apply
 // or undo writes its outcome there, even when the user opened another
 // session or switched profile meanwhile.
@@ -943,17 +1028,19 @@ function withProposal(at, id, fn) {
     const p = s && s.messages.flatMap(m => m.proposals || []).find(x => x.id === id);
     if (!p) throw new Error('That proposal isn\'t there any more.');
     const out = fn(p);
-    saveSession(s, at.dir);
+    saveSession(s, at.dir, true);
     return out;
 }
 async function oneAtATime(id, fn) {
     if (applying) throw new Error('Another change is being applied: wait a moment.');
     if (!api.sillytavern.info().running) throw new Error('SillyTavern isn\'t running.');
     applying = id;
-    try { return await fn(); } finally { applying = null; }
+    let end;
+    working = new Promise(r => { end = r; });
+    try { return await fn(); } finally { applying = null; applyingIn = ''; writing.delete(id); end(); }
 }
 // What the model proposed, without anything only the co-pilot sets.
-const proposalFields = p => { const { id, state, change, error, conflict, undoError, undoNote, shown, outside, chainTo, stepId, edited, ...rest } = p; return rest; };
+const proposalFields = p => { const { id, state, change, writing, error, conflict, undoError, undoNote, shown, outside, chainTo, stepId, edited, ...rest } = p; return rest; };
 // Still open: never decided, or failed before anything was written (a
 // failure after writing has a change, which is undone, not applied again).
 const open = p => p.state === 'pending' || (p.state === 'failed' && !p.change);
@@ -971,19 +1058,30 @@ async function placeChained(p, s) {
     if (!m || (first.change.added && m.mes !== first.change.added.mes)) throw new Error('The message before it changed since: ask the co-pilot again.');
     return { ...fields, shown };
 }
+// The add-on's api, with the copy's number noted in the session before anything
+// is written: whatever happens then, the change can be found again.
+const noting = (at, id, op) => ({ ...api, changes: { ...api.changes, record: async x => {
+    const journal = await api.changes.record(x);
+    writing.add(id);
+    try { withProposal(at, id, p => { p.writing = { journal, op, target: x.target ?? null }; }); } catch (e) { throw new Error(`The change couldn't be noted in the session (${e.message}): nothing was written.`); }
+    return journal;
+} } });
 async function applyOne(id, where = null) {
     return oneAtATime(id, async () => {
         const { at, p, s } = locate(id, where);
         if (!open(p)) throw new Error('That proposal was already decided.');
+        applyingIn = at.sid;
         const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}) };
         delete ready.chainTo;
-        const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(api, ready);
+        const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(noting(at, id, p.op), ready);
         withProposal(at, id, x => {
+            delete x.writing;
             x.state = r.ok ? 'applied' : 'failed';
             x.error = r.ok ? '' : r.error;
             if (r.change) x.change = r.change;
             delete x.conflict;
         });
+        writing.delete(id);
         if (r.change) prune({ throttle: true });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
     });
@@ -992,16 +1090,19 @@ async function applyOne(id, where = null) {
 // The user changes what a proposal writes, before it is applied. part: where
 // the text is ("set", "replace", "entry.content"); the rest of it stays.
 const PART = /^(replace|set|text|description|value|(entry|fields|prompt)\.[A-Za-z_]+)$/;
-async function editProposal(id, part, value) {
+// parts: { part: value }, all of them or none.
+async function editProposal(id, parts) {
     const c = await page('context').catch(() => null);
     const { at, p } = locate(id);
     if (!open(p)) throw new Error('That proposal was already decided.');
     if (applying) throw new Error('A change is being applied: wait a moment.');
-    const keys = PART.test(part) ? part.split('.') : [];
     const fields = structuredClone(proposalFields(p));
-    const into = keys.length === 2 ? fields[keys[0]] : fields, key = keys.at(-1);
-    if (!key || !into || !Object.hasOwn(into, key)) throw new Error('That can\'t be changed here.');
-    into[key] = Array.isArray(into[key]) ? (Array.isArray(value) ? value.map(String) : []).filter(x => x.trim()) : String(value ?? '');
+    for (const [part, value] of Object.entries(parts)) {
+        const keys = PART.test(part) ? part.split('.') : [];
+        const into = keys.length === 2 ? fields[keys[0]] : fields, key = keys.at(-1);
+        if (!key || !into || !Object.hasOwn(into, key)) throw new Error('That can\'t be changed here.');
+        into[key] = Array.isArray(into[key]) ? (Array.isArray(value) ? value.map(String) : []).filter(x => x.trim()) : String(value ?? '');
+    }
     const neat = protocol.tidy(withNames(fields, { user: c?.userName, char: c?.groupId ? '' : c?.characterName })), bad = protocol.problem(neat);
     if (bad) throw new Error(`That can't be applied: ${bad.replace(/^proposals\[\d+\]( \([a-z_]+\))?:? /, '')}`);
     withProposal(at, id, x => { for (const k of Object.keys(neat)) x[k] = neat[k]; x.edited = true; x.state = 'pending'; x.error = ''; });
@@ -1064,7 +1165,7 @@ async function undoAll() {
     if (!s) throw new Error('No session.');
     const all = s.messages.flatMap(m => m.proposals || []).filter(x => x.change && ['applied', 'failed'].includes(x.state));
     const waiting = all.filter(x => x.conflict).length;
-    const ids = all.filter(x => !x.conflict).sort((a, b) => madeAt(b) - madeAt(a)).map(x => x.id);
+    const ids = all.filter(x => !x.conflict).map(x => [madeAt(x), x.id]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
     const done = [], failed = [];
     for (const id of ids) {
         let r;
@@ -1119,16 +1220,23 @@ module.exports = {
         books = playbooks.open(path.join(api.dir, 'user', 'playbooks'));
         mem = memory.open(path.join(api.dir, 'user', 'memory.json'));
         count = ctx.counter(page);
+        // SillyTavern was moved by the app: what belongs to its folder follows. (Moves
+        // from when this add-on was off are done at the next start, each one once.)
+        const done = api.storage.get('movesDone', 0);
+        for (const m of api.sillytavern.moves?.() || []) if (m.at > done) followMove(m);
+        api.storage.set('movesDone', Date.now());
+        api.on('install-moved', m => { followMove(m); api.storage.set('movesDone', Date.now()); push({ type: 'state' }); });
+        // The app waits a moment for a change that is being written.
+        api.on('quit', () => working);
         prune();
         const h = (name, fn) => api.sidepanel.handle(name, fn);
         h('state', tab => state(tab));
         h('profiles', async () => {
             let r;
             try { r = await api.sillytavern.page('profiles'); } catch (e) { return { available: false, profiles: [], selected: null, error: e.message, profileId: perFolder('profile') }; }
-            // A chosen profile that is gone isn't used any more.
+            // (a chosen one that isn't in the list stays chosen: SillyTavern may still be loading, and nothing may go elsewhere)
             const chosen = perFolder('profile');
-            if (chosen && r.available && !r.profiles.some(p => p.id === chosen)) setPerFolder('profile', null);
-            return { ...r, error: '', profileId: perFolder('profile') };
+            return { ...r, error: '', profileId: chosen, missing: !!chosen && !r.profiles.some(p => p.id === chosen) };
         });
         h('setProfile', id => { setPerFolder('profile', id ? String(id) : null); return true; });
         // Options: steady settings and the kind of instructions per profile, the
@@ -1149,7 +1257,7 @@ module.exports = {
         });
         // Read the setup again with the next message.
         h('setupRefresh', () => { const s = currentSession(); if (s?.setup) { delete s.setup; saveSession(s); } view.key = ''; return true; });
-        h('sessionNew', async tab => { await newSession(); return state(tab); });
+        h('sessionNew', async tab => { await newSession(); push({ type: 'sessions' }); return state(tab); });
         h('context', () => contextView());
         h('contextToggle', (id, on) => changeContext(list => list.map(i => (i.id === id ? { ...i, on: !!on } : i))));
         h('contextRemove', id => changeContext(list => list.filter(i => i.id !== id)));
@@ -1203,32 +1311,42 @@ module.exports = {
         h('rememberUndo', key => lineUndo(String(key)));
         h('rememberForgetLike', key => lineForgetLike(String(key)));
         h('rememberEdit', (key, text) => lineEdit(String(key), String(text ?? '')));
-        h('sessionOpen', (id, tab) => { if (readSession(id)) setOpen(id); return state(tab); });
+        h('sessionOpen', (id, tab) => {
+            if (readSession(id)) { setOpen(id); push({ type: 'sessions' }); return state(tab); }
+            const file = path.join(sessionsDir(), `${id}.json`);
+            if (!SESSION_ID.test(String(id)) || !fs.existsSync(file)) return state(tab);
+            fs.renameSync(file, `${file}.damaged`);
+            indexPut(sessionsDir(), { id }, true);
+            push({ type: 'sessions' });
+            throw new Error(`That session's file is damaged and can't be opened. It was taken off the list and kept as ${id}.json.damaged in the add-on's folder.`);
+        });
         h('sessionRename', (id, name, tab) => {
             const s = readSession(id);
             const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-            if (s && n) { s.name = n; saveSession(s); }
+            if (s && n) { s.name = n; saveSession(s); push({ type: 'sessions' }); }
             return state(tab);
         });
         h('sessionDelete', (id, tab) => {
             if (busy?.sessionId === id) throw new Error('Stop the reply first.');
+            if (applying && applyingIn === id) throw new Error('A change from this session is being applied: wait a moment.');
             if (SESSION_ID.test(String(id))) {
                 fs.rmSync(path.join(sessionsDir(), `${id}.json`), { force: true });
                 indexPut(sessionsDir(), { id }, true);
             }
             if (perFolder('openSession') === id) setOpen(null);
+            push({ type: 'sessions' });
             return state(tab);
         });
-        h('send', (text, opts = {}) => send(text, { playbook: opts?.playbook !== false }));
-        h('again', (text = null, opts = {}) => again(text, { at: opts?.at ?? null, playbook: opts?.playbook !== false }));
-        h('goOn', () => send('Go on.'));
+        h('send', (text, opts = {}) => send(text, { playbook: opts?.playbook !== false, sid: opts?.sid ?? null }));
+        h('again', (text = null, opts = {}) => again(text, { at: opts?.at ?? null, playbook: opts?.playbook !== false, sid: opts?.sid ?? null }));
+        h('goOn', (sid = null) => send('Go on.', { sid }));
         h('stepsDismiss', () => { const s = currentSession(); if (s?.steps) { delete s.steps; saveSession(s); } return true; });
-        h('compact', () => compact());
+        h('compact', (sid = null) => compact(sid));
         // What the older part of the session is sent as.
         h('record', async () => { const s = currentSession(); return s ? recordOf(s, undefined, recordSize((await profileInfo()).maxContext))[0]?.content || '' : ''; });
         h('setAskOnly', on => { const s = currentSession(); if (!s) throw new Error('No session.'); s.askOnly = !!on; saveSession(s); return true; });
         h('sessionSearch', q => searchSessions(q));
-        h('proposalEdit', (id, part, value) => editProposal(String(id), String(part), value));
+        h('proposalEdit', (id, part, value) => editProposal(String(id), part && typeof part === 'object' ? part : { [String(part)]: value }));
         h('apply', id => applyOne(String(id)));
         h('applyAll', ids => applyAll(ids));
         h('undoAll', () => undoAll());
@@ -1244,10 +1362,11 @@ module.exports = {
         h('reject', id => rejectOne(String(id)));
         h('undo', (id, choice) => undoOne(String(id), choice));
         // A click on one of the co-pilot's choices: sent as the user's answer to that question.
-        h('answer', (question, choice) => send(protocol.answerText(question, choice), { choice }));
+        h('answer', (question, choice, sid = null) => send(protocol.answerText(question, choice), { choice, sid }));
         // Stop only the reply of the session it was pressed in.
         h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
         for (const ev of ['server-started', 'server-stopped', 'profile-switched']) api.on(ev, () => { version = null; push({ type: 'state' }); });
     },
-    deactivate() { busy?.ctl.abort(); tidying?.abort(); },
+    // (an update, or turning it off: a change that is being written is waited for)
+    deactivate() { busy?.ctl.abort(); tidying?.abort(); return working; },
 };

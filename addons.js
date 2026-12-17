@@ -7,7 +7,8 @@
 import { net } from 'electron';
 import fs from 'fs';
 import path from 'path';
-import { fetchTo, unzip, swapIn } from './runtime.js';
+import { fetchTo, unzip } from './runtime.js';
+import { swapKeeping, recoverKept } from './folders.js';
 import { t, N, current } from './i18n.js';
 
 const CATALOG_URL = process.env.ST_DESKTOP_ADDONS_URL
@@ -36,6 +37,7 @@ export function initAddons({ logLine, userData, extensionsDir }) {
     log = logLine;
     cacheFile = path.join(userData, 'addon-catalog.json');
     extDir = extensionsDir;
+    recoverKept(extDir, KEEP);
 }
 
 const semver = v => String(v || '').split(/[.-]/).slice(0, 3).map(n => parseInt(n, 10) || 0);
@@ -116,13 +118,9 @@ export async function install(entry, appVersion) {
         if (!top) throw new Error(t('the download has no manifest.json'));
         const m = JSON.parse(fs.readFileSync(path.join(top, 'manifest.json'), 'utf8'));
         if (!m || typeof m !== 'object' || !m.name) throw new Error(t('its manifest.json has no name'));
-        // What the extension saved for itself survives the update.
-        for (const k of KEEP) {
-            const from = path.join(dest, k);
-            if (fs.existsSync(from)) fs.cpSync(from, path.join(top, k), { recursive: true });
-        }
         fs.writeFileSync(path.join(top, SOURCE_FILE), JSON.stringify({ source: 'catalog', catalog: CATALOG_URL, version: entry.version || String(m.version || ''), sha256: entry.sha256, installed: new Date().toISOString() }, null, 2));
-        swapIn(top, dest);
+        // What the extension saved for itself survives the update.
+        swapKeeping(top, dest, KEEP);
         log(`Installed the add-on "${entry.name}" ${entry.version}.`);
         return { id: entry.id };
     } finally {

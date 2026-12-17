@@ -156,6 +156,7 @@ function makeApi(id, entry) {
             all: () => readData(),
         }),
         // Events: 'server-started', 'server-stopped', 'profile-switched' ({ folder }),
+        // 'install-moved' ({ from, to, at }: the app moved the SillyTavern folder),
         // 'quit' (may return a promise; all quit handlers get 2 s together).
         // Returns an unsubscribe function.
         on(event, fn) {
@@ -169,6 +170,8 @@ function makeApi(id, entry) {
             folder: () => host.sillytavern.folder(),
             url: () => host.sillytavern.url(),
             info: () => host.sillytavern.info(),
+            // The app's own "Move SillyTavern": [{ from, to, at }], the latest last.
+            moves: () => (host.sillytavern.moves?.() || []).map(m => ({ ...m })),
             openTab: (p = '/') => host.sillytavern.openTab(String(p)),
             // A request to SillyTavern's own API (this PC's server of the active
             // profile), with a session of the app's own. JSON in, JSON (or text) out.

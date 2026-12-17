@@ -16,7 +16,7 @@
       <button id="btnDelete" class="icon" title="Delete">🗑</button>
     </div>
     <div class="row" id="renameBox" hidden><input id="renameInput" maxlength="80"><button id="btnRenameOk">Save</button></div>
-    <div class="row warn" id="deleteBox" hidden><span>Delete this session?</span><button id="btnDeleteYes">Delete</button><button id="btnDeleteNo">Keep</button></div>
+    <div class="row warn" id="deleteBox" hidden><span id="deleteQ">Delete this session?</span><button id="btnDeleteYes">Delete</button><button id="btnDeleteNo">Keep</button></div>
     <div class="row">
       <select id="profileSel" title="Connection Profile the co-pilot uses"></select>
       <button id="btnChanges" class="icon" title="Changes made in this session">↺</button>
@@ -33,7 +33,7 @@
           <option value="full">Full</option>
           <option value="compact">Compact</option>
           <option value="guided">Guided (small or local models)</option>
-          <option value="small">Small (contexts up to 8K)</option>
+          <option value="small">Small (contexts up to 10,000)</option>
         </select></label>
       <div class="row"><label title="At the start of a session: how many characters, lorebooks, presets and personas you have, and the names of the most recent ones. Names only. They go to your AI provider with your messages."><input type="checkbox" id="inventoryBox" checked> Tell it what I have</label>
         <button id="btnSetupRefresh" title="Read my setup again with the next message">Refresh</button></div>

@@ -218,6 +218,15 @@ function open(file) {
         },
         // Several changes at once ([{ id, was, text } | { id, was, forget }]): all of
         // them, or none (a merge without its new line would only delete).
+        // The SillyTavern folder a has moved to b: its lines go along (after b's own, if it had any).
+        moved(a, b) {
+            if (a === b || (!data.setup[a] && !data.cards[a])) return;
+            edit(d => {
+                if (d.setup[a]) { d.setup[b] = [...(d.setup[b] || []), ...d.setup[a]]; delete d.setup[a]; }
+                for (const [avatar, c] of Object.entries(d.cards[a] || {})) { const to = (d.cards[b] ??= {}); if (to[avatar]) to[avatar].lines.push(...c.lines); else to[avatar] = c; }
+                delete d.cards[a];
+            }, { hand: true });
+        },
         tidy(changes, folder) {
             const list = Array.isArray(changes) ? changes : [];
             if (!list.length) return fail('there is nothing to change');

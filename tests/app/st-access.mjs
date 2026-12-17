@@ -125,7 +125,7 @@ if (ONLY !== 'requests') {
 
     let r = await call('page', 'version');
     check('version', typeof r.ok?.version === 'string' && r.ok.version.length > 0, JSON.stringify(r));
-    r = await call('page', 'profiles');
+    r = await until(async () => { const x = await call('page', 'profiles'); return x.ok && x; }, 60000); // (an error while SillyTavern loads)
     check('profiles list the test profile', r.ok?.available === true && r.ok.profiles.some(p => p.id === 'desktop-test' && p.model === 'fake-model'), JSON.stringify(r).slice(0, 200));
     r = await call('page', 'tokenCount', { text: 'Hello world, this is a test.' });
     check('token count', r.ok?.count > 0, JSON.stringify(r));
@@ -353,6 +353,23 @@ if (ONLY !== 'requests') {
 
     r = await call('page', 'lorebookFlush');
     check('lorebookFlush runs', !r.err, JSON.stringify(r));
+    // What is typed in the editor (SillyTavern saves it a second later) is waited for, not written twice.
+    const onDisk = async (n = LORE) => (await call('req', 'POST', '/api/worldinfo/get', { name: n })).ok;
+    await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); const d = structuredClone(await wi.loadWorldInfo(${JSON.stringify(LORE)})); d.entries['0'].content = 'Typed by the user.'; wi.saveWorldInfo(${JSON.stringify(LORE)}, d); return 'ok'; })()`);
+    r = await call('page', 'lorebookFlush');
+    check('typing in the World Info editor is on disk after a flush', r.ok?.flushed === LORE && (await onDisk()).entries['0'].content === 'Typed by the user.', JSON.stringify(r));
+    // The book shown in the editor was edited on another device: no write from here undoes that.
+    const there = await onDisk();
+    there.entries['50'] = { ...there.entries['0'], uid: 50, comment: 'From the phone' };
+    there.entries['0'].content = 'Changed on the phone.';
+    await call('req', 'POST', '/api/worldinfo/edit', { name: LORE, data: there });
+    r = await call('page', 'lorebookFlush');
+    const kept1 = await onDisk();
+    await call('req', 'POST', '/api/worldinfo/edit', { name: LORE, data: { ...there, entries: { ...there.entries, 51: { ...there.entries['0'], uid: 51, comment: 'Also' } } } });
+    r = await call('page', 'lorebookEntry', { name: LORE, op: 'set', uid: 1, values: { content: 'From the co-pilot.' } });
+    const kept2 = await onDisk();
+    const shown2 = await P.ev(`await (async () => { const wi = await import('/scripts/world-info.js'); return Object.keys((await wi.loadWorldInfo(${JSON.stringify(LORE)})).entries).join(); })()`);
+    check('a lorebook edited on another device is never written over', kept1.entries['50']?.comment === 'From the phone' && kept1.entries['0'].content === 'Changed on the phone.' && !!kept2.entries['50'] && !!kept2.entries['51'] && kept2.entries['1'].content === 'From the co-pilot.' && shown2.includes('51'), JSON.stringify({ r, k1: Object.keys(kept1.entries), k2: Object.keys(kept2.entries), shown2 }));
     await call('page', 'lorebookSave', { name: LORE, data: book0 });
 
 
@@ -581,7 +598,10 @@ if (ONLY !== 'requests') {
     // Connection Manager off: the current connection (pointed at the fake model) is used.
     // After the reload above: the page the app's calls run in, loaded and ready
     // (the first page found can be the one being replaced, or still loading).
-    await until(async () => (await call('page', 'profiles')).ok?.available === true, 90000);
+    // While the page loads, the list of profiles is an error or the real list, never an empty one.
+    const early = [];
+    await until(async () => { const x = await call('page', 'profiles'); early.push(x.err ? 'error' : x.ok.profiles.length ? 'list' : 'EMPTY'); return x.ok?.available === true && x.ok.profiles.length > 0; }, 90000);
+    check('profiles while SillyTavern loads: never an empty list', early.includes('list') && !early.includes('EMPTY'), [...new Set(early)].join());
     const ready = async () => { const p = await a.page('localhost:8123/', 240); return (await p.ev(`await import('/script.js').then(s => s.settingsReady === true)`).catch(() => false)) && p; };
     let P2 = await until(ready, 90000);
     await sleep(1000);

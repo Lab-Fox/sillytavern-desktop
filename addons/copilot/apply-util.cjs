@@ -124,8 +124,11 @@ function sameChange(a, b) {
 }
 
 async function handleOf(api) {
-    try { const me = await api.sillytavern.request('GET', '/api/users/me'); if (me?.handle && /^[a-z0-9_-]+$/i.test(me.handle)) return me.handle; } catch { /* default */ }
-    return 'default-user';
+    // (an old SillyTavern has no such route: one account. Any other refusal, like a
+    // login that is needed, stops here: a copy of the wrong account's file helps nobody)
+    let me = null;
+    try { me = await api.sillytavern.request('GET', '/api/users/me'); } catch (e) { if (!/404|not found/i.test(e.message)) throw e; }
+    return me?.handle && /^[a-z0-9_-]+$/i.test(me.handle) ? me.handle : 'default-user';
 }
 
 // From the journal copy on: write, then finish and check whatever happens,

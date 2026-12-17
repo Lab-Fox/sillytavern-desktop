@@ -2620,6 +2620,12 @@ ipcMain.handle('move-st', async () => {
         prof.moved(settings, from, r.to);
         hist.moved(from, r.to);
         useInstall(r.to);
+        // Add-ons keep things per SillyTavern folder: they hear it now, or (one that
+        // is turned off) find it in the list when they start.
+        const move = { from, to: r.to, at: Date.now() };
+        settings.stMoves = [...(settings.stMoves || []), move].slice(-20);
+        saveSettings(settings);
+        ext.emit('install-moved', move);
         if (r.copied && await confirm(t('Delete the old copy?'), `${t('SillyTavern now runs from:')}\n${r.to}\n\n${t('The old copy is still at:')}\n${from}`, t('Delete old copy'))) {
             setup.removeOldInstall(from);
         }
@@ -2924,6 +2930,7 @@ if (gotLock) {
                 folder: () => stRoot(),
                 url: () => mainInstance().url,
                 info: () => ({ ...instances.describe(stRoot()), port: settings.port, running: serverState.running }),
+                moves: () => settings.stMoves || [],
                 // Only paths on the main server: an extension can't point a tab elsewhere.
                 openTab: p => openInstance({ ...mainInstance(), url: new URL(p.replace(/^\/*/, '/'), mainInstance().url).href }),
                 request: async (method, p, body) => {

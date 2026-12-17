@@ -92,8 +92,9 @@ export function deactivate() {}
 | `api.id`, `api.dir`, `api.appVersion` | The extension's id, its folder, and the app's version |
 | `api.log(text)` | A line in the launcher's Console, prefixed with your extension's name |
 | `api.storage.get(key, fallback)` / `.set(key, value)` / `.all()` | Your own settings, saved as JSON in `data.json` |
-| `api.on(event, fn)` | `'server-started'` or `'server-stopped'` (the main SillyTavern server), `'profile-switched'` (`fn({ folder })`: the app now uses another SillyTavern), `'quit'` (the app is quitting; servers still run; `fn` may return a promise, and all quit handlers get 2 seconds together). Returns an unsubscribe function |
+| `api.on(event, fn)` | `'server-started'` or `'server-stopped'` (the main SillyTavern server), `'profile-switched'` (`fn({ folder })`: the app now uses another SillyTavern), `'install-moved'` (`fn({ from, to, at })`: the app moved the SillyTavern folder; if you keep things per folder, take them along, and call `api.changes.moved(from, to)`), `'quit'` (the app is quitting; servers still run; `fn` may return a promise, and all quit handlers get 2 seconds together). Returns an unsubscribe function |
 | `api.sillytavern.folder()` / `.url()` / `.info()` | The SillyTavern folder, its address, and `{ version, branch, port, running }` |
+| `api.sillytavern.moves()` | Where the app moved SillyTavern before: `[{ from, to, at }]`, the latest last. For moves made while your add-on was off |
 | `api.sillytavern.openTab(path)` | Opens a page of the running SillyTavern, like `'/'`, in a tab or window |
 | `api.sillytavern.request(method, path, body)` | A `GET` or `POST` to SillyTavern's own API (`/api/…` or `/version`) on this PC's server of the active profile, with a session of the app's own (its CSRF token, and the phone-access login when that is on). JSON in; returns a promise of the parsed JSON (or text). Waits up to a minute for a server that is still starting. Refuses with a clear message when SillyTavern's user accounts are on (needs app 1.9.0) |
 | `api.sillytavern.page(name, args, { onChunk, signal })` | Runs one of the app's named functions in this PC's open SillyTavern page (see below). Returns a promise of its answer; `onChunk(data)` gets streamed pieces; an `AbortSignal` stops it. Rejects with `SillyTavern reloaded during the request.` if the page reloads first, and `Open SillyTavern first.` when no SillyTavern page is open (needs app 1.9.0) |
@@ -164,7 +165,7 @@ Only channels you registered with `api.pages.handle` answer, and only SillyTaver
 | Name | Arguments | Answer |
 |---|---|---|
 | `version` | none | `{ version, branch }` of the SillyTavern in the page |
-| `profiles` | none | `{ available, profiles: [{ id, name, api, model, preset, maxContext }], selected, currentMaxContext }`: the Connection Manager's profiles SillyTavern can send requests through (`available: false` when Connection Manager is off) |
+| `profiles` | none | `{ available, profiles: [{ id, name, api, model, preset, maxContext }], others, mainApi, selected, currentMaxContext }`: the Connection Manager's profiles SillyTavern can send requests through (`available: false` when Connection Manager is off); `others`: how many profiles are for APIs it can't use here. An error while SillyTavern still loads its settings: ask again, don't take it for "no profiles" |
 | `tokenCount` | `{ text }` | `{ count }` with SillyTavern's current tokenizer |
 | `tokenCounts` | `{ texts }` | `{ counts }`, in the same order (up to 200 texts) |
 | `context` | none | What is open: `{ chatId, characterAvatar, characterName, groupId, messageCount, userName }` |
@@ -182,7 +183,7 @@ Only channels you registered with `api.pages.handle` answer, and only SillyTaver
 | `characterRefresh` | `{ avatar, field? }` | After changing a card through the server: the page's copy, and the form when it shows that card (otherwise SillyTavern's next save would bring the old text back). With a `field` that has its own text box (`description`, `scenario`, …) only that box is set, so typing in the rest of the form stays |
 | `characterListRefresh` | none | After a card was made or deleted through the server |
 | `characterDelete` | `{ avatar, keepChats? }` | Deletes a card, and its chats unless `keepChats` (SillyTavern's own delete, which closes the open chat, only when that card is open) |
-| `lorebookFlush` | none | Saves the book open in the World Info editor now (its own save waits a second) |
+| `lorebookFlush` | none | Waits until what was typed in the World Info editor is saved (SillyTavern does that within a second). Writes nothing itself: a book that was changed in another tab or on another device is read again instead |
 | `lorebookSave` | `{ name, data }` | Saves a whole book through the page, so its in-memory copy and the file agree, and shows it (the book open in the World Info editor is saved first: SillyTavern's immediate save cancels its pending one) |
 | `lorebookReload` | `{ name }` | After a book changed outside the page: forgets the page's copy and shows the file |
 | `lorebookEntry` | `{ name, op, uid, values, drop, entry, original, expect }` | One entry changed inside the page with SillyTavern's own helpers (a book from a card keeps its card copy in step): `op` `set` / `add` (answers the new `uid`) / `delete` (answers the card copy's entry as `original`) / `put` (back under its old uid; pass `original` to bring the card copy back too). `drop`: fields to remove again with `set`. With `expect`, nothing is written if the entry changed since |

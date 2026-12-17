@@ -472,3 +472,49 @@ test('review: Apply all names an outlet before an entry goes there, and empties 
     assert.deepEqual(order([{ op: 'create_lorebook', name: 'N' }, E(1, 'position', 7), E(1, 'content', 'x'), E(1, 'outletName', 'hall')]), ['1:outletName', 'N:', '1:position', '1:content']);
     assert.deepEqual(order([E(1, 'outletName', ''), E(1, 'position', 4)]), ['1:position', '1:outletName']);
 });
+
+// ---- Batch 7: after the review of the whole co-pilot ----
+test('review: Undo of something that was renamed meanwhile says so', async () => {
+    const s = fakeSt();
+    const add = await apply.applyProposal(s.api, { op: 'add_lorebook_entry', book: 'Saltmarsh', entry: { keys: ['a'], content: 'A' }, why: 'x' });
+    const set = await apply.applyProposal(s.api, { op: 'edit_lorebook_entry', book: 'Saltmarsh', uid: 7, field: 'content', set: 'B', why: 'x' });
+    const card = await apply.applyProposal(s.api, { op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'x', why: 'x' });
+    fs.renameSync(s.bookFile('Saltmarsh'), s.bookFile('Marsh'));
+    fs.renameSync(s.cardFile('kit.png'), s.cardFile('kitty.png'));
+    const h = [sha(s.bookFile('Marsh')), sha(s.cardFile('kitty.png'))];
+    for (const c of [add, set, card]) {
+        const u = await apply.undoChange(s.api, c.change);
+        assert.equal(u.ok, false);
+        assert.match(u.error, /under that name any more/);
+    }
+    assert.deepEqual([sha(s.bookFile('Marsh')), sha(s.cardFile('kitty.png'))], h);
+    assert.ok(!fs.existsSync(s.bookFile('Saltmarsh')) && !fs.existsSync(s.cardFile('kit.png')), 'nothing came back under the old name');
+});
+
+test('review: with a login needed nothing is guessed about the account', async () => {
+    const s = fakeSt();
+    const was = s.api.sillytavern.request;
+    s.api.sillytavern.request = async (m, p, b) => { if (p === '/api/users/me') throw new Error('SillyTavern wants a login (its user accounts are on).'); return was(m, p, b); };
+    const h = sha(s.cardFile('kit.png'));
+    const r = await apply.applyProposal(s.api, { op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'x', why: 'x' });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /login/);
+    assert.equal(sha(s.cardFile('kit.png')), h);
+    // an old SillyTavern without that route: its one account
+    s.api.sillytavern.request = async (m, p, b) => { if (p === '/api/users/me') throw new Error('Not Found (404)'); return was(m, p, b); };
+    assert.equal((await apply.applyProposal(s.api, { op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'x', why: 'x' })).ok, true);
+});
+
+test('review: a change the app never finished can be looked at and put back', async () => {
+    const s = fakeSt();
+    const h = sha(s.bookFile('Saltmarsh'));
+    const r = await apply.applyProposal(s.api, { op: 'add_lorebook_entry', book: 'Saltmarsh', entry: { keys: ['a'], content: 'A' }, why: 'x' });
+    // (as it is left when the app closes in between: only what was known before the write)
+    const ef = path.join(s.api.dir, 'user', 'changes', r.change.journal, 'entry.json');
+    fs.writeFileSync(ef, JSON.stringify({ ...JSON.parse(fs.readFileSync(ef, 'utf8')), finished: false }));
+    const half = { journal: r.change.journal, op: r.change.op, target: { book: 'Saltmarsh' }, half: true };
+    const u = await apply.undoChange(s.api, half);
+    assert.ok(u.conflict, JSON.stringify(u));
+    assert.equal((await apply.undoChange(s.api, half, { choice: 'file' })).ok, true);
+    assert.equal(sha(s.bookFile('Saltmarsh')), h);
+});

@@ -198,3 +198,17 @@ test('review: a field written under its own name next to "field"', () => {
     assert.equal(r.ok, true, r.error);
     assert.deepEqual([r.reply.proposals.map(p => [p.field, p.set]), r.dropped.length], [[['scenario', 'Rain.']], 0]);
 });
+
+// ---- Batch 7: from whole sessions with real models ----
+test('real session: what was made is told by its name, so it isn\'t made again', () => {
+    const made = [a('x', { proposals: [{ op: 'add_lorebook_entry', book: 'Harbor', entry: { comment: 'The docks', content: 'x' }, why: '', state: 'applied' }, { op: 'add_lorebook_entry', book: 'Harbor', entry: { keys: ['fish', 'market'], content: 'x' }, why: '', state: 'applied' },
+        { op: 'add_preset_prompt', name: 'House', prompt: { name: 'Tone' }, why: '', state: 'applied' }, { op: 'add_message', after: 3, text: 'A long line about the sea and the gulls over the harbor wall in the morning.', why: '', state: 'applied' }] })];
+    const r = summary.record([u('Make entries'), ...made], { max: 8000 }), h = JSON.stringify(protocol.history([u('Make entries'), ...made])).replaceAll('\\', '');
+    for (const t of [r, h]) {
+        assert.match(t, /new entry "The docks" in lorebook "Harbor/);
+        assert.match(t, /new entry "fish, market" in lorebook/);
+        assert.match(t, /new prompt "Tone" in preset "House/);
+        assert.match(t, /new message after 3 "A long line about/);
+        assert.ok(!t.includes('in the morning'), 'only the start of a message');
+    }
+});

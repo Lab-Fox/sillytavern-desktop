@@ -335,3 +335,62 @@ test('Apply all order: highest anchor first, each chain in reply order', () => {
     ];
     assert.deepEqual(chat.addOrder(ps), ['b', 'c', 'd', 'a']);
 });
+
+// ---- Batch 7: the same chat went on somewhere else (phone, second tab) ----
+test('review: a chat with newer messages in its file is never cut back', async () => {
+    const s = fakeChat({ count: 4 });
+    const p = { op: 'edit_message', index: 0, set: 'Changed.', why: 'x' };
+    const shown = await apply.currentOf(s.api, p);
+    const more = [JSON.stringify(msg(4, false)), JSON.stringify(msg(5, true))];
+    fs.appendFileSync(s.file, '\n' + more.join('\n'));
+    const h = sha(s.file);
+    const r = await apply.applyProposal(s.api, { ...p, shown });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /newer messages.*reload/i);
+    assert.equal(sha(s.file), h, 'the file is as it was');
+    assert.equal(s.api.changes.list({}).length, 0);
+});
+
+test('review: nor by an Undo, and one that was replaced elsewhere is seen too', async () => {
+    const s = fakeChat({ count: 4 });
+    const p = { op: 'edit_message', index: 0, set: 'Changed.', why: 'x' };
+    const r = await apply.applyProposal(s.api, { ...p, shown: await apply.currentOf(s.api, p) });
+    assert.equal(r.ok, true, r.error);
+    const all = fs.readFileSync(s.file, 'utf8').split('\n');
+    // the last message was deleted on the phone, and the chat went on from there: as many as before
+    fs.writeFileSync(s.file, [...all.slice(0, -1), JSON.stringify({ ...msg(9, true), mes: 'From the phone.' })].join('\n'));
+    const h = sha(s.file);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, false);
+    assert.match(u.error, /newer messages.*reload/i);
+    assert.equal(sha(s.file), h);
+});
+
+test('review: messages the page hasn\'t saved yet are no reason to refuse', async () => {
+    const s = fakeChat({ count: 4 });
+    s.st.chat.push(msg(4, false));
+    const p = { op: 'edit_message', index: 0, set: 'Changed.', why: 'x' };
+    assert.equal((await apply.applyProposal(s.api, { ...p, shown: await apply.currentOf(s.api, p) })).ok, true);
+});
+
+test('real install: a chat that is just being saved is waited for, not refused', async () => {
+    const s = fakeChat({ count: 4 });
+    const SAVING = 'SillyTavern is saving the chat: try again in a moment.';
+    const p = { op: 'edit_message', index: 0, set: 'Changed.', why: 'x' }, shown = await apply.currentOf(s.api, p);
+    s.st.busy = SAVING; setTimeout(() => { s.st.busy = null; }, 700);
+    const r = await apply.applyProposal(s.api, { ...p, shown });
+    assert.equal(r.ok, true, r.error);
+    s.st.busy = SAVING; setTimeout(() => { s.st.busy = null; }, 700);
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    // a save that begins between the look and the change
+    const real = s.api.sillytavern.page;
+    let once = true;
+    s.api.sillytavern.page = async (n, a) => { if (n === 'chatApply' && once) { once = false; return { refused: SAVING, changed: false }; } return real(n, a); };
+    assert.equal((await apply.applyProposal(s.api, { ...p, shown: await apply.currentOf(s.api, p) })).ok, true);
+    s.api.sillytavern.page = real;
+    // (a reply being written takes as long as it takes: said at once)
+    s.st.busy = 'SillyTavern is writing a reply: wait until it is done.';
+    const t0 = Date.now();
+    assert.match((await apply.applyProposal(s.api, { ...p, shown })).error, /writing a reply/);
+    assert.ok(Date.now() - t0 < 600);
+});

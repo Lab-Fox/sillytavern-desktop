@@ -5,6 +5,34 @@
 // process reads from (so the page gets no new bridge to the app).
 import crypto from 'crypto';
 
+// The book shown in the World Info editor, before another save goes out. What the
+// user typed there is saved by SillyTavern itself within a second: waited for.
+// Nothing is written from here: when the page's copy still differs from the
+// file, the file is the newer one (edited on the phone, in another tab), and
+// the page shows it again; a save of the old copy would undo those edits. (Its
+// editor also fills in fields an entry doesn't have: that is no difference.)
+const FLUSH_EDITOR = `const flushed = await (async () => {
+            const sel = document.querySelector('#world_editor_select');
+            const name = sel && sel.value !== '' ? (wi.world_names || [])[Number(sel.value)] : null;
+            if (!name || !wi.worldInfoCache.has(name)) return null;
+            const file = async () => { const r = await fetch('/api/worldinfo/get', { method: 'POST', headers: SillyTavern.getContext().getRequestHeaders(), body: JSON.stringify({ name }), cache: 'no-cache' }); return r.ok ? r.json() : null; };
+            const mine = () => JSON.stringify(wi.worldInfoCache.get(name));
+            let disk = await file();
+            if (!disk || JSON.stringify(disk) === mine()) return null;
+            const known = window.__stDesktopBooks || (window.__stDesktopBooks = {});
+            for (let k = 0; k < 9 && known[name] !== mine(); k++) {
+                await new Promise(r => setTimeout(r, 150));
+                disk = await file();
+                if (!disk || JSON.stringify(disk) === mine()) return name;
+            }
+            const copy = wi.worldInfoCache.get(name), a = disk.entries || {}, b = copy.entries || {}, eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+            const filled = Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => b[k] && Object.keys(a[k]).every(f => eq(a[k][f], b[k][f])));
+            if (filled) { known[name] = mine(); return null; }
+            wi.worldInfoCache.set(name, disk);
+            wi.reloadEditor(name);
+            return null;
+        })();`;
+
 // Each one: async (args, { chunk(data), signal }) => result. Page code: keep
 // it to what SillyTavern's getContext() offers.
 export const FUNCTIONS = {
@@ -14,6 +42,8 @@ export const FUNCTIONS = {
         return { version: String(j.pkgVersion || ''), branch: String(j.gitBranch || '') };
     }`,
     profiles: `async () => {
+        // Before its settings are loaded the list is empty: that isn't an answer.
+        if ((await import('/script.js')).settingsReady === false) throw new Error('SillyTavern is still loading (or its welcome screen is open).');
         const c = SillyTavern.getContext();
         const cm = c.extensionSettings.connectionManager;
         const s = c.chatCompletionSettings || {};
@@ -21,7 +51,7 @@ export const FUNCTIONS = {
         // The connection used when no profile is chosen.
         const api = String(s.chat_completion_source || '');
         const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext };
-        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, currentMaxContext, current };
+        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, mainApi: c.mainApi, currentMaxContext, current };
         let list = [];
         try { list = c.ConnectionManagerRequestService.getSupportedProfiles(); } catch { list = []; }
         // A profile's context size: text completion uses SillyTavern's text
@@ -35,7 +65,8 @@ export const FUNCTIONS = {
             available: true,
             profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p),
                 mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || '') })),
-            selected: cm.selectedProfile || null,
+            selected: cm.selectedProfile || null, mainApi: c.mainApi,
+            others: Math.max(0, (cm.profiles || []).length - list.length), // (for APIs the co-pilot can't use)
             currentMaxContext, current,
         };
     }`,
@@ -390,15 +421,12 @@ export const FUNCTIONS = {
         await st.getCharacters();
         return { ok: true };
     }`,
-    // Saves the book open in the World Info editor now (its save waits a second).
+    // The book open in the World Info editor: what was typed there is saved first (see FLUSH_EDITOR).
     lorebookFlush: `async () => {
         const wi = await import('/scripts/world-info.js');
         if (typeof wi.saveWorldInfo !== 'function' || !wi.worldInfoCache) throw new Error('Reload SillyTavern and try again (this version is not supported).');
-        const sel = document.querySelector('#world_editor_select');
-        const name = sel && sel.value !== '' ? (wi.world_names || [])[Number(sel.value)] : null;
-        if (!name || !wi.worldInfoCache.has(name)) return { flushed: null };
-        await wi.saveWorldInfo(name, wi.worldInfoCache.get(name), true);
-        return { flushed: name };
+        ${FLUSH_EDITOR}
+        return { flushed };
     }`,
     // Saves a whole book through the page (its cache and the file together), then shows it.
     lorebookSave: `async ({ name, data } = {}) => {
@@ -406,10 +434,8 @@ export const FUNCTIONS = {
         if (typeof wi.saveWorldInfo !== 'function' || typeof wi.updateWorldInfoList !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
         if (!name || !data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') throw new Error('Not a lorebook.');
         const isNew = !(wi.world_names || []).includes(name);
-        // An immediate save cancels SillyTavern's pending one, whatever book it was for: save the editor's book first.
-        const shownBook = document.querySelector('#world_editor_select');
-        const shownName = shownBook && shownBook.value !== '' ? (wi.world_names || [])[Number(shownBook.value)] : null;
-        if (shownName && wi.worldInfoCache.has(shownName)) await wi.saveWorldInfo(shownName, wi.worldInfoCache.get(shownName), true);
+        // An immediate save cancels SillyTavern's pending one, whatever book it was for.
+        ${FLUSH_EDITOR}
         await wi.saveWorldInfo(name, data, true);
         if (isNew) await wi.updateWorldInfoList();
         wi.reloadEditor(name);
@@ -435,10 +461,8 @@ export const FUNCTIONS = {
             if (typeof wi[f] !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
         }
         if (!(wi.world_names || []).includes(name)) throw new Error('No such lorebook.');
-        // An immediate save cancels SillyTavern's pending one, whatever book it was for: save the editor's book first.
-        const shownBook = document.querySelector('#world_editor_select');
-        const shownName = shownBook && shownBook.value !== '' ? (wi.world_names || [])[Number(shownBook.value)] : null;
-        if (shownName && wi.worldInfoCache.has(shownName)) await wi.saveWorldInfo(shownName, wi.worldInfoCache.get(shownName), true);
+        // An immediate save cancels SillyTavern's pending one, whatever book it was for.
+        ${FLUSH_EDITOR}
         // The file as it is now. SillyTavern's copy in memory is never taken away for that: a scan of the
         // chat at that moment would load the old text again and keep it after the change is written.
         const stored = async () => {
@@ -967,6 +991,7 @@ const ABORTED = 'The request was stopped (aborted).';
 // Runs FUNCTIONS[name] in wc's page. onChunk(data) for each piece a function
 // streams; signal stops it. Rejects when the page navigates, reloads,
 // crashes or closes before the answer.
+const LOADING = 'SillyTavern is still loading (or it asks for a login). Try again in a moment.';
 const NOT_ANSWERING = "SillyTavern's page stopped answering.";
 const TAKE_LIMIT = 30000; // the page answers a take within 15 s
 
@@ -1009,7 +1034,7 @@ window.__stDesktopCalls.start(${JSON.stringify(id)}, ${FUNCTIONS[name]}, ${JSON.
             for (const c of r.chunks || []) { try { onChunk?.(c); } catch { /* the add-on's own error */ } }
             if (!r.done) continue;
             finished = true;
-            if (r.error) throw new Error(r.aborted || signal?.aborted ? ABORTED : r.error);
+            if (r.error) throw new Error(r.aborted || signal?.aborted ? ABORTED : /SillyTavern is not defined/.test(r.error) ? LOADING : r.error);
             return r.result;
         }
     } finally {

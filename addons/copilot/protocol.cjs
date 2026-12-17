@@ -532,22 +532,25 @@ const answerText = (question, choice) => `(My answer to "${String(question).slic
 // (or put back in the format), lookup results of this turn in full, older
 // ones only as their summary (they were read once; looking again is cheap),
 // failed and invalid replies left out.
-// What a proposal changes, in a few words (for the replayed stub).
+// What a proposal changes, in a few words (for the replayed stub). New things
+// by name: without it the model makes them again later.
+const called = v => { const s = String((Array.isArray(v) ? v.join(', ') : v) ?? '').replace(/\s+/g, ' ').trim(); return s ? ` "${s.length > 60 ? `${s.slice(0, 60)}…` : s}"` : ''; };
 function targetText(x) {
     switch (x.op) {
         case 'edit_card': return `card ${x.avatar} ${x.field}`;
         case 'create_card': return `new card "${x.name}"`;
         case 'create_lorebook': return `new lorebook "${x.name}"`;
-        case 'add_lorebook_entry': return `new entry in lorebook "${x.book}"`;
+        case 'add_lorebook_entry': return `new entry${called(x.entry?.comment || x.entry?.keys)} in lorebook "${x.book}"`;
         case 'edit_lorebook_entry': return `lorebook "${x.book}" entry ${x.uid} ${x.field}`;
         case 'delete_lorebook_entry': return `lorebook "${x.book}" entry ${x.uid}`;
         case 'edit_message': return `message ${x.index}`;
-        case 'add_message': return `new message after ${x.after}`;
+        case 'add_message': return `new message after ${x.after}${called(x.text)}`;
         case 'delete_messages': case 'hide_messages': case 'unhide_messages': return `messages ${(x.indexes || []).join(', ')}`;
         case 'create_persona': return `new persona "${x.name}"`;
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;
         case 'create_preset': return `new preset "${x.name}"`;
         case 'edit_preset_setting': return `preset "${x.name}" ${x.key}`;
+        case 'add_preset_prompt': return `new prompt${called(x.prompt?.name)} in preset "${x.name}"`;
         case 'save_playbook': return `playbook ${x.name}`;
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }

@@ -364,7 +364,11 @@ check('outcome sent to the model next turn', /"outcome":"applied, then undone by
 const chatId8 = await P.ev(`SillyTavern.getContext().getCurrentChatId()`);
 const chatPath = path.join(CLONE, 'data', 'default-user', 'chats', 'default_Seraphina', `${chatId8}.jsonl`);
 const chatLines = () => fs.readFileSync(chatPath, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
-const c0 = sha(chatPath);
+// (SillyTavern writes token counts into the messages in the background: wait until the file rests)
+let c0 = sha(chatPath);
+for (let same = 0, k = 0; same < 4 && k < 40; k++) { await sleep(500); const h = sha(chatPath); same = h === c0 ? same + 1 : 0; c0 = h; }
+// (the first line is SillyTavern's own: it may add its bookkeeping there with the first save)
+const said0 = fs.readFileSync(chatPath, 'utf8').split('\n').slice(1).join('\n');
 const text4 = chatLines()[5].mes;
 await propose({ op: 'edit_message', index: 4, set: 'Edited by the co-pilot test.', why: 'Test.' });
 const shown8 = (await lastProp())?.del;
@@ -374,7 +378,7 @@ const onScreen = await P.ev(`document.querySelector('#chat .mes[mesid="4"] .mes_
 const edited8 = pr?.state === 'Applied.' && chatLines()[5].mes === 'Edited by the co-pilot test.' && onScreen.includes('Edited by the co-pilot test.');
 await press('Undo');
 pr = await waitProp(x => /Undone|Not/.test(x.state) || x.err);
-check('edit a message of the open chat; Undo byte for byte', shown8 === text4 && edited8 && pr?.state === 'Undone.' && sha(chatPath) === c0, JSON.stringify({ shown8, edited8, pr }));
+check('edit a message of the open chat; Undo byte for byte', shown8 === text4 && edited8 && pr?.state === 'Undone.' && fs.readFileSync(chatPath, 'utf8').split('\n').slice(1).join('\n') === said0, JSON.stringify({ shown8, edited8, pr }));
 
 // The user keeps chatting between Apply and Undo (messages added the way SillyTavern adds them; Enter is never pressed).
 const userChats = text => P.ev(`await (async () => { const c = SillyTavern.getContext(); const m = { name: c.name1, is_user: true, is_system: false, send_date: new Date().toISOString(), mes: ${JSON.stringify('__T__')}.replace('__T__', ${JSON.stringify(text)}), extra: {} }; c.chat.push(m); c.addOneMessage(m); await c.saveChat(); return c.chat.length; })()`);
@@ -643,7 +647,9 @@ await Q.ev(`document.querySelector('#btnDelete').click(); 'ok'`);
 await Q.ev(`document.querySelector('#btnDeleteYes').click(); 'ok'`);
 await until(async () => (await options()).length === 1);
 check('new / rename / delete session', fresh === 0 && files2 === 2 && sessionDir().length === 1 && !(await options()).includes('Renamed session'), `fresh ${fresh}, files ${files2} → ${sessionDir().length}, ${JSON.stringify(await options())}`);
-// Enter while a reply streams: the reply goes on, the typed text stays.
+// Enter while a reply streams: the reply goes on, the typed text stays. (In a new session: a long one may be summarized first.)
+await Q.ev(`document.querySelector('#btnNew').click(); 'ok'`);
+await until(async () => (await options()).length === 2);
 fake.reply({ text: J('A full answer that keeps going for a while.'), chunks: 8, delayMs: 150 });
 await send('Another question');
 await until(async () => (await Q.ev(`document.querySelector('#btnSend').dataset.mode`)) === 'stop', 10000);
@@ -651,7 +657,7 @@ await Q.ev(`(() => { const i = document.querySelector('#input'); i.value = 'type
 await idle();
 await sleep(300);
 const enter = await Q.ev(`({ last: [...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.textContent || '', input: document.querySelector('#input').value })`);
-check('Enter while answering does not stop it', enter.last.startsWith('A full answer that keeps going for a while.') && enter.input === 'typed meanwhile', JSON.stringify(enter));
+check('Enter while answering does not stop it', enter.last.startsWith('A full answer that keeps going for a while.') && enter.input === 'typed meanwhile', JSON.stringify({ enter, asked: fake.requests.slice(-4).map(r => [r.closedEarly, String(r.body.messages?.at(-1)?.content).slice(0, 60)]) }));
 await Q.ev(`document.querySelector('#input').value = ''; 'ok'`);
 
 // The reply can't be saved (a file in the way): the panel isn't stuck.
@@ -690,12 +696,15 @@ await sleep(500);
 check('a broken session file is skipped', (await state()) === 'ok' && !(await options()).includes(undefined) && (await options()).length >= 1, JSON.stringify(await options()));
 fs.rmSync(path.join(sdir(), 'zz0000000-abcdef.json'), { force: true });
 
-// A profile that no longer exists: the choice is dropped, the line says so.
+// A profile that no longer exists stays chosen: the line says so, and nothing goes to another connection.
 await P.ev(`(() => { const c = SillyTavern.getContext(); const cm = c.extensionSettings.connectionManager; cm.profiles = cm.profiles.filter(p => p.id !== 'desktop-test'); return 'ok'; })()`);
 await Q.ev(`document.querySelector('#profileSel').dispatchEvent(new Event('focus')); 'ok'`);
 await sleep(1500);
 const gone = await Q.ev(`await (async () => ({ sel: document.querySelector('#profileSel').value, where: document.querySelector('#profileWhere').textContent, stored: (await desktopPanel.invoke('state', await desktopPanel.tab())).profileId }))()`);
-check('a deleted profile is not used', gone.sel === '' && gone.stored === null && /current/i.test(gone.where), JSON.stringify(gone));
+const nGone = fake.requests.length;
+await sendAndWait('Is anyone there?');
+const goneErr = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1)?.querySelector('.err')?.textContent || ''`);
+check('a deleted profile: said so, nothing is sent elsewhere', gone.sel === 'desktop-test' && gone.stored === 'desktop-test' && /pick another/i.test(gone.where) && fake.requests.length === nGone && /profile you picked/i.test(goneErr), JSON.stringify({ gone, goneErr }));
 await P.ev(`(() => { const c = SillyTavern.getContext(); const cm = c.extensionSettings.connectionManager;
     cm.profiles.push({ id: 'desktop-test', name: 'Desktop test (fake model)', mode: 'cc', api: 'custom', model: 'fake-model', 'api-url': '${fake.url}', preset: 'Default' }); c.saveSettingsDebounced(); return 'ok'; })()`);
 
@@ -1124,13 +1133,15 @@ await fresh4();
 const before5 = await P.ev(`await (async () => { const st = await import('/script.js'); const ch = st.characters[st.this_chid], d = ch.data || {}; const b = { description_textarea: d.description, personality_textarea: d.personality, scenario_pole: d.scenario, firstmessage_textarea: d.first_mes, mes_example_textarea: d.mes_example, creator_notes_textarea: d.creator_notes, system_prompt_textarea: d.system_prompt, post_history_instructions_textarea: d.post_history_instructions, depth_prompt_prompt: d.extensions?.depth_prompt?.prompt, character_world: d.extensions?.world, creator_textarea: d.creator }; return Object.entries(b).filter(([id, v]) => document.getElementById(id) && document.getElementById(id).value.replace(/\\r/g, '') !== String(v ?? '').replace(/\\r/g, '')).map(([id, v]) => [id, document.getElementById(id).value.slice(0, 60), String(v).slice(0, 60)]); })()`);
 const C5 = (field, set) => ({ op: 'edit_card', avatar: 'default_Seraphina.png', field, set, why: 'x' });
 // This card carries a lorebook of its own that was never imported: another one isn't linked over it.
+// (SillyTavern's own Seraphina comes linked to its lorebook Eldoria: taken off here)
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', data: { extensions: { world: '' } } }) }); const st = await import('/script.js'); await st.getOneCharacter('default_Seraphina.png'); await st.selectCharacterById(st.characters.findIndex(x => x.avatar === 'default_Seraphina.png'), { switchMenu: false }); return 'ok'; })()`);
 const card5 = fs.readFileSync(cardPath);
 fake.reply({ text: JSON.stringify({ say: 'Linked.', proposals: [C5('lorebook', LORE)] }) });
 await sendAndWait('Link my lorebook ' + LORE + ' to this card');
 const own5 = await Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.slice(1).map(m => ({ n: (m.proposals || []).length, why: (m.dropped || []).map(d => d.error).join() }))`);
 check('a card with a lorebook of its own, not imported: linking another one is refused and the model hears why', own5.every(m => m.n === 0) && /lorebook of its own.*import/.test(own5[0].why), JSON.stringify(own5));
 // Without it (as after an import), it can be linked.
-await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', data: { character_book: '__@@UNSET@@__' } }) }); await (await import('/script.js')).getOneCharacter('default_Seraphina.png'); return 'ok'; })()`);
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar: 'default_Seraphina.png', data: { character_book: '__@@UNSET@@__' } }) }); const st = await import('/script.js'); await st.getOneCharacter('default_Seraphina.png'); await st.selectCharacterById(st.characters.findIndex(x => x.avatar === 'default_Seraphina.png'), { switchMenu: false }); return 'ok'; })()`);
 await fresh4();
 const hc = sha(cardPath);
 fake.reply({ text: JSON.stringify({ say: 'どうぞ。', proposals: [C5('character_note', 'It is raining.'), C5('character_note_depth', 1), C5('lorebook', LORE)] }) });
@@ -1142,7 +1153,7 @@ const now5 = (await P.ev(`await (async () => { const c = SillyTavern.getContext(
 const u5 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
 check('Character\'s Note and linked lorebook: in the card and on SillyTavern\'s screen, then back byte for byte', r5.every(x => x.ok) && now5.note?.prompt === 'It is raining.' && now5.note.depth === 1 && now5.world === LORE && now5.box === 'It is raining.' && now5.shown === LORE && u5.undone === 3 && sha(cardPath) === hc, JSON.stringify({ before5, r5, now5, u5, same: sha(cardPath) === hc }));
 fs.writeFileSync(cardPath, card5);
-await P.ev(`await (async () => { await (await import('/script.js')).getOneCharacter('default_Seraphina.png'); return 'ok'; })()`);
+await P.ev(`await (async () => { const st = await import('/script.js'); await st.getOneCharacter('default_Seraphina.png'); await st.selectCharacterById(st.characters.findIndex(x => x.avatar === 'default_Seraphina.png'), { switchMenu: false }); return 'ok'; })()`);
 check('a request in Japanese isn\'t flagged', seen5.length === 3 && seen5[2].out === '' , JSON.stringify(seen5));
 
 await fresh4();
@@ -1288,6 +1299,45 @@ await shot6('sessions');
 await Q.ev(`(document.querySelector('#sessionsList button').click(), 'ok')`);
 const opened6 = await until(() => Q.ev(`document.querySelector('#sessionsBox').hidden && /greetings that end/.test(document.querySelector('#log').textContent)`));
 check('sessions are found by what was said, with their character; a click opens one', none6 === true && /Seraphina/.test(hit6 || '') && opened6 === true, JSON.stringify({ none6, hit6, opened6 }));
+
+// ---- Batch 7: after the review of the whole co-pilot ----
+await fresh4();
+// A long reply: a click on a change keeps the place, an error on a card stays, Markdown is shown as such.
+const ten7 = Array.from({ length: 10 }, (_, i) => ({ op: 'add_message', after: 24 + i, isUser: i % 2 === 1, text: `New message ${i}. ${'A long line. '.repeat(12)}`, why: 'x' }));
+fake.reply({ text: J('## Plan\n**Ten** messages with `code`:\n- one <b>tag</b>\n* two', { proposals: ten7 }) });
+await sendAndWait('Add ten messages at the end of the chat');
+const md7 = await Q.ev(`(() => { const t = [...document.querySelectorAll('#log .msg[data-role=assistant] .text')].at(-1); return { text: t.textContent, bold: [...t.querySelectorAll('b')].map(b => b.textContent), code: t.querySelector('code')?.textContent }; })()`);
+check('bold, code, headings and lists are shown, tags stay text', md7.text === 'Plan\nTen messages with code:\n• one <b>tag</b>\n• two' && md7.bold.join() === 'Plan,Ten' && md7.code === 'code', JSON.stringify(md7));
+await Q.ev(`(document.querySelector('#log').scrollTop = 200, 'ok')`);
+await Q.ev(`([...document.querySelectorAll('#log .proposal')][1].querySelector('button.primary').click(), 'ok')`); // (the second before the first: refused)
+const err7 = await until(() => Q.ev(`document.querySelector('#log > .msg.err')?.textContent`));
+await Q.ev(`(await refresh(), 'ok')`);
+const still7 = await Q.ev(`document.querySelector('#log > .msg.err')?.textContent`);
+check('an error stays on screen when the list is drawn again', /Apply the new message before this one first/.test(err7 || '') && still7 === err7, JSON.stringify({ err7, still7 }));
+await Q.ev(`(document.querySelector('#log').scrollTop = 200, 'ok')`);
+await Q.ev(`([...[...document.querySelectorAll('#log .proposal')][3].querySelectorAll('button')].find(b => b.textContent === 'Reject').click(), 'ok')`);
+await until(() => Q.ev(`/rejected/.test([...document.querySelectorAll('#log .proposal')][3].className)`));
+const at7 = await Q.ev(`({ top: document.querySelector('#log').scrollTop, end: document.querySelector('#log').scrollHeight - document.querySelector('#log').clientHeight })`);
+check('a click on a change keeps the place in a long reply', Math.abs(at7.top - 200) < 30 && at7.end > 800, JSON.stringify(at7));
+// Deleting a session tells about the Undo that goes with it.
+await propose({ op: 'edit_card', avatar: 'default_Seraphina.png', field: 'scenario', set: 'For the question.', why: 'x' });
+await press('Apply');
+await waitProp(x => x.state === 'Applied.');
+await Q.ev(`(document.querySelector('#btnDelete').click(), 'ok')`);
+const q7 = await Q.ev(`document.querySelector('#deleteQ').textContent`);
+await Q.ev(`(document.querySelector('#btnDeleteNo').click(), 'ok')`);
+check('the question before a session is deleted names the changes that can\'t be undone then', /The change made in it can't be undone/.test(q7), q7);
+await press('Undo');
+await waitProp(x => x.state === 'Undone.');
+// The same chat went on elsewhere: its file has more messages than the page shows.
+const chat7 = path.join(CLONE, 'data', 'default-user', (await P.ev(`await (async () => { const s = await import('/script.js'); return 'chats/' + s.characters[s.this_chid].avatar.replace('.png', '') + '/' + s.getCurrentChatId() + '.jsonl'; })()`)));
+const was7 = fs.readFileSync(chat7, 'utf8');
+fs.writeFileSync(chat7, was7.trimEnd() + '\n' + JSON.stringify({ name: 'User', is_user: true, is_system: false, send_date: new Date().toISOString(), mes: 'From the phone.', extra: {} }));
+await propose({ op: 'edit_message', index: 4, set: 'Changed here.', why: 'x' });
+await press('Apply');
+const pr7 = await waitProp(x => x.err);
+check('a chat with newer messages in its file isn\'t written over', /newer messages/.test(pr7?.err || '') && /From the phone\./.test(fs.readFileSync(chat7, 'utf8')) && !/Changed here/.test(fs.readFileSync(chat7, 'utf8')), JSON.stringify(pr7));
+fs.writeFileSync(chat7, was7);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 
