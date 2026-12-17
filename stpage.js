@@ -330,13 +330,25 @@ export const FUNCTIONS = {
             if (e.useProbability !== false && Number(e.probability ?? 100) < 100) notes.push('it fires only ' + Number(e.probability) + '% of the time');
             if (Number(e.cooldown) > 0 && !cools(own)) notes.push('it has a cooldown of ' + e.cooldown + ' messages after it fired');
             const cf = e.characterFilter;
-            if (cf && ((cf.names || []).length || (cf.tags || []).length)) notes.push('it has a character filter (' + (cf.isExclude ? 'not for ' : 'only for ') + [...(cf.names || []), ...((cf.tags || []).length ? ['some tags'] : [])].join(', ') + ')');
+            let speaks = '';
+            if (cf?.names?.length) {
+                // (SillyTavern compares with the one who speaks: in a group, whoever it is then)
+                const stem = a => String(a || '').replace(/[.][^.]+$/, ''), called = n => c.characters.find(x => stem(x.avatar) === n)?.name || n;
+                const speak = (group ? (group.members || []) : ch ? [ch.avatar] : []).map(stem).filter(a => cf.names.includes(a) !== !!cf.isExclude);
+                const text = (cf.isExclude ? 'all characters but ' : '') + cf.names.map(called).join(', ');
+                if (!speak.length) reasons.push('it is only for ' + text + (group ? ', and nobody of them is in this group' : ''));
+                else if (group) speaks = speak.map(called).join(' or ');
+            }
+            if (cf && (cf.tags || []).length) notes.push('it is ' + (cf.isExclude ? 'not for' : 'only for') + ' characters with certain tags');
             if ((e.triggers || []).length) notes.push('it fires only for these kinds of replies: ' + e.triggers.join(', '));
             if (e.group) notes.push('only one entry of its group "' + e.group + '" fires at a time');
             if (e.position === 7) notes.push('it goes to the outlet "' + (e.outletName || '') + '": its text is only where {{outlet::' + (e.outletName || 'name') + '}} stands');
             // (the scan knows best; a member's lorebook isn't in it: there the reasons decide)
-            const fires = speaker ? !reasons.length : fired.some(x => x.world === book && x.uid === uid);
-            out.entry = { ...short(own), fires, why: fires ? why(own) : null, reasons: [...(fires ? [] : reasons), ...notes], ...(speaker ? { speaker } : {}) };
+            // (a member's lorebook and a filter: only who fits both)
+            const both = speaker && speaks ? speaks.split(' or ').filter(n => speaker.split(' or ').includes(n)).join(' or ') : speaker || speaks;
+            if (speaker && speaks && !both) reasons.push('its lorebook belongs to ' + speaker + ', and it is only for ' + speaks);
+            const turn = both || speaker, fires = turn ? !reasons.length : fired.some(x => x.world === book && x.uid === uid);
+            out.entry = { ...short(own), fires, why: fires ? why(own) : null, reasons: [...(fires ? [] : reasons), ...notes], ...(turn ? { speaker: turn } : {}) };
         }
         return out;
     }`,
@@ -364,21 +376,22 @@ export const FUNCTIONS = {
         // (what else makes an entry fire, besides its keys in the messages)
         const LOOKS = ['matchPersonaDescription', 'matchCharacterDescription', 'matchCharacterPersonality', 'matchCharacterDepthPrompt', 'matchScenario', 'matchCreatorNotes'];
         const ways = e => [e.vectorized && 'Vector Storage', ((e.decorators || []).includes('@@activate') || String(e.content || '').startsWith('@@activate')) && 'its @@activate line', LOOKS.some(k => e[k]) && 'the card or the persona', e.delayUntilRecursion && 'another entry that fires first'].filter(Boolean);
-        return { chatId: c.getCurrentChatId(), entries: all.map(e => ({ book: String(e.world), uid: e.uid, comment: String(e.comment || ''), keys: (e.key || []).map(sub), secondary: (e.keysecondary || []).map(sub),
+        return { chatId: c.getCurrentChatId(), entries: all.map(e => ({ book: String(e.world), uid: e.uid, comment: String(e.comment || ''), ...(e.desktopStory ? { story: e.desktopStory } : {}), keys: (e.key || []).map(sub), secondary: (e.keysecondary || []).map(sub),
             constant: !!e.constant, disabled: !!e.disable || (e.decorators || []).includes('@@dont_activate'), ways: ways(e), noRecurse: !!e.preventRecursion, alone: !!e.excludeRecursion, position: Number(e.position) || 0, caseSensitive: e.caseSensitive ?? null, wholeWords: e.matchWholeWords ?? null, scanDepth: e.scanDepth ?? null, ...(content ? { text: body(e.content) } : {}) })),
             settings: { depth: Number(wi.world_info_depth) || 0, includeNames: !!wi.world_info_include_names, caseSensitive: !!wi.world_info_case_sensitive, wholeWords: !!wi.world_info_match_whole_words, recursive: !!wi.world_info_recursive } };
     }`,
     // The prompt SillyTavern sent for a reply of the open chat, from its own
     // record (what the Prompt button on a message shows). No index: the newest
     // reply that has one. records: the replies that have one; record null: none.
-    sentPrompt: `async ({ index = null } = {}) => {
+    // brief: only which replies have one.
+    sentPrompt: `async ({ index = null, brief = false } = {}) => {
         const ip = await import('/scripts/itemized-prompts.js').catch(() => null) || await import('/script.js'), c = SillyTavern.getContext(), chat = c.chat || [];
         if (!c.getCurrentChatId?.()) throw new Error('No chat is open.');
         // (a quiet request, or one for the user's own message, leaves a record at a place where no reply is)
         const all = (Array.isArray(ip.itemizedPrompts) ? ip.itemizedPrompts : []).filter(r => { const m = chat[Number(r?.mesId)]; return r?.rawPrompt && m && !m.is_user && !m.is_system; });
         const records = [...new Set(all.map(r => Number(r.mesId)))].sort((a, b) => a - b), at = index ?? records.at(-1) ?? null;
         const out = { chatId: c.getCurrentChatId(), total: chat.length, records, index: at, record: null }, r = all.find(x => Number(x.mesId) === at);
-        if (!r) return out;
+        if (!r || brief) return out;
         const m = chat[at], s = v => String(v ?? ''), ch = c.characters[c.characterId], names = t => s(t).replace(/{{user}}|<USER>/gi, () => c.name1).replace(/{{char}}|<BOT>|<CHAR>/gi, () => c.name2);
         let pictures = 0;
         const text = v => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(p => (p?.type === 'text' ? s(p.text) : (pictures++, ''))).filter(Boolean).join('\\n') : s(v?.content));
@@ -538,6 +551,7 @@ export const FUNCTIONS = {
         const put = (u, e, key, v) => {
             e[key] = v;
             if (key === 'disable') wi.setWIOriginalDataValue(data, u, 'enabled', !v);
+            else if (key === 'characterFilter') wi.setWIOriginalDataValue(data, u, 'character_filter', v);
             else if (map[key]) wi.setWIOriginalDataValue(data, u, map[key], v);
         };
         const out = { ok: true };
@@ -595,6 +609,20 @@ export const FUNCTIONS = {
         if (typeof wi.deleteWorldInfo !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
         const ok = await wi.deleteWorldInfo(name);
         if (!ok) throw new Error('SillyTavern did not delete the lorebook.');
+        return { ok: true };
+    }`,
+    // The lorebook linked to the open chat: read, or (with chatId and name)
+    // linked; name null takes the link away. expect: the link as last read.
+    // back: an Undo, which puts back what was there, also a link to nothing.
+    chatLorebook: `async ({ chatId, name, expect = null, back = false } = {}) => {
+        const s = await import('/script.js'), wi = await import('/scripts/world-info.js'), KEY = wi.METADATA_KEY || 'world_info', open = s.getCurrentChatId() || null, now = open ? s.chat_metadata?.[KEY] || null : null;
+        if (name === undefined) return { chatId: open, name: now, exists: !!now && (wi.world_names || []).includes(now) };
+        if (!open || open !== chatId) return { refused: 'another chat is open now' };
+        if (now !== expect) return { refused: 'the chat is linked to another lorebook by now' };
+        if (name !== null && !back && !(wi.world_names || []).includes(name)) return { refused: 'there is no such lorebook' };
+        if (name === null) delete s.chat_metadata[KEY]; else s.chat_metadata[KEY] = name;
+        for (const b of document.querySelectorAll('.chat_lorebook_button')) b.classList.toggle('world_set', !!name);
+        await SillyTavern.getContext().saveMetadata();
         return { ok: true };
     }`,
     // ---- The open chat. Messages have no id: a change names the message it

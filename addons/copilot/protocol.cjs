@@ -34,6 +34,7 @@ const TOOLS = {
     read_lorebook_entry: { args: { name: 'string', uid: 'int' }, about: 'one lorebook entry' },
     test_lorebooks: { args: { name: 'string?', uid: 'int?' }, about: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t' },
     check_lorebook_keys: { args: { name: 'string?' }, about: 'which entries\' keys never come up in this whole chat, and which nearly always' },
+    read_story: { args: {}, about: 'the story so far of this chat: its text, which messages it covers, what comes next' },
     read_sent_prompt: { args: { index: 'int?', part: 'string?' }, about: 'what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other' },
     chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
@@ -62,6 +63,7 @@ const OPS = {
     edit_message: { args: { index: 'int' }, edit: { text: 'text' } },
     add_message: { args: { after: 'int', isUser: 'bool', name: 'string?', text: 'string' } },
     replace_in_chat: { args: { find: 'string', replace: 'string', from: 'int?', to: 'int?', who: 'string?', whole: 'bool?', case: 'bool?' } },
+    update_story: { args: { to: 'int', add: 'string?', text: 'string?', from: 'int?' } },
     // (one by one, or from .. to)
     delete_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
     hide_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
@@ -164,6 +166,7 @@ function tidy(x) {
     }
     const spec = specOf(x.op, out.field);
     if ('set' in out && kind) out.set = kind === 'list' ? wordsIn(out.field, out.set) : spec ? F.coerce(spec, out.set) : coerce(out.set, kind);
+    if (x.op === 'update_story') for (const k of ['add', 'text']) if (out[k] === '' || out[k] === null) delete out[k];
     if ('every' in out) { out.every = coerce(out.every, 'bool'); if (!out.every || !('find' in out)) delete out.every; }
     if (x.op === 'replace_in_chat') {
         if (typeof out.who === 'string') out.who = WHO[out.who.trim().toLowerCase()] ?? out.who;
@@ -230,6 +233,11 @@ function checkContents(x, where) {
     if (/^(delete|hide|unhide)_messages$/.test(x.op) && !x.indexes?.length) {
         if (x.from === undefined || x.to === undefined) return `${where}: name the messages with "indexes", or with "from" and "to".`;
         return x.from < 0 || x.to < x.from ? `${where}: "from" must be 0 or more, and "to" not before it.` : null;
+    }
+    if (x.op === 'update_story') {
+        const given = ['add', 'text'].filter(k => typeof x[k] === 'string' && x[k].trim());
+        if (given.length !== 1) return `${where}: give either "add" (what comes after the story there is) or "text" (the whole story), ${given.length ? 'not both' : 'and not empty'}.`;
+        return x.to < 0 || (x.from ?? 0) < 0 ? `${where}: "to" and "from" are message numbers, from 0 on.` : null;
     }
     if (x.op === 'create_card') return checkFields(where, x.op, x.fields, F.CARD);
     if (x.op === 'add_lorebook_entry') {
@@ -572,6 +580,7 @@ function targetText(x) {
         case 'edit_message': return `message ${x.index}`;
         case 'add_message': return `new message after ${x.after}${called(x.text)}`;
         case 'delete_messages': case 'hide_messages': case 'unhide_messages': return messagesText(x);
+        case 'update_story': return `the story so far, up to message ${x.to}`;
         case 'replace_in_chat': return `"${x.find}" → "${x.replace}" in ${x.from != null || x.to != null ? messagesText(x) : 'the chat'}${placesText(x)}`;
         case 'create_persona': return `new persona "${x.name}"`;
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;

@@ -48,6 +48,7 @@ Each is {"tool": "<name>", "args": {...}}, at most 8 at once (? = optional):
 - read_lorebook_entry(name, uid (number)): one lorebook entry
 - test_lorebooks(name?, uid? (number)): which entries would fire now, and why; with name and uid: why that one does or doesn't
 - check_lorebook_keys(name?): which entries' keys never come up in this whole chat, and which nearly always
+- read_story(): the story so far of this chat: its text, which messages it covers, what comes next
 - read_sent_prompt(index? (number), part?): what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other
 - chat_details(): where the chat's lorebooks come from, World Info settings, Author's and Character's Note, where the persona goes
 - count_tokens(text): how many tokens a text is
@@ -61,13 +62,14 @@ Cards:
 - create_card: name. Also any of the card fields above, as keys of their own. In them write {{char}} and {{user}}, not names.
 Lorebooks:
 - create_lorebook: name. Makes it empty; add_lorebook_entry proposals for it can follow in the same reply.
-- add_lorebook_entry: book. Also: content, comment, keys [list], secondaryKeys [list], constant (true/false), disabled (true/false), order (number), position (number). It needs content, and keys unless it is constant. Rarely needed: for an entry in the chat (position 4, not add_message) its depth (messages from the end) and role (system, user, assistant), outletName for 7, selectiveLogic (how secondaryKeys count: and_any, not_all, not_any, and_all; not_any: it doesn't fire when one of them is there), probability (percent), group, groupWeight, sticky, cooldown, delay (messages), excludeRecursion, preventRecursion, and scanDepth, caseSensitive, matchWholeWords (null: World Info's setting).
+- add_lorebook_entry: book. Also: content, comment, keys [list], secondaryKeys [list], constant (true/false), disabled (true/false), order (number), position (number). It needs content, and keys unless it is constant. Rarely needed: for an entry in the chat (position 4, not add_message) its depth (messages from the end) and role (system, user, assistant), outletName for 7, selectiveLogic (how secondaryKeys count: and_any, not_all, not_any, and_all; not_any: it doesn't fire when one of them is there), probability (percent), group, groupWeight, sticky, cooldown, delay (messages), onlyFor or notFor (avatar files: which characters' replies get it, for what only some know), excludeRecursion, preventRecursion, and scanDepth, caseSensitive, matchWholeWords (null: World Info's setting).
 - edit_lorebook_entry: book, uid (number), field, find + replace (or set). field is one of the entry fields above.
 - delete_lorebook_entry: book, uid (number).
 The open chat:
 - edit_message: index (number), find + replace (or set).
 - add_message: after (number), isUser (true/false), name?, text. after is the index of the message before it (-1: at the start). name only in a group chat (who speaks); a user message is written as the persona in use.
 - replace_in_chat: find, replace. A word, name or short text replaced everywhere in the chat. Propose it once: the app finds the places, you don't read or list them. Only when the user asks for it, also: "from" and "to" (numbers: a part of the chat), "who" ("user" or "character": only their messages), "whole": false (inside words too), "case": false (any case).
+- update_story: to (number). What the AI should always know of this chat. The app keeps it as one lorebook entry of the chat and shows the user the whole text. to: the last message it covers, one you have read. Give add (what comes after the story there is) or text (all of it anew).
 - delete_messages, hide_messages, unhide_messages: indexes [list of numbers], or a range: from, to (both included). Hidden ones stay in the chat, but SillyTavern sends them no longer.
 Personas:
 - create_persona: name, description. It gets SillyTavern's default picture; the user switches to it themselves.
@@ -102,6 +104,7 @@ Short guides for common jobs. The one that fits is usually attached already, as 
 - review-card: Use when the user wants to know what is wrong with a card or how good it is.
 - rework-messages: Use when a range of messages should be translated, rewritten, shortened or put into another tense or person.
 - set-samplers: Use when replies are too wild, dull, repetitive or cut off, or the user asks about samplers.
+- story-so-far: Use when the AI should remember a long chat: write or continue its story so far.
 - summarize-chat: Use when the user wants a summary, a recap, or a long chat made shorter for the model.
 - tidy-chat: Use when messages of the open chat need typos, formatting or continuity fixed, or should be hidden.
 - tune-preset: Use when the replies are wrong in some way because of the preset, or the user wants it explained.

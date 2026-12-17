@@ -23,6 +23,9 @@ const ENTRY = {
     caseSensitive: { raw: 'caseSensitive', kind: 'bool', none: true }, matchWholeWords: { raw: 'matchWholeWords', kind: 'bool', none: true },
     group: { raw: 'group', kind: 'text', max: 200 }, groupWeight: { raw: 'groupWeight', kind: 'int', usual: 100, min: 1, max: 10000 },
     sticky: { raw: 'sticky', kind: 'int', none: true, max: 100000 }, cooldown: { raw: 'cooldown', kind: 'int', none: true, max: 100000 }, delay: { raw: 'delay', kind: 'int', none: true, max: 100000 },
+    // Which characters' replies get it (SillyTavern's character filter): avatar
+    // files; SillyTavern keeps them without ".png", next to tags we leave alone.
+    onlyFor: { raw: 'characterFilter', kind: 'list', filter: false }, notFor: { raw: 'characterFilter', kind: 'list', filter: true },
     excludeRecursion: { raw: 'excludeRecursion', kind: 'bool' }, preventRecursion: { raw: 'preventRecursion', kind: 'bool' },
 };
 
@@ -72,13 +75,16 @@ function coerce(spec, v) {
 
 const usualOf = spec => (spec.none ? null : { text: '', list: [], bool: false, int: spec.usual ?? 0, word: spec.words?.[0] }[spec.kind]);
 // An entry field as SillyTavern keeps it, with what it needs.
-function toRaw(field, v) {
+// e: the entry as it is (its filter's tags stay).
+function toRaw(field, v, e = null) {
     const s = ENTRY[field];
+    if ('filter' in s) return { characterFilter: { isExclude: s.filter, names: v.map(a => a.replace(/\.[a-z0-9]+$/i, '')), tags: !!e?.characterFilter?.isExclude === s.filter ? e?.characterFilter?.tags || [] : [] } };
     return { [s.raw]: s.kind === 'word' ? s.words.indexOf(v) : v, ...(s.also ? s.also(v) : {}) };
 }
 // An entry field out of SillyTavern's entry. (Older books miss some.)
 function fromRaw(field, e) {
     const s = ENTRY[field], v = e?.[s.raw];
+    if ('filter' in s) return !!v?.isExclude === s.filter ? (v?.names || []).map(n => `${n}.png`) : [];
     if (field === 'probability' && e?.useProbability === false) return 100;
     if (v === undefined || v === null) return usualOf(s);
     return s.kind === 'word' ? s.words[Number(v)] ?? s.words[0] : v;
@@ -98,6 +104,26 @@ function special(e) {
     return out;
 }
 
+// An entry has one filter: setting the other kind replaces it, tags too. Said on the card.
+function otherFilter(field, e) {
+    const s = ENTRY[field], cf = e?.characterFilter;
+    if (!s || !('filter' in s) || !cf || !!cf.isExclude === s.filter || !(cf.names?.length || cf.tags?.length)) return {};
+    return { replaces: `${cf.isExclude ? 'not for' : 'only for'} ${[...(cf.names || []).map(n => `${n}.png`)].join(', ')}${cf.tags?.length ? `${cf.names?.length ? ', and ' : ''}characters with certain tags` : ''}` };
+}
+
+// The characters a model names for a filter: avatar files, or names that only
+// one character has. → { value } or { problem }.
+function who(list, characters) {
+    const value = [];
+    for (const x of list) {
+        const name = String(x).trim(), same = characters.filter(c => c.avatar === name), named = same.length ? same : characters.filter(c => c.name.toLowerCase() === name.toLowerCase());
+        if (named.length > 1) return { problem: `${named.length} characters are named "${name}": give the file name (${named.slice(0, 5).map(c => c.avatar).join(', ')})` };
+        if (!named.length) return { problem: `there is no character "${name.slice(0, 60)}": look it up with list_characters` };
+        value.push(named[0].avatar);
+    }
+    return { value: [...new Set(value)] };
+}
+
 // ---- cards ----
 const at = (o, keys) => keys.reduce((x, k) => (x == null ? undefined : x[k]), o);
 function cardValue(card, field) {
@@ -115,4 +141,4 @@ function cardPatch(avatar, field, value) {
 // The kinds as the prompt and the reply check name them.
 const kinds = table => Object.fromEntries(Object.entries(table).map(([k, s]) => [k, s.kind]));
 
-module.exports = { ENTRY, CARD, ROLES, LOGIC, problem, coerce, toRaw, fromRaw, special, cardValue, cardPatch, usualOf, kinds };
+module.exports = { who, otherFilter, ENTRY, CARD, ROLES, LOGIC, problem, coerce, toRaw, fromRaw, special, cardValue, cardPatch, usualOf, kinds };

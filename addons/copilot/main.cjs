@@ -14,6 +14,8 @@ const applier = require('./apply.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const sent = require('./sent.cjs');
+const story = require('./apply-story.cjs');
+const fieldsOf = require('./fields.cjs');
 const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
@@ -505,11 +507,37 @@ function withNames(p, { user, char }) {
     return out;
 }
 
+// Characters in an entry's filter (onlyFor, notFor): names become avatar files.
+function withCharacters(p, listed) {
+    if (!listed) return { fields: p, problem: null };
+    const fix = v => (Array.isArray(v) ? fieldsOf.who(v, listed.characters || []) : { value: v }), is = k => k === 'onlyFor' || k === 'notFor';
+    if (p.op === 'edit_lorebook_entry' && is(p.field)) {
+        const out = { ...p };
+        for (const k of ['set', 'find', 'replace']) if (k in p) { const r = fix(p[k]); if (r.problem) return { fields: p, problem: r.problem }; out[k] = r.value; }
+        return { fields: out, problem: null };
+    }
+    if (p.op === 'add_lorebook_entry' && p.entry && Object.keys(p.entry).some(is)) {
+        const entry = { ...p.entry };
+        for (const k of Object.keys(entry).filter(is)) { const r = fix(entry[k]); if (r.problem) return { fields: p, problem: r.problem }; entry[k] = r.value; }
+        return { fields: { ...p, entry }, problem: null };
+    }
+    return { fields: p, problem: null };
+}
+
 // ---- memory ----
 const newKey = () => crypto.randomBytes(4).toString('hex');
 // What the model read for a reply: the material and lookup results in its
 // request, and every lookup result of the session.
 const readFor = (messages, s) => [...messages.flatMap(m => String(m.content).match(/<(data|lookup_results)[ >][\s\S]*?<\/\1>/g) || []), ...(s?.messages || []).filter(m => m.role === 'lookup').map(m => m.content)].join('\n');
+// The messages of the chat the model really has before it: those of its
+// read_messages lookups (not the ones that became a summary), and the ticked
+// ones in this request. As marks: which message, not which number.
+function messagesRead(messages, s, chat) {
+    const out = new Set((s?.messages || []).slice(summedUp(s || { messages: [] })).filter(m => m.role === 'lookup').flatMap(m => m.read || []));
+    const at = new Map(chat.map(m => [m.index, m]));
+    for (const m of messages) for (const block of String(m.content).match(/<data kind="messages"[\s\S]*?<\/data>/g) || []) for (const x of block.matchAll(/^#(\d+) /gm)) if (at.has(Number(x[1]))) out.add(R.markOf(at.get(Number(x[1]))));
+    return out;
+}
 // What the user typed lately (a picked choice was the model's words).
 const typedBy = s => (s?.messages || []).filter(m => m.role === 'user' && !m.answer).slice(-5).map(m => m.content);
 function keep(where, x, opts) {
@@ -942,7 +970,8 @@ async function run(s) {
                 const misquoted = [];
                 const stepIds = fresh.map(f => steps.idFor(plan, earlier, f.step));
                 if (proposals.length) last.proposals = await Promise.all(proposals.map(async (x, i) => {
-                    let fields = withNames(proposalFields(x), turn);
+                    let fields = withNames(proposalFields(x), turn), unfit = null;
+                    ({ fields, problem: unfit } = withCharacters(fields, listed));
                     const chainTo = chains[i] != null ? ids[chains[i]] : null;
                     const shown = x.op === 'save_playbook' ? books.shown(fields) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
                     // A guessed id or a passage quoted wrong could never be applied: put right
@@ -950,7 +979,8 @@ async function run(s) {
                     const fit = fitFind(shown?.current, fields);
                     fields = fit.p;
                     if (fields.every && typeof shown?.current === 'string') shown.places = R.count(shown.current, fields);
-                    const problem = missingTarget(fields, shown, { names: listed, making, others: proposals }) || fit.problem;
+                    if (x.op === 'update_story' && shown && 'covered' in shown) unfit = await story.storyOf(api).then(st => story.check(st, fields, messagesRead(messages, readSession(s.id, dir), st.chat)), e => e.message);
+                    const problem = unfit || missingTarget(fields, shown, { names: listed, making, others: proposals }) || fit.problem;
                     if (problem) misquoted.push({ id: ids[i], index: fresh[i].number, error: `proposals[${fresh[i].number}] (${x.op}): ${problem}.` });
                     let out;
                     try { out = guard.outside({ ...fields, shown }, asked); } catch (e) { console.error(`[copilot] ${e.name} while a change was compared with the message`); out = 'It couldn\'t be compared with what you asked.'; }
@@ -989,7 +1019,7 @@ async function run(s) {
                     : await lookUp(wanted, { messages, limit: READ_BUDGET - read, signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
                 read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
-                append({ role: 'lookup', content: found.content, summary: found.summary, at: Date.now() });
+                append({ role: 'lookup', content: found.content, summary: found.summary, ...(found.read ? { read: found.read } : {}), at: Date.now() });
                 push({ type: 'step', sessionId: s.id });
             }
         } catch (e) {
@@ -1088,6 +1118,7 @@ async function applyOne(id, where = null) {
         });
         if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
         writing.delete(id);
+        storySeen = null;
         if (r.change) prune({ throttle: true });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
     });
@@ -1117,7 +1148,7 @@ function skipMessages(id, indexes) {
 
 // The user changes what a proposal writes, before it is applied. part: where
 // the text is ("set", "replace", "entry.content"); the rest of it stays.
-const PART = /^(replace|set|text|description|value|(entry|fields|prompt)\.[A-Za-z_]+)$/;
+const PART = /^(replace|set|text|add|description|value|(entry|fields|prompt)\.[A-Za-z_]+)$/;
 // parts: { part: value }, all of them or none.
 async function editProposal(id, parts) {
     const c = await page('context').catch(() => null);
@@ -1131,12 +1162,17 @@ async function editProposal(id, parts) {
         if (!key || !into || !Object.hasOwn(into, key)) throw new Error('That can\'t be changed here.');
         into[key] = Array.isArray(into[key]) ? (Array.isArray(value) ? value.map(String) : []).filter(x => x.trim()) : String(value ?? '');
     }
-    const neat = protocol.tidy(withNames(fields, { user: c?.userName, char: c?.groupId ? '' : c?.characterName })), bad = protocol.problem(neat);
+    const named = withCharacters(withNames(fields, { user: c?.userName, char: c?.groupId ? '' : c?.characterName }), await page('lists').catch(() => null));
+    if (named.problem) throw new Error(`That can't be applied: ${named.problem}`);
+    const neat = protocol.tidy(named.fields), bad = protocol.problem(neat);
     if (bad) throw new Error(`That can't be applied: ${bad.replace(/^proposals\[\d+\]( \([a-z_]+\))?:? /, '')}`);
     withProposal(at, id, x => { for (const k of Object.keys(neat)) x[k] = neat[k]; x.edited = true; x.state = 'pending'; x.error = ''; });
     return { ok: true };
 }
 
+let storySeen = null; // the story as the quiet line last saw it (null: look again)
+const STORY_FROM = 10;  // messages that fell out before the panel says something
+const STORY_AGAIN = 30; // more of them after "Not now"
 // ---- Apply all, Undo everything, how long backups are kept ----
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
@@ -1151,6 +1187,7 @@ function targetKey(p) {
         case 'edit_card': return `card:${p.avatar}:${p.field}${passage(p)}`;
         case 'edit_lorebook_entry': return `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`;
         case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}`;
+        case 'update_story': return 'story';
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1236,6 +1273,7 @@ async function undoOne(id, choice, where = null) {
         // (rest: an Undo before this one had to leave messages that had changed)
         if (!p.change || !(['applied', 'failed'].includes(p.state) || (p.state === 'undone' && p.undoRest))) throw new Error('There is nothing to undo for that proposal.');
         const how = { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined };
+        storySeen = null;
         const r = p.change.op === 'save_playbook' ? books.undo(p.change, how) : await applier.undoChange(api, p.change, how);
         withProposal(at, id, x => {
             if (r.conflict) { x.conflict = { ...r.conflict, noMine: !!r.noMine }; return; }
@@ -1277,7 +1315,7 @@ module.exports = {
         // setup snapshot for all. auto: what "Automatic" picks now.
         const options = async () => {
             const profile = await profileInfo();
-            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn(), autoPlaybook: autoBooks(), memory: memoryOn() };
+            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn(), autoPlaybook: autoBooks(), memory: memoryOn(), storyLine: api.storage.get('storyLine', true) !== false };
         };
         h('options', options);
         h('setOption', (key, value) => {
@@ -1286,6 +1324,7 @@ module.exports = {
             else if (key === 'inventory') api.storage.set('inventory', !!value);
             else if (key === 'autoPlaybook') api.storage.set('autoPlaybook', !!value);
             else if (key === 'memory') api.storage.set('memory', !!value);
+            else if (key === 'storyLine') api.storage.set('storyLine', !!value);
             else throw new Error('Unknown option.');
             return options();
         });
@@ -1304,6 +1343,30 @@ module.exports = {
         });
         h('contextChoices', kind => ctx.choices(page, String(kind)));
         // The exact messages the next request would send (with the text being written).
+        // Messages that fell out of the context and stand in no story: the panel
+        // asks now and then (nothing goes to an AI, and nothing is read twice
+        // for the same reply).
+        let lostSeen = null;
+        storySeen = null;
+        h('storyCheck', async () => {
+            if (api.storage.get('storyLine', true) === false || busy || applying || !api.sillytavern.info().running) return null;
+            lostSeen = await sent.known(page, lostSeen);
+            if (!lostSeen || lostSeen.lost.length < STORY_FROM) return null;
+            const quiet = (api.storage.get('storyQuiet', {}) || {})[lostSeen.chatId];
+            if (Number.isInteger(quiet) && lostSeen.lost.at(-1) < quiet + STORY_AGAIN) return null;
+            // (the whole chat and its lorebook are read: once per reply, and after a change)
+            if (storySeen?.of !== lostSeen) { const st = await story.storyOf(api), b = story.base(st); storySeen = { of: lostSeen, chatId: st.chatId, covered: st.off ? -1 : b.covered, entry: !!st.entry }; }
+            const st = storySeen;
+            if (st.chatId !== lostSeen.chatId) return null;
+            const open = lostSeen.lost.filter(i => i > st.covered);
+            if (open.length < STORY_FROM) return null;
+            return { chatId: st.chatId, from: open[0], to: open.at(-1), has: st.entry };
+        });
+        h('storyQuiet', (chatId, to) => {
+            const all = Object.entries({ ...(api.storage.get('storyQuiet', {}) || {}), [String(chatId)]: Number(to) || 0 }).slice(-300);
+            api.storage.set('storyQuiet', Object.fromEntries(all));
+            return true;
+        });
         h('sentView', async (index, chatId = null) => sent.view(await sent.gather(page, Number.isInteger(index) ? index : null, { chatId })));
         h('preview', async (text, opts = {}) => {
             const s = currentSession(), t = String(text || '').trim() || null;

@@ -105,7 +105,7 @@ function scan(r, only = null) {
     if (r.entry) {
         const e = r.entry;
         // (a group member's lorebook counts only in that member's replies)
-        const who = e.speaker ? ` (only while ${line(e.speaker)} speaks: it is linked to that character)` : '';
+        const who = e.speaker ? ` (only while ${line(e.speaker)} speaks)` : '';
         out.push(e.fires ? `${named(e)} would fire for the next reply${who}: ${line(e.why)}.` : `${named(e)} would NOT fire for the next reply.`);
         if (e.reasons.length) out.push(e.fires ? 'Also:' : 'Why not:', ...e.reasons.map(x => `- ${line(x)}`));
         else if (!e.fires) out.push('Why not: its keys fit, so most likely the token budget for lorebooks was used up by other entries, or another entry of its group won.');

@@ -199,9 +199,10 @@ test('review: many regex keys don\'t hold the app; Stop stops', async () => {
     const budget = { left: 300 };
     for (const e of bad) keys.reason({ ...e, scanDepth: 1000 }, chat, SET, budget);
     assert.ok(Date.now() - t0 < 900, `${Date.now() - t0} ms`);
-    const ctl = new AbortController();
+    // (a job of seconds, so that it can't be done before the stop)
+    const long = Array.from({ length: 4000 }, (_, i) => ({ index: i, name: 'a', text: `${'the rain fell on the harbor '.repeat(30)} ${i}` })), ctl = new AbortController();
     setTimeout(() => ctl.abort(), 30);
     t0 = Date.now();
-    await assert.rejects(() => keys.wholeChat(chat, Array.from({ length: 5000 }, (_, i) => E(i, [`w${i}`, `v${i}`, `u${i}`], 'x')), SET, ctl.signal), /stopped/i);
-    assert.ok(Date.now() - t0 < 600, `${Date.now() - t0} ms`);
+    await assert.rejects(() => keys.wholeChat(long, Array.from({ length: 5000 }, (_, i) => E(i, [`w${i}`, `v${i}`, `u${i}`], 'x')), SET, ctl.signal), /stopped/i);
+    assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
 });

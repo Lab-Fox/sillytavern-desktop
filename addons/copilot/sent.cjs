@@ -136,7 +136,7 @@ function analyze(record, { chat, entries, settings }) {
     let last = 'no';
     for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (normOf(m)) last = got.has(m) ? (got.get(m).exact ? 'sent' : 'other') : 'no'; state.set(m, last); }
     const pick = f => chat.filter(m => f(m, state.get(m))).map(m => m.index), sentAt = pick((m, s) => s !== 'no'), not = pick((m, s) => s === 'no');
-    const messages = { n: sentAt.length, total: chat.length, sent: span(sentAt), notSent: span(not), notCount: not.length, altered: span(pick((m, s) => s === 'other')),
+    const messages = { n: sentAt.length, total: chat.length, sent: span(sentAt), notSent: span(not), notCount: not.length, lost: pick((m, s) => s === 'no' && !m.isSystem), altered: span(pick((m, s) => s === 'other')),
         hidden: span(pick((m, s) => s === 'no' && m.isSystem)), hiddenSince: span(pick((m, s) => s !== 'no' && m.isSystem)) };
     const near = msgs.filter(m => !m.isSystem).slice(-3), fits = !near.length || near.some(m => got.get(m)?.exact);
     // What isn't chat: only there the card, the entries and the notes are looked for.
@@ -249,6 +249,20 @@ async function gather(page, index = null, { compare = true, chatId = null } = {}
     return { chatId: got.chatId, total: got.total, records: got.records, index: got.index, analysis, tokens, before };
 }
 
+// The messages the newest reply no longer got (not the hidden ones). seen: the
+// answer before: nothing is read again for the same reply.
+// → { chatId, index, lost: [numbers] } or null (no record, or it doesn't fit)
+async function known(page, seen = null) {
+    const b = await page('sentPrompt', { brief: true });
+    if (!b.records.length) return null;
+    if (seen && seen.chatId === b.chatId && seen.index === b.index && seen.total === b.total) return seen;
+    const got = await page('sentPrompt', { index: b.index }), chat = [];
+    if (!got.record || got.chatId !== b.chatId) return null;
+    for (let from = 0; from < got.index;) { const r = await page('chatMessages', { from, to: Math.min(got.index - 1, from + 499) }); if (!r.messages?.length) break; chat.push(...r.messages); from += r.messages.length; }
+    const a = analyze(got.record, { chat, entries: [], settings: {} });
+    return { chatId: got.chatId, index: got.index, total: got.total, lost: a.fits && a.chat.n ? a.chat.lost : [] };
+}
+
 // For the panel: the same, as rows, with the texts (cut).
 const SHOWN = 20000;
 function view(g) {
@@ -256,9 +270,9 @@ function view(g) {
     const was = before && new Set(before.entries.map(id)), is = new Set(a.entries.map(id));
     const row = e => ({ book: e.book, uid: e.uid, comment: e.comment, why: e.why });
     const textOf = p => (p.key === 'chat' ? a.chatText.map(x => x[1]).join('\n') : p.key === 'lorebooks' ? a.entries.map(e => `${keys.name(e)}\n${e.text}`).join('\n\n') : p.text);
-    return { chatId: g.chatId, records: g.records, index: g.index, name: a.name, model: a.model, preset: a.preset, maxContext: a.maxContext, total: tokens.total, swipes: a.swipes, pictures: a.pictures, chat: a.chat, fits: a.fits,
+    return { chatId: g.chatId, records: g.records, index: g.index, name: a.name, model: a.model, preset: a.preset, maxContext: a.maxContext, total: tokens.total, swipes: a.swipes, pictures: a.pictures, chat: { ...a.chat, lost: undefined }, fits: a.fits,
         parts: a.parts.map(p => { const t = textOf(p); return { key: p.key, label: p.label, of: p.of, tokens: tokens.parts[p.key] || 0, text: t.length > SHOWN ? `${t.slice(0, SHOWN)}\n…(${fmt(t.length - SHOWN)} more characters)` : t }; }),
         entries: a.entries.map(e => ({ ...row(e), fresh: !!was && !was.has(id(e)) })), gone: (before?.entries || []).filter(e => !is.has(id(e))).map(row), before: before ? before.index : null };
 }
 
-module.exports = { analyze, text, sentLine, gather, view, PARTS, LABEL };
+module.exports = { analyze, text, sentLine, gather, known, view, PARTS, LABEL };

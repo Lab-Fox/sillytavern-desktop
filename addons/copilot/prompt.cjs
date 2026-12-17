@@ -91,9 +91,9 @@ const lookupList = () => [`# Lookups`, `Each is {"tool": "<name>", "args": {...}
 
 const fieldText = fields => Object.entries(fields).map(([k, s]) => `${k}${{ list: ' [list]', bool: ' (true/false)', int: ' (number)' }[s.kind] ?? ''}`).join(', ');
 // The entry fields most entries leave alone, with what they do.
-const RARE = ['depth', 'role', 'outletName', 'selectiveLogic', 'probability', 'scanDepth', 'caseSensitive', 'matchWholeWords', 'group', 'groupWeight', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion'];
-const RARE_FULL = `Rarely needed: depth (messages from the end) and role (${F.ROLES.join(', ')}), both for position 4; outletName for position 7; selectiveLogic, how secondaryKeys count (${F.LOGIC.join(', ')}); probability (percent); scanDepth (number), caseSensitive and matchWholeWords (true/false), null for World Info's own setting; group (only one entry of a group fires) and groupWeight; sticky (stays on), cooldown and delay, in messages, null for none; excludeRecursion (other entries can't fire it), preventRecursion (it fires no others).`;
-const RARE_SHORT = `Rarely needed: for an entry in the chat (position 4, not add_message) its depth (messages from the end) and role (${F.ROLES.join(', ')}), outletName for 7, selectiveLogic (how secondaryKeys count: ${F.LOGIC.join(', ')}; not_any: it doesn't fire when one of them is there), probability (percent), group, groupWeight, sticky, cooldown, delay (messages), excludeRecursion, preventRecursion, and scanDepth, caseSensitive, matchWholeWords (null: World Info's setting).`;
+const RARE = ['depth', 'role', 'outletName', 'selectiveLogic', 'probability', 'scanDepth', 'caseSensitive', 'matchWholeWords', 'group', 'groupWeight', 'sticky', 'cooldown', 'delay', 'onlyFor', 'notFor', 'excludeRecursion', 'preventRecursion'];
+const RARE_FULL = `Rarely needed: depth (messages from the end) and role (${F.ROLES.join(', ')}), both for position 4; outletName for position 7; selectiveLogic, how secondaryKeys count (${F.LOGIC.join(', ')}); probability (percent); scanDepth (number), caseSensitive and matchWholeWords (true/false), null for World Info's own setting; group (only one entry of a group fires) and groupWeight; sticky (stays on), cooldown and delay, in messages, null for none; onlyFor or notFor (a list of avatar files: only those characters' replies get it, or all but those: for what only some know in a group chat); excludeRecursion (other entries can't fire it), preventRecursion (it fires no others).`;
+const RARE_SHORT = `Rarely needed: for an entry in the chat (position 4, not add_message) its depth (messages from the end) and role (${F.ROLES.join(', ')}), outletName for 7, selectiveLogic (how secondaryKeys count: ${F.LOGIC.join(', ')}; not_any: it doesn't fire when one of them is there), probability (percent), group, groupWeight, sticky, cooldown, delay (messages), onlyFor or notFor (avatar files: which characters' replies get it, for what only some know), excludeRecursion, preventRecursion, and scanDepth, caseSensitive, matchWholeWords (null: World Info's setting).`;
 const COMMON = Object.fromEntries(Object.entries(F.ENTRY).filter(([k]) => !RARE.includes(k)));
 // What the bare list of keys doesn't say, per op.
 const NOTE = {
@@ -103,6 +103,7 @@ const NOTE = {
     add_lorebook_entry: `Also: ${fieldText(COMMON)}. It needs content, and keys unless it is constant. <RARE>`,
     edit_lorebook_entry: 'field is one of the entry fields above.',
     add_message: 'after is the index of the message before it (-1: at the start). name only in a group chat (who speaks); a user message is written as the persona in use.',
+    update_story: 'What the AI should always know of this chat. The app keeps it as one lorebook entry of the chat and shows the user the whole text. to: the last message it covers, one you have read. Give add (what comes after the story there is) or text (all of it anew).',
     replace_in_chat: 'A word, name or short text replaced everywhere in the chat. Propose it once: the app finds the places, you don\'t read or list them. Only when the user asks for it, also: "from" and "to" (numbers: a part of the chat), "who" ("user" or "character": only their messages), "whole": false (inside words too), "case": false (any case).',
     create_persona: 'It gets SillyTavern\'s default picture; the user switches to it themselves.',
     edit_persona: 'Changes its description. avatar null: the persona in use.',
@@ -120,11 +121,11 @@ const playbookList = tier => {
     const all = builtIns();
     return ['# Playbooks', how, ...(tier === 'guided' || tier === 'small' ? [`There are: ${all.map(p => p.name).join(', ')}.`] : all.map(p => `- ${p.name}: ${p.description}`))].join('\n');
 };
-const GROUPS = { 'Cards:': /_card$/, 'Lorebooks:': /lorebook/, 'The open chat:': /message|_in_chat$/, 'Personas:': /persona/, 'Chat completion presets:': /preset/, 'Playbooks:': /playbook/ };
+const GROUPS = { 'Cards:': /_card$/, 'Lorebooks:': /lorebook/, 'The open chat:': /message|_in_chat$|_story$/, 'Personas:': /persona/, 'Chat completion presets:': /preset/, 'Playbooks:': /playbook/ };
 // (these three are alike: one line. What a replace_in_chat may have besides is only in its
 // note: a small model fills in every key that is listed, and "who" would leave out half the chat)
 const ALIKE = 'delete_messages, hide_messages, unhide_messages: indexes [list of numbers], or a range: from, to (both included). Hidden ones stay in the chat, but SillyTavern sends them no longer.';
-const opLine = tier => ([k, o]) => (k === 'delete_messages' ? `- ${ALIKE}` : k === 'hide_messages' || k === 'unhide_messages' ? null : `- ${k}: ${[...Object.entries(o.args).filter(([, type]) => type !== 'object' && !(k === 'replace_in_chat' && type.endsWith('?'))).map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`);
+const opLine = tier => ([k, o]) => (k === 'delete_messages' ? `- ${ALIKE}` : k === 'hide_messages' || k === 'unhide_messages' ? null : `- ${k}: ${[...Object.entries(o.args).filter(([, type]) => type !== 'object' && !(['replace_in_chat', 'update_story'].includes(k) && type.endsWith('?'))).map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`);
 const opLines = (re, tier) => opsOf(re).map(opLine(tier)).filter(Boolean);
 const opHead = [`Each is {"op": "<name>", its keys side by side, "why": "<short reason>"}, at most ${MAX_PROPOSALS} at once.`,
         'A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. For every place of one word in it, find only the word and add "every": true. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].'];
@@ -316,6 +317,6 @@ At most 12 short lines, each starting with "- ", in the language of the conversa
 const ASK_ONLY = '(The user switched on "Ask only": answer, explain or suggest in words. Send no proposals: a text you suggest goes into "say".)';
 
 // The kind of thing a lookup or a change is about.
-const kindOf = name => (/lorebook/.test(name) ? 'lorebook' : /preset/.test(name) ? 'preset' : /persona/.test(name) ? 'persona' : /playbook/.test(name) ? 'playbook' : /card|character/.test(name) ? 'card' : /message|_in_chat$/.test(name) ? 'chat' : null);
+const kindOf = name => (/lorebook/.test(name) ? 'lorebook' : /preset/.test(name) ? 'preset' : /persona/.test(name) ? 'persona' : /playbook/.test(name) ? 'playbook' : /card|character/.test(name) ? 'card' : /message|_in_chat$|_story$/.test(name) ? 'chat' : null);
 
 module.exports = { NOTES, ASK_ONLY, kindOf, TIERS, TIDY, tierFor, base, details, setupText, nowText, ownPlaybooks, languageOf, reminder, REMINDER, isLocal };

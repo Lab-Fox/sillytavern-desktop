@@ -9,6 +9,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const main = require('../../addons/copilot/main.cjs');
 
+const GUIDED = Math.ceil(require('../../addons/copilot/prompt.cjs').base('guided').length / 4);
 const W = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'copilot-loop-'));
 process.on('exit', () => fs.rmSync(W, { recursive: true, force: true }));
 const ST = path.join(W, 'st');
@@ -29,6 +30,9 @@ async function page(n, a = {}) {
         case 'context': if (world.noChat) return { chatId: null, characterAvatar: null, characterName: null, groupId: null, messageCount: 0, userName: 'Me' }; return { chatId: 'c', characterAvatar: world.avatar, characterName: 'Kit', groupId: null, messageCount: world.messages, userName: 'Me' };
         case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context } };
         case 'personaState': return { current: 'me.png', exists: true, avatar: 'me.png', descriptor: { description: '' } };
+        case 'chatLorebook': return { chatId: 'c', name: world.link || null, exists: !!world.link };
+        case 'loreEntries': return { chatId: 'c', entries: [], settings: {} };
+        case 'sentPrompt': { const rec = world.sent; if (!rec) return { chatId: 'c', total: world.messages, records: [], index: null, record: null }; world.reads = (world.reads || 0) + (a.brief ? 0 : 1); return { chatId: 'c', total: world.messages, records: [rec.index], index: rec.index, record: a.brief ? null : { index: rec.index, name: 'Kit', messages: [{ role: 'system', text: 'Write.' }, ...Array.from({ length: rec.index - rec.from }, (_, i) => msg(rec.from + i)).map(m => ({ role: m.isUser ? 'user' : 'assistant', text: m.text }))], swipes: {}, strings: {} } }; }
         case 'presetState': return { ready: true, exists: a.name === 'Harbor', selected: 'Harbor', isSelected: false, names: ['Harbor'], characters: [], groups: [], controls: {} };
         case 'version': return { version: '1.19.0' };
         case 'overview': return { characters: { count: 1, recent: [] }, groups: 0, lorebooks: { count: 1, list: [] }, presets: { count: 1, list: [] }, personas: { count: 1, list: [] } };
@@ -258,7 +262,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: 6430, messages: 2, long: 0 });
+    Object.assign(world, { context: GUIDED + 1623, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -376,7 +380,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
     await H.setOption('tier', 'guided');
-    world.context = 6500;
+    world.context = GUIDED + 1693;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -581,7 +585,7 @@ test('review: the tray doesn\'t say "too much" when leaving memory out is enough
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6470;
+    world.context = GUIDED + 1663;
     await turn('What would you do?', [{ say: 'ok' }]);
     const v = await H.context();
     world.context = 64000;
@@ -666,7 +670,7 @@ test('memory: left out before a request is refused for its size', async () => {
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6470;
+    world.context = GUIDED + 1663;
     const r = await turn('What would you do?', [{ say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -1350,4 +1354,44 @@ test('review: Apply all holds back the second half of a swap, and says why', asy
     const second = out.find(x => x.id === r.proposals[1].id);
     assert.ok(second.skipped && /another change puts in/.test(second.error), JSON.stringify(out));
     assert.ok(!out.find(x => x.id === r.proposals[0].id).skipped);
+});
+
+// ---- co-pilot 3, Batch 10 ----
+test('a story goes only as far as the co-pilot read; the user sees the whole text', async () => {
+    Object.assign(world, { messages: 60, context: 64000 });
+    const write = to => ({ op: 'update_story', to, text: 'Kit met Wren.', why: 'w' });
+    const r = await turn('Write the story so far', [{ say: 'Reading.', lookups: [{ tool: 'read_story', args: {} }, { tool: 'read_messages', args: { from: 0, to: 29 } }] }, { say: 'Here.', proposals: [write(39)] }, { say: 'Up to 29.', proposals: [write(29)] }]);
+    assert.match(lastOf(requests[1]), /no story so far yet\. It has 60 messages/);
+    assert.match(r.dropped[0], /haven't read messages 30 to 39[\s\S]*"to": 29/);
+    assert.equal(r.proposals.length, 1);
+    assert.deepEqual([r.proposals[0].to, r.proposals[0].shown.make, r.proposals[0].outside], [29, true, undefined]);
+    // the last 20 messages are there from the start: no lookup needed for them
+    const s = await turn('Write the story so far, from message 45 on', [{ say: 'Here.', proposals: [{ ...write(59), from: 45 }] }]);
+    assert.equal(s.proposals.length, 1, s.dropped[0]);
+    world.messages = 2;
+});
+
+test('onlyFor: a name becomes the avatar file; an unknown one goes back to the model', async () => {
+    const add = onlyFor => ({ op: 'add_lorebook_entry', book: 'Harbor', comment: 'Secret', keys: ['letter'], content: 'x', onlyFor, why: 'w' });
+    const r = await turn('Add an entry to my lorebook Harbor that only Kit knows', [{ say: 'x', proposals: [add(['Kit'])] }]);
+    assert.deepEqual(r.proposals[0].entry.onlyFor, ['kit.png']);
+    const no = await turn('Add an entry to my lorebook Harbor that only Nobody knows', [{ say: 'x', proposals: [add(['Nobody'])] }, { say: 'Who?' }]);
+    assert.match(no.dropped[0], /no character "Nobody"/);
+});
+
+test('the quiet line: found once per reply, quiet after "Not now", off when switched off', async () => {
+    Object.assign(world, { messages: 60, sent: { index: 58, from: 20 }, reads: 0 });
+    assert.deepEqual(await H.storyCheck(), { chatId: 'c', from: 0, to: 19, has: false });
+    await H.storyCheck(); await H.storyCheck();
+    assert.equal(world.reads, 1, 'the prompt is read once');
+    await H.storyQuiet('c', 19);
+    assert.equal(await H.storyCheck(), null);
+    Object.assign(world, { messages: 100, sent: { index: 98, from: 55 } });
+    assert.deepEqual(await H.storyCheck(), { chatId: 'c', from: 0, to: 54, has: false }, '30 more fell out');
+    await H.setOption('storyLine', false);
+    assert.equal(await H.storyCheck(), null);
+    await H.setOption('storyLine', true);
+    Object.assign(world, { sent: { index: 98, from: 5 }, messages: 101 });
+    assert.equal(await H.storyCheck(), null, 'a few aren\'t worth a word');
+    Object.assign(world, { messages: 2, sent: null });
 });

@@ -1457,6 +1457,53 @@ fake.reply({ text: J('That message wasn\'t sent any more.') });
 await sendAndWait('Why did she forget the letter?');
 const backR = sentBack(1);
 check('the co-pilot reads it too, with the guide for that question', backR.includes(`NOT sent: 0 to ${firstR - 1}:`) && /<playbook name="why-this-reply">/.test(backR) && /Looked through \d+ messages/.test(backR) && /"lantern"/.test(backR), backR.slice(-1500));
+// ---- Co-pilot 3, Batch 10: the story so far, and who knows what ----
+// (the chat above, with a context too small for it: its oldest messages fell out)
+await fresh4();
+const worldsR = path.join(CLONE, 'data', 'default-user', 'worlds'), booksR = () => fs.readdirSync(worldsR).sort().join('|'), bookListR = booksR();
+const linkR = () => JSON.parse(fs.readFileSync(chat7, 'utf8').split('\n')[0]).chat_metadata?.world_info ?? null, linesR = () => fs.readFileSync(chat7, 'utf8').split('\n').slice(1).map(l => JSON.parse(l).mes).join('\n');
+const saidR = linesR();
+await Q.ev(`await checkStory(); 'ok'`);
+const lineR = await Q.ev(`({ shown: !document.querySelector('#storyLine').hidden, text: document.querySelector('#storyText').textContent, button: document.querySelector('#btnStoryAdd').textContent })`);
+check('a quiet line says which messages the AI no longer gets', lineR.shown && lineR.text.includes(`messages 0 to ${firstR - 1} of this chat`) && /Write a story/.test(lineR.button), JSON.stringify(lineR));
+if (process.env.SHOT12) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT12.replace('.png', '-line.png'), Buffer.from(r.result.data, 'base64')); }
+fake.reply({ text: J('Reading.', { lookups: [{ tool: 'read_story', args: {} }, { tool: 'read_messages', args: { from: 0, to: firstR - 1 } }] }) });
+fake.reply({ text: J('Here it is.', { proposals: [{ op: 'update_story', to: firstR - 1, text: 'Seraphina and the traveller spoke about the lantern. Only Seraphina knows who lit it.', why: 'x' }] }) });
+{ const n = await done(); await Q.ev(`(document.querySelector('#btnStoryAdd').click(), 'ok')`); await until(async () => (await done()) >= n + 2 && (await Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send'`)), 30000); }
+const askedR = await Q.ev(`[...document.querySelectorAll('#log .msg[data-role=user]')].at(-1).textContent`);
+const cardR = await Q.ev(`(c => ({ text: c.textContent, outside: !!c.querySelector('.outside') }))([...document.querySelectorAll('#log .proposal')].at(-1))`);
+check('a click on it asks for the story, and the card shows where it goes', askedR.includes(`Write the story so far with messages 0 to ${firstR - 1}.`) && /new lorebook of this chat/.test(cardR.text) && /Only Seraphina knows/.test(cardR.text) && !cardR.outside, JSON.stringify({ askedR, cardR }));
+if (process.env.SHOT12) { const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT12.replace('.png', '-card.png'), Buffer.from(r.result.data, 'base64')); }
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state));
+const storyBook = linkR(), storyEntry = storyBook && Object.values(JSON.parse(fs.readFileSync(path.join(worldsR, `${storyBook}.json`), 'utf8')).entries)[0];
+const buttonR = await P.ev(`document.querySelector('.chat_lorebook_button')?.classList.contains('world_set')`);
+check('Apply makes the chat its own lorebook with one entry that is always sent', /^Story - /.test(storyBook || '') && storyEntry?.constant === true && storyEntry.comment === `Story so far (messages 0 to ${firstR - 1})` && storyEntry.preventRecursion === true && buttonR === true, JSON.stringify({ storyBook, storyEntry, p: await lastProp() }));
+await Q.ev(`await checkStory(); 'ok'`);
+check('the quiet line is gone then', await Q.ev(`document.querySelector('#storyLine').hidden`) === true);
+const withR = await writeR('Third made-up reply.');
+check('SillyTavern sends the story with the next reply', withR.some(m => /Only Seraphina knows who lit it/.test(m.content)), JSON.stringify(withR.slice(0, 5).map(m => m.content.slice(0, 80))));
+// Going on: what comes after it.
+fake.reply({ text: J('Reading.', { lookups: [{ tool: 'read_story', args: {} }, { tool: 'read_messages', args: { from: firstR, to: firstR + 9 } }] }) });
+fake.reply({ text: J('Further.', { proposals: [{ op: 'update_story', to: firstR + 9, add: 'It began to rain.', why: 'x' }] }) });
+{ const n = await done(); await sendAndWait('Continue the story so far'); await until(async () => (await done()) >= n + 2 && (await Q.ev(`document.querySelector('#btnSend').dataset.mode === 'send'`)), 30000); }
+const toldR = fake.requests.at(-1).body.messages.map(m => (typeof m.content === 'string' ? m.content : '')).join('\n');
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state));
+const moreR = Object.values(JSON.parse(fs.readFileSync(path.join(worldsR, `${storyBook}.json`), 'utf8')).entries);
+check('it goes on at the end, in the same entry', moreR.length === 1 && moreR[0].content.endsWith('who lit it.\n\nIt began to rain.') && moreR[0].comment.endsWith(`to ${firstR + 9})`) && toldR.includes(`covers messages 0 to ${firstR - 1}`), JSON.stringify(moreR[0]));
+const backR2 = await Q.ev(`await desktopPanel.invoke('undoAll')`);
+const goneR = await P.ev(`document.querySelector('.chat_lorebook_button')?.classList.contains('world_set')`);
+check('Undo everything: entry, link and the lorebook made for it are gone, the chat is as it was', backR2.undone === 2 && backR2.failed.length === 0 && booksR() === bookListR && linkR() === null && goneR === false && linesR().startsWith(saidR), JSON.stringify({ backR2, books: booksR(), link: linkR() }));
+// Who knows it: SillyTavern's character filter.
+const loreFileR = path.join(worldsR, 'Desktop test lore.json'), loreR = sha(loreFileR);
+await propose({ op: 'edit_lorebook_entry', book: 'Desktop test lore', uid: 1, field: 'notFor', set: ['Seraphina'], why: 'x' });
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state));
+const filterR = JSON.parse(fs.readFileSync(loreFileR, 'utf8')).entries['1'].characterFilter;
+const scanR = await P.ev(`1`) && await (async () => { fake.reply({ text: J('Testing.', { lookups: [{ tool: 'test_lorebooks', args: { name: 'Desktop test lore', uid: 1 } }] }) }); fake.reply({ text: J('Not for her.') }); await sendAndWait('Why does the cellar entry not fire?'); await sleep(500); return fake.requests.at(-1).body.messages.map(m => (typeof m.content === 'string' ? m.content : '')).join('\n'); })();
+await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('an entry only some characters know: SillyTavern\'s own filter, named as the reason, and Undo', filterR?.isExclude === true && filterR.names.join() === 'default_Seraphina' && /only for all characters but Seraphina/.test(scanR) && sha(loreFileR) === loreR, JSON.stringify({ filterR, t: scanR.slice(-700) }));
 await P.ev(`await (async () => { const c = SillyTavern.getContext(), o = (await import('/scripts/openai.js')).oai_settings; o.openai_max_context = ${beforeR.ctx}; o.openai_max_tokens = ${beforeR.max}; await c.executeSlashCommandsWithOptions('/world state=off silent=true Desktop test lore'); c.chat.splice(${beforeR.n}); await c.saveChat(); await c.reloadCurrentChat(); return 'ok'; })()`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);

@@ -477,4 +477,4 @@ function addOrder(proposals) {
     return roots.flatMap(r => adds.filter(p => rootOf(p) === r).map(p => p.id));
 }
 
-module.exports = { OPS, MANY, MAX_MESSAGES, listOf, follow, applyChat, undoChat, currentOf, chainAdds, addOrder };
+module.exports = { NOT_OPEN, readAll, reach, OPS, MANY, MAX_MESSAGES, listOf, follow, applyChat, undoChat, currentOf, chainAdds, addOrder };

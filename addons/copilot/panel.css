@@ -231,3 +231,7 @@ textarea { flex: 1; resize: none; padding: 6px 8px; min-height: 44px; max-height
 .sent-entry { display: flex; flex-direction: column; font-size: 13px; }
 .sent-entry.fresh .label { color: #8fcf8f; }
 .sent-entry.gone .label { color: var(--muted); text-decoration: line-through; }
+
+/* messages that fell out of the context */
+#storyLine { border-top: 1px solid var(--border); background: var(--panel); padding: 6px 8px 6px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+#storyLine button { font-size: 12px; padding: 2px 8px; }

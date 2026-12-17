@@ -19,6 +19,7 @@ const F = require('./fields.cjs');
 const { CARD, ENTRY, cardValue, cardPatch, toRaw, fromRaw } = F;
 const { UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, edited, handleOf, written } = require('./apply-util.cjs');
 const chat = require('./apply-chat.cjs');
+const story = require('./apply-story.cjs');
 const persona = require('./apply-persona.cjs');
 const preset = require('./apply-preset.cjs');
 const MAX_NAME = 100;
@@ -61,6 +62,8 @@ const entryShown = e => (e ? { comment: e.comment ?? '', content: e.content ?? '
 // Our field values → SillyTavern's, checked. For a new entry.
 function entryValues(given) {
     if (!given || typeof given !== 'object' || Array.isArray(given)) return { error: 'The entry must be an object.' };
+    // (an empty list is no filter, and both are kept in one place: the second would wipe the first)
+    given = Object.fromEntries(Object.entries(given).filter(([k, v]) => !((k === 'onlyFor' || k === 'notFor') && Array.isArray(v) && !v.length)));
     const out = {};
     for (const [k, v] of Object.entries(given)) {
         if (!Object.hasOwn(ENTRY, k)) return { error: `"${k}" isn't a lorebook entry field the co-pilot can set (${Object.keys(ENTRY).join(', ')}).` };
@@ -68,6 +71,7 @@ function entryValues(given) {
         if (bad) return { error: `"${k}" ${bad}.` };
         Object.assign(out, toRaw(k, v));
     }
+    if (given.onlyFor?.length && given.notFor?.length) return { error: 'An entry can have "onlyFor" or "notFor", not both.' };
     if (out.position === 7 && !String(out.outletName ?? '').trim()) return { error: 'Position 7 (an outlet) needs an "outletName".' };
     return { values: out };
 }
@@ -93,6 +97,7 @@ const changedSince = (p, now) => !('find' in p) && p.shown && Object.hasOwn(p.sh
 // absent: it was looked for and isn't there (null: it couldn't be read).
 async function currentOf(api, p, turn = {}) {
     try {
+        if (story.OPS.has(p.op)) return await story.currentOf(api, p, turn);
         if (chat.OPS.has(p.op)) return await chat.currentOf(api, p, turn);
         if (persona.OPS.has(p.op)) return await persona.currentOf(api, p, turn);
         if (preset.OPS.has(p.op)) return await preset.currentOf(api, p);
@@ -102,7 +107,7 @@ async function currentOf(api, p, turn = {}) {
         }
         if (p.op === 'edit_lorebook_entry' && Object.hasOwn(ENTRY, p.field)) {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
-            return e ? { current: fromRaw(p.field, e), ...(p.field === 'position' ? { outlet: String(e.outletName ?? '') } : {}) } : { absent: true };
+            return e ? { current: fromRaw(p.field, e), ...(p.field === 'position' ? { outlet: String(e.outletName ?? '') } : {}), ...F.otherFilter(p.field, e) } : { absent: true };
         }
         if (p.op === 'delete_lorebook_entry') {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
@@ -116,6 +121,7 @@ async function currentOf(api, p, turn = {}) {
 async function applyProposal(api, p) {
     const folder = api.sillytavern.folder();
     try {
+        if (story.OPS.has(p.op)) return await story.applyStory(api, p);
         if (chat.OPS.has(p.op)) return await chat.applyChat(api, p);
         if (persona.OPS.has(p.op)) return await persona.applyPersona(api, p);
         if (preset.OPS.has(p.op)) return await preset.applyPreset(api, p);
@@ -223,7 +229,7 @@ async function editEntry(api, folder, p) {
     if (changedSince(p, current)) return fail(CHANGED);
     const r = newValue(ENTRY[p.field], current, p);
     if (r.error) return fail(r.error);
-    const values = toRaw(p.field, r.value);
+    const values = toRaw(p.field, r.value, entry);
     // (already so, also in what it needs: a probability that is turned off isn't)
     if (same(r.value, current) && Object.entries(values).every(([k, v]) => k === ENTRY[p.field].raw || same(entry[k], v))) return fail('It is already like that: nothing to change.');
     if (p.field === 'content' && !r.value.trim()) return fail('The content can\'t be empty (an entry without content does nothing): turn the entry off, or delete it.');
@@ -275,6 +281,7 @@ async function undoChange(api, change, { choice } = {}) {
     if (!e) return fail('Its backup is gone (old backups are removed after a while: see ↺ Changes), so it can\'t be undone.', { gone: true });
     if (choice === 'keep') return { ok: true, how: 'kept' };
     // Page-held kinds: per item only (the page saves those files whole).
+    if (story.OPS.has(change.op)) { try { return await story.undoStory(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (chat.OPS.has(change.op)) {
         if (choice === 'file') return fail('Put back just the messages: the whole chat file can\'t be put back while SillyTavern holds it.');
         return chat.undoChat(api, change, e, { choice });

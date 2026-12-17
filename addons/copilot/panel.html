@@ -36,6 +36,7 @@
           <option value="guided">Guided (small or local models)</option>
           <option value="small">Small (contexts up to 10,000)</option>
         </select></label>
+      <label title="When the oldest messages of the open chat no longer fit into what the AI gets, the panel offers to put them into the story so far. Found without asking an AI."><input type="checkbox" id="storyBox" checked> Tell me when messages are no longer sent</label>
       <div class="row"><label title="At the start of a session: how many characters, lorebooks, presets and personas you have, and the names of the most recent ones. Names only. They go to your AI provider with your messages."><input type="checkbox" id="inventoryBox" checked> Tell it what I have</label>
         <button id="btnSetupRefresh" title="Read my setup again with the next message">Refresh</button></div>
     </div>
@@ -45,6 +46,10 @@
   <section id="steps" hidden>
     <div class="row"><button id="stepsHead" title="Show or hide the steps"></button><button id="btnGoOn">Continue</button><button id="btnStepsClose" class="rm" title="Drop this plan">×</button></div>
     <ol id="stepsList"></ol>
+  </section>
+  <section id="storyLine" hidden>
+    <span id="storyText"></span>
+    <div class="row"><button id="btnStoryAdd"></button><button id="btnStoryNo">Not now</button></div>
   </section>
   <section id="tray">
     <div class="row tray-head">

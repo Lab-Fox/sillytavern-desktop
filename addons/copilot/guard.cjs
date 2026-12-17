@@ -139,6 +139,8 @@ function numbersIn(text) {
 // The messages a change in the chat is about, as [[first, last], …].
 function messagesOf(p, count) {
     if (p.op === 'edit_message') return [[p.index, p.index]];
+    // (hidden and empty messages aren't in it)
+    if (p.op === 'update_story') return p.shown?.need?.length ? p.shown.need.map(i => [i, i]) : [[p.to, p.to]];
     if (p.op === 'replace_in_chat' && p.shown?.hits) return p.shown.hits.map(h => [h.index, h.index]);
     if (p.indexes?.length) return p.indexes.map(i => [i, i]);
     return [[p.from ?? 0, p.to ?? Math.max(p.from ?? 0, (count || 1) - 1)]];
@@ -231,9 +233,9 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
         case 'create_preset': return { kind: 'preset', make: true };
         case 'add_lorebook_entry': case 'edit_lorebook_entry': case 'delete_lorebook_entry':
             return { kind: 'lorebook', names: [p.book], label: p.book, near: isTicked('lorebook', p.book) || !!current.lorebooks?.includes(p.book) || !!made.lorebook?.includes(p.book) };
-        case 'edit_message': case 'add_message': case 'delete_messages': case 'hide_messages': case 'unhide_messages': case 'replace_in_chat': {
+        case 'edit_message': case 'add_message': case 'delete_messages': case 'hide_messages': case 'unhide_messages': case 'replace_in_chat': case 'update_story': {
             const chat = p.shown?.chatId ?? current.chatId;
-            return { kind: 'chat', names: [], label: 'the chat', near: !!chat && (chat === current.chatId || isTicked('messages', chat)) };
+            return { kind: 'chat', names: [], words: [], label: 'the chat', near: !!chat && (chat === current.chatId || isTicked('messages', chat)) };
         }
         case 'edit_persona': {
             const a = p.avatar ?? p.shown?.avatar ?? current.persona;
@@ -258,8 +260,10 @@ function outside(p, c) {
     const kindNamed = KIND_WORDS[t.kind].some(w => has(text, w)) || (t.words || []).some(w => has(text, w));
     // ("rename Elara to Sarah": wherever it is; "… in this chat": only there)
     const said = fold(c.text), places = placesIn(c.text);
+    const story = p.op === 'update_story' && t.near && (anyOf(raw, W.STORY_WORDS) || W.STORY_DO.some(re => re.test(raw)) || (anyOf(raw, W.STORY_KEEP) && anyOf(raw, W.STORY_WHAT)));
     const rename = (named || t.near) && renameAsked(p, said) && (!places.length || places.includes(t.kind) || (anyOf(said, W.EVERYWHERE) && anyOf(said, [...W.ALSO, ...W.NOT_ONLY])));
-    if (!rename && !named && !(t.near && kindNamed)) {
+    if (p.op === 'update_story' && !story) return 'The story so far wasn\'t part of what you asked.';
+    if (!story && !rename && !named && !(t.near && kindNamed)) {
         if (t.kind === 'chat') return 'The chat\'s messages weren\'t part of what you asked.';
         return `The ${LABEL[t.kind]} "${t.label}" wasn't part of what you asked.`;
     }

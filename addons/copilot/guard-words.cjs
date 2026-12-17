@@ -145,6 +145,14 @@ const EXCEPT_BEFORE = ['以外', 'を除', '제외', '빼고', '말고'];
 
 // Only the user's own messages.
 const MINE = ['my messages', 'my own messages', 'my chat messages', 'messages of mine', 'messages i wrote', 'pesan saya', 'pesanku', 'pesan aku', '私のメッセージ', '自分のメッセージ', '僕のメッセージ', '俺のメッセージ', '내 메시지', '제 메시지', '我的消息', '我的訊息', '我的讯息', '我自己的消息'];
+// The story so far.
+// Words that ask for it by themselves; "write/continue … story"; and keeping
+// something in mind together with what (the chat, what happened).
+const STORY_WORDS = ['story so far', 'summary', 'summaries', 'summarize', 'summarise', 'sum up', 'recap', 'what happened so far', 'ringkas', 'ringkasan', 'ringkaskan', 'rangkum', 'rangkuman', 'rangkumkan', 'cerita sejauh ini',
+    '要約', 'あらすじ', '요약', '줄거리', '까먹지 않', '잊지 않', '总结', '總結', '摘要', '概括', '梗概', '前情'];
+const STORY_DO = [/\b(?:write|continue|update|extend|keep|add to|go on with|tulis|lanjutkan|teruskan|perbarui) (?:\S+ ){0,3}(?:story|cerita)(?:nya)?\b/u, /(?:故事|剧情|劇情|物語|ストーリー|이야기).{0,6}(?:写|寫|继续|繼續|更新|接着|続け|続き|書|써|이어|계속)/u, /(?:写|寫|继续|繼續|更新|接着|続け|이어).{0,6}(?:故事|剧情|劇情|物語|ストーリー|이야기)/u];
+const STORY_KEEP = ['remember', 'remembers', 'memory', 'keep in mind', 'forget', 'forgets', 'ingat', 'mengingat', 'lupa', 'melupakan', '覚え', '忘れ', '記憶', 'まとめ', '기억', '잊', '정리', '记住', '記住', '记得', '記得', '忘', '整理'];
+const STORY_WHAT = ['chat', 'conversation', 'messages', 'what happened', 'everything', 'obrolan', 'percakapan', 'pesan', 'semuanya', 'チャット', '会話', '会话', 'これまで', '채팅', '대화', '지금까지', '聊天', '对话', '對話', '之前', '发生', '發生', '剧情', '劇情'];
 const NOT_ONLY = ['말고도', 'not only', 'not just', 'bukan hanya', 'だけでなく', '뿐만 아니라', '不只', '不仅', '不僅'];
 
-module.exports = { MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
+module.exports = { STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };

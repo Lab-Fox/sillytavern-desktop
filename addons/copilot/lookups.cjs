@@ -4,7 +4,9 @@
 'use strict';
 const show = require('./material.cjs');
 const sent = require('./sent.cjs');
+const R = require('./replace.cjs');
 const keys = require('./keys.cjs');
+const story = require('./apply-story.cjs');
 // None of the request's own blocks can be opened or closed by what was read.
 const { fence } = require('./context.cjs');
 const { CARD } = require('./fields.cjs');
@@ -28,6 +30,7 @@ const SUMMARY = {
     list_lorebooks: () => 'Listed lorebooks',
     read_lorebook: a => `Read the lorebook ${a.name}${a.from ? ` from entry ${a.from + 1} on` : ''}`,
     search_lorebook: a => `Searched ${a.name ? `the lorebook ${a.name}` : 'the active lorebooks'} for "${a.text}"`,
+    read_story: () => 'Read the story so far',
     read_sent_prompt: a => `Looked at what ${a.index != null ? `reply ${a.index}` : 'the last reply'} was made from${a.part ? ` (${a.part})` : ''}`,
     check_lorebook_keys: a => `Checked the lorebook keys against the whole chat${a.name ? ` (${a.name})` : ''}`,
     test_lorebooks: a => (a.uid != null ? `Tested entry ${a.uid} of ${a.name}` : 'Tested which lorebook entries fire'),
@@ -67,10 +70,10 @@ async function runOne(api, tool, a, { playbook = null, signal = null } = {}) {
         }
         case 'read_messages': {
             const from = Math.max(0, a.from), to = Math.min(a.to, from + 199);
-            const got = await page('chatMessages', { from, to });
+            const got = await page('chatMessages', { from, to, full: true });
             if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
             const end = Math.min(a.to, got.total - 1);
-            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, show.message(m)]),
+            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, show.message(m)]), marks: new Map(got.messages.map(m => [m.index, R.markOf(m)])),
                 more: left => `(More: read_messages with "from": ${left[0]}, "to": ${end}.)`, rest: end > to ? [to + 1] : [] };
         }
         case 'search_messages': {
@@ -134,6 +137,10 @@ async function runOne(api, tool, a, { playbook = null, signal = null } = {}) {
             const r = await page('loreScan', a.uid == null ? {} : { book: a.name, uid: a.uid });
             return show.scan(r, a.uid == null ? a.name : null);
         }
+        case 'read_story': {
+            const s = await story.storyOf(api), k = await sent.known(page).catch(() => null);
+            return story.tell(s, k?.chatId === s.chatId ? k.lost : null);
+        }
         case 'read_sent_prompt': {
             const said = String(a.part ?? '').trim().toLowerCase(), part = ({ '': null, all: null, full: null, everything: null, table: null, preset: 'other', rest: 'other', system: 'other', messages: 'chat', character: 'card', lorebook: 'lorebooks', world_info: 'lorebooks', note: 'notes' })[said] ?? (['', 'all', 'full', 'everything', 'table'].includes(said) ? null : said);
             if (part !== null && !sent.PARTS.includes(part)) throw new Error(`There is no part "${part.slice(0, 40)}". The parts: ${sent.PARTS.join(', ')}.`);
@@ -161,11 +168,12 @@ async function runOne(api, tool, a, { playbook = null, signal = null } = {}) {
 // part that is too big is passed over, the ones after it may fit (fields of a
 // card), else it ends there (entries, messages: the next call goes on).
 function assemble({ head, parts, more, skip = false, rest = [] }, room) {
-    const out = [head], left = [];
+    const out = [head], left = [], put = [];
     let size = head.length;
     for (const [id, text] of parts) {
         if ((left.length && !skip) || size + text.length + 1 > room) { left.push([id, text]); continue; }
         out.push(text);
+        put.push(id);
         size += text.length + 1;
     }
     let cut = left.length > 0 || rest.length > 0;
@@ -177,7 +185,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
     }
     const names = [...left.map(x => x[0]), ...rest];
     if (names.length) out.push(more(names));
-    return { text: out.join('\n'), cut };
+    return { text: out.join('\n'), cut, put };
 }
 
 // Runs them in order. Returns { content (the message for the model), summary (lines for the panel) }.
@@ -185,7 +193,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // gets an equal share, at most MAX_RESULT. seen: what was looked up in this
 // turn already (kept by the caller between steps).
 async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map() } = {}) {
-    const results = [], summary = [];
+    const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
         if (signal?.aborted) break;
@@ -197,6 +205,7 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         try {
             const got = await runOne(api, tool, args, { playbook, signal });
             const made = got?.parts ? assemble(got, each) : null;
+            if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);
             seen.set(same, (made ? !made.cut : text.length <= each) ? Infinity : each);
             if (!made && text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;
@@ -208,7 +217,7 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
             summary.push(`${label}: ${msg}`);
         }
     }
-    return { content: `<lookup_results>\n${fence(results.join('\n\n'))}\n</lookup_results>`, summary };
+    return { content: `<lookup_results>\n${fence(results.join('\n\n'))}\n</lookup_results>`, summary, ...(read.length ? { read } : {}) };
 }
 
 module.exports = { run, MAX_RESULT };

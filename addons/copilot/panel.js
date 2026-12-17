@@ -332,6 +332,7 @@ const TARGET = {
     edit_message: p => `Message #${p.index}`, add_message: p => `New message after #${p.after}`,
     delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
+    update_story: p => `Story so far, up to message #${p.to}`,
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
     edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}`, set_preset_prompt_option: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}: ${OPTION[p.key] || p.key}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
@@ -354,7 +355,7 @@ const isOpen = p => p.state === 'pending' || (p.state === 'failed' && !p.change)
 // What a change touches (as the main part counts it): a second change to the
 // same thing would find it changed since its card was shown.
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
-const keyOf = p => ({ edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
+const keyOf = p => ({ update_story: 'story', edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
     edit_message: `message:${p.index}${passage(p)}`, edit_persona: `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`, edit_preset_setting: `preset:${p.name}:${p.key}`,
     edit_preset_prompt: `prompt:${p.name}:${p.identifier}${passage(p)}`, set_preset_prompt_option: `option:${p.name}:${p.identifier}:${p.key}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
 function applyAllRow(d, proposals) {
@@ -449,7 +450,7 @@ let cardEditing = null; // { id, drafts: { part: text or list } }
 function partsOf(p) {
     const out = [], field = p.field || '', add = (part, v, label) => { if (typeof v === 'string' || typeof v === 'number' || (Array.isArray(v) && v.length && v.every(x => typeof x === 'string'))) out.push({ part, v, label, field }); };
     if ('find' in p) { if (typeof p.find === 'string') add('replace', p.replace, ''); }
-    else for (const k of ['set', 'value', 'description', 'text']) if (k in p) add(k, p[k], k === 'description' && p.op === 'save_playbook' ? 'When to use it' : '');
+    else for (const k of ['set', 'value', 'description', 'add', 'text']) if (k in p) add(k, p[k], k === 'description' && p.op === 'save_playbook' ? 'When to use it' : '');
     for (const k of ['entry', 'fields', 'prompt']) for (const [f, v] of Object.entries(p[k] || {})) if (f !== 'identifier') add(`${k}.${f}`, v, f);
     return out;
 }
@@ -498,7 +499,7 @@ function editBox(p) {
 }
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
-    'edit_message', 'add_message', 'replace_in_chat', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
+    'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
     'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
@@ -536,6 +537,15 @@ function proposal(p) {
         for (const m of p.shown?.messages || []) c.append(el('div', p.op === 'delete_messages' ? 'del' : 'msgline', `#${m.index} ${m.message?.name ?? ''}: ${cut(String(m.message?.mes ?? ''))}`));
         if (!p.shown?.hits && !(p.shown?.messages || []).length) c.append(el('div', 'later', 'The messages couldn\'t be read when the reply came.'));
     }
+    else if (p.op === 'update_story') {
+        const s = p.shown || {}, was = s.current || '', from = 'add' in p && s.covered >= 0 ? s.covered + 1 : s.from ?? 0;
+        c.append(el('div', 'msgline', `${was ? ('add' in p ? 'Goes on' : 'Written anew') : 'New'}: messages ${from} to ${p.to}. ${s.make ? 'Kept in a new lorebook of this chat' : s.copyOf ? 'Kept in this chat\'s own copy of its lorebook' : `Kept in the lorebook "${s.book ?? '?'}"`}, always sent.`));
+        if (s.copyOf) c.append(el('div', 'msgline', `This chat shares its lorebook "${s.book}" with "${s.copyOf}", whose story is in it. It gets a copy of its own, so the two stories don't mix. Later changes to "${s.book}" don't reach it any more.`));
+        if (s.off) c.append(el('div', 'outside', 'The story is switched off at the moment, so the AI doesn\'t get it. Apply switches it on again.'));
+        if (was && 'text' in p) c.append(el('div', 'del', was));
+        if (was && 'add' in p) { const d = el('details'); d.append(el('summary', 'msgline', 'What it says already'), el('div', 'msgline', was)); c.append(d); }
+        c.append(el('div', 'add', p.add ?? p.text));
+    }
     else if (p.op === 'save_playbook') {
         // An instruction the co-pilot will follow later: shown whole.
         c.append(el('div', 'msgline', p.description));
@@ -549,6 +559,7 @@ function proposal(p) {
     else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', fieldsText(p.entry || p.fields || p.prompt)));
     else if (p.description != null) c.append(el('div', 'add', show(p.description)));
     else if (p.order) { if (Array.isArray(now)) c.append(el('div', 'del', now.join(' → '))); c.append(el('div', 'add', p.order.join(' → '))); }
+    if (p.shown?.replaces && isOpen(p)) c.append(el('div', 'outside', `An entry has one such filter: this replaces the one there is (${p.shown.replaces}).`));
     if (p.edited) c.append(el('div', 'note', 'Changed by you.'));
     c.append(el('div', 'why', p.why));
     if (!p.id) return c;
@@ -593,7 +604,7 @@ function proposal(p) {
         const MADE = { create_card: 'Delete the card anyway', create_lorebook: 'Delete the lorebook anyway', create_persona: 'Delete the persona anyway', create_preset: 'Delete the preset anyway' };
         const made = Object.hasOwn(MADE, p.op);
         // SillyTavern holds these and saves them whole: only the item can go back.
-        const pageHeld = /_message|_in_chat$|persona|preset|playbook/.test(p.op);
+        const pageHeld = /_message|_in_chat$|_story$|persona|preset|playbook/.test(p.op);
         const box = el('div', 'conflict');
         box.append(el('div', 'q', 'This changed after the co-pilot\'s change. What should Undo do?'));
         box.append(el('div', 'label', 'Now:'), el('div', 'now', show(p.conflict.current)));
@@ -691,6 +702,7 @@ $('#profileSel').addEventListener('focus', () => loadProfiles());
 function renderOptions(o) {
     $('#steadyBox').checked = !!o.steady;
     $('#inventoryBox').checked = !!o.inventory;
+    $('#storyBox').checked = !!o.storyLine;
     $('#tierSel').value = o.tier;
     $('#tierSel').options[0].textContent = `Automatic (now: ${o.auto})`;
 }
@@ -703,6 +715,7 @@ $('#profileSel').addEventListener('change', async e => {
 });
 $('#steadyBox').addEventListener('change', e => setOption('steady', e.target.checked));
 $('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
+$('#storyBox').addEventListener('change', async e => { await setOption('storyLine', e.target.checked); checkStory(); });
 $('#inventoryBox').addEventListener('change', e => setOption('inventory', e.target.checked));
 $('#btnSetupRefresh').addEventListener('click', async () => {
     try { await P.invoke('setupRefresh'); loadTray(); $('#btnSetupRefresh').textContent = 'Done'; setTimeout(() => { $('#btnSetupRefresh').textContent = 'Refresh'; }, 1500); } catch (e) { showError(e); }
@@ -755,7 +768,7 @@ P.onMessage(m => {
     const log = $('#log');
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // (not while the user reads further up)
 });
-P.onTab(() => refresh());
+P.onTab(() => refresh().then(checkStory, () => {}));
 // Another chat was opened meanwhile: the list of what is sent follows when the mouse comes over.
 let lookedAt = 0;
 document.addEventListener('pointerenter', () => { if (!st || st.busy || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); if (st.current?.messages.length) loadTray(); else refresh(); });
@@ -915,6 +928,35 @@ async function command(text) {
     if (/^\/compact\s*$/i.test(text)) { $('#input').value = ''; hideSlash(); compact(); return true; }
     return memoryCommand(text);
 }
+
+// ---- messages that fell out of the context, and stand in no story ----
+let storyNow = null, storyBusy = false;
+async function checkStory() {
+    if (storyBusy || document.hidden || !st?.available || st.busy) return;
+    storyBusy = true;
+    // (not while a story waits for its click, nor where nothing can be changed)
+    const waits = st.current?.askOnly || (st.current?.messages || []).some(m => (m.proposals || []).some(p => p.op === 'update_story' && isOpen(p)));
+    try { storyNow = waits ? null : await P.invoke('storyCheck'); } catch { storyNow = null; } finally { storyBusy = false; }
+    $('#storyLine').hidden = !storyNow;
+    if (!storyNow) return;
+    $('#storyText').textContent = `The AI no longer gets messages ${storyNow.from} to ${storyNow.to} of this chat${storyNow.has ? ', and they aren\'t in its story so far' : ''}.`;
+    $('#btnStoryAdd').textContent = storyNow.has ? 'Add them to the story…' : 'Write a story so far…';
+}
+$('#btnStoryAdd').addEventListener('click', async () => {
+    const was = storyNow, i = $('#input');
+    // (another chat may be open by now)
+    await checkStory();
+    const s = storyNow;
+    if (!s || s.chatId !== was?.chatId) return;
+    $('#storyLine').hidden = true;
+    // (what is typed already stays: then the request waits in the box)
+    const q = `${s.has ? 'Continue' : 'Write'} the story so far with messages ${s.from} to ${s.to}.`, old = i.value.trim();
+    i.value = old ? `${q}\n${i.value}` : q;
+    if (old) { i.focus(); lookForBook(); } else sendOrStop();
+});
+$('#btnStoryNo').addEventListener('click', async () => { const s = storyNow; $('#storyLine').hidden = true; if (s) await P.invoke('storyQuiet', s.chatId, s.to).catch(() => {}); });
+setInterval(checkStory, 20000);
+document.addEventListener('visibilitychange', checkStory);
 
 // ---- what a reply was made from (read from SillyTavern's own record, no AI) ----
 let sentNow = null, sentJob = 0;

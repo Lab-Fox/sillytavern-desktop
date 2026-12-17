@@ -16,6 +16,7 @@ Each entry
 - secondaryKeys only to keep a common key in check: the entry then fires only when one of them is there too.
 - constant only for the one or two facts that matter in every scene; it costs tokens with every reply.
 - order 100 is normal; higher is stronger when several fire. position: leave it out, or 4 with a depth of 1 to 4 for something that must steer the very next reply.
+- What only some characters may know: "onlyFor" with their avatar files. Only their replies get the entry then (it matters in group chats).
 
 Check before you propose
 - Entries don't contradict each other, the card or the chat.
