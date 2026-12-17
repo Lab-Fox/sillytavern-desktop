@@ -12,6 +12,7 @@ const prompt = require('./prompt.cjs');
 const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const applyChat = require('./apply-chat.cjs');
+const R = require('./replace.cjs');
 const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
@@ -496,7 +497,7 @@ const tickedOf = (context, turn) => (context || []).filter(i => i.on).map(i => (
 // SillyTavern fills {{user}} and {{char}} in when the user sends or edits a
 // message, not later: a message the co-pilot writes gets the real names too.
 function withNames(p, { user, char }) {
-    if (!['add_message', 'edit_message'].includes(p.op)) return p;
+    if (!['add_message', 'edit_message', 'replace_in_chat'].includes(p.op)) return p;
     const real = v => (typeof v !== 'string' ? v : v.replace(/\{\{(user|char)\}\}/gi, (m, k) => (k.toLowerCase() === 'user' ? user : p.name || char) || m));
     const out = { ...p };
     for (const k of ['text', 'replace', 'set']) if (k in out) out[k] = real(out[k]);
@@ -947,9 +948,11 @@ async function run(s) {
                     // when it's only the quoting, else the model hears it now (once per message).
                     const fit = fitFind(shown?.current, fields);
                     fields = fit.p;
+                    if (fields.every && typeof shown?.current === 'string') shown.places = R.count(shown.current, fields);
                     const problem = missingTarget(fields, shown, { names: listed, making, others: proposals }) || fit.problem;
                     if (problem) misquoted.push({ id: ids[i], index: fresh[i].number, error: `proposals[${fresh[i].number}] (${x.op}): ${problem}.` });
-                    const out = guard.outside({ ...fields, shown }, asked);
+                    let out;
+                    try { out = guard.outside({ ...fields, shown }, asked); } catch (e) { console.error(`[copilot] ${e.name} while a change was compared with the message`); out = 'It couldn\'t be compared with what you asked.'; }
                     return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), ...(chainTo ? { chainTo } : {}), ...(stepIds[i] ? { stepId: stepIds[i] } : {}), id: ids[i], state: 'pending' };
                 }));
                 if (ask) last.ask = ask;
@@ -1040,7 +1043,7 @@ async function oneAtATime(id, fn) {
     try { return await fn(); } finally { applying = null; applyingIn = ''; writing.delete(id); end(); }
 }
 // What the model proposed, without anything only the co-pilot sets.
-const proposalFields = p => { const { id, state, change, writing, error, conflict, undoError, undoNote, shown, outside, chainTo, stepId, edited, ...rest } = p; return rest; };
+const proposalFields = p => { const { id, state, change, writing, error, conflict, undoError, undoNote, undoRest, shown, outside, chainTo, stepId, edited, skip, note, ...rest } = p; return rest; };
 // Still open: never decided, or failed before anything was written (a
 // failure after writing has a change, which is undone, not applied again).
 const open = p => p.state === 'pending' || (p.state === 'failed' && !p.change);
@@ -1071,7 +1074,7 @@ async function applyOne(id, where = null) {
         const { at, p, s } = locate(id, where);
         if (!open(p)) throw new Error('That proposal was already decided.');
         applyingIn = at.sid;
-        const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}) };
+        const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}), ...(p.skip ? { skip: p.skip } : {}) };
         delete ready.chainTo;
         const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(noting(at, id, p.op), ready);
         withProposal(at, id, x => {
@@ -1079,11 +1082,35 @@ async function applyOne(id, where = null) {
             x.state = r.ok ? 'applied' : 'failed';
             x.error = r.ok ? '' : r.error;
             if (r.change) x.change = r.change;
+            if (r.note) x.note = r.note; else delete x.note;
             delete x.conflict;
         });
+        if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
         writing.delete(id);
         if (r.change) prune({ throttle: true });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
+    });
+}
+
+// The open cards about messages a change just changed go on from the new texts.
+function followAll(at, id, moved, chatId) {
+    const s = readSession(at.sid, at.dir);
+    let any = false;
+    for (const m of s?.messages || []) for (const [i, x] of (m.proposals || []).entries()) {
+        const next = x.id !== id && open(x) ? applyChat.follow(x, moved, chatId) : null;
+        if (next) { m.proposals[i] = next; any = true; }
+    }
+    if (any) saveSession(s, at.dir);
+}
+// Messages the user took off a card that changes many.
+function skipMessages(id, indexes) {
+    const { at } = locate(id);
+    return withProposal(at, id, x => {
+        if (!open(x)) throw new Error('That proposal was already decided.');
+        if (applying === id) throw new Error('That proposal is being applied: wait a moment.');
+        const off = new Set(Array.isArray(indexes) ? indexes : []), skip = (x.shown?.hits || []).map(h => h.index).filter(i => off.has(i));
+        if (skip.length) x.skip = skip; else delete x.skip;
+        return { ok: true };
     });
 }
 
@@ -1146,6 +1173,10 @@ async function applyAll(ids) {
         if (key) seen.add(key);
         if (why) out.push({ id, ok: false, error: why, skipped: true }); else list.push(p);
     }
+    // Words replaced everywhere: in an order in which none finds what another puts in.
+    const turns = R.inTurn(list.filter(p => p.op === 'replace_in_chat'));
+    for (const p of turns.held) { list.splice(list.indexOf(p), 1); out.push({ id: p.id, ok: false, error: `"${p.find}" is also what another change puts in, so this one waits: look at the chat, then apply it on its own.`, skipped: true }); }
+    for (const p of turns.list) list.push(...list.splice(list.indexOf(p), 1));
     // New messages last (they move the ones after them), highest anchor first, chains in order.
     const order = [...inOrder(list.filter(p => p.op !== 'add_message')).map(p => p.id), ...applyChat.addOrder(list)];
     for (const id of order) {
@@ -1201,15 +1232,17 @@ function rejectOne(id) {
 async function undoOne(id, choice, where = null) {
     return oneAtATime(id, async () => {
         const { at, p } = locate(id, where);
-        if (!p.change || !['applied', 'failed'].includes(p.state)) throw new Error('There is nothing to undo for that proposal.');
+        // (rest: an Undo before this one had to leave messages that had changed)
+        if (!p.change || !(['applied', 'failed'].includes(p.state) || (p.state === 'undone' && p.undoRest))) throw new Error('There is nothing to undo for that proposal.');
         const how = { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined };
         const r = p.change.op === 'save_playbook' ? books.undo(p.change, how) : await applier.undoChange(api, p.change, how);
         withProposal(at, id, x => {
             if (r.conflict) { x.conflict = { ...r.conflict, noMine: !!r.noMine }; return; }
             delete x.conflict;
             // Kept as it is now: decided, no Undo any more. Backup gone: it can't be undone.
-            if (r.ok && r.how === 'kept') { x.state = 'kept'; x.undoError = ''; } else if (r.ok) { x.state = 'undone'; x.undoError = ''; x.undoNote = r.note || ''; } else if (r.gone) { x.state = 'expired'; x.undoError = r.error; } else x.undoError = r.error;
+            if (r.ok && r.how === 'kept') { x.state = 'kept'; x.undoError = ''; } else if (r.ok) { x.state = 'undone'; x.undoError = ''; x.undoNote = r.note || ''; if (r.rest) x.undoRest = r.rest; else delete x.undoRest; } else if (r.gone) { x.state = 'expired'; x.undoError = r.error; } else x.undoError = r.error;
         });
+        if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
         return r;
     });
 }
@@ -1347,6 +1380,7 @@ module.exports = {
         h('setAskOnly', on => { const s = currentSession(); if (!s) throw new Error('No session.'); s.askOnly = !!on; saveSession(s); return true; });
         h('sessionSearch', q => searchSessions(q));
         h('proposalEdit', (id, part, value) => editProposal(String(id), part && typeof part === 'object' ? part : { [String(part)]: value }));
+        h('proposalSkip', (id, indexes) => skipMessages(String(id), indexes));
         h('apply', id => applyOne(String(id)));
         h('applyAll', ids => applyAll(ids));
         h('undoAll', () => undoAll());

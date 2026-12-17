@@ -67,6 +67,15 @@ function fakeChat({ count = 8 } = {}) {
                 for (const [k, v] of Object.entries(op.patch.extra || {})) { if (v === null) { if (n.extra) delete n.extra[k]; } else (n.extra || (n.extra = {}))[k] = v; }
                 sim[i] = n;
             }
+            else if (op.kind === 'text' || op.kind === 'flag') {
+                const who = m => m && m.send_date === op.identity.send_date && m.name === op.identity.name && !!m.is_user === !!op.identity.is_user && (op.was === undefined || m.mes === op.was);
+                const found = who(sim[op.index]) ? [op.index] : sim.map((m, i) => (who(m) ? i : -1)).filter(i => i >= 0);
+                if (found.length !== 1) return { refused: 'that message changed or moved', changed: true };
+                const n = copy(sim[found[0]]);
+                if (op.kind === 'flag') n.is_system = op.hidden;
+                else { n.mes = op.text; if (typeof n.swipes?.[n.swipe_id] === 'string') { if (op.swipe !== undefined) { if (n.swipes[n.swipe_id] === op.swipeWas) n.swipes[n.swipe_id] = op.swipe; } else if (n.swipes[n.swipe_id] === op.was) n.swipes[n.swipe_id] = op.text; } if ('shownAs' in op) (n.extra ||= {}).display_text = op.shownAs; }
+                sim[found[0]] = n;
+            }
             else if (op.kind === 'remove') { const i = locate(op); if (i < 0) return { refused: 'that message changed or moved', changed: true }; sim.splice(i, 1); }
             else if (op.kind === 'insert') {
                 if (op.index < 0 || op.index > sim.length) return { refused: 'shorter', changed: true };
@@ -90,6 +99,7 @@ function fakeChat({ count = 8 } = {}) {
                 calls.push([name, a]);
                 if (name === 'chatState') return state(a.indexes);
                 if (name === 'chatApply') return chatApply(a);
+                if (name === 'chatMessages') { const to = Math.min(st.chat.length - 1, a.to ?? Infinity, (a.from || 0) + 499); return { chatId: st.open, total: st.chat.length, messages: st.chat.map((m, i) => ({ index: i, name: m.name, isUser: !!m.is_user, isSystem: !!m.is_system, text: m.mes, date: m.send_date ?? null, shownAs: m.extra?.display_text ?? null, type: m.extra?.type ?? null, swipe: typeof m.swipes?.[m.swipe_id] === 'string' && m.swipes[m.swipe_id] !== m.mes ? m.swipes[m.swipe_id] : null })).slice(a.from || 0, to + 1) }; }
                 throw new Error(`unexpected page ${name}`);
             },
         },
@@ -393,4 +403,272 @@ test('real install: a chat that is just being saved is waited for, not refused',
     const t0 = Date.now();
     assert.match((await apply.applyProposal(s.api, { ...p, shown })).error, /writing a reply/);
     assert.ok(Date.now() - t0 < 600);
+});
+
+// ---- Batch 8: one word everywhere, and ranges ----
+const tale = (n, text = i => `Elara ${i} walks. Elara\u2019s lamp. ELARA!`) => { const s = fakeChat({ count: n }); s.st.chat.forEach((m, i) => { if (i % 3) { m.mes = text(i); if (m.swipes) m.swipes = ['another swipe with Elara', m.mes], m.swipe_id = 1, m.swipe_info = [{}, {}]; } }); s.save(); return s; };
+const { follow } = require('../../addons/copilot/apply-chat.cjs');
+const rename = { op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', why: 'x' };
+
+test('one word in the whole chat: one change, one Undo byte for byte', async () => {
+    const s = tale(1200), h = sha(s.file);
+    const p = await stamped(s, rename);
+    assert.equal(p.shown.hits.length, 800);
+    assert.equal(p.shown.hits.reduce((n, x) => n + x.n, 0), 2400);
+    const t0 = Date.now(), r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    assert.match(r.note, /2,400 places in 800 messages/);
+    const m = s.lines()[3];
+    assert.equal(m.mes, 'Sarah 2 walks. Sarah\u2019s lamp. SARAH!');
+    assert.deepEqual(m.swipes, ['another swipe with Elara', m.mes], 'only the swipe that is shown');
+    const item = fs.statSync(path.join(s.api.dir, 'user', 'changes', r.change.journal, 'item.json')).size;
+    assert.ok(item < 400000, `${item} bytes for 800 messages`);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.equal(sha(s.file), h);
+    assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);
+});
+
+test('a range, a speaker, messages the user took off', async () => {
+    const s = tale(30);
+    const p = await stamped(s, { ...rename, from: 5, to: 14, who: 'user' });
+    assert.deepEqual(p.shown.hits.map(x => x.index), [5, 7, 11, 13]);
+    const r = await apply.applyProposal(s.api, { ...p, skip: [7] });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(s.lines().slice(1).map((m, i) => (/Sarah/.test(m.mes) ? i : null)).filter(i => i !== null), [5, 11, 13]);
+    assert.match((await apply.applyProposal(s.api, { ...await stamped(s, { ...rename, from: 1, to: 2 }), skip: [1, 2] })).error, /no message/i);
+});
+
+test('messages that changed since the card was made are left, and said', async () => {
+    const s = tale(12);
+    const p = await stamped(s, rename);
+    s.st.chat[1].mes = 'Elara, edited by hand.'; s.st.chat.push({ ...msg(12, true), mes: 'Elara again.' }); s.save();
+    const r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    assert.match(r.note, /1 message .*changed/);
+    assert.equal(s.lines()[2].mes, 'Elara, edited by hand.');
+    assert.equal(s.lines().at(-1).mes, 'Elara again.', 'a message nobody saw on the card');
+    // all of them changed: nothing is written
+    const q = await stamped(s, { ...rename, from: 1, to: 1 });
+    s.st.chat[1].mes = 'Elara, edited twice.'; s.save();
+    const h = sha(s.file), x = await apply.applyProposal(s.api, q);
+    assert.match(x.error, /changed since/i);
+    assert.equal(sha(s.file), h);
+});
+
+test('Undo after chatting on: what was edited or deleted since stays, and is named', async () => {
+    const s = tale(12);
+    const r = await apply.applyProposal(s.api, await stamped(s, rename));
+    s.st.chat[1].mes = 'Sarah, edited by hand.';
+    s.st.chat.splice(4, 1); // a message goes: the ones after it moved
+    s.userSays('More.');
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.match(u.note, /2 messages.*changed or deleted/);
+    const l = s.lines().slice(1);
+    assert.equal(l[1].mes, 'Sarah, edited by hand.');
+    assert.equal(l.filter(m => /ELARA/.test(m.mes)).length, 6);
+    assert.equal(l.at(-1).mes, 'More.');
+});
+
+test('a translated message: the name in the translation changes along, the rest of it stays', async () => {
+    const s = tale(3);
+    s.st.chat[1].extra.display_text = 'Elara geht. Die Lampe.'; s.st.chat[2].extra.display_text = 'エララは歩く。'; s.save();
+    const h = sha(s.file), r = await apply.applyProposal(s.api, await stamped(s, rename));
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual([s.lines()[2].extra.display_text, s.lines()[3].extra.display_text], ['Sarah geht. Die Lampe.', 'エララは歩く。']);
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    assert.equal(sha(s.file), h);
+});
+
+test('two replaces in one reply over the same messages', async () => {
+    const s = tale(6, i => `Elara and the mill ${i}.`);
+    const a = await stamped(s, rename), b = await stamped(s, { op: 'replace_in_chat', find: 'mill', replace: 'factory', why: 'x' });
+    const r = await apply.applyProposal(s.api, a);
+    assert.equal(r.moved.length, 4, 'what became of each text');
+    const b2 = follow(b, r.moved, s.st.open);
+    assert.equal((await apply.applyProposal(s.api, b2)).ok, true);
+    assert.equal(s.lines()[2].mes, 'Sarah and the factory 1.');
+});
+
+test('the same chat went on elsewhere, another chat is open: nothing is written', async () => {
+    const s = tale(6), p = await stamped(s, rename);
+    fs.appendFileSync(s.file, '\n' + JSON.stringify(msg(6, true)));
+    const h = sha(s.file);
+    assert.match((await apply.applyProposal(s.api, p)).error, /newer messages/);
+    s.st.open = 'Other';
+    assert.match((await apply.applyProposal(s.api, p)).error, /isn't open/);
+    assert.equal(sha(s.file), h);
+});
+
+test('hide and unhide a range: thousands are fine, and Undo takes back only those', async () => {
+    const s = fakeChat({ count: 900 });
+    s.st.chat[12].is_system = true; s.save();
+    const h = sha(s.file), p = await stamped(s, { op: 'hide_messages', from: 10, to: 800, why: 'x' });
+    assert.equal(p.shown.hits.length, 791);
+    assert.ok(JSON.stringify(p.shown).length < 120000);
+    const r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    assert.match(r.note, /790 messages/);
+    assert.equal(s.lines().slice(1).filter(m => m.is_system).length, 791);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.equal(sha(s.file), h, 'the one that was hidden before stays hidden');
+});
+
+test('delete takes a range too, up to 200', async () => {
+    const s = fakeChat({ count: 260 }), h = sha(s.file);
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'delete_messages', from: 2, to: 4, why: 'x' }));
+    assert.equal(r.ok, true, r.error);
+    assert.equal(s.lines().length, 258);
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    assert.equal(sha(s.file), h);
+    assert.match((await apply.applyProposal(s.api, await stamped(s, { op: 'delete_messages', from: 0, to: 250, why: 'x' }))).error, /200/);
+});
+
+test('other cards about the same messages follow a change, and its Undo', async () => {
+    const s = tale(6, i => `Elara and teh mill ${i}.`);
+    const all = await stamped(s, rename), one = await stamped(s, { op: 'edit_message', index: 1, find: 'teh', replace: 'the', why: 'x' });
+    let r = await apply.applyProposal(s.api, one);
+    assert.equal(r.ok, true, r.error);
+    const here = s.st.open, after = follow(all, r.moved, here);
+    assert.notEqual(after.shown.hits[0].h, all.shown.hits[0].h);
+    assert.equal(after.shown.hits[1].h, all.shown.hits[1].h);
+    r = await apply.applyProposal(s.api, after);
+    assert.ok(r.ok && !/left/.test(r.note), r.note);
+    assert.equal(s.lines()[2].mes, 'Sarah and the mill 1.');
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(follow(after, r.moved, here).shown.hits[0].h !== after.shown.hits[0].h, true);
+    assert.deepEqual(follow(follow(after, r.moved, here), u.moved, here).shown.hits, after.shown.hits);
+    assert.equal(follow({ op: 'edit_card' }, r.moved, here), null);
+    assert.equal(follow({ ...all, shown: { ...all.shown, chatId: 'Branch #1' } }, r.moved, here), null, 'a card for another chat');
+});
+
+test('a card over thousands of messages stays small', async () => {
+    const s = tale(6000), p = await stamped(s, rename);
+    assert.equal(p.shown.hits.length, 4000);
+    assert.ok(JSON.stringify(p.shown).length < 230000, String(JSON.stringify(p.shown).length));
+});
+
+// ---- Batch 8, after the review ----
+const mk = (texts, f = () => {}) => { const s = fakeChat({ count: texts.length }); s.st.chat.forEach((m, i) => { m.mes = texts[i]; if (m.swipes) m.swipes = [texts[i]], m.swipe_id = 0; f(m, i); }); s.save(); return s; };
+const rep = (find, replace, x = {}) => ({ op: 'replace_in_chat', find, replace, why: 'x', ...x });
+const txt = s => s.lines().slice(1).map(m => m.mes);
+const sameDate = m => { m.send_date = 'December 17, 2026 10:34am'; };
+
+test('review: Undo of a hide never shows a message the user hid, also with the same date', async () => {
+    const s = mk(['a', 'u', 'b', 'u2', 'c', 'u3', 'd', 'u4'], sameDate);
+    s.st.chat[6].is_system = true; s.save();
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'hide_messages', from: 2, to: 4, why: 'x' }));
+    s.st.chat.splice(0, 2); s.save();
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.deepEqual(s.lines().slice(1).filter(m => m.is_system).map(m => m.mes), ['d']);
+});
+
+test('review: a hidden message that was edited since is shown again all the same', async () => {
+    const s = mk(['a', 'u', 'b']);
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'hide_messages', from: 0, to: 1, why: 'x' }));
+    s.st.chat[1].mes = 'edited'; s.save();
+    const u = await apply.undoChange(s.api, r.change);
+    assert.ok(u.ok && !u.note, u.note || u.error);
+    assert.equal(s.lines().slice(1).some(m => m.is_system), false);
+});
+
+test('review: messages that only moved are still the ones on the card', async () => {
+    const s = mk(Array.from({ length: 40 }, (_, i) => `Elara ${i}.`)), p = await stamped(s, rep('Elara', 'Sarah'));
+    s.st.chat.splice(5, 1); s.st.chat.unshift({ ...msg(99, true), mes: 'New at the start.' }); s.save();
+    const r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(txt(s).filter(t => /Sarah/.test(t)).length, 39);
+    assert.match(r.note, /1 message changed or is gone/);
+    // a range that moved, too
+    const q = await stamped(s, { op: 'hide_messages', from: 10, to: 12, why: 'x' }), want = txt(s).slice(10, 13);
+    s.st.chat.splice(0, 1); s.save();
+    assert.equal((await apply.applyProposal(s.api, q)).ok, true);
+    assert.deepEqual(s.lines().slice(1).filter(m => m.is_system).map(m => m.mes), want);
+});
+
+test('review: twins (same date, name and text): one deleted, Undo puts the other back', async () => {
+    const s = mk(['Elara?', 'y', 'Elara?', 'z', 'Elara one'], sameDate);
+    const r = await apply.applyProposal(s.api, await stamped(s, rep('Elara', 'Sarah')));
+    s.st.chat.splice(0, 1); s.save();
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.deepEqual(txt(s), ['y', 'Elara?', 'z', 'Elara one']);
+    assert.match(u.note, /1 message/);
+});
+
+test('review: places that another change made are not taken for the card\'s', async () => {
+    const s = mk(['Elara looks at Kit.', 'Kit nods.', 'Elara sits.']);
+    const a = await stamped(s, rep('Elara', 'Kit')), b = await stamped(s, rep('Kit', 'Elara'));
+    const r = await apply.applyProposal(s.api, a);
+    const r2 = await apply.applyProposal(s.api, follow(b, r.moved, s.st.open));
+    assert.equal(r2.ok, true, r2.error);
+    assert.deepEqual(txt(s), ['Kit looks at Kit.', 'Elara nods.', 'Kit sits.']);
+    assert.match(r2.note, /1 message/);
+});
+
+test('review: an Undo that had to leave messages can be finished later', async () => {
+    const s = mk(['Elara a', 'Elara and mill', 'Elara c']), h = sha(s.file);
+    const a = await apply.applyProposal(s.api, await stamped(s, rep('Elara', 'Sarah')));
+    const b = await apply.applyProposal(s.api, await stamped(s, rep('mill', 'factory')));
+    let u = await apply.undoChange(s.api, a.change);
+    assert.ok(u.ok && u.rest === 1, JSON.stringify(u));
+    assert.equal((await apply.undoChange(s.api, b.change)).ok, true);
+    u = await apply.undoChange(s.api, a.change);
+    assert.ok(u.ok && !u.rest && !u.note, JSON.stringify(u));
+    assert.equal(sha(s.file), h);
+});
+
+test('review: a swipe that isn\'t the message\'s text ({{user}} in a greeting) keeps its own words', async () => {
+    const s = mk(['Hello Wren, says Elara.', 'ok'], (m, i) => { if (!i) Object.assign(m, { swipes: ['Hello {{user}}, says Elara.', 'Other'], swipe_id: 0 }); }), h = sha(s.file);
+    const r = await apply.applyProposal(s.api, await stamped(s, rep('Elara', 'Sarah')));
+    assert.deepEqual(s.lines()[1].swipes, ['Hello {{user}}, says Sarah.', 'Other']);
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    assert.equal(sha(s.file), h);
+});
+
+test('review: Undo looks at the file; what didn\'t reach it is said, and the next Undo writes it', async () => {
+    const s = mk(['Elara', 'u']), h = sha(s.file);
+    const r = await apply.applyProposal(s.api, await stamped(s, rep('Elara', 'Sarah')));
+    const page = s.api.sillytavern.page, kept = fs.readFileSync(s.file);
+    s.api.sillytavern.page = async (n, x) => { const out = await page(n, x); if (n === 'chatApply') fs.writeFileSync(s.file, kept); return out; };
+    assert.match((await apply.undoChange(s.api, r.change)).error || '', /didn't save|something else/);
+    s.api.sillytavern.page = page;
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
+    assert.equal(sha(s.file), h);
+});
+
+test('review: waiting cards about the same messages go on after a rename or a hide', async () => {
+    const s = mk(['x', 'Elara one.', 'Elara waits.']);
+    const a = await stamped(s, rep('Elara', 'Sarah')), hide = await stamped(s, { op: 'hide_messages', from: 2, to: 2, why: 'x' }), add = await stamped(s, { op: 'add_message', after: 2, isUser: true, text: 'Hello', why: 'x' }), del = await stamped(s, { op: 'delete_messages', from: 1, to: 1, why: 'x' });
+    const set = await stamped(s, { op: 'edit_message', index: 1, set: 'Elara, written anew.', why: 'x' });
+    let r = await apply.applyProposal(s.api, a);
+    const on = p => follow(p, r.moved, s.st.open) || p;
+    assert.equal(follow(set, r.moved, s.st.open), null, 'a whole new text was written for the old one');
+    let [h2, add2, del2] = [hide, add, del].map(on);
+    r = await apply.applyProposal(s.api, h2); assert.equal(r.ok, true, r.error);
+    [add2, del2] = [add2, del2].map(on);
+    r = await apply.applyProposal(s.api, del2); assert.equal(r.ok, true, r.error);
+    assert.deepEqual(txt(s), ['x', 'Sarah waits.']);
+    const add3 = await stamped(s, { op: 'add_message', after: 1, isUser: true, text: 'Hello', why: 'x' });
+    assert.equal((await apply.applyProposal(s.api, add3)).ok, true);
+    assert.equal(add2.shown.messages.find(m => m.index === 2).message.mes, 'Sarah waits.');
+});
+
+test('review: one of two twins edited: the card about both still knows the other', async () => {
+    const s = mk(['Same.', 'u', 'Same.', 'u'], sameDate);
+    const hide = await stamped(s, { op: 'hide_messages', from: 0, to: 3, why: 'x' });
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'edit_message', index: 0, set: 'Changed.', why: 'x' }));
+    const q = await apply.applyProposal(s.api, follow(hide, r.moved, s.st.open));
+    assert.ok(q.ok && /4 messages\.$/.test(q.note), q.note || q.error);
+});
+
+test('review: unhide shows narrator messages; comments stay, and are named', async () => {
+    const s = mk(['a', 'u', 'narration', 'note'], (m, i) => { if (i === 2) m.extra = { type: 'narrator' }; if (i === 3) { m.extra = { type: 'comment' }; m.is_system = true; } });
+    await apply.applyProposal(s.api, await stamped(s, { op: 'hide_messages', from: 0, to: 2, why: 'x' }));
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'unhide_messages', from: 0, to: 3, why: 'x' }));
+    assert.match(r.note, /Showed 3 messages.*3 is a comment/);
+    assert.deepEqual(s.lines().slice(1).map(m => !!m.is_system), [false, false, false, true]);
 });

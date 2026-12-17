@@ -1,6 +1,7 @@
 // Co-pilot: helpers every kind of change uses (cards, lorebooks, chats,
 // personas, presets).
 'use strict';
+const R = require('./replace.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
 
@@ -36,6 +37,11 @@ function edited(current, p, kind) {
     }
     if (kind !== 'text') return { error: 'That field can only be changed with "set".' };
     const hay = String(current ?? '');
+    // (every whole word of it: a name in a card)
+    if (p.every) {
+        const { text, hits } = R.swap(hay, p), bad = checkValue('text', text);
+        return !hits.length ? { error: 'Can\'t apply: the text to replace isn\'t there (it changed, or was quoted wrong).' } : bad ? { error: `The result ${bad}.` } : { value: text };
+    }
     const n = p.find ? hay.split(p.find).length - 1 : 0;
     if (n === 0) return { error: 'Can\'t apply: the text to replace isn\'t there (it changed, or was quoted wrong).' };
     if (n > 1) return { error: `Can't apply: the text to replace appears ${n} times, so it's not clear which one is meant.` };
@@ -64,6 +70,7 @@ function fitFind(current, p) {
         return { p: { ...rest, set: [...kept.filter(k => k.i < at).map(k => k.x), ...replace, ...kept.filter(k => k.i > at).map(k => k.x)] } };
     }
     if (!('find' in p) || typeof current !== 'string') return { p };
+    if (p.every) return R.count(current, p) ? { p } : { p, problem: 'its "find" isn\'t in the text as a whole word: copy it as it is written there' };
     const times = f => (f ? current.split(f).length - 1 : 0);
     const n = times(p.find);
     if (n === 1) return { p };
@@ -76,7 +83,7 @@ function fitFind(current, p) {
             if (times(find) === 1) return { p: { ...p, find, replace: way(p.replace) } };
         }
     }
-    return { p, problem: n ? `its "find" appears ${n} times in the text: quote a longer passage that appears only once` : 'its "find" isn\'t in the text as it is now: copy an exact passage, or use "set" for the whole new text' };
+    return { p, problem: n ? `its "find" appears ${n} times in the text: quote a longer passage that appears only once, or add "every": true to change them all` : 'its "find" isn\'t in the text as it is now: copy an exact passage, or use "set" for the whole new text' };
 }
 
 // A change to something that isn't there (a guessed id): what to say to the
@@ -99,6 +106,9 @@ function missingTarget(p, shown, { names = null, making = [], others = [] } = {}
         const named = others.some(x => x.op === op && x.book === p.book && x.uid === p.uid && x.field === 'outletName' && String(x.set ?? '').trim());
         return p.field === 'position' && p.set === 7 && shown?.outlet === '' && !named ? 'position 7 (an outlet) needs an outlet name: set "outletName" too' : null;
     }
+    if (op === 'replace_in_chat' && shown?.hits && !shown.hits.length && shown.total) return `${JSON.stringify(p.find.slice(0, 80))} isn't in ${p.from != null || p.to != null ? 'those messages' : 'the chat'}${p.who ? ` of the ${p.who}` : ''}${p.whole === false ? '' : ' as a whole word'}${p.case === false || p.find === p.find.toLowerCase() ? '' : ', written like that'}: search_messages shows how it is written`;
+    if (/^(un)?hide_messages$/.test(op) && shown?.hits && !shown.hits.length && shown.total) return `the open chat has no such messages (the last one is ${shown.total - 1})`;
+    if (op === 'delete_messages' && p.from != null && p.to - p.from + 1 > 200) return 'one change can delete at most 200 messages: split it, or hide them';
     if (op === 'edit_message') return shown?.absent ? `the open chat has no message ${p.index}: look it up with read_messages` : null;
     if (/_preset_(setting|prompt|prompts|prompt_option)$/.test(op)) {
         if (making.includes(p.name)) return null;
@@ -119,7 +129,7 @@ function sameChange(a, b) {
         case 'add_message': return eq('after') && eq('isUser');
         case 'reorder_preset_prompts': return eq('name');
         // (a list change was turned into "set" before it was shown)
-        default: return ['avatar', 'field', 'book', 'uid', 'index', 'indexes', 'name', 'key', 'identifier', ...(Array.isArray(a.find) || Array.isArray(b.find) ? [] : ['find'])].every(eq);
+        default: return ['avatar', 'field', 'book', 'uid', 'index', 'indexes', 'from', 'to', 'who', 'name', 'key', 'identifier', ...(Array.isArray(a.find) || Array.isArray(b.find) ? [] : ['find'])].every(eq);
     }
 }
 
@@ -145,7 +155,8 @@ const CHANGED = 'It changed since the card was shown: nothing was written. Ask t
 
 // Apply all: an outlet gets its name before an entry is put there, and loses it
 // after the entry left (each change is checked on its own). The rest stays in order.
-const rank = p => (p.op === 'edit_lorebook_entry' && p.field === 'outletName' ? (String(p.set ?? '').trim() ? -1 : 1) : 0);
+// (a word everywhere comes after the changes to single messages: those quote the old text)
+const rank = p => (p.op === 'replace_in_chat' ? 2 : p.op === 'edit_lorebook_entry' && p.field === 'outletName' ? (String(p.set ?? '').trim() ? -1 : 1) : 0);
 const inOrder = list => [...list].sort((a, b) => rank(a) - rank(b));
 
 module.exports = { inOrder, MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, fitFind, missingTarget, sameChange, handleOf, written };

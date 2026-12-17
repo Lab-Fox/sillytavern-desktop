@@ -40,8 +40,8 @@ async function page(n, a = {}) {
             if (world.pageFails && requests.length === 1) { world.pageFails--; throw new Error('SillyTavern is still starting.'); }
             return { avatar: a.avatar, name: 'Kit', description: world.cards[a.avatar] || 'Kit is tall.' };
         case 'persona': return { avatar: null, name: 'Me', description: '' };
-        case 'chatMessages': return { chatId: 'c', total: world.messages, messages: Array.from({ length: a.to - a.from + 1 }, (_, i) => msg(a.from + i)) };
-        case 'chatState': return { chatId: 'c', length: 2, messages: (a.indexes || []).filter(i => i < 2).map(i => ({ index: i, message: { name: 'Kit', mes: `Message ${i}.` } })) };
+        case 'chatMessages': return { chatId: 'c', total: world.messages, messages: Array.from({ length: Math.max(0, Math.min(a.to ?? a.from + 499, a.from + 499, (a.full ? world.messages - 1 : Infinity)) - a.from + 1) }, (_, i) => msg(a.from + i)) };
+        case 'chatState': return { chatId: 'c', length: world.messages, messages: (a.indexes || []).filter(i => i < 2).map(i => ({ index: i, message: { name: 'Kit', mes: `Message ${i}.${' word'.repeat(world.long)}` } })) };
         case 'generate': {
             requests.push(a.messages);
             world.sentTo = a.profileId;
@@ -258,7 +258,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: 6230, messages: 2, long: 0 });
+    Object.assign(world, { context: 6360, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -376,7 +376,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
     await H.setOption('tier', 'guided');
-    world.context = 6300;
+    world.context = 6430;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -581,7 +581,7 @@ test('review: the tray doesn\'t say "too much" when leaving memory out is enough
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6270;
+    world.context = 6400;
     await turn('What would you do?', [{ say: 'ok' }]);
     const v = await H.context();
     world.context = 64000;
@@ -666,7 +666,7 @@ test('memory: left out before a request is refused for its size', async () => {
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = 6270;
+    world.context = 6400;
     const r = await turn('What would you do?', [{ say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -1291,4 +1291,63 @@ test('review: deleting a session waits for a running change', async () => {
     world.onPage = null;
     assert.match(refused, /being applied/);
     assert.ok((await H.state(tab)).sessions.some(x => x.id === r.s.id));
+});
+
+// ---- Batch 8 ----
+test('a replace everywhere: the app finds the places, the model is told when there are none', async () => {
+    world.messages = 40;
+    const ask = { op: 'replace_in_chat', find: 'Message', replace: 'Letter', why: 'w' };
+    const r = await turn('Replace Message with Letter in the chat', [{ say: 'Once.', proposals: [ask] }]);
+    assert.equal(r.proposals[0].shown.hits.length, 40);
+    assert.equal(r.proposals[0].outside, undefined);
+    const none = await turn('Replace Massage with Letter in the chat', [{ say: 'x', proposals: [{ ...ask, find: 'Massage' }] }, { say: 'It isn\'t there.' }]);
+    assert.equal(none.proposals.length, 0);
+    assert.match(none.dropped[0], /"Massage" isn't in the chat as a whole word/);
+    assert.equal(requests.length, 2, 'it got one chance to put it right');
+    const gone = await turn('Hide messages 100 to 120', [{ say: 'x', proposals: [{ op: 'hide_messages', from: 100, to: 120, why: 'w' }] }, { say: 'No.' }]);
+    assert.match(gone.dropped[0], /no such messages \(the last one is 39\)/);
+    world.messages = 2;
+});
+
+test('messages taken off a card are kept, and only known ones', async () => {
+    world.messages = 10;
+    const r = await turn('Replace Message with Letter in the chat', [{ say: 'Once.', proposals: [{ op: 'replace_in_chat', find: 'Message', replace: 'Letter', why: 'w' }] }]);
+    const id = r.proposals[0].id;
+    await H.proposalSkip(id, [3, 4, 99, 'x']);
+    const now = async () => (await H.state(tab)).current.messages.flatMap(m => m.proposals || []).find(p => p.id === id);
+    assert.deepEqual((await now()).skip, [3, 4]);
+    await H.proposalEdit(id, 'replace', 'Note');
+    assert.deepEqual([(await now()).skip, (await now()).replace, (await now()).shown.hits.length], [[3, 4], 'Note', 10], 'still so after the word was edited');
+    await H.proposalSkip(id, []);
+    assert.equal((await now()).skip, undefined);
+    await H.reject(id);
+    await assert.rejects(async () => H.proposalSkip(id, [3]), /already decided/);
+    world.messages = 2;
+});
+
+test('every place in a card: how many is on the card, none is told to the model', async () => {
+    const r = await turn('Rename Kit to Mia in this card', [{ say: 'x', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'description', find: 'Kit', replace: 'Mia', every: true, why: 'w' }] }]);
+    assert.equal(r.proposals[0].shown.places, 1);
+    assert.equal(r.proposals[0].every, true);
+});
+
+test('review: a rewrite of a very long text with "change" in the message keeps its card', async () => {
+    const r = await turn('Change message 1: make it much shorter', [{ say: 'Shorter.', proposals: [{ op: 'edit_message', index: 1, set: 'Short.', why: 'w' }] }]);
+    assert.equal(r.proposals.length, 1);
+    world.long = 8000;
+    const l = await turn('Change message 1: make it much shorter', [{ say: 'Shorter.', proposals: [{ op: 'edit_message', index: 1, set: 'Short.', why: 'w' }] }]);
+    world.long = 0;
+    assert.equal(l.proposals.length, 1, JSON.stringify(l.msgs.at(-1)).slice(0, 300));
+    assert.equal(l.proposals[0].outside, undefined);
+});
+
+test('review: Apply all holds back the second half of a swap, and says why', async () => {
+    Object.assign(world, { messages: 6, long: 1 });
+    const swap = (find, replace) => ({ op: 'replace_in_chat', find, replace, why: 'w' });
+    const r = await turn('Replace Message with word and word with Message in the chat', [{ say: 'x', proposals: [swap('Message', 'word'), swap('word', 'Message')] }]);
+    const out = await H.applyAll(r.proposals.map(p => p.id));
+    Object.assign(world, { messages: 2, long: 0 });
+    const second = out.find(x => x.id === r.proposals[1].id);
+    assert.ok(second.skipped && /another change puts in/.test(second.error), JSON.stringify(out));
+    assert.ok(!out.find(x => x.id === r.proposals[0].id).skipped);
 });

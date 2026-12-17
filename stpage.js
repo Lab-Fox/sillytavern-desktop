@@ -132,7 +132,7 @@ export const FUNCTIONS = {
         };
     }`,
     // Messages of the open chat by index, at most 500 per call.
-    chatMessages: `async ({ from = 0, to } = {}) => {
+    chatMessages: `async ({ from = 0, to, full = false } = {}) => {
         const c = SillyTavern.getContext();
         const chat = Array.isArray(c.chat) ? c.chat : [];
         const a = Math.max(0, Math.floor(Number(from)) || 0);
@@ -140,7 +140,10 @@ export const FUNCTIONS = {
         const messages = [];
         for (let i = a; i <= b; i++) {
             const m = chat[i] || {};
-            messages.push({ index: i, name: String(m.name || ''), isUser: !!m.is_user, isSystem: !!m.is_system, text: String(m.mes ?? '') });
+            // (full: also what tells two messages apart, and a translation shown instead of the text)
+            messages.push({ index: i, name: String(m.name || ''), isUser: !!m.is_user, isSystem: !!m.is_system, text: String(m.mes ?? ''), ...(full ? { date: m.send_date ?? null, shownAs: m.extra?.display_text ?? null, type: m.extra?.type ?? null,
+                // (the shown swipe, when it says something else than the message)
+                swipe: typeof m.swipes?.[m.swipe_id] === 'string' && m.swipes[m.swipe_id] !== m.mes ? m.swipes[m.swipe_id] : null } : {}) });
         }
         return { chatId: c.getCurrentChatId?.() || null, total: chat.length, messages };
     }`,
@@ -576,6 +579,9 @@ export const FUNCTIONS = {
         return { chatId, groupId: group, avatar: ch?.avatar ?? null, characterName: ch?.name ?? null, members, userName: String(s.name1 || ''), file, busy, length: s.chat.length, messages };
     }`,
     // Changes the open chat. ops, in order, on the chat as it is now:
+    // { kind: 'text', index, identity, was, text, shownAs?, swipeWas?, swipe? } sets a message's text
+    //   (and its shown swipe, and the translation shown instead) when it still is
+    //   "was"; { kind: 'flag', index, identity, was?, hidden } hides or shows one;
     // { kind: 'set', index, expect | identity, patch: { fields, extra }, search? }
     //   changes fields of a message (extra: its extra fields, null = remove);
     //   { kind: 'insert', index, prev?, message | make } adds one (prev: the
@@ -650,6 +656,28 @@ export const FUNCTIONS = {
                 sets.push(i);
                 first = Math.min(first, i);
                 if (i === 0) touched = true;
+            } else if (op.kind === 'text' || op.kind === 'flag') {
+                const mine = m => m && (m.send_date ?? null) === (op.identity.send_date ?? null) && String(m.name || '') === op.identity.name && !!m.is_user === !!op.identity.is_user && (op.was === undefined || String(m.mes ?? '') === op.was);
+                let i = op.index;
+                if (!mine(sim[i])) {
+                    const found = sim.map((m, k) => (mine(m) ? k : -1)).filter(k => k >= 0);
+                    if (found.length !== 1) throw new Error('CHANGED: that message changed or moved since the co-pilot read it.');
+                    i = found[0];
+                }
+                const n = structuredClone(sim[i]);
+                if (op.kind === 'flag') n.is_system = !!op.hidden;
+                else {
+                    n.mes = op.text;
+                    // The shown swipe is the message's text too; one with words of its own ({{user}} in
+                    // a greeting) gets its own new text, or stays.
+                    const shown = Array.isArray(n.swipes) && Number.isInteger(n.swipe_id) ? n.swipes[n.swipe_id] : undefined;
+                    if (typeof shown === 'string') { if (op.swipe !== undefined) { if (shown === op.swipeWas) n.swipes[n.swipe_id] = op.swipe; } else if (shown === op.was) n.swipes[n.swipe_id] = op.text; }
+                    if (op.shownAs !== undefined) (n.extra || (n.extra = {})).display_text = op.shownAs;
+                }
+                sim[i] = n;
+                sets.push(i);
+                first = Math.min(first, i);
+                if (i === 0 && op.kind === 'text') touched = true;
             } else if (op.kind === 'remove') {
                 const i = locate(op);
                 sim.splice(i, 1);
@@ -699,9 +727,13 @@ export const FUNCTIONS = {
         for (const i of removed.sort((a, b) => b - a)) ip.deleteItemizedPromptForMessage?.(i);
         for (const i of inserted) for (const r of Array.isArray(ip.itemizedPrompts) ? ip.itemizedPrompts : []) if (r.mesId >= i) r.mesId += 1;
         if (!structure) {
-            for (const i of sets) {
+            // (only the messages on screen: the others are drawn when they come up)
+            const changed = new Set(sets);
+            for (const el of document.querySelectorAll('#chat .mes[mesid]')) {
+                const i = Number(el.getAttribute('mesid'));
+                if (!changed.has(i) || !s.chat[i]) continue;
                 s.updateMessageBlock(i, s.chat[i]);
-                document.querySelector('#chat .mes[mesid="' + i + '"]')?.setAttribute('is_system', String(!!s.chat[i].is_system));
+                el.setAttribute('is_system', String(!!s.chat[i].is_system));
             }
         }
         await s.saveChatConditional();

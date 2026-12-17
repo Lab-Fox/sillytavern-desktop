@@ -7,7 +7,7 @@ triggers: summarize, summarise, summary, recap, story so far, what happened so f
 Steps
 1. Read the part to sum up with read_messages, about 40 at a time: a long result is cut, and one reply can only read so much. <now> gives the last index. Keep track of the range you really received, and go by that, not by what you asked for. A long chat is done in parts: this reply up to message 120, say, the rest when the user says "go on".
 2. The user only wants to know: answer in "say".
-3. The user wants the model to remember: the best place is a lorebook entry. Use the lorebook that is active in this chat, or ask which one. Propose add_lorebook_entry with constant true, the summary as content, and a comment that names the range you read ("Story so far, messages 0 to 120"). Only if the user also wants the chat shorter: propose hide_messages for messages the summary really covers, never the last 20.
+3. The user wants the model to remember: the best place is a lorebook entry. Use the lorebook that is active in this chat, or ask which one. Propose add_lorebook_entry with constant true, the summary as content, and a comment that names the range you read ("Story so far, messages 0 to 120"). Only if the user also wants the chat shorter: propose one hide_messages with from and to for the messages the summary really covers, never the last 20.
 
 What to keep
 - Where the characters are now, what they want next, and open promises, threats and secrets, and who knows them.

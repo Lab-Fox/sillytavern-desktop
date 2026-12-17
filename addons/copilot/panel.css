@@ -56,6 +56,13 @@ textarea { flex: 1; resize: none; padding: 6px 8px; min-height: 44px; max-height
 .proposal .target { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
 .proposal .del { color: var(--bad); text-decoration: line-through; font-size: 13px; }
 .proposal .msgline { font-size: 13px; color: var(--muted); }
+.proposal .hits { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; max-height: 34vh; overflow-y: auto; }
+.proposal .hit { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--muted); white-space: normal; }
+.proposal .hit input { flex: none; margin: 3px 0 0; padding: 0; }
+.proposal .hit .line { min-width: 0; overflow-wrap: anywhere; }
+.proposal .hit .who { color: var(--text); }
+.proposal .hit mark { background: none; color: var(--accent); font-weight: 600; }
+.proposal .morehits { align-self: flex-start; font-size: 12px; padding: 2px 8px; margin-top: 2px; }
 .proposal .add { color: #8fcf8f; font-size: 13px; }
 .proposal .why, .proposal .later, .proposal .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .ask { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

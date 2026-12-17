@@ -21,7 +21,7 @@ async function socket(url) {
     s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } };
     const send = (method, params = {}) => new Promise((r, j) => {
         const i = ++id; wait.set(i, r); s.send(JSON.stringify({ id: i, method, params }));
-        setTimeout(() => j(new Error(`timeout ${method}`)), 30000);
+        setTimeout(() => j(new Error(`timeout ${method} ${String(params.expression || "").slice(0, 160)}`)), 30000);
     });
     const ev = async e => {
         const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true, userGesture: true, replMode: true, includeCommandLineAPI: true });

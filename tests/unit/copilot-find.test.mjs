@@ -58,3 +58,13 @@ test('a list changed with find and replace becomes the new list', () => {
     assert.match(list(['a'], ['a']).problem, /nothing would change/);
     assert.deepEqual(list(['b'], ['x'], null).p.set, undefined, 'not read: left as it is');
 });
+
+// ---- Batch 8: every place in one text ----
+test('"every": all whole words of it; none there is told to the model', () => {
+    const { edited, fitFind } = require('../../addons/copilot/apply-util.cjs');
+    const text = 'Ann is tall. Ann\'s sister Anna likes ANN.', p = { find: 'Ann', replace: 'Lea', every: true };
+    assert.equal(edited(text, p, 'text').value, 'Lea is tall. Lea\'s sister Anna likes LEA.');
+    assert.equal(fitFind(text, p).problem, undefined);
+    assert.match(fitFind(text, { ...p, find: 'Bob' }).problem, /isn't in the text/);
+    assert.match(edited(text, { ...p, find: 'Bob' }, 'text').error, /isn't there/);
+});

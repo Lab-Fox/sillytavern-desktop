@@ -4,6 +4,7 @@
 // acted on: the model gets one retry with the reason.
 'use strict';
 const F = require('./fields.cjs');
+const R = require('./replace.cjs');
 
 const MAX_LOOKUPS = 8;
 const MAX_PROPOSALS = 20;
@@ -58,9 +59,11 @@ const OPS = {
     delete_lorebook_entry: { args: { book: 'string', uid: 'int' } },
     edit_message: { args: { index: 'int' }, edit: { text: 'text' } },
     add_message: { args: { after: 'int', isUser: 'bool', name: 'string?', text: 'string' } },
-    delete_messages: { args: { indexes: 'int[]' } },
-    hide_messages: { args: { indexes: 'int[]' } },
-    unhide_messages: { args: { indexes: 'int[]' } },
+    replace_in_chat: { args: { find: 'string', replace: 'string', from: 'int?', to: 'int?', who: 'string?', whole: 'bool?', case: 'bool?' } },
+    // (one by one, or from .. to)
+    delete_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
+    hide_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
+    unhide_messages: { args: { indexes: 'int[]?', from: 'int?', to: 'int?' } },
     create_persona: { args: { name: 'string', description: 'string' } },
     edit_persona: { args: { avatar: 'string|null' }, edit: { description: 'text' } },
     create_preset: { args: { name: 'string', from: 'string?' } },
@@ -130,13 +133,14 @@ function split(x) {
 const settingType = key => { const { SETTINGS } = require('./apply-preset.cjs'); return own(SETTINGS, key) ? { number: 'number', int: 'int', names: 'int', bool: 'bool' }[SETTINGS[key]] || 'string' : 'any'; };
 const coerceAll = (obj, types) => { for (const k of Object.keys(obj)) if (own(types, k)) obj[k] = coerce(obj[k], types[k]); return obj; };
 const SPECS = { create_card: F.CARD, add_lorebook_entry: F.ENTRY };
+const WHO = { user: 'user', me: 'user', persona: 'user', character: 'character', char: 'character', bot: 'character', ai: 'character', all: 'all', both: 'all', everyone: 'all', '': 'all' };
 // What the model wrote → a proposal as it is checked and kept: nested, "why"
 // always there, and no keys that say nothing (null or "").
 function tidy(x) {
     if (!isObject(x) || !own(OPS, x.op)) return x;
     const out = nested(x);
     const { args } = OPS[x.op];
-    const known = new Set(['op', 'why', 'find', 'replace', 'set', ...Object.keys(args)]);
+    const known = new Set(['op', 'why', 'find', 'replace', 'set', 'every', ...Object.keys(args)]);
     for (const k of Object.keys(out)) {
         // ("set": null is a value for some entry fields: as World Info's settings say)
         if (out[k] === null ? args[k] !== 'string|null' && !(k === 'set' && specOf(x.op, out.field)?.none) : out[k] === '' && !known.has(k)) delete out[k];
@@ -158,6 +162,12 @@ function tidy(x) {
     }
     const spec = specOf(x.op, out.field);
     if ('set' in out && kind) out.set = kind === 'list' ? wordsIn(out.field, out.set) : spec ? F.coerce(spec, out.set) : coerce(out.set, kind);
+    if ('every' in out) { out.every = coerce(out.every, 'bool'); if (!out.every || !('find' in out)) delete out.every; }
+    if (x.op === 'replace_in_chat') {
+        if (typeof out.who === 'string') out.who = WHO[out.who.trim().toLowerCase()] ?? out.who;
+        if (out.who === 'all') delete out.who;
+    }
+    if (/^(delete|hide|unhide)_messages$/.test(x.op) && Array.isArray(out.indexes) && out.indexes.length) { delete out.from; delete out.to; }
     if (x.op === 'save_playbook' && typeof out.name === 'string') out.name = out.name.trim().toLowerCase().replace(/[\s_]+/g, '-');
     return out;
 }
@@ -209,6 +219,16 @@ function checkFields(where, op, given, table) {
 function checkContents(x, where) {
     if (/^create_/.test(x.op) && !x.name.trim()) return `${where}: "name" is empty.`;
     if (x.op === 'save_playbook') { const bad = require('./playbooks.cjs').problem(x); return bad ? `${where}: ${bad}` : null; }
+    if (x.op === 'replace_in_chat') {
+        const bad = R.problem(x);
+        if (bad) return `${where}: ${bad}.`;
+        if (x.who !== undefined && !['user', 'character'].includes(x.who)) return `${where}: "who" must be user or character (leave it out for both).`;
+        return (x.from ?? 0) < 0 || (x.to ?? Infinity) < (x.from ?? 0) ? `${where}: "from" must be 0 or more, and "to" not before it.` : null;
+    }
+    if (/^(delete|hide|unhide)_messages$/.test(x.op) && !x.indexes?.length) {
+        if (x.from === undefined || x.to === undefined) return `${where}: name the messages with "indexes", or with "from" and "to".`;
+        return x.from < 0 || x.to < x.from ? `${where}: "from" must be 0 or more, and "to" not before it.` : null;
+    }
     if (x.op === 'create_card') return checkFields(where, x.op, x.fields, F.CARD);
     if (x.op === 'add_lorebook_entry') {
         const e = x.entry;
@@ -254,7 +274,7 @@ function checkProposal(x, i) {
     const op = own(OPS, x.op) ? OPS[x.op] : null;
     if (!op) return `${where}: unknown op "${String(x.op).slice(0, 40)}". Use one of: ${Object.keys(OPS).join(', ')}.`;
     // Only its own fields: anything else would travel with it unchecked.
-    const allowed = ['op', 'why', ...Object.keys(op.args), ...(op.edit ? ['find', 'replace', 'set'] : [])];
+    const allowed = ['op', 'why', ...Object.keys(op.args), ...(op.edit ? ['find', 'replace', 'set', 'every'] : [])];
     const extra = Object.keys(x).find(k => !allowed.includes(k));
     if (extra !== undefined) return `${where} (${x.op}): "${extra.slice(0, 40)}" isn't part of a ${x.op} proposal (it takes ${[...flatKeys(x.op), ...(op.edit ? ['find, replace', 'set'] : [])].join(', ')}).`;
     const bad = checkArgs(`${where} (${x.op})`, op.args, x);
@@ -468,7 +488,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
         // Replayed proposals show "outcome" (decided ones also "target"): a copy of those keys isn't an error.
         let x = x0;
         if (x0 && typeof x0 === 'object' && !Array.isArray(x0)) {
-            const { outcome: _o, ...rest } = x0;
+            const { outcome: _o, found: _f, ...rest } = x0;
             x = rest;
             if ('target' in x && !(own(OPS, x.op) && 'target' in OPS[x.op].args)) { const { target: _t, ...r2 } = x; x = r2; }
         }
@@ -535,6 +555,10 @@ const answerText = (question, choice) => `(My answer to "${String(question).slic
 // What a proposal changes, in a few words (for the replayed stub). New things
 // by name: without it the model makes them again later.
 const called = v => { const s = String((Array.isArray(v) ? v.join(', ') : v) ?? '').replace(/\s+/g, ' ').trim(); return s ? ` "${s.length > 60 ? `${s.slice(0, 60)}…` : s}"` : ''; };
+const messagesText = x => (x.indexes?.length ? `messages ${x.indexes.slice(0, 40).join(', ')}${x.indexes.length > 40 ? ', …' : ''}` : `messages ${x.from ?? 0}-${x.to ?? 'the end'}`);
+// What the app found for a replace, without the messages the user took off.
+const placesOf = x => { const hits = (x.shown?.hits || []).filter(h => !x.skip?.includes(h.index)); return { places: hits.reduce((n, h) => n + (h.n || 0), 0), messages: hits.length }; };
+const placesText = x => { if (!x.shown?.hits) return ''; const { places, messages } = placesOf(x); return ` (${places} place${places === 1 ? '' : 's'} in ${messages} message${messages === 1 ? '' : 's'})`; };
 function targetText(x) {
     switch (x.op) {
         case 'edit_card': return `card ${x.avatar} ${x.field}`;
@@ -545,7 +569,8 @@ function targetText(x) {
         case 'delete_lorebook_entry': return `lorebook "${x.book}" entry ${x.uid}`;
         case 'edit_message': return `message ${x.index}`;
         case 'add_message': return `new message after ${x.after}${called(x.text)}`;
-        case 'delete_messages': case 'hide_messages': case 'unhide_messages': return `messages ${(x.indexes || []).join(', ')}`;
+        case 'delete_messages': case 'hide_messages': case 'unhide_messages': return messagesText(x);
+        case 'replace_in_chat': return `"${x.find}" → "${x.replace}" in ${x.from != null || x.to != null ? messagesText(x) : 'the chat'}${placesText(x)}`;
         case 'create_persona': return `new persona "${x.name}"`;
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;
         case 'create_preset': return `new preset "${x.name}"`;
@@ -557,7 +582,7 @@ function targetText(x) {
 }
 const OUTCOME = x => ({ applied: x.edited ? 'applied, after the user changed its text' : 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
 // Fields only the co-pilot sets: never sent back to the model.
-const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited']);
+const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest']);
 const EARLIER_ITEM = 200;
 const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.like ? ` (it looks like ${x.like.id}: if it replaces that one, forget ${x.like.id})` : ''}`, held: 'the user hasn\'t said yet whether to keep it', refused: `not saved: ${x.error}`, undone: 'the user took it back: don\'t send it again', dismissed: 'the user doesn\'t want this saved: don\'t send it again' })[x.state] || x.state;
 
@@ -570,7 +595,8 @@ function normalized(m) {
         o.proposals = m.proposals.map(x => {
             if (x.state && x.state !== 'pending') return { op: x.op, target: targetText(x), why: x.why, outcome: OUTCOME(x) };
             const open = Object.fromEntries(Object.entries(x).filter(([k]) => !INTERNAL.has(k)));
-            return { ...flat(open), outcome: x.edited ? 'not decided yet (the user changed its text)' : 'not decided yet' };
+            // (a replace: how many places the app found)
+            return { ...flat(open), ...(x.op === 'replace_in_chat' && x.shown?.hits ? { found: placesText(x).trim() } : {}), outcome: x.edited ? 'not decided yet (the user changed its text)' : 'not decided yet' };
         });
     }
     if (m.ask) o.ask = m.ask;
@@ -616,4 +642,4 @@ function retryMessage(error, badText = '', { cut = false } = {}) {
     return `Your last reply couldn't be used: ${error}${quote}\nReply again with only the JSON object, in the format from the instructions.`;
 }
 
-module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, outcomeOf: OUTCOME, partialSay, retryMessage, answerText, history };
+module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, retryMessage, answerText, history };

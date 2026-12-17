@@ -146,7 +146,7 @@ test('a real request to make something still counts', () => {
 });
 
 test('hyphen ranges cover every message in them', () => {
-    assert.deepEqual(guard.numbersIn('hide messages 3-10'.toLowerCase()).sort((a, b) => a - b), [3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(guard.numbersIn('hide messages 3-10'), [[3, 10]]);
     const p = { op: 'hide_messages', indexes: [3, 4, 5, 6, 7, 8, 9, 10], why: 'x' };
     assert.equal(guard.outside(p, ctx('Hide messages 3-10.')), null);
 });

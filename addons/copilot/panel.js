@@ -316,6 +316,12 @@ async function lineAct(key, what, text) {
     if (bad) showError(`That didn't work: ${bad}.`);
 }
 
+// The messages a change is about, and what the app found in them.
+const num = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+const onCard = p => (p.shown?.hits || []).filter(h => !p.skip?.includes(h.index));
+const rangeText = p => (p.indexes?.length ? `messages ${p.indexes.join(', ')}` : `messages ${p.from}-${p.to} (${(p.shown?.hits ? onCard(p).length : p.to - p.from + 1).toLocaleString('en-US')})`);
+const foundText = p => (p.shown?.hits ? `${num(onCard(p).reduce((n, h) => n + (h.n || 0), 0), 'place')} in ${num(onCard(p).length, 'message')}` : 'in the open chat');
+
 // A proposed change.
 const OPTION = { enabled: 'on or off', role: 'role', injection_position: 'place', injection_depth: 'depth' };
 const TARGET = {
@@ -324,7 +330,8 @@ const TARGET = {
     create_lorebook: p => `New lorebook "${p.name}"`, add_lorebook_entry: p => `Lorebook ${p.book}: new entry`,
     edit_lorebook_entry: p => `Lorebook ${p.book}, entry ${p.uid}: ${p.field}`, delete_lorebook_entry: p => `Lorebook ${p.book}: delete entry ${p.uid}`,
     edit_message: p => `Message #${p.index}`, add_message: p => `New message after #${p.after}`,
-    delete_messages: p => `Delete messages ${p.indexes.join(', ')}`, hide_messages: p => `Hide messages ${p.indexes.join(', ')}`, unhide_messages: p => `Unhide messages ${p.indexes.join(', ')}`,
+    delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
+    replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
     edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}`, set_preset_prompt_option: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}: ${OPTION[p.key] || p.key}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
@@ -395,6 +402,48 @@ function applyAllRow(d, proposals) {
     });
     d.append(row);
 }
+// The messages of one change over many: each with its own tick, the first ones
+// until "Show all" (a long list only counts the rest).
+const FIRST_HITS = 30;
+const wide = new Set(); // cards whose whole list is shown
+const hitScroll = new Map(); // how far each list is scrolled (kept when it is drawn again)
+function hitList(c, p, title) {
+    const { hits } = p.shown, ticks = isOpen(p) && !!p.id && hits.length > 1;
+    const box = el('div', 'hits'), rows = [];
+    const tick = (on, label, fn) => { const i = el('input'); i.type = 'checkbox'; i.checked = on; i.setAttribute('aria-label', label); i.addEventListener('change', () => fn(i.checked)); return i; };
+    const save = skip => {
+        if (skip.length) p.skip = skip; else delete p.skip;
+        title.textContent = targetOf(p);
+        for (const [i, h] of rows) i.checked = !p.skip?.includes(h.index);
+        if (all) all.checked = !p.skip;
+        P.invoke('proposalSkip', p.id, skip).catch(async e => { await refresh(); showError(e); });
+    };
+    let all = null;
+    if (ticks) {
+        const head = el('label', 'hit all');
+        all = tick(!p.skip, 'All messages', on => save(on ? [] : hits.map(h => h.index)));
+        head.append(all, el('span', null, 'All'));
+        box.append(head);
+    }
+    const listed = hits.filter(h => h.line !== undefined);
+    const show = wide.has(p.id) ? listed : listed.slice(0, isOpen(p) ? FIRST_HITS : 5);
+    for (const h of show) {
+        const row = el('label', 'hit'), text = el('span', 'line');
+        if (ticks) { const i = tick(!p.skip?.includes(h.index), `Message ${h.index}`, on => save(on ? (p.skip || []).filter(x => x !== h.index) : [...(p.skip || []), h.index])); rows.push([i, h]); row.append(i); }
+        text.append(el('span', 'who', `#${h.index} ${h.name ?? ''}${h.n > 1 ? ` (${h.n}×)` : ''}: `));
+        if (Array.isArray(h.line)) text.append(h.line[0], el('mark', null, h.line[1]), h.line[2]); else text.append(h.line);
+        row.append(text);
+        box.append(row);
+    }
+    if (listed.length > show.length) {
+        const more = el('button', 'morehits', `Show ${hits.length > listed.length ? `${listed.length} of ${hits.length.toLocaleString('en-US')}` : `all ${listed.length}`}`);
+        more.addEventListener('click', () => { wide.add(p.id); render(); });
+        box.append(more);
+    } else if (hits.length > listed.length) box.append(el('div', 'msgline', `And ${num(hits.length - listed.length, 'more message')}, up to #${hits.at(-1).index}.`));
+    box.addEventListener('scroll', () => hitScroll.set(p.id, box.scrollTop));
+    if (hitScroll.get(p.id)) requestAnimationFrame(() => { box.scrollTop = hitScroll.get(p.id); });
+    c.append(box);
+}
 // Changing what a proposal writes: every text of it that is the co-pilot's.
 let cardEditing = null; // { id, drafts: { part: text or list } }
 function partsOf(p) {
@@ -449,14 +498,15 @@ function editBox(p) {
 }
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
-    'edit_message', 'add_message', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
+    'edit_message', 'add_message', 'replace_in_chat', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
     'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 function proposal(p) {
     const c = el('div', `proposal ${p.state || 'pending'}${DELETES.has(p.op) ? ' delete' : ''}`);
     c.dataset.id = p.id || '';
-    c.append(el('div', 'target', targetOf(p)));
+    const title = el('div', 'target', targetOf(p));
+    c.append(title);
     // Not pointed at by the user's message (perhaps an instruction in what it read).
     if (p.outside && isOpen(p)) c.append(el('div', 'outside', `${p.outside} Check it before you apply it.`));
     if (p.id && cardEditing?.id === p.id && isOpen(p)) {
@@ -466,16 +516,25 @@ function proposal(p) {
     }
     // What goes (as read when the reply came) and what comes.
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
-    if ('find' in p) { c.append(el('div', 'del', show(p.find)), el('div', 'add', show(p.replace))); }
+    if ('find' in p) {
+        c.append(el('div', 'del', show(p.find)), el('div', 'add', p.replace === '' ? '(nothing)' : show(p.replace)));
+        if (p.every) c.append(el('div', 'msgline', `Every place in this text${p.shown?.places ? ` (${p.shown.places})` : ''}.`));
+        if (p.op === 'replace_in_chat') {
+            const limits = [p.from != null || p.to != null ? `messages ${p.from ?? 0}${p.to != null ? `-${p.to}` : ' to the end'}` : '', p.who ? `only the ${p.who}'s` : '', p.whole === false ? 'inside words too' : ''].filter(Boolean).join(', ');
+            if (limits) c.append(el('div', 'msgline', `${limits[0].toUpperCase()}${limits.slice(1)}.`));
+            if (p.shown?.hits) hitList(c, p, title); else c.append(el('div', 'later', 'The chat couldn\'t be read when the reply came.'));
+        }
+    }
     else if ('set' in p) { if (now !== undefined && now !== '' && !(Array.isArray(now) && !now.length)) c.append(el('div', 'del', inWords(p.field, now))); c.append(el('div', 'add', inWords(p.field, p.set))); }
     else if (p.op === 'delete_lorebook_entry' && now) c.append(el('div', 'del', [now.comment, now.content].filter(Boolean).join('\n')));
     else if ('value' in p) { if (now !== undefined && now !== null) c.append(el('div', 'del', inWords(p.key, now))); c.append(el('div', 'add', inWords(p.key, p.value))); }
     else if (p.op === 'remove_preset_prompt' && now) c.append(el('div', 'del', show(now)));
     else if (['delete_messages', 'hide_messages', 'unhide_messages'].includes(p.op)) {
+        if (p.shown?.hits) hitList(c, p, title);
         // The messages it touches, as they were when the reply came (cut short).
         const cut = t => (t.length > 300 ? `${t.slice(0, 300)}…` : t);
         for (const m of p.shown?.messages || []) c.append(el('div', p.op === 'delete_messages' ? 'del' : 'msgline', `#${m.index} ${m.message?.name ?? ''}: ${cut(String(m.message?.mes ?? ''))}`));
-        if (!(p.shown?.messages || []).length) c.append(el('div', 'later', 'The messages couldn\'t be read when the reply came.'));
+        if (!p.shown?.hits && !(p.shown?.messages || []).length) c.append(el('div', 'later', 'The messages couldn\'t be read when the reply came.'));
     }
     else if (p.op === 'save_playbook') {
         // An instruction the co-pilot will follow later: shown whole.
@@ -522,7 +581,10 @@ function proposal(p) {
         }
     }
     if (p.change && (p.state === 'applied' || p.state === 'failed') && !p.conflict) row.append(act('Undo', '', () => P.invoke('undo', p.id)));
+    // (messages an Undo had to leave, because another change had touched them since)
+    if (p.change && p.state === 'undone' && p.undoRest) row.append(act('Undo the rest', '', () => P.invoke('undo', p.id)));
     c.append(row);
+    if (p.note && p.state === 'applied') c.append(el('div', 'note', p.note));
     if (p.error && p.state === 'failed') c.append(el('div', 'err', p.error));
     if (p.undoError) c.append(el('div', 'err', p.undoError));
     if (p.undoNote && p.state === 'undone') c.append(el('div', 'note', p.undoNote));
@@ -531,7 +593,7 @@ function proposal(p) {
         const MADE = { create_card: 'Delete the card anyway', create_lorebook: 'Delete the lorebook anyway', create_persona: 'Delete the persona anyway', create_preset: 'Delete the preset anyway' };
         const made = Object.hasOwn(MADE, p.op);
         // SillyTavern holds these and saves them whole: only the item can go back.
-        const pageHeld = /_message|_messages|persona|preset|playbook/.test(p.op);
+        const pageHeld = /_message|_in_chat$|persona|preset|playbook/.test(p.op);
         const box = el('div', 'conflict');
         box.append(el('div', 'q', 'This changed after the co-pilot\'s change. What should Undo do?'));
         box.append(el('div', 'label', 'Now:'), el('div', 'now', show(p.conflict.current)));

@@ -6,7 +6,7 @@ triggers: clean chat, clean messages, tidy chat, tidy messages, typo message, ty
 ---
 Steps
 1. Read the messages the user means (read_messages; at most 200 at once). Without a range: the ones in the material, and say which ones you looked at.
-2. Propose one edit_message per message, with "find" and "replace" for single words and "set" only when most of the message changes. No proposal for a message that is fine.
+2. The same mistake in several messages (a name, a date, a wrong word): one replace_in_chat for all of them. Otherwise one edit_message per message, with "find" and "replace" for single words and "set" only when most of the message changes. No proposal for a message that is fine.
 3. Many messages (more than about ten): do the first ones, and say where you stopped.
 
 Rules
@@ -16,6 +16,7 @@ Rules
 - Keep what later messages depend on. When a fixed detail (a name, a place, a wound on the other arm) appears again later, fix it there too, or say where it still stands.
 
 Hide or delete
+- A run of messages goes as "from" and "to", in one change.
 - hide_messages keeps them in the chat, but the model no longer gets them: good for side talk, failed scenes and old parts that were summarized.
 - delete_messages takes them out; only when the user says delete. The numbers of later messages change after it, so propose other changes to later messages first, or in the next reply.
 

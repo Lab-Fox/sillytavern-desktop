@@ -665,3 +665,32 @@ test('review and model runs: lists as text, several fields in one change', () =>
     assert.deepEqual(r.reply.proposals.map(x => [x.op, x.field, x.set]), [['edit_card', 'character_note', 'She limps.'], ['edit_card', 'character_note_depth', 1], ['edit_lorebook_entry', 'position', 4], ['edit_lorebook_entry', 'depth', 2]]);
     assert.equal(r.dropped.length, 0);
 });
+
+// ---- Batch 8: one word everywhere, ranges ----
+const b8 = x => { const r = p.parse(JSON.stringify({ say: 's', proposals: [{ why: 'w', ...x }] })); return r.ok ? r.reply.proposals[0] : r.error; };
+test('replace_in_chat, ranges and "every": what is taken, and what is said', () => {
+    assert.deepEqual(b8({ op: 'replace_in_chat', find: 'Elara', replace: 'Sarah' }), { op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', why: 'w' });
+    assert.deepEqual(b8({ op: 'replace_in_chat', find: 'a', replace: '', from: '3', to: 9, who: 'char', whole: 'false', case: null }), { op: 'replace_in_chat', find: 'a', replace: '', from: 3, to: 9, who: 'character', whole: false, why: 'w' });
+    assert.equal(b8({ op: 'replace_in_chat', find: 'a', replace: 'b', who: 'all' }).who, undefined);
+    assert.match(b8({ op: 'replace_in_chat', find: ' ', replace: 'b' }), /"find" is empty/);
+    assert.match(b8({ op: 'replace_in_chat', find: 'a', replace: 'a' }), /the same/);
+    assert.match(b8({ op: 'replace_in_chat', find: 'a', replace: 'b', from: 9, to: 3 }), /"from".*"to"/);
+    assert.match(b8({ op: 'replace_in_chat', find: 'a', replace: 'b', who: 'Kit' }), /"who"/);
+    assert.deepEqual(b8({ op: 'hide_messages', from: 10, to: 80 }), { op: 'hide_messages', from: 10, to: 80, why: 'w' });
+    assert.deepEqual(b8({ op: 'delete_messages', indexes: [3] }).indexes, [3]);
+    assert.match(b8({ op: 'hide_messages' }), /"indexes".*"from" and "to"/);
+    assert.match(b8({ op: 'delete_messages', from: 5 }), /"from" and "to"/);
+    assert.equal(b8({ op: 'hide_messages', indexes: [1, 2], from: 1, to: 2 }).from, undefined, 'both: the list counts');
+    assert.equal(b8({ op: 'edit_card', avatar: 'k.png', field: 'description', find: 'Elara', replace: 'Sarah', every: 'true' }).every, true);
+    assert.equal('every' in b8({ op: 'edit_card', avatar: 'k.png', field: 'description', find: 'Elara', replace: 'Sarah', every: false }), false);
+    assert.equal('every' in b8({ op: 'edit_card', avatar: 'k.png', field: 'description', set: 'x', every: true }), false);
+});
+
+test('the model reads back how many places there were', () => {
+    const h = p.history([{ role: 'user', content: 'x' }, { role: 'assistant', content: 's', proposals: [
+        { op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', from: 3, to: 90, why: 'w', id: '1', state: 'applied', skip: [4], note: 'Changed 3 places in 2 messages.', shown: { chatId: 'c', hits: [{ index: 3, n: 2, h: 'a' }, { index: 4, n: 5, h: 'b' }, { index: 9, n: 1, h: 'c' }] } },
+        { op: 'hide_messages', from: 10, to: 80, why: 'w', id: '2', state: 'pending', shown: { chatId: 'c', hits: [] } }] }])[1].content;
+    assert.match(h, /\\"Elara\\" → \\"Sarah\\" in messages 3-90 \(3 places in 2 messages\)/);
+    assert.ok(!/hits|"skip"|"note"/.test(h), h);
+    assert.match(h, /"from":10,"to":80/);
+});

@@ -51,11 +51,11 @@ Each is {"tool": "<name>", "args": {...}}, at most 8 at once (? = optional):
 
 # Proposals
 Each is {"op": "<name>", its keys side by side, "why": "<short reason>"}, at most 20 at once.
-A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].
+A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. For every place of one word in it, find only the word and add "every": true. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].
 There are (a <how_to> has their keys):
 Cards: edit_card, create_card.
 Lorebooks: create_lorebook, add_lorebook_entry, edit_lorebook_entry, delete_lorebook_entry.
-The open chat: edit_message, add_message, delete_messages, hide_messages, unhide_messages.
+The open chat: edit_message, add_message, replace_in_chat, delete_messages, hide_messages, unhide_messages.
 Personas: create_persona, edit_persona.
 Chat completion presets: create_preset, edit_preset_setting, edit_preset_prompt, set_preset_prompt_option, add_preset_prompt, remove_preset_prompt, reorder_preset_prompts.
 Playbooks: save_playbook.
@@ -65,7 +65,7 @@ Playbooks: save_playbook.
 
 # Playbooks
 Short guides for common jobs. The one that fits is usually attached already, as a <playbook> block. If none is attached and one fits, read it with read_playbook before you start (not for a simple question or a one-word change).
-There are: card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, review-card, set-samplers, summarize-chat, tidy-chat, tune-preset, write-playbook.
+There are: card-to-lorebook, first-message, fix-lorebook, make-card, make-lorebook, make-persona, rename, review-card, rework-messages, set-samplers, summarize-chat, tidy-chat, tune-preset, write-playbook.
 
 # SillyTavern basics
 - For each reply SillyTavern builds one prompt: the preset's prompts in order, the card, the persona, the lorebook entries that fired, then the chat. The model sees only that text.
@@ -95,9 +95,8 @@ The open chat:
 - Messages count from 0. Hidden messages stay in the chat but aren't sent.
 - edit_message: index (number), find + replace (or set).
 - add_message: after (number), isUser (true/false), name?, text. after is the index of the message before it (-1: at the start). name only in a group chat (who speaks); a user message is written as the persona in use.
-- delete_messages: indexes [list of numbers].
-- hide_messages: indexes [list of numbers]. They stay in the chat, but SillyTavern sends them no longer.
-- unhide_messages: indexes [list of numbers].
+- replace_in_chat: find, replace. A word, name or short text replaced everywhere in the chat. Propose it once: the app finds the places, you don't read or list them. Only when the user asks for it, also: "from" and "to" (numbers: a part of the chat), "who" ("user" or "character": only their messages), "whole": false (inside words too), "case": false (any case).
+- delete_messages, hide_messages, unhide_messages: indexes [list of numbers], or a range: from, to (both included). Hidden ones stay in the chat, but SillyTavern sends them no longer.
 Personas:
 - create_persona: name, description. It gets SillyTavern's default picture; the user switches to it themselves.
 - edit_persona: avatar (or null), find + replace (or set). Changes its description. avatar null: the persona in use.

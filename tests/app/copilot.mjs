@@ -30,7 +30,9 @@ fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({
 }));
 
 const fake = await fakeModel({ port: 20130 });
-const a = await launch({ name: NAME, keep: true });
+// (a window covered by others, or a screen that is off, slows the page's timers to one a
+// second, and an Undo in a lorebook to several: no measure of the co-pilot)
+const a = await launch({ name: NAME, keep: true, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
 await a.launcher.ev(`await D.startServer(); 'ok'`);
 const P = await a.page('localhost:8123/', 240);
 await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager`), 90000);
@@ -102,13 +104,13 @@ const addItem = async (kind, pick) => {
     await Q.ev(`(() => { const k = document.querySelector('#addKind'); k.value = ${JSON.stringify(kind)}; k.dispatchEvent(new Event('change')); return 'ok'; })()`);
     await until(() => Q.ev(`${kind === 'messages' ? `!document.querySelector('#addRange').hidden` : `document.querySelectorAll('#addList option').length > 0`}`), 10000);
     await sleep(300);
-    await Q.ev(pick);
+    await until(() => Q.ev(pick), 10000); // (the list of the kind before may still be there)
     const before = (await rows()).length;
     await Q.ev(`document.querySelector('#btnAddOk').click(); 'ok'`);
     await until(async () => (await rows()).length > before, 10000);
 };
 await addItem('lorebook', `(() => { const s = document.querySelector('#addList'); s.value = [...s.options].find(o => o.textContent === 'Desktop test lore').value; s.dispatchEvent(new Event('change')); return 'ok'; })()`);
-await addItem('preset', `(() => { const s = document.querySelector('#addList'); s.value = 'Default'; s.dispatchEvent(new Event('change')); return 'ok'; })()`);
+await addItem('preset', `(() => { const s = document.querySelector('#addList'); s.value = 'Default'; s.dispatchEvent(new Event('change')); return s.value === 'Default' && 'ok'; })()`);
 await addItem('messages', `(() => { document.querySelector('#addModeRange').click(); document.querySelector('#addFrom').value = '0'; document.querySelector('#addTo').value = '2'; return 'ok'; })()`);
 tray = await rows();
 fake.reply({ text: J('With more.') });
@@ -1338,6 +1340,82 @@ await press('Apply');
 const pr7 = await waitProp(x => x.err);
 check('a chat with newer messages in its file isn\'t written over', /newer messages/.test(pr7?.err || '') && /From the phone\./.test(fs.readFileSync(chat7, 'utf8')) && !/Changed here/.test(fs.readFileSync(chat7, 'utf8')), JSON.stringify(pr7));
 fs.writeFileSync(chat7, was7);
+
+// ---- Co-pilot 3, Batch 8: one word everywhere, and ranges ----
+const shot8 = async name => { if (!process.env.SHOT10) return; const r = await Q.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(process.env.SHOT10.replace('.png', `-${name}.png`), Buffer.from(r.result.data, 'base64')); };
+await fresh4();
+const body8 = () => fs.readFileSync(chat7, 'utf8').split('\n').slice(1).join('\n');
+const diff8 = () => { const a = before8.split('\n'), b = body8().split('\n'), i = a.findIndex((l, k) => l !== b[k]); return i < 0 ? `${a.length} ${b.length}` : `${a.filter((l, k) => l !== b[k]).length} lines differ, first ${i}: ${a[i].slice(0, 400)}\n→ ${String(b[i]).slice(0, 400)}`; };
+const said8 = () => fs.readFileSync(chat7, 'utf8').trim().split('\n').slice(1).map(l => JSON.parse(l));
+// 1,200 more messages, every third one with the name, one of them with swipes and one with a translation.
+const first8 = await P.ev(`await (async () => { const c = SillyTavern.getContext(), at = c.chat.length, t = Date.now();
+    for (let i = 0; i < 1200; i++) c.chat.push({ name: i % 2 ? c.name1 : c.name2, is_user: i % 2 === 1, is_system: false, send_date: new Date(t + i).toISOString(), mes: i % 3 ? 'Nothing here ' + i + '.' : 'Elara walks on, Elara\\u2019s lamp ' + i + '. Elaraine waits.', extra: {} });
+    Object.assign(c.chat[at], { swipe_id: 1, swipes: ['An older Elara.', c.chat[at].mes], swipe_info: [{}, {}] }); c.chat[at + 3].extra.display_text = 'Elara geht weiter.'; Object.assign(c.chat[at + 12], { swipe_id: 0, swipes: ['Elara greets {{user}}.'], swipe_info: [{}] }); c.chat[at + 12].mes = 'Elara greets ' + c.name1 + '. Elaraine.';
+    await c.saveChat(); await c.reloadCurrentChat(); return at; })()`);
+await until(() => P.ev(`SillyTavern.getContext().chat.length === ${first8 + 1200}`), 30000);
+await sleep(1500);
+// (SillyTavern gives the messages it draws a swipe list: saved once before anything is compared)
+await P.ev(`await SillyTavern.getContext().saveChat(); "ok"`);
+const before8 = body8();
+fake.reply({ text: J('One change.', { proposals: [{ op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', why: 'You asked for it.' }] }) });
+await sendAndWait('Rename Elara to Sarah in the whole chat');
+const card8 = () => Q.ev(`(() => { const c = [...document.querySelectorAll('#log .proposal')].at(-1); return { title: c.querySelector('.target').textContent, outside: c.querySelector('.outside')?.textContent, rows: c.querySelectorAll('.hit:not(.all)').length, ticks: c.querySelectorAll('.hit input:checked').length, first: c.querySelector('.hit:not(.all)')?.textContent, mark: c.querySelector('mark')?.textContent, more: c.querySelector('.morehits')?.textContent, note: c.querySelector('.note')?.textContent, state: c.querySelector('.state')?.textContent, err: c.querySelector('.err')?.textContent }; })()`);
+const c8 = await card8();
+check('a rename over a long chat is one card: how many, the first 30 with a tick', /799 places in 400 messages/.test(c8.title) && !c8.outside && c8.rows === 30 && c8.ticks === 31 && c8.mark === 'Elara' && c8.more === 'Show 200 of 400' && c8.first.startsWith('#' + first8 + ' '), JSON.stringify(c8));
+await shot8('card');
+await Q.ev(`([...document.querySelectorAll('#log .proposal')].at(-1).querySelectorAll('.hit:not(.all) input')[1].click(), 'ok')`);
+await until(async () => /in 399 messages/.test((await card8()).title));
+await Q.ev(`(refresh(), 'ok')`);
+await sleep(400);
+const off8 = await card8();
+const t8 = Date.now();
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state), 30000);
+const took8 = Date.now() - t8;
+const done8 = await card8(), now8 = said8();
+check('a message taken off stays as it is, all others change at once', /797 places in 399 messages/.test(off8.title) && off8.ticks === 29 && done8.state === 'Applied.' && /Changed 797 places in 399 messages/.test(done8.note) && /^Elara walks/.test(now8[first8 + 3].mes) && /^Sarah walks on, Sarah\u2019s lamp 6\. Elaraine waits\.$/.test(now8[first8 + 6].mes), JSON.stringify({ off8, done8, six: now8[first8 + 6].mes }));
+check('a swipe with {{user}} in it keeps its own words', now8[first8 + 12].swipes[0] === 'Sarah greets {{user}}.' && /^Sarah greets (?!\{\{)/.test(now8[first8 + 12].mes), JSON.stringify(now8[first8 + 12]));
+check('the shown swipe changes along, the others stay', now8[first8].swipes[1] === now8[first8].mes && now8[first8].swipes[0] === 'An older Elara.', JSON.stringify(now8[first8].swipes));
+const screen8 = await P.ev(`[...document.querySelectorAll('#chat .mes')].filter(m => /\\bElara\\b/.test(m.querySelector('.mes_text').textContent)).length + ' of ' + document.querySelectorAll('#chat .mes').length`);
+check('SillyTavern\'s screen shows the new text, and it is quick', /^0 of [1-9]/.test(screen8) && took8 < 6000, `${screen8}, ${took8} ms`);
+await press('Undo');
+await waitProp(x => /Undone|Not/.test(x.state) || x.err, 30000);
+check('one Undo puts 399 messages back byte for byte', (await card8()).state === 'Undone.' && body8() === before8, diff8());
+// A message goes between the card and its Apply: the others only moved.
+fake.reply({ text: J('One change.', { proposals: [{ op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', why: 'x' }] }) });
+await sendAndWait('Rename Elara to Sarah in the whole chat');
+const cut8 = await P.ev(`await (async () => { const c = SillyTavern.getContext(), m = c.chat.splice(${first8 + 1}, 1)[0]; await c.saveChat(); window.__cut8 = m; return m.mes; })()`);
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state), 30000);
+const moved8 = await card8();
+await press('Undo');
+await waitProp(x => /Undone|Not/.test(x.state) || x.err, 30000);
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chat.splice(${first8 + 1}, 0, window.__cut8); await c.saveChat(); return 'ok'; })()`);
+check('a message deleted in between: all the others are still found, and put back', /Changed 799 places in 400 messages\.$/.test(moved8.note || '') && /^Nothing here/.test(cut8) && body8() === before8, JSON.stringify(moved8) + diff8());
+// Ranges, with an edit of a single message in the same reply.
+fake.reply({ text: J('Two.', { proposals: [{ op: 'replace_in_chat', find: 'Elara', replace: 'Sarah', from: first8, to: first8 + 9, why: 'x' }, { op: 'edit_message', index: first8 + 6, find: 'waits', replace: 'sleeps', why: 'x' }] }) });
+await sendAndWait(`Rename Elara to Sarah in messages ${first8} to ${first8 + 9}, and in message ${first8 + 6} she sleeps`);
+const ids8 = await Q.ev(`[...document.querySelectorAll('#log .proposal')].slice(-2).map(c => c.dataset.id)`);
+const both8 = await Q.ev(`await desktopPanel.invoke('applyAll', ${JSON.stringify(ids8)})`);
+const r8 = said8();
+check('Apply all: an edit of one message and a rename over it both go in', both8.length === 2 && both8.every(x => x.ok) && /^Sarah .*Elaraine sleeps\.$/.test(r8[first8 + 6].mes) && r8[first8 + 9].mes.startsWith('Sarah') && r8[first8 + 12].mes.startsWith('Elara'), JSON.stringify({ both8, m: r8[first8 + 6].mes }));
+await Q.ev(`await desktopPanel.invoke('undoAll')`);
+check('Undo everything takes both back', body8() === before8, diff8());
+await propose({ op: 'hide_messages', from: first8 + 100, to: first8 + 899, why: 'x' });
+const h8 = await card8();
+await press('Apply');
+await waitProp(x => /Applied|Not applied/.test(x.state), 30000);
+const hid8 = said8().filter(m => m.is_system).length;
+await press('Undo');
+await waitProp(x => /Undone|Not/.test(x.state) || x.err, 30000);
+check('800 messages hidden with one change, and shown again', /Hide messages \d+-\d+ \(800\)/.test(h8.title) && hid8 >= 800 && body8() === before8, JSON.stringify({ h8, hid8, diff: diff8() }));
+fake.reply({ text: J('One change.', { proposals: [{ op: 'replace_in_chat', find: 'Elarra', replace: 'Sarah', why: 'x' }] }) });
+fake.reply({ text: J('That name isn\'t in the chat.') });
+await sendAndWait('Rename Elarra to Sarah in the whole chat');
+const last8 = fake.requests.at(-1).body.messages.map(m => m.content).join('\n');
+check('a word that isn\'t there: the model is told, no card is left', /Elarra.* isn't in the chat as a whole word/.test(last8) && (await lastText()).includes('That name isn\'t in the chat.'), await lastText());
+// The long tail goes again (the rest of the test uses the short chat).
+await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.chat.splice(${first8}); await c.saveChat(); await c.reloadCurrentChat(); return 'ok'; })()`);
 
 const count = await Q.ev(`document.querySelectorAll('#log .msg').length`);
 

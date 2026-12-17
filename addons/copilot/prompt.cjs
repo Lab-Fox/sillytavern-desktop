@@ -103,7 +103,7 @@ const NOTE = {
     add_lorebook_entry: `Also: ${fieldText(COMMON)}. It needs content, and keys unless it is constant. <RARE>`,
     edit_lorebook_entry: 'field is one of the entry fields above.',
     add_message: 'after is the index of the message before it (-1: at the start). name only in a group chat (who speaks); a user message is written as the persona in use.',
-    hide_messages: 'They stay in the chat, but SillyTavern sends them no longer.',
+    replace_in_chat: 'A word, name or short text replaced everywhere in the chat. Propose it once: the app finds the places, you don\'t read or list them. Only when the user asks for it, also: "from" and "to" (numbers: a part of the chat), "who" ("user" or "character": only their messages), "whole": false (inside words too), "case": false (any case).',
     create_persona: 'It gets SillyTavern\'s default picture; the user switches to it themselves.',
     edit_persona: 'Changes its description. avatar null: the persona in use.',
     create_preset: 'Copies the preset "from" (the selected one when left out) under a new name; change the copy afterwards.',
@@ -120,12 +120,16 @@ const playbookList = tier => {
     const all = builtIns();
     return ['# Playbooks', how, ...(tier === 'guided' || tier === 'small' ? [`There are: ${all.map(p => p.name).join(', ')}.`] : all.map(p => `- ${p.name}: ${p.description}`))].join('\n');
 };
-const GROUPS = { 'Cards:': /_card$/, 'Lorebooks:': /lorebook/, 'The open chat:': /message/, 'Personas:': /persona/, 'Chat completion presets:': /preset/, 'Playbooks:': /playbook/ };
-const opLine = tier => ([k, o]) => `- ${k}: ${[...Object.entries(o.args).filter(([, type]) => type !== 'object').map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`;
+const GROUPS = { 'Cards:': /_card$/, 'Lorebooks:': /lorebook/, 'The open chat:': /message|_in_chat$/, 'Personas:': /persona/, 'Chat completion presets:': /preset/, 'Playbooks:': /playbook/ };
+// (these three are alike: one line. What a replace_in_chat may have besides is only in its
+// note: a small model fills in every key that is listed, and "who" would leave out half the chat)
+const ALIKE = 'delete_messages, hide_messages, unhide_messages: indexes [list of numbers], or a range: from, to (both included). Hidden ones stay in the chat, but SillyTavern sends them no longer.';
+const opLine = tier => ([k, o]) => (k === 'delete_messages' ? `- ${ALIKE}` : k === 'hide_messages' || k === 'unhide_messages' ? null : `- ${k}: ${[...Object.entries(o.args).filter(([, type]) => type !== 'object' && !(k === 'replace_in_chat' && type.endsWith('?'))).map(argText), ...(o.edit ? ['find + replace (or set)'] : [])].join(', ')}.${NOTE[k] ? ` ${NOTE[k].replace('<RARE>', () => (tier === 'full' ? RARE_FULL : RARE_SHORT))}` : ''}`);
+const opLines = (re, tier) => opsOf(re).map(opLine(tier)).filter(Boolean);
 const opHead = [`Each is {"op": "<name>", its keys side by side, "why": "<short reason>"}, at most ${MAX_PROPOSALS} at once.`,
-        'A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].'];
+        'A change is given either as "find" and "replace" (find is an exact passage of the text as it is now, long enough to appear only once), or as "set" (the whole new value). Several passages of one text: one proposal each. For every place of one word in it, find only the word and add "every": true. Numbers and true/false can only be "set"; a list is "set" whole, or added to with "find": [] and "replace": [the new items].'];
 const opsOf = re => Object.entries(OPS).filter(([k]) => re.test(k));
-const opList = tier => ['# Proposals', ...opHead, ...Object.entries(GROUPS).flatMap(([title, re]) => [title, ...opsOf(re).map(opLine(tier))])].join('\n');
+const opList = tier => ['# Proposals', ...opHead, ...Object.entries(GROUPS).flatMap(([title, re]) => [title, ...opLines(re, tier)])].join('\n');
 
 // ---- SillyTavern, the essential facts (every tier) ----
 const POSITIONS = 'position is a number: 0 = before the character\'s description; 1 = after the character\'s description; 2 = top of the Author\'s Note; 3 = bottom of the Author\'s Note (2 and 3 do nothing while the Author\'s Note is off); 4 = in the chat at a depth; 5 = before the example messages; 6 = after the example messages; 7 = an outlet (only where {{outlet::name}} stands in a prompt)';
@@ -189,7 +193,7 @@ function details(kinds) {
     const list = Object.keys(KINDS).filter(k => kinds.includes(k));
     if (!list.length) return '';
     const about = { card: ['card', 'never'], lorebook: ['lorebook'], chat: ['chat'], preset: ['preset'] };
-    return `<how_to>\n${list.map(k => [KINDS[k], ...(about[k] ? [facts(about[k])] : []), ...opsOf(GROUPS[KINDS[k]]).map(opLine('small'))].join('\n')).join('\n')}\n</how_to>`;
+    return `<how_to>\n${list.map(k => [KINDS[k], ...(about[k] ? [facts(about[k])] : []), ...opLines(GROUPS[KINDS[k]], 'small')].join('\n')).join('\n')}\n</how_to>`;
 }
 
 // ---- examples (made-up names; replies the co-pilot would accept) ----
@@ -312,6 +316,6 @@ At most 12 short lines, each starting with "- ", in the language of the conversa
 const ASK_ONLY = '(The user switched on "Ask only": answer, explain or suggest in words. Send no proposals: a text you suggest goes into "say".)';
 
 // The kind of thing a lookup or a change is about.
-const kindOf = name => (/lorebook/.test(name) ? 'lorebook' : /preset/.test(name) ? 'preset' : /persona/.test(name) ? 'persona' : /playbook/.test(name) ? 'playbook' : /card|character/.test(name) ? 'card' : /message/.test(name) ? 'chat' : null);
+const kindOf = name => (/lorebook/.test(name) ? 'lorebook' : /preset/.test(name) ? 'preset' : /persona/.test(name) ? 'persona' : /playbook/.test(name) ? 'playbook' : /card|character/.test(name) ? 'card' : /message|_in_chat$/.test(name) ? 'chat' : null);
 
 module.exports = { NOTES, ASK_ONLY, kindOf, TIERS, TIDY, tierFor, base, details, setupText, nowText, ownPlaybooks, languageOf, reminder, REMINDER, isLocal };

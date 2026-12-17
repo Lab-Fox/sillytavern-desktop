@@ -120,4 +120,31 @@ const NTH = [`(\\d+)(?:st|nd|rd|th)${MSG}`, 'pesan ke ?(\\d+)', `第(\\d+)${COUN
 // "Rewrite this card, with examples": the whole card, whatever field comes after.
 const WHOLE_CARD = '(?:rewrite|improve|rework|redo|polish|overhaul|revise|translate|expand|shorten|tulis ulang|perbaiki|terjemahkan) (?:[^ ,.;!?]+ ){0,3}?(?:card|character card|kartu)(?: ini| itu| saya)?(?=[,.;!]|$| (?:with|and|in|into|but|dengan|dan|ke|tapi) )';
 
-module.exports = { WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
+// Words for putting one word in the place of another ("rename Elara to Sarah").
+const SWAP_WORDS = ['rename', 'renamed', 'renaming', 'change', 'changed', 'replace', 'swap', 'instead of', 'call her', 'call him', 'call them', 'call it', 'is now', 'is now called', 'should be',
+    'ganti', 'gantikan', 'diganti', 'ubah', 'ubahlah', 'menjadi', 'jadi', 'namai',
+    '変えて', '変更', '変える', '置き換え', '置換', '改名', 'にして', '直して',
+    '바꿔', '바꾸', '변경', '교체', '고쳐',
+    '改成', '改为', '改為', '换成', '換成', '替换', '替換', '改名', '改叫', '更名'];
+
+// Everything, not only what is named.
+const EVERYWHERE = ['everywhere', 'every place', 'all places', 'all over', 'di mana mana', 'semua tempat', 'di semuanya', '全部', 'すべて', '全て', 'どこでも', '모든 곳', '모두', '전부', '어디서나', '所有', '到处', '到處'];
+// … and more than the one place that is named ("in this chat, change it everywhere" is only the chat).
+const ALSO = ['also', 'too', 'as well', 'and everywhere', 'juga', '以及', '和所有', '和其他', 'その他', '그리고', '도 전부', '도 모두'];
+// "The character Elara": who is meant, not where.
+const WHO = ['character', 'characters', 'char', 'bot', 'karakter~', 'tokoh~', 'キャラ', '캐릭터', '角色', '人物'];
+// What asks for putting a word right, and for hiding.
+const FIX_WORDS = ['fix', 'correct', 'typo', 'typos', 'misspelled', 'misspelling', 'spelling', 'spell', 'spells', 'proofread', 'clean', 'tidy', 'instead', 'turn', 'remove', 'delete', 'translate',
+    'perbaiki', 'betulkan', 'koreksi', 'ejaan', 'salah ketik', 'rapikan', 'bersihkan', 'hapus', 'terjemahkan', '誤字', '脱字', '直し', '修正', 'タイポ', '表記', '消し', '整理', '翻訳', '오타', '고치', '고쳐', '수정', '맞춤법', '정리', '지워', '삭제', '번역', '错别字', '錯別字', '错字', '錯字', '修正', '更正', '纠正', '改正', '修改', '整理', '删', '刪', '翻译', '翻譯'];
+const HIDE_WORDS = ['hide', 'hidden', 'hiding', 'unhide', 'show', 'visible', 'clean', 'tidy', 'shorter', 'shorten', 'context', 'forget',
+    'sembunyikan', 'tampilkan', 'munculkan', 'rapikan', 'bersihkan', 'perpendek', 'pendekkan', '非表示', '隠し', '隠す', '表示', '見せ', '整理', '短く', '숨기', '숨겨', '숨김', '표시', '보이', '보여', '정리', '짧게', '隐藏', '隱藏', '显示', '顯示', '藏', '整理', '缩短', '縮短', '精简', '精簡'];
+// What comes after (or, in Japanese and Korean, before) is left out.
+// (not "besides that, …")
+const EXCEPT = ['except(?: for)?', 'all(?: [^ ]+)? but', 'everything but', 'but not', 'apart from', 'besides', 'kecuali', 'selain', '除了'];
+const EXCEPT_BEFORE = ['以外', 'を除', '제외', '빼고', '말고'];
+
+// Only the user's own messages.
+const MINE = ['my messages', 'my own messages', 'my chat messages', 'messages of mine', 'messages i wrote', 'pesan saya', 'pesanku', 'pesan aku', '私のメッセージ', '自分のメッセージ', '僕のメッセージ', '俺のメッセージ', '내 메시지', '제 메시지', '我的消息', '我的訊息', '我的讯息', '我自己的消息'];
+const NOT_ONLY = ['말고도', 'not only', 'not just', 'bukan hanya', 'だけでなく', '뿐만 아니라', '不只', '不仅', '不僅'];
+
+module.exports = { MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
