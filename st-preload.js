@@ -6,6 +6,9 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 // Read-only SillyTavern tabs: answer blocked saves inside the page (see instances.js).
 const readOnlyShim = ipcRenderer.sendSync('st:read-only');
 if (readOnlyShim) webFrame.executeJavaScript(readOnlyShim);
+// Kept-ready hidden pages (Batch 13.3): no sounds, pop-ups or questions until shown.
+const keptReadyGuard = ipcRenderer.sendSync('st:kept-ready-guard');
+if (keptReadyGuard) webFrame.executeJavaScript(keptReadyGuard);
 
 // Page code of desktop extensions reaches their main part through this
 // (only handlers an extension registered with api.pages.handle answer).

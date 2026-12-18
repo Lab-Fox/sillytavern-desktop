@@ -210,6 +210,10 @@ contextBridge.exposeInMainWorld('desktop', {
     openLink: key => invoke('open-link', key),
     copyLogs: id => invoke('copy-logs', id),
     saveSettings: s => invoke('save-settings', s),
+    // performance modes (perfmode.js)
+    perfInfo: () => invoke('perf-info'),
+    perfSet: c => invoke('perf-set', c),
+    relaunch: () => invoke('app-relaunch'),
     setLayer: mode => invoke('set-layer', mode),
     setTabs: on => invoke('set-tabs', on),
     // phone & tablet access

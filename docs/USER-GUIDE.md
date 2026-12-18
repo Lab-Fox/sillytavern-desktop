@@ -11,6 +11,7 @@ Everything SillyTavern Desktop can do, and how to use it.
 - [Everything it does](#everything-it-does)
 - [Using the app](#using-the-app)
   - [The launcher](#the-launcher)
+  - [Performance modes](#performance-modes)
   - [Profiles](#profiles)
   - [Migrate data](#migrate-data)
   - [What changed](#what-changed)
@@ -81,6 +82,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 - A **right-click menu** like a browser's: cut, copy, paste, paste as plain text, spelling suggestions, open links and images in a new tab, save or copy images, search the web for selected text.
 - Several SillyTavern at once, including a **read-only copy** to browse chats and presets without changing anything, and other installs on your PC side by side.
 - **SillyTavern on another computer** (another PC, a home server, a VPS) as a tab, with its login saved encrypted and a warning for unencrypted addresses.
+- **Performance modes** next to **Open SillyTavern**: **Off**, **Auto** (default: smooth long chats), **High** (also keeps SillyTavern ready in the background, so it opens at once) and **Custom** (memory cache and limit, processor cores, priority, graphics card).
 
 **Keeps your SillyTavern healthy**
 - Safe one-click updates for SillyTavern and all its extensions, and switching between the **release** and **staging** versions.
@@ -111,7 +113,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 
 | Page | What it's for |
 |---|---|
-| **Home** | Open, show or minimize SillyTavern. See your version and **Update now** when there's an update. Quick links to your characters, chats and data. |
+| **Home** | Open, show or minimize SillyTavern; pick a **performance mode** next to it. See your version and **Update now** when there's an update. Quick links to your characters, chats and data. |
 | **Profiles** | Your SillyTavern folders by name: switch, add, rename, re-point, remove, run one next to another, or **Download SillyTavern**. |
 | **Migrate data** | Copy characters, chats, presets, extensions and more from one SillyTavern (or user) to another, and undo earlier migrations. |
 | **Backups** | Back up your data, scheduled or now; restore or delete a backup. |
@@ -128,6 +130,48 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 **Automatic backups** (Backups page): **On app start**, **Daily** or **Weekly**, for **this profile** or **all profiles**. A backup is only made when something in `data` changed since the last scheduled one. They can go to another folder, for example a second drive or a OneDrive/Dropbox folder (a folder per profile is made inside it), and the newest 7 per profile are kept (your choice; backups before updates and your own are counted apart). Before each one the app checks the free space. If one fails (say, the backup drive isn't connected), Home shows it with **Try again**. Backups in that other folder are listed and restored like the others.
 
 **Import cards, lorebooks and presets:** drop the files anywhere on the launcher, or right-click them in Explorer → **Open with → SillyTavern Desktop** (added by the installer; it never becomes the default app for `.png` or `.json`). A list shows what each file is: a character card (`.png` with card data, `.json`, `.charx`, `.byaf`, `.yaml`), a lorebook, or a preset (Chat Completion, Text Completion, instruct, context, system prompt, reasoning). Pick the profile and click **Import**: SillyTavern imports them itself, the same way as its own Import buttons, and names that are already taken get a number instead of being overwritten. The server starts if needed; for a profile that isn't in use, a server runs just for the import. Dropping a card onto the SillyTavern window works too: that's SillyTavern's own import.
+
+### Performance modes
+
+Next to **Open SillyTavern** on Home is the performance menu, labelled with the current mode: **Off**, **Auto** (the default), **High** or **Custom**. Each mode has one line saying what it is here, and the menu shows this PC's details (like "8 cores, 32 GB, RTX 3070").
+
+| | Off | Auto | High | Custom |
+|---|---|---|---|---|
+| Smooth long chats: draws fewer messages at once, loads **Show all** / **Show more messages** in pieces, and asks this PC's server for unzipped pages | no | yes | yes | each its own switch |
+| Keeps SillyTavern ready in a hidden window, so **Open** shows it at once | no | only when **Start automatically** is already on | yes | switch |
+| Server memory cache (`SILLYTAVERN_PERFORMANCE_MEMORYCACHECAPACITY`) | 100 MB | by library size and free memory, up to 500 MB | 1 GB | 100 MB to 2 GB |
+| Server priority in Windows (`os.setPriority`) | normal | normal | above normal | normal, above normal or high |
+| Processor cores SillyTavern may use | all | all | all | 1 to all |
+| Server memory limit (`--max-old-space-size`) | Node's own | Node's own; more when cards, presets and lorebooks reach 1 GB | 8 GB or half your memory, whichever is less | 1 GB to three quarters of your memory |
+| Graphics card | yes | yes | yes | on or off; off frees graphics memory for a local AI model on this PC |
+
+- **Off means off:** SillyTavern runs as it is without the app's changes: no page parts, no no-zip change, a 100 MB memory cache, Node's own memory limit and normal priority.
+- **Auto** turns on only what changes when things are drawn and how this PC's own server answers this app: the smooth page parts and unzipped pages. The memory cache stays at 100 MB for a small library and grows with the library only up to 500 MB; the server keeps normal priority, all cores and Node's own memory limit. It makes no speed promise; see the measurements below for where it helps.
+- **High** uses more memory and says so: about 1 GB for the server's memory cache (instead of 100 MB or up to 500 MB), a server memory limit of 8 GB or half your RAM (whichever is less), above-normal priority, and the hidden kept-ready SillyTavern window. In exchange, long chats stay smooth and SillyTavern opens at once when kept ready. Kept ready never starts or stays below 4 GB of free memory: if free memory drops below that, the hidden window closes and the server stops if it was running only for kept ready.
+- **Kept ready:** after the launcher has been idle a few seconds, the app starts the server and loads SillyTavern in a hidden window. **Open SillyTavern** only shows that already loaded window, without reloading. While hidden it draws nothing, is muted and guarded: no sound, vibration, pop-ups, dialogs, questions, new windows or notifications; your chats are left alone. Closing the SillyTavern window keeps it ready hidden again; **Stop server** stops it and kept ready waits for you to start SillyTavern yourself. With phone access on, kept ready still runs in the app's hidden window; phones that connect get SillyTavern directly, without the app's page changes.
+- **Custom** opens a small dialog: switches for **Smooth long chats**, **No zipping from this PC** (unzipped answers only between this app and this PC's SillyTavern), **Keep SillyTavern ready** and **Use the graphics card**; and numbers for **Server memory cache** (100 to 2048 MB), **Processor cores** (1 to all of this PC's processors), **Server memory limit** (1024 MB to three quarters of your RAM) and **Server priority**. The limits come from this PC. **Back to Auto** saves Auto and closes the dialog. A warning appears when the memory limit is under 2048 MB or the cache under 150 MB, where SillyTavern can get slow or run out of memory with big chats. Custom starts with smooth chats and unzipped pages on, kept ready off, the graphics card on, a 200 MB cache, a 2048 MB memory limit, all cores and normal priority.
+- **When it counts:** page switches (smooth chats, unzipped pages, kept ready) apply at once, without reloading. Server values (cache, memory limit, priority, cores) apply at the next start of the server; the performance menu shows **Restart server** while a change is waiting. The graphics card choice takes effect after the app restarts: the app asks **Restart now** or **Later**, and the menu keeps **Restart app** until then.
+- **Extra servers and other devices:** extra SillyTaverns opened from the window (another port or another install) get the same server values. The app's page parts and no-zip change belong to SillyTavern pages in this app's window on this PC only: a phone or tablet, another browser, an HTTPS address or a remote SillyTavern gets SillyTavern directly and never receives them. (The server settings, like its memory cache and limit, belong to the server itself.)
+- **If a part doesn't work with your SillyTavern**, the menu names it under **Not working on this SillyTavern** with the reason, and that page is left as SillyTavern makes it.
+
+**Measured on this PC** (8 cores, 32 GB RAM, RTX 3070; a 1,000-message, 4.3 MB test chat on a throwaway copy of SillyTavern; medians of six alternating **Off** / **Auto** runs of `tests/perf/bench.mjs`):
+
+| In the test chat | Off | Auto | Change |
+|---|---|---|---|
+| Open the chat | 919 ms | 669 ms | -27% |
+| Open the chat: longest pause | 695 ms | 549 ms | -21% |
+| Show all messages | 3.60 s | 3.42 s | -5% |
+| Show all messages: longest pause | 2.45 s | 64 ms | -97% |
+| Scrolling with all messages shown | 1.69 s | 0.85 s | -50% |
+| Typing with all messages shown (slowest 5% step) | 13.9 ms | 7.1 ms | -49% |
+| Streamed reply with all messages shown | 7.45 s | 7.30 s | -2% |
+| Page DOM loaded | 927 ms | 889 ms | -4% |
+| Settings loaded | 1.68 s | 1.63 s | -3% |
+| Edit a message | 86 ms | 83 ms | -4% |
+
+SillyTavern's long-chat limits pass with **Auto** (typing step under 60 ms, scrolling under 1.5 s, Show all never blocking over 200 ms); with **Off**, Show all pauses for about 2.4 s and scrolling takes about 1.7 s. Startup, streaming, drawers, saving and prompt building stayed about the same within run-to-run noise: saving and prompts moved by up to about 10-20% either way between whole runs, and repeated in-place measurements found no difference (prompt build 37.4 → 37.0 ms, save chat 303 → 296 ms, save settings 44.3 → 43.6 ms).
+
+**High, kept ready:** after the 2.5 s idle wait, the hidden page was ready in about 5.3 s and used about 0.7 GB for the app plus 0.3 GB for the server. **Open SillyTavern** showed that page in about 10 ms (well under a second). If free memory drops below 4 GB, the hidden window closes and a server started only for kept ready stops. These numbers are one PC and one test chat: other PCs and chats will differ, so take them as a guide, not a promise.
 
 ### Profiles
 

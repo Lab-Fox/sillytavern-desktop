@@ -16,6 +16,11 @@ const HOVER_POLL_MS = 80;
 const byBar = new Map(); // bar webContents id → StWindow
 const byPage = new Map(); // tab webContents id → StWindow (tabs can move between windows)
 export const windowOf = wc => byPage.get(wc.id) || null;
+// A kept-ready hidden window's pages get the quiet guard (Batch 13.3).
+export const isKeptReadyHidden = wc => {
+    const w = byPage.get(wc.id);
+    return !!(w && w.hidden && w.opts.keptReady);
+};
 
 const MAX_ICON = 64 * 1024;
 const sameOrigin = (a, b) => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
@@ -59,6 +64,9 @@ export class StWindow {
     //       detach(stWindow, tab, { x, y } | null): a tab dragged out of the bar,
     //       tab: start with this tab (moved from another window) instead of a new one,
     //       x, y: where the window goes,
+    //       hidden: wait unseen (kept ready, Batch 13): the page loads, nothing
+    //               is shown until focus() or another show; onReveal(stWindow) runs once then,
+    //       keptReady: the hidden window's pages are muted and guarded until shown,
     //       tabHook('bound' | 'activated' | 'releasing', tab, stWindow) (Chrome extensions' tab list),
     //       chromePartition(webContents) → partition of its extensions for the bar's buttons, or null
     //
@@ -70,6 +78,7 @@ export class StWindow {
         this.opts = opts;
         this.layer = opts.layer;
         this.revealed = false;
+        this.hidden = !!opts.hidden; // kept-ready window, not shown yet
         this.menuOpen = false;
         // Tracked from the events: isFullScreen() still reports the old
         // state while 'enter-full-screen' is being emitted.
@@ -96,6 +105,7 @@ export class StWindow {
         byBar.set(this.bar.webContents.id, this);
         this.bar.webContents.on('before-input-event', (e, input) => this.onKey(e, input));
 
+        win.on('show', () => this.markVisible());
         win.on('resize', () => this.layout());
         win.on('enter-full-screen', () => this.fullScreenChanged(true));
         win.on('leave-full-screen', () => this.fullScreenChanged(false));
@@ -124,14 +134,21 @@ export class StWindow {
         layer.apply(win, this.layer);
         if (opts.fullScreen) win.setFullScreen(true);
         this.layout();
-        win.show();
+        if (!this.hidden) win.show();
     }
 
     isDestroyed() { return this.win.isDestroyed(); }
+    markVisible() {
+        if (!this.hidden) return;
+        this.hidden = false;
+        if (this.opts.keptReady) for (const t of this.tabs) { try { t.view.webContents.setAudioMuted(false); } catch { /* closed */ } }
+        try { this.opts.onReveal?.(this); } catch { /* a caller's problem */ }
+    }
     focus() {
         if (this.win.isMinimized()) this.win.restore();
         this.win.show();
         this.win.focus();
+        this.markVisible();
     }
     reload() { if (this.active) reloadTab(this.active); }
     // After a language change: the bar loads its text again.
@@ -191,6 +208,8 @@ export class StWindow {
         const wc = view.webContents;
         const tab = { view, id: wc.id, instance, title: t('Loading…'), favicon: '', loading: true, lastCrash: 0 };
         instance.refs = (instance.refs || 0) + 1;
+        // A kept-ready page waits unseen: no sound until the window is shown.
+        if (this.hidden && this.opts.keptReady) { try { wc.setAudioMuted(true); } catch { /* closed */ } }
         this.opts.setupPage(wc, this, instance);
         this.insertTab(tab, this.active ? this.tabs.indexOf(this.active) + 1 : this.tabs.length, activate);
         return tab;

@@ -484,6 +484,37 @@
     position: fixed; right: 18px; bottom: 18px; z-index: 80; max-width: 420px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
     background: var(--panel); border: var(--px) solid var(--accent); box-shadow: var(--shadow-card); padding: 10px 12px; font-size: 14px;
   }
+  /* ---------- performance modes ---------- */
+  #perfPop {
+    position: fixed; z-index: 90; display: none; width: min(500px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto;
+    background: var(--panel); border: var(--px) solid var(--border); box-shadow: var(--shadow-card); padding: 12px 14px;
+  }
+  #perfPop.show { display: block; }
+  #perfPop h3 { font-size: 15px; color: var(--title); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .perf-opts { display: flex; flex-direction: column; gap: 6px; }
+  .perf-opt {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
+    padding: 8px 10px; background: none; border: var(--px) solid transparent; color: var(--text); cursor: pointer; font: inherit;
+  }
+  .perf-opt:hover { background: var(--tint); }
+  .perf-opt.on { border-color: var(--accent); background: var(--tint); }
+  .perf-opt b { font-size: 16px; color: var(--title); font-weight: 600; }
+  .perf-opt span { font-size: 13px; color: var(--muted); }
+  .perf-failed {
+    margin-top: 10px; padding: 8px 10px; border: var(--px) solid var(--warn); color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 9%, transparent); font-size: 13px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .perf-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  #perfPop .pc { margin-top: 10px; padding-top: 8px; border-top: var(--divider); font-size: 13px; color: var(--muted); }
+  #perfModal .card, #perfGpuAsk .card { max-width: 600px; }
+  #perfModal .card { padding: 14px 18px; }
+  #perfModal .card.stack { gap: 5px; }
+  #perfModal .switch { padding: 3px 0; }
+  #perfModal .switch span { font-size: 13px; line-height: 1.3; }
+  .perf-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+  .perf-form .field label { font-size: 13px; margin-bottom: 3px; }
+  .perf-form .field input[type=number], .perf-form .field select { width: 100%; }
+  @media (max-width: 640px) { .perf-form { grid-template-columns: 1fr; } }
   .item.current { background: var(--tint); }
   .item .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   #profList .item { flex-wrap: wrap; }
@@ -658,6 +689,7 @@
             <h3><span id="heroTitle">Ready when you are</span> <span class="tip" id="heroTip" tabindex="0" aria-label="Closing the SillyTavern window keeps the server running." hidden><svg class="i"><use href="#i-info"/></svg></span></h3>
             <div class="row">
               <button class="btn primary" id="btnOpen"><svg class="i"><use href="#i-play"/></svg><span>Open SillyTavern</span></button>
+              <button class="btn" id="btnPerf" title="Performance mode" aria-haspopup="dialog"><svg class="i"><use href="#i-bolt"/></svg><span id="perfModeLabel">Auto</span></button>
               <button class="btn" id="btnMinST" hidden><svg class="i"><use href="#i-minus"/></svg>Minimize</button>
               <button class="btn ghost" id="btnHomeBrowser" title="Open SillyTavern in your normal web browser"><svg class="i"><use href="#i-external"/></svg>Open in browser</button>
               <span class="muted small mono" id="heroUrl"></span>
@@ -1536,6 +1568,52 @@
     </div>
   </div>
 
+  <!-- ===== performance modes ===== -->
+  <div id="perfPop" role="dialog" aria-label="Performance mode">
+    <h3><svg class="i"><use href="#i-bolt"/></svg>Performance</h3>
+    <div class="perf-opts" id="perfOpts"></div>
+    <div class="perf-failed" id="perfFailed" hidden></div>
+    <div class="perf-actions">
+      <button class="btn sm" id="perfRestart" hidden><svg class="i"><use href="#i-refresh"/></svg>Restart server</button>
+      <button class="btn sm" id="perfRelaunch" hidden><svg class="i"><use href="#i-refresh"/></svg>Restart app</button>
+    </div>
+    <div class="pc" id="perfPc"></div>
+  </div>
+
+  <div class="modal" data-part="dialog" id="perfModal">
+    <div class="card stack">
+      <h2>Custom performance<button class="btn sm ghost act" id="btnPerfCancel">Close</button></h2>
+      <p class="muted" id="perfModalPc"></p>
+      <label class="switch"><input type="checkbox" id="perfSmooth"><div><b>Smooth long chats</b><span>Draws only near messages; Show all and Show more load in pieces.</span></div></label>
+      <label class="switch"><input type="checkbox" id="perfNozip"><div><b>No zipping from this PC</b><span>Unzipped answers from this PC's SillyTavern; phones are left alone.</span></div></label>
+      <label class="switch"><input type="checkbox" id="perfKeepReady"><div><b>Keep SillyTavern ready</b><span>SillyTavern stays loaded hidden so Open is at once. Uses memory; stops under 4 GB free.</span></div></label>
+      <label class="switch"><input type="checkbox" id="perfGpu"><div><b>Use the graphics card</b><span>Off frees graphics memory for local models. Applies after an app restart.</span></div></label>
+      <div class="perf-form">
+        <div class="field"><label for="perfCache">Server memory cache (MB)</label><input type="number" id="perfCache" min="100" max="2048" step="50"></div>
+        <div class="field"><label for="perfCores">Processor cores</label><input type="number" id="perfCores" min="1" step="1"></div>
+        <div class="field"><label for="perfHeap">Server memory limit (MB)</label><input type="number" id="perfHeap" min="1024" step="256"></div>
+        <div class="field"><label for="perfPriority">Server priority</label><select id="perfPriority"><option value="normal">Normal</option><option value="above normal">Above normal</option><option value="high">High</option></select></div>
+      </div>
+      <p class="warn-line" id="perfLowWarn" hidden></p>
+      <div class="row">
+        <button class="btn" id="btnPerfBackAuto">Back to Auto</button>
+        <button class="btn primary" id="btnPerfSave">Save</button>
+        <span class="muted small">Server values apply at the next server start. Page switches apply at once.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" data-part="dialog" id="perfGpuAsk">
+    <div class="card stack">
+      <h2>Restart the app for the graphics card change?</h2>
+      <p class="muted">The graphics card setting is saved. It takes effect when the app restarts. Restart now, or keep working and restart later from the performance menu.</p>
+      <div class="row">
+        <button class="btn primary" id="btnPerfRelaunch">Restart now</button>
+        <button class="btn" id="btnPerfLater">Later</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== language picker (header, welcome screen) ===== -->
   <div id="langPop" role="dialog">
     <h3><svg class="i"><use href="#i-globe"/></svg>Language</h3>
@@ -1566,6 +1644,7 @@
       <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></symbol>
       <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 3h6v3a2 2 0 1 0 4 0V3h2v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3z"/></symbol>
       <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></symbol>
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5M12 19h8"/></symbol>
       <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
@@ -3502,7 +3581,7 @@
     loadProfiles();
     loadNews();
     loadThemes();
-    D.getState().then(s => { current = s.settings; if (state.page === 'settings') loadSettingsForm(); });
+    D.getState().then(s => { current = s.settings; perfLabelSync(s.settings.performance); if (state.page === 'settings') loadSettingsForm(); });
     // loadPage below already covers the info/extensions of the open page.
     loadSetup().then(st => {
       if (!st.ready) return;
@@ -4166,12 +4245,12 @@
   // ---------- events ----------
   D.onBackupSchedule(() => (state.page === 'backups' ? loadBackups() : loadSchedule()));
   D.onLog(append);
-  D.onStarted(() => D.getState().then(s => { state.running = true; state.startedAt = s.startedAt; state.url = s.url; renderStatus(); loadLan(); }));
-  D.onStopped(() => { state.running = false; state.startedAt = 0; renderStatus(); loadLan(); });
+  D.onStarted(() => D.getState().then(s => { state.running = true; state.startedAt = s.startedAt; state.url = s.url; renderStatus(); loadLan(); refreshPerf(); }));
+  D.onStopped(() => { state.running = false; state.startedAt = 0; renderStatus(); loadLan(); refreshPerf(); });
   D.onBusy(setBusy);
   D.onRefresh(refreshAll);
   D.onTheme(loadThemes);
-  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); if (state.page === 'settings') loadSettingsForm(); });
+  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); perfLabelSync(s.performance); if (state.page === 'settings') loadSettingsForm(); });
   D.onWindows(w => { state.windows = w; renderStatus(); });
   D.onAppUpdate(renderAppUpdate);
   D.onProfiles(loadProfiles);
@@ -4604,6 +4683,160 @@
   $('btnLangReload').onclick = async () => { $('langToast').hidden = true; await D.stLanguageReload(); };
   $('btnLangLater').onclick = () => { $('langToast').hidden = true; };
 
+  // ---------- performance modes (perfmode.js) ----------
+  let perfInfoCache = null;
+  const PERF_MODES = [
+    ['off', 'Off', 'SillyTavern as it is.'],
+    ['auto', 'Auto', 'Long chats stay smooth. Same priority and cores as today; cache grows only for a big library.'],
+    ['high', 'High', 'Also keeps SillyTavern ready in the background, so it opens at once. Needs about 1 GB more memory.'],
+    ['custom', 'Custom', 'You decide: memory, processor cores, priority, graphics card.'],
+  ];
+  const PERF_PART_NAMES = { smooth: 'Smooth long chats' };
+  const perfModeName = mode => { const m = PERF_MODES.find(x => x[0] === mode); return T(m ? m[1] : 'Auto'); };
+  const perfLabelSync = p => { $('perfModeLabel').textContent = perfModeName(p?.mode); };
+  // Global: tests and the refresh path draw the menu from one object.
+  function renderPerfPop(info) {
+    if (!info) return;
+    perfInfoCache = info;
+    perfLabelSync(info);
+    $('perfOpts').innerHTML = PERF_MODES.map(([mode, title, desc]) => `
+      <button type="button" class="perf-opt${info.mode === mode ? ' on' : ''}" data-mode="${mode}">
+        <b>${esc(T(title))}</b><span>${esc(T(desc))}</span>
+      </button>`).join('');
+    const fails = Array.isArray(info.failures) ? info.failures : [];
+    const failed = $('perfFailed');
+    failed.hidden = !fails.length;
+    failed.innerHTML = fails.length
+      ? `<b>${esc(T('Not working on this SillyTavern'))}</b>` + fails.map(f => `<span>${esc(T(PERF_PART_NAMES[f.part] || f.part))}: ${esc(f.reason || '')}</span>`).join('')
+      : '';
+    $('perfRestart').hidden = !info.server?.needsRestart;
+    $('perfRelaunch').hidden = !info.gpu?.pending;
+    $('perfPc').textContent = T('This PC: {pc}', { pc: info.pcLine || '' });
+  }
+  async function refreshPerf() {
+    try { const info = await D.perfInfo(); renderPerfPop(info); return info; } catch { return null; }
+  }
+  function positionPerfPop() {
+    const pop = $('perfPop'), r = $('btnPerf').getBoundingClientRect();
+    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    pop.style.left = `${Math.round(Math.max(12, Math.min(r.left, innerWidth - pop.offsetWidth - 12)))}px`;
+  }
+  $('btnPerf').onclick = async e => {
+    e.stopPropagation();
+    const pop = $('perfPop');
+    if (pop.classList.contains('show')) { pop.classList.remove('show'); return; }
+    pop.classList.add('show');
+    positionPerfPop();
+    await refreshPerf();
+  };
+  async function perfSave(choice) {
+    const info = await D.perfSet(choice);
+    renderPerfPop(info);
+    if (state.page === 'settings') loadRestartBar();
+    return info;
+  }
+  $('perfOpts').onclick = async e => {
+    const opt = e.target.closest?.('.perf-opt');
+    if (!opt) return;
+    const mode = opt.dataset.mode;
+    $('perfPop').classList.remove('show');
+    if (mode === 'custom') { openPerfModal(); return; }
+    try { await perfSave({ mode, custom: perfInfoCache?.custom || {} }); }
+    catch (err) { append(T('ERROR:') + ' ' + (err?.message || err)); }
+  };
+  document.addEventListener('click', e => { if (!e.target.closest?.('#perfPop') && !e.target.closest?.('#btnPerf')) $('perfPop').classList.remove('show'); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if ($('perfPop').classList.contains('show')) $('perfPop').classList.remove('show');
+    else if ($('perfModal').classList.contains('show')) $('perfModal').classList.remove('show');
+  });
+  $('perfRestart').onclick = async () => {
+    const b = $('perfRestart');
+    b.disabled = true;
+    try {
+      const r = await D.serverRestart();
+      if (state.page === 'settings') renderServerOptions(r);
+      loadRestartBar(r);
+      await refreshPerf();
+    } catch (err) { append(T('ERROR:') + ' ' + (err?.message || err)); } finally { b.disabled = false; }
+  };
+  $('perfRelaunch').onclick = () => D.relaunch();
+  $('btnPerfRelaunch').onclick = () => D.relaunch();
+  $('btnPerfLater').onclick = () => $('perfGpuAsk').classList.remove('show');
+
+  // Custom dialog: limits are this PC's.
+  let perfDialogGpu = true;
+  function perfModalWarn() {
+    const heap = Number($('perfHeap').value) || 0, cache = Number($('perfCache').value) || 0;
+    const low = heap < 2048 || cache < 150;
+    const el = $('perfLowWarn');
+    el.hidden = !low;
+    el.textContent = low ? T('Low memory limit: SillyTavern can get slow or run out of memory with big chats. Raise the server memory limit or cache if pages take long to answer.') : '';
+  }
+  function openPerfModal() {
+    const info = perfInfoCache || {};
+    const lim = info.limits || {};
+    const c = info.custom || {};
+    $('perfModalPc').textContent = T('This PC: {pc}', { pc: info.pcLine || '' });
+    $('perfSmooth').checked = c.smooth !== false;
+    $('perfNozip').checked = c.nozip !== false;
+    $('perfKeepReady').checked = c.keepReady === true;
+    $('perfGpu').checked = c.gpu !== false;
+    perfDialogGpu = c.gpu !== false;
+    const cacheEl = $('perfCache'), coresEl = $('perfCores'), heapEl = $('perfHeap'), prioEl = $('perfPriority');
+    const cacheMin = lim.cacheMinMB ?? 100, cacheMax = lim.cacheMaxMB ?? 2048;
+    cacheEl.min = String(cacheMin); cacheEl.max = String(cacheMax);
+    cacheEl.value = String(clampInt(c.memoryCacheMB ?? 200, cacheMin, cacheMax, 200));
+    const coresMin = lim.coresMin ?? 1, coresMax = lim.coresMax ?? 1;
+    coresEl.min = String(coresMin); coresEl.max = String(coresMax);
+    coresEl.value = String(clampInt(c.cores ?? coresMax, coresMin, coresMax, coresMax));
+    const heapMin = lim.heapMinMB ?? 1024, heapMax = lim.heapMaxMB ?? 2048;
+    heapEl.min = String(heapMin); heapEl.max = String(heapMax);
+    heapEl.value = String(clampInt(c.maxOldSpaceMB ?? 2048, heapMin, heapMax, 2048));
+    prioEl.value = ['normal', 'above normal', 'high'].includes(c.priority) ? c.priority : 'normal';
+    perfModalWarn();
+    $('perfModal').classList.add('show');
+  }
+  ['perfCache', 'perfCores', 'perfHeap', 'perfPriority', 'perfSmooth', 'perfNozip', 'perfKeepReady', 'perfGpu'].forEach(id => {
+    $(id).addEventListener('input', perfModalWarn);
+    $(id).addEventListener('change', perfModalWarn);
+  });
+  $('btnPerfCancel').onclick = () => $('perfModal').classList.remove('show');
+  $('perfModal').addEventListener('click', e => { if (e.target === $('perfModal')) $('perfModal').classList.remove('show'); });
+  $('btnPerfBackAuto').onclick = async () => {
+    $('perfModal').classList.remove('show');
+    try { await perfSave({ mode: 'auto', custom: perfInfoCache?.custom || {} }); }
+    catch (err) { append(T('ERROR:') + ' ' + (err?.message || err)); }
+  };
+  $('btnPerfSave').onclick = async () => {
+    const val = (id, min, max, def) => {
+      const n = clampInt($(id).value, min, max, def);
+      $(id).value = String(n);
+      return n;
+    };
+    const lim = perfInfoCache?.limits || {};
+    const choice = {
+      mode: 'custom',
+      custom: {
+        smooth: $('perfSmooth').checked,
+        nozip: $('perfNozip').checked,
+        keepReady: $('perfKeepReady').checked,
+        gpu: $('perfGpu').checked,
+        memoryCacheMB: val('perfCache', lim.cacheMinMB ?? 100, lim.cacheMaxMB ?? 2048, 200),
+        cores: val('perfCores', lim.coresMin ?? 1, lim.coresMax ?? 1, lim.coresMax ?? 1),
+        maxOldSpaceMB: val('perfHeap', lim.heapMinMB ?? 1024, lim.heapMaxMB ?? 2048, 2048),
+        priority: $('perfPriority').value,
+      },
+    };
+    const btn = $('btnPerfSave');
+    btn.disabled = true;
+    try {
+      const info = await perfSave(choice);
+      $('perfModal').classList.remove('show');
+      if (choice.custom.gpu !== perfDialogGpu && info?.gpu?.pending) $('perfGpuAsk').classList.add('show');
+    } catch (err) { append(T('ERROR:') + ' ' + (err?.message || err)); } finally { btn.disabled = false; }
+  };
+
   (async () => {
     // Back on the page that was open before a language change.
     const page = recall('page');
@@ -4613,6 +4846,7 @@
     await loadThemes();
     const s = await D.getState();
     current = s.settings;
+    perfLabelSync(current.performance);
     applyLogFont(current.consoleFont, current.consoleFontSize);
     applyUiFont(current.uiFont || '', current.uiZoom);
     Object.assign(state, { running: s.running, startedAt: s.startedAt, url: s.url, windows: s.windows, logs: [...s.logs] });

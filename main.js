@@ -15,7 +15,7 @@ import * as themes from './themes.js';
 import * as themepkg from './themepackage.js';
 import * as studio from './themestudio.js';
 import { check as checkTheme } from './themecheck.js';
-import { StWindow, windowOf } from './shell.js';
+import { StWindow, windowOf, isKeptReadyHidden } from './shell.js';
 import { MODES as LAYERS, shiftDown } from './winlayer.js';
 import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
@@ -38,6 +38,8 @@ import * as cm from './contextmenu.js';
 import * as addons from './addons.js';
 import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
+import * as perfmode from './perfmode.js';
+import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
 import * as i18n from './i18n.js';
 import { t } from './i18n.js';
@@ -162,6 +164,9 @@ function saveSettings(s) {
 let settings = loadSettings();
 // Settings from before profiles: the folder in use becomes the first profile.
 if (prof.normalize(settings)) saveSettings(settings);
+// Graphics card off (Custom, perfmode.js) is a Chromium switch: it only
+// takes effect when this process starts. The menu asks to restart for it.
+if (perfmode.resolve(settings.performance, {}).gpu === false) app.commandLine.appendSwitch('disable-gpu');
 // What the launcher gets: everything but the phone-access password and the
 // remote logins (the launcher asks for remote.list() instead).
 const publicSettings = () => ({ ...settings, remotes: undefined, civitaiKey: undefined, lanPassword: settings.lanPassword ? '********' : '' });
@@ -199,7 +204,7 @@ if (!gotLock) {
 
 // ---------- server manager ----------
 // attached: we found a server we didn't spawn, so we can't stop it.
-const serverState = { child: null, running: false, attached: false, startedAt: 0, logs: [] };
+const serverState = { child: null, running: false, attached: false, startedAt: 0, logs: [], envKey: '', perfKey: '', applied: null };
 
 function broadcast(channel, ...args) {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, ...args);
@@ -258,6 +263,88 @@ function logLine(line) {
 }
 pagekit.init({ logLine });
 pagekit.update(settings);
+
+// A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
+ipcMain.on('st:kept-ready-guard', e => {
+    e.returnValue = isKeptReadyHidden(e.sender) ? KEPT_READY_GUARD : null;
+});
+
+// ---------- performance modes (perfmode.js, Batch 13) ----------
+// What this PC can do (cores, memory, graphics card, library size) is read
+// once and kept for a short while: the menu and every server start use it.
+let pcCache = null; // { at, pc }
+let pcPending = null;
+function fallbackPc() {
+    const threads = Math.max(1, os.cpus().length);
+    return {
+        cores: Math.max(1, Math.ceil(threads / 2)), threads,
+        ramGB: Math.round((os.totalmem() / 1024 ** 3) * 10) / 10,
+        freeGB: Math.round((os.freemem() / 1024 ** 3) * 10) / 10,
+        gpus: [], gpu: null, libraryMB: 0,
+    };
+}
+async function pcFacts({ fresh = false } = {}) {
+    if (!fresh && pcCache && Date.now() - pcCache.at < 20000) return pcCache.pc;
+    if (pcPending) return pcPending;
+    pcPending = (async () => {
+        try {
+            const pc = await perfmode.detect({ stRoot: stRoot(), fresh });
+            pcCache = { at: Date.now(), pc };
+        } catch (e) {
+            logLine(`ERROR: could not read this PC's performance info: ${e.message}`);
+            if (!pcCache) pcCache = { at: Date.now(), pc: fallbackPc() };
+        }
+        return pcCache.pc;
+    })().finally(() => { pcPending = null; });
+    return pcPending;
+}
+const perfOptions = () => ({ autoStart: settings.autoStart });
+// Sync form for needsRestart(): uses the cached PC (or a safe guess before
+// the first detect has finished).
+const currentProfile = (pc = pcCache?.pc || fallbackPc()) => perfmode.resolve(settings.performance, pc, perfOptions());
+const perfKey = p => JSON.stringify({ cache: p.memoryCacheMB, heap: p.maxOldSpaceMB ?? null, cores: p.cores, priority: p.priority });
+const appliedOf = p => ({
+    mode: p.mode, memoryCacheMB: p.memoryCacheMB, priority: p.priority,
+    cores: p.cores, maxOldSpaceMB: p.maxOldSpaceMB, gpu: p.gpu,
+});
+// Page parts that said they cannot work on the SillyTavern pages now open.
+function collectFailures() {
+    const out = [];
+    for (const w of stWins) {
+        if (w.isDestroyed?.()) continue;
+        for (const tab of w.tabs) {
+            const inst = tab.instance;
+            if (!inst || inst.anyWeb || inst.kind === 'remote') continue;
+            const wc = tab.view.webContents;
+            if (wc.isDestroyed()) continue;
+            let st = {};
+            try { st = pagekit.status(wc) || {}; } catch { continue; }
+            for (const [part, v] of Object.entries(st)) {
+                if (typeof v === 'string' && v.startsWith('not possible:')) {
+                    out.push({ part, reason: v.replace(/^not possible:\s*/, ''), kind: inst.kind });
+                }
+            }
+        }
+    }
+    return out;
+}
+async function perfInfo() {
+    const pc = await pcFacts();
+    const prof = currentProfile(pc);
+    const cleaned = perfmode.cleanChoice(settings.performance);
+    const disabled = app.commandLine.hasSwitch('disable-gpu');
+    return {
+        mode: prof.mode,
+        custom: cleaned.custom,
+        autoStart: settings.autoStart,
+        pcLine: perfmode.pcLine(pc),
+        limits: perfmode.limits(pc),
+        profiles: perfmode.profiles(settings.performance, pc, perfOptions()),
+        server: { applied: serverState.applied, needsRestart: needsRestart() },
+        gpu: { disabled, pending: (prof.gpu === false) !== disabled },
+        failures: collectFailures(),
+    };
+}
 
 // The main server's address: https when it runs with the app's certificate.
 const scheme = () => (settings.https ? 'https' : 'http');
@@ -360,10 +447,12 @@ async function startServerNow() {
     // An update, restore or branch switch is changing SillyTavern's files.
     if (busyStopsServer) { logLine(`Busy with "${busyTask}" — the server starts again when it has finished.`); return; }
     if (await checkPortOpen()) {
-        logLine(`Port ${settings.port} is already serving — a SillyTavern server is running elsewhere. Attaching to it instead of starting a duplicate.`);
+        logLine(`Port ${settings.port} is already serving - a SillyTavern server is running elsewhere. Attaching to it instead of starting a duplicate.`);
         serverState.running = true;
         serverState.attached = true;
         serverState.startedAt = Date.now();
+        serverState.applied = null;
+        serverState.perfKey = '';
         broadcast('server-started');
         return;
     }
@@ -400,15 +489,23 @@ async function startServerNow() {
     if (startCancelled) { logLine('Server start cancelled.'); return; }
     if (busyStopsServer) { logLine(`Busy with "${busyTask}" — the server starts again when it has finished.`); return; }
     // Pass the port explicitly so the Settings value is what the server binds to.
-    const child = spawn('node', ['server.js', '--port', String(settings.port)], {
+    // Performance mode (perfmode.js): cache env var, Node memory limit, priority and cores.
+    const pc = await pcFacts();
+    const profile = currentProfile(pc);
+    const perfEnv = perfmode.serverEnv(profile);
+    const child = spawn('node', [...perfmode.serverArgs(profile), 'server.js', '--port', String(settings.port)], {
         cwd: stRoot,
         windowsHide: true,
-        env: instances.serverEnv(extraEnv),
+        env: instances.serverEnv({ ...extraEnv, ...perfEnv }),
         shell: false,
     });
+    const applied = perfmode.applyProcess(child.pid, profile);
     serverState.child = child;
     serverState.env = extraEnv;
     serverState.envKey = envKey(extraEnv); // to tell when a settings change needs a restart
+    serverState.perfKey = perfKey(profile);
+    serverState.applied = appliedOf(profile);
+    logLine(perfmode.describe(profile, applied));
     serverState.running = true;
     serverState.startedAt = Date.now();
     broadcast('server-started');
@@ -422,6 +519,7 @@ async function startServerNow() {
         serverState.child = null;
         logLine(`ERROR: failed to launch node: ${err.message}`);
         stopCompanions(); // started above; no 'exit' follows a failed spawn
+        onMainServerGone();
         broadcast('server-stopped');
     });
     mx.onLines(child.stdout, l => { if (l.trim()) logLine(l.trim()); });
@@ -435,14 +533,17 @@ async function startServerNow() {
         serverState.child = null;
         logLine(`Server exited with code ${code}.`);
         stopCompanions();
+        onMainServerGone();
         // The link points at this server; a restart for new settings brings it back.
         if (tunnel.running() && !restartingForSettings) tunnel.stop();
         broadcast('server-stopped');
     });
 }
 let restartingForSettings = false;
-// The server runs with other variables than the settings now ask for.
-const needsRestart = () => serverState.running && !serverState.attached && serverState.envKey !== envKey(mainServerEnv());
+// The server runs with other variables, memory limit, priority or cores than
+// the settings now ask for.
+const needsRestart = () => serverState.running && !serverState.attached
+    && (serverState.envKey !== envKey(mainServerEnv()) || serverState.perfKey !== perfKey(currentProfile()));
 
 // Browser userscripts dropped into plugins/ make SillyTavern try (and fail)
 // to load them as server plugins. Point the user at the right place.
@@ -479,6 +580,8 @@ function stopServer() {
 // Start the server if needed, then open the window once it answers. Nothing
 // to wait for when it didn't start (no install, busy, node missing).
 async function startAndOpen() {
+    keptReadyBlocked = false;
+    clearKeptReadyTimer();
     await startServer();
     if (serverState.running) waitForServerThenOpen();
 }
@@ -488,7 +591,7 @@ const onThisPc = inst => inst?.kind !== 'remote';
 
 // Poll the server until it answers, then open the ST window.
 let waitingForServer = false;
-function waitForServerThenOpen({ reload = false } = {}) {
+function waitForServerThenOpen({ reload = false, openVisible = true } = {}) {
     // autoStart and the Open button can both land here; only one poller at a time.
     if (waitingForServer) return;
     waitingForServer = true;
@@ -500,7 +603,9 @@ function waitForServerThenOpen({ reload = false } = {}) {
             if (res.statusCode && res.statusCode < 500) {
                 waitingForServer = false;
                 if (reload) stWins.forEach(w => w.reloadAll(onThisPc));
-                openSillyTavernWindow();
+                if (openVisible) openSillyTavernWindow();
+                // A task restarted a server that only had a hidden kept-ready page.
+                else ensureKeptReady().catch(e => logLine(`ERROR: kept ready failed: ${e.message}`));
             }
             else retry();
         }, retry);
@@ -539,10 +644,12 @@ async function runTask(label, fn, { needsStopped = true } = {}) {
     busyStopsServer = needsStopped;
     broadcast('busy', busyTask);
     let restart = false;
+    let hadVisibleSt = false;
     try {
         // Extra servers on the same folder hold its files too; their tabs close.
         if (needsStopped) await instances.stopAll(stRoot());
         if (needsStopped && serverState.running) {
+            hadVisibleSt = [...stWins].some(w => !w.isDestroyed() && !w.hidden);
             restart = !serverState.attached;
             if (!(await stopServerAndWait())) return false;
         }
@@ -555,7 +662,8 @@ async function runTask(label, fn, { needsStopped = true } = {}) {
         busyStopsServer = false;
         broadcast('busy', '');
         broadcast('refresh');
-        if (restart) startServer().then(() => waitForServerThenOpen({ reload: true }));
+        if (restart) startServer().then(() => waitForServerThenOpen({ reload: true, openVisible: hadVisibleSt }));
+        else scheduleKeptReady();
     }
 }
 
@@ -575,6 +683,193 @@ const keep = () => settings.backupKeep;
 let launcherWin = null;
 const stWins = new Set(); // SillyTavern windows (several when tabs are off)
 let isQuitting = false;   // set once quitting is decided; closing the launcher then really closes it
+
+// ---------- kept ready (perfmode keepReady, Batch 13.3) ----------
+// In High (or Auto with "start the server with the app" on, or Custom's
+// switch) the server and a hidden SillyTavern page wait ready once the
+// launcher is idle: Open only shows the window. Never below 4 GB free memory.
+// The page loads in a window that is never shown, muted and with keptready.js.
+const KEPT_READY_IDLE_MS = 2500;
+const KEPT_READY_WATCH_MS = 1000;
+let keptReadyWin = null;      // hidden StWindow waiting to be shown
+let keptReadyTimer = null;    // idle timer before starting it
+let keptReadyWatch = null;    // free memory watch while it waits
+let keptReadyServer = false;  // the server runs only because of kept ready
+let keptReadyBlocked = false; // user stopped the server; no kept ready until a start
+let keptReadyBusy = false;    // starting the server / loading the hidden page
+
+const keptReadyFreeLow = () => {
+    try { return os.freemem() < perfmode.FREE_MEMORY_FLOOR_GB * 1024 ** 3; } catch { return false; }
+};
+const visibleStWindow = () => [...stWins].some(w => !w.isDestroyed() && !w.hidden);
+const keptReadyDesired = () => !isQuitting && !keptReadyBlocked && setup.isStRoot(stRoot()) && !!currentProfile().keepReady;
+const keptReadyWanted = () => keptReadyDesired() && !busyTask && !waitingForServer;
+function clearKeptReadyTimer() {
+    if (keptReadyTimer) { clearTimeout(keptReadyTimer); keptReadyTimer = null; }
+}
+function stopKeptReadyWatch() {
+    if (keptReadyWatch) { clearInterval(keptReadyWatch); keptReadyWatch = null; }
+}
+function closeKeptReadyWindow() {
+    const w = keptReadyWin;
+    keptReadyWin = null;
+    if (w && !w.isDestroyed()) { try { w.win.close(); } catch { /* already gone */ } }
+}
+// Closes the hidden window and stops a server started only for it.
+function teardownKeptReady(reason, { stopSrv = true } = {}) {
+    clearKeptReadyTimer();
+    stopKeptReadyWatch();
+    const hadWin = !!keptReadyWin;
+    closeKeptReadyWindow();
+    if (reason) logLine(reason);
+    const ours = keptReadyServer;
+    keptReadyServer = false;
+    if (stopSrv && ours && serverState.running && !serverState.attached) stopServer();
+    if (hadWin) { pushWindowState(); updateTray(); }
+}
+// The main server exited or failed to start: a hidden page is dead too.
+function onMainServerGone() {
+    if (keptReadyServer) keptReadyServer = false;
+    if (!keptReadyWin) return;
+    clearKeptReadyTimer();
+    stopKeptReadyWatch();
+    closeKeptReadyWindow();
+    pushWindowState();
+    updateTray();
+}
+// One visible SillyTavern window means kept ready is no longer needed.
+function otherWindowShown(instance) {
+    clearKeptReadyTimer();
+    const usesMain = instance && (instance.kind === 'main' || instance.kind === 'readonly' || instance.url === mainInstance().url);
+    const ours = keptReadyServer;
+    if (!keptReadyWin) {
+        if (ours && usesMain) keptReadyServer = false; // the visible window owns the server now
+        return;
+    }
+    keptReadyServer = false;
+    stopKeptReadyWatch();
+    closeKeptReadyWindow();
+    if (ours && !usesMain && serverState.running && !serverState.attached) stopServer();
+}
+function keptReadyRevealed(w) {
+    if (keptReadyWin === w) keptReadyWin = null;
+    keptReadyServer = false; // the user has the window now: the server is theirs
+    stopKeptReadyWatch();
+    pushWindowState();
+    updateTray();
+    // The page works normally again: no mute, no quiet guard.
+    for (const tab of w.tabs) {
+        const wc = tab.view.webContents;
+        if (wc.isDestroyed()) continue;
+        const off = 'window.__stDesktopKeptReadyHidden = false;';
+        try {
+            for (const frame of wc.mainFrame.framesInSubtree) frame.executeJavaScript(off).catch(() => {});
+        } catch { /* frame going away */ }
+        try { wc.executeJavaScript(off).catch(() => {}); } catch { /* gone */ }
+    }
+}
+function scheduleKeptReady(delay = KEPT_READY_IDLE_MS) {
+    clearKeptReadyTimer();
+    if (keptReadyWin || keptReadyBusy) return;
+    if (keptReadyBlocked || isQuitting || !keptReadyDesired()) return;
+    keptReadyTimer = setTimeout(() => {
+        keptReadyTimer = null;
+        ensureKeptReady().catch(e => logLine(`ERROR: kept ready failed: ${e.message}`));
+    }, delay);
+}
+// Poll until this PC's server answers (it may still be starting).
+function waitForMainServerReady(timeout = 120000) {
+    return new Promise(resolve => {
+        const started = Date.now();
+        let done = false;
+        const finish = ok => { if (done) return; done = true; resolve(ok); };
+        const stopNow = () => !serverState.running || !keptReadyWanted() || visibleStWindow() || keptReadyFreeLow();
+        const retry = () => {
+            if (done) return;
+            if (stopNow()) return finish(false);
+            if (Date.now() - started > timeout) return finish(false);
+            setTimeout(attempt, 200);
+        };
+        const attempt = () => {
+            if (done) return;
+            if (stopNow()) return finish(false);
+            probeLocal(mainUrl(), 2500, res => {
+                res.resume();
+                if (res.statusCode && res.statusCode < 500) finish(true);
+                else retry();
+            }, retry);
+        };
+        attempt();
+    });
+}
+async function ensureKeptReady() {
+    if (keptReadyBusy) return;
+    if (keptReadyWin && !keptReadyWin.isDestroyed()) return;
+    if (!keptReadyWanted() || visibleStWindow()) return;
+    if (keptReadyFreeLow()) return;
+    keptReadyBusy = true;
+    // True when kept ready may still go on; false after a visible window,
+    // a pending Open or a stopped/off mode has taken over.
+    const stillOurs = () => {
+        if (waitingForServer || visibleStWindow()) {
+            keptReadyServer = false; // the visible window or Open owns the server now
+            return false;
+        }
+        if (busyTask) {
+            if (keptReadyServer) keptReadyServer = false; // the task's end re-arms kept ready
+            return false;
+        }
+        if (!keptReadyWanted()) { teardownKeptReady(null); return false; }
+        return true;
+    };
+    try {
+        if (!serverState.running) {
+            await startServer();
+            if (!serverState.running) return;
+            keptReadyServer = !serverState.attached;
+        }
+        if (!stillOurs()) return;
+        if (keptReadyFreeLow()) {
+            if (keptReadyServer) {
+                logLine('Kept ready stopped: less than 4 GB of memory is free.');
+                teardownKeptReady(null);
+            }
+            return;
+        }
+        const up = await waitForMainServerReady();
+        if (!up) {
+            if (!stillOurs()) return;
+            if (!serverState.running) { keptReadyServer = false; return; }
+            if (keptReadyFreeLow()) {
+                if (keptReadyServer) teardownKeptReady('Kept ready stopped: less than 4 GB of memory is free.');
+                return;
+            }
+            if (keptReadyServer) teardownKeptReady('Kept ready stopped: the server did not answer in time.');
+            return;
+        }
+        if (!stillOurs()) return;
+        if (keptReadyWin && !keptReadyWin.isDestroyed()) return;
+        const w = createStWindow(mainInstance(), { hidden: true, keptReady: true, onReveal: keptReadyRevealed });
+        keptReadyWin = w;
+        stopKeptReadyWatch();
+        keptReadyWatch = setInterval(() => {
+            if (isQuitting) { stopKeptReadyWatch(); return; }
+            if (!keptReadyWin && !keptReadyServer) { stopKeptReadyWatch(); return; }
+            if (!keptReadyDesired()) {
+                teardownKeptReady('Kept ready stopped: the performance mode no longer keeps SillyTavern ready.');
+                return;
+            }
+            if (keptReadyFreeLow()) {
+                teardownKeptReady('Kept ready stopped: less than 4 GB of memory is free.');
+                return;
+            }
+        }, KEPT_READY_WATCH_MS);
+        updateTray();
+        pushWindowState();
+    } finally {
+        keptReadyBusy = false;
+    }
+}
 
 // A larger launcher (Settings → Size) needs a larger window, or the pages get
 // squeezed below the width they're laid out for (at 150 % the smallest
@@ -713,8 +1008,17 @@ function trayMenu() {
         { label: `${t('Language')} (Language)`, submenu: languageMenu() },
         { type: 'separator' },
         serverState.running
-            ? { label: t('Stop server'), enabled: !busyTask, click: stopServer }
-            : { label: t('Start server'), enabled: !busyTask, click: () => startServer() },
+            ? { label: t('Stop server'), enabled: !busyTask, click: () => {
+                keptReadyBlocked = true;
+                const had = !!(keptReadyWin || keptReadyServer);
+                teardownKeptReady(had ? 'Kept ready stopped: the server was stopped.' : null);
+                stopServer();
+            } }
+            : { label: t('Start server'), enabled: !busyTask, click: () => {
+                keptReadyBlocked = false;
+                clearKeptReadyTimer();
+                startServer().then(() => scheduleKeptReady());
+            } },
         { type: 'separator' },
         { label: t('Quit'), click: () => app.quit() },
     ];
@@ -773,6 +1077,9 @@ function isLocal(url) {
 // is not ours.
 const ownPorts = new Map();
 const isOwnHttpUrl = url => isOwnServerUrl(url, settings.host, settings.port, ownPorts);
+// Checked per request, so turning zipping back on in a mode switch takes
+// effect at once (nozip.js attaches one listener per session).
+const nozipCheck = url => isOwnHttpUrl(url) && perfmode.nozipOn(settings.performance);
 
 // A remote SillyTavern's pages stay on its own address; local ones on this PC.
 // Web tabs (the Chrome Web Store, pages Chrome extensions open) may show any website.
@@ -826,7 +1133,8 @@ function attachPageMenu(wc, host, instance) {
         inside: insideOf(instance),
         openTab: url => {
             const own = windowOf(wc) || host;
-            const w = own && !own.isDestroyed() ? own : [...stWins].find(x => !x.isDestroyed());
+            const w = own && !own.isDestroyed() ? own
+                : ([...stWins].find(x => !x.isDestroyed() && !x.hidden) || [...stWins].find(x => !x.isDestroyed()));
             if (w) { w.openUrl(url, instance); w.focus(); }
         },
         openExternal: openExternalSafe,
@@ -851,10 +1159,11 @@ function webInstance(partition = '') {
     }
     return webInsts.get(partition);
 }
-const firstStWin = () => [...stWins].find(w => !w.isDestroyed());
+const firstStWin = () => [...stWins].find(w => !w.isDestroyed() && !w.hidden) || [...stWins].find(w => !w.isDestroyed());
 function openWebTab(url, partition = '', { windowId, focus = true } = {}) {
     const inst = webInstance(partition);
-    let w = [...stWins].find(x => !x.isDestroyed() && x.win.id === windowId) || [...stWins].find(x => !x.isDestroyed() && x.win.isFocused()) || firstStWin();
+    const wins = [...stWins].filter(x => !x.isDestroyed());
+    let w = wins.find(x => x.win.id === windowId) || wins.find(x => !x.hidden && x.win.isFocused()) || wins.find(x => !x.hidden) || wins[0];
     if (!w) {
         w = createStWindow({ ...inst, url });
         return w.active;
@@ -939,7 +1248,7 @@ function mainInstance() {
 // Same server, but every save, delete and send is blocked (see instances.js).
 function readOnlyInstance() {
     instances.readOnlySession();
-    attachNoZip(session.fromPartition(instances.READ_ONLY_PARTITION), isOwnHttpUrl);
+    attachNoZip(session.fromPartition(instances.READ_ONLY_PARTITION), nozipCheck);
     const d = instances.describe(stRoot());
     readOnlyInst ||= { kind: 'readonly', readOnly: true, webPreferences: { ...stWebPreferences(), partition: instances.READ_ONLY_PARTITION } };
     return Object.assign(readOnlyInst, {
@@ -957,10 +1266,16 @@ async function extraInstance(dir, kind) {
     const second = kind === 'port';
     // Another install is named by its profile (if it has one) in the tip and the bar.
     const name = second ? '' : settings.profiles.find(p => prof.sameDir(p.path, dir))?.name || '';
-    const srv = instances.startServer(dir, port, second ? 'second server' : name || `SillyTavern ${d.version}`);
+    const pc = await pcFacts();
+    const profile = currentProfile(pc);
+    const srv = instances.startServer(dir, port, second ? 'second server' : name || `SillyTavern ${d.version}`, {
+        env: perfmode.serverEnv(profile),
+        args: perfmode.serverArgs(profile),
+        profile,
+    });
     const partition = instances.partitionFor(dir);
     ownPorts.set(port, srv);
-    attachNoZip(session.fromPartition(partition), isOwnHttpUrl);
+    attachNoZip(session.fromPartition(partition), nozipCheck);
     const inst = {
         kind, server: srv, dir,
         url: `http://${settings.host}:${port}/`,
@@ -1014,7 +1329,8 @@ const remoteMenuItems = from => remote.list(settings).map(r => ({ label: menuTex
 
 // In the window it was asked from as a tab, or in a window of its own.
 function openInstance(inst, from) {
-    const w = from && !from.isDestroyed() ? from : [...stWins][0];
+    const w = from && !from.isDestroyed() ? from
+        : ([...stWins].find(x => !x.isDestroyed() && !x.hidden) || [...stWins].find(x => !x.isDestroyed()));
     if (settings.tabs && w) { w.newTab(inst); w.focus(); }
     else createStWindow(inst);
 }
@@ -1099,14 +1415,20 @@ function openSillyTavernWindow() {
     createStWindow(mainInstance());
 }
 
-// extra: { tab, x, y } for a tab dragged out of another window.
+// extra: { tab, x, y } for a tab dragged out of another window; also
+// { hidden, keptReady, onReveal } for the hidden kept-ready window (Batch 13.3).
 function createStWindow(instance, extra = {}) {
+    const hidden = !!extra.hidden;
+    let revealed = false;
     const w = new StWindow({
         instance,
         ...extra,
+        hidden,
+        keptReady: !!extra.keptReady,
+        onReveal: stWin => { revealed = true; try { extra.onReveal?.(stWin); } catch { /* caller's problem */ } },
         width: extra.width ?? settings.windowWidth,
         height: extra.height ?? settings.windowHeight,
-        fullScreen: extra.tab ? false : settings.windowFullScreen,
+        fullScreen: extra.tab || hidden ? false : settings.windowFullScreen,
         layer: settings.windowLayer,
         colors: themes.get(activeThemeId()).colors,
         font: () => themes.uiFontCss(settings.uiFont),
@@ -1129,17 +1451,27 @@ function createStWindow(instance, extra = {}) {
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
         // Remember size and full screen — saved once on close, not on every resize
-        // (not from windows made for a dragged-out tab)
+        // (not from windows made for a dragged-out tab or never-shown kept-ready pages)
         onClose: ({ width, height, fullScreen }) => {
-            if (extra.tab) return;
+            if (extra.tab || (hidden && !revealed)) return;
             Object.assign(settings, { windowWidth: width, windowHeight: height, windowFullScreen: fullScreen });
             saveSettings(settings);
         },
     });
     stWins.add(w);
+    if (!hidden) {
+        clearKeptReadyTimer();
+        otherWindowShown(instance);
+    }
     w.win.on('minimize', pushWindowState);
     w.win.on('restore', pushWindowState);
-    w.win.on('closed', () => { side.windowClosed(w); stWins.delete(w); pushWindowState(); });
+    w.win.on('closed', () => {
+        side.windowClosed(w);
+        stWins.delete(w);
+        pushWindowState();
+        // Closing the last visible SillyTavern window: kept ready waits hidden again.
+        if (!w.hidden) scheduleKeptReady();
+    });
     pushWindowState();
     return w;
 }
@@ -1152,7 +1484,7 @@ const addonSt = stClient(() => mainUrl(), () => serverLogin());
 function mainStPage() {
     const origin = new URL(mainUrl()).origin;
     const ok = tab => tab?.instance.kind === 'main' && !tab.view.webContents.isDestroyed() && tab.view.webContents.getURL().startsWith(origin);
-    const wins = [...stWins].filter(w => !w.isDestroyed()).sort((a, b) => b.win.isFocused() - a.win.isFocused());
+    const wins = [...stWins].filter(w => !w.isDestroyed() && !w.hidden).sort((a, b) => b.win.isFocused() - a.win.isFocused());
     const tab = wins.map(w => w.active).find(ok) || wins.flatMap(w => w.tabs).find(ok);
     return tab?.view.webContents || null;
 }
@@ -1194,14 +1526,14 @@ function detachTab(from, tab, at) {
 
 // What the launcher's Home shows: Open, Show or Restore, and Minimize.
 function stWindowState() {
-    const wins = [...stWins].filter(w => !w.isDestroyed());
+    const wins = [...stWins].filter(w => !w.isDestroyed() && !w.hidden);
     return { open: wins.length, minimized: wins.length > 0 && wins.every(w => w.win.isMinimized()) };
 }
 function pushWindowState() {
     if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('st-windows', stWindowState());
 }
 function minimizeStWindows() {
-    stWins.forEach(w => { if (!w.isDestroyed()) w.win.minimize(); });
+    stWins.forEach(w => { if (!w.isDestroyed() && !w.hidden) w.win.minimize(); });
 }
 
 // Right-click menu of the SillyTavern window's top bar.
@@ -1296,7 +1628,12 @@ ipcMain.handle('get-state', () => ({
     windows: stWindowState(),
 }));
 ipcMain.handle('start-server', () => startAndOpen());
-ipcMain.handle('stop-server', () => stopServer());
+ipcMain.handle('stop-server', () => {
+    keptReadyBlocked = true;
+    const had = !!(keptReadyWin || keptReadyServer);
+    teardownKeptReady(had ? 'Kept ready stopped: the server was stopped.' : null);
+    stopServer();
+});
 ipcMain.handle('open-st', () => {
     if (serverState.running) { openSillyTavernWindow(); return; }
     return startAndOpen();
@@ -1329,6 +1666,9 @@ ipcMain.handle('start-classic', async () => {
     if (!(await confirm(t('Start SillyTavern the classic way?'),
         `${t('{what} runs in a command window of its own, without this app.', { what: bat ? 'Start.bat' : 'node server.js' })}${serverState.running ? ` ${t('This app\'s server stops first.')}` : ''}\n\n${t('Open SillyTavern in your browser once it says it is listening (or use "Open in browser" here). Close the command window to stop it.')}`,
         t('Start')))) return false;
+    keptReadyBlocked = true;
+    if (keptReadyWin || keptReadyServer) teardownKeptReady('Kept ready stopped: starting SillyTavern the classic way.');
+    else clearKeptReadyTimer();
     await instances.stopAll(root);
     if (serverState.running && !(await stopServerAndWait())) return false;
     const env = { ...process.env };
@@ -2185,12 +2525,36 @@ ipcMain.handle('ext:add-example', () => ext.addExample(EXAMPLE_EXTENSION));
 ipcMain.handle('set-tabs', (_e, on) => setTabs(on));
 ipcMain.handle('save-settings', async (_e, s) => {
     settings = { ...settings, ...s };
+    if ('performance' in s) settings.performance = perfmode.cleanChoice(settings.performance);
     saveSettings(settings);
     syncTray();
     if ('themeAnimations' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
     if ('performance' in s) await pagekit.update(settings);
+    // A mode (or Auto's "start the server with the app") may now want -
+    // or no longer want - SillyTavern kept ready (Batch 13.3).
+    if ('performance' in s || 'autoStart' in s) {
+        if (!keptReadyDesired()) {
+            if (keptReadyWin || keptReadyServer) teardownKeptReady('Kept ready stopped: the performance mode no longer keeps SillyTavern ready.');
+            else clearKeptReadyTimer();
+        } else if (!keptReadyBlocked) scheduleKeptReady();
+    }
 });
+// Performance modes: the menu's info, and saving a mode or Custom choice.
+ipcMain.handle('perf-info', () => perfInfo());
+ipcMain.handle('perf-set', async (_e, choice) => {
+    settings.performance = perfmode.cleanChoice(choice);
+    saveSettings(settings);
+    await pagekit.update(settings);
+    broadcast('settings', publicSettings());
+    keptReadyBlocked = false;
+    if (!keptReadyDesired()) {
+        if (keptReadyWin || keptReadyServer) teardownKeptReady('Kept ready stopped: the performance mode no longer keeps SillyTavern ready.');
+        else clearKeptReadyTimer();
+    } else scheduleKeptReady();
+    return perfInfo();
+});
+ipcMain.handle('app-relaunch', () => relaunchApp());
 
 // ---------- setup, requirements, install location ----------
 // Every folder the app runs gets a profile, so the list stays complete.
@@ -2199,6 +2563,7 @@ function useInstall(dir) {
     const p = prof.ensureFor(settings, dir);
     saveSettings(settings);
     logLine(`Using profile "${p.name}": SillyTavern ${instances.describe(dir).version} at ${dir}.`);
+    pcCache = null; // the library size may differ on the new folder
     mainInstance(); // tab tips and the bar's info name the new profile
     stWins.forEach(w => w.push());
     refreshInstalls();
@@ -2982,7 +3347,10 @@ if (gotLock) {
         themes.initThemes(USER_DATA);
         initThemeRoute(themes.packagesDir());
         guardFileRequests(session.defaultSession, __dirname, url => logLine(`Blocked a page from loading ${url}`));
-        attachNoZip(session.defaultSession, isOwnHttpUrl);
+        attachNoZip(session.defaultSession, nozipCheck);
+        // Performance info (cores, memory, graphics card) in the background:
+        // the menu and the first server start then don't wait for it.
+        pcFacts().catch(() => {});
         // Electron says yes to every permission unless told otherwise. A scene gets none,
         // like notifications it could fake a message with. Everything else stays as it was.
         const inScene = (wc, details) => details?.isMainFrame === false && wc === launcherWin?.webContents;
@@ -3016,7 +3384,7 @@ if (gotLock) {
         checkOutsideChanges();
         if (settings.updateOnLaunch) {
             // Update first, then start: never under a running server.
-            launchUpdate().then(() => { if (settings.autoStart) startAndOpen(); });
+            launchUpdate().then(() => { if (settings.autoStart) startAndOpen(); else scheduleKeptReady(); });
             return;
         }
         if (settings.checkUpdatesOnLaunch) {
@@ -3026,6 +3394,7 @@ if (gotLock) {
             });
         }
         if (settings.autoStart) startAndOpen();
+        scheduleKeptReady();
     });
 
     // "Update on launch". A failed update leaves the old version, which still starts.

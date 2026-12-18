@@ -13,6 +13,7 @@ import net from 'net';
 import path from 'path';
 import { onLines } from './maintenance.js';
 import { t } from './i18n.js';
+import * as perfmode from './perfmode.js';
 
 let log = () => {};
 let host = '127.0.0.1';
@@ -157,14 +158,20 @@ export function serverEnv(extra = {}) {
 
 // Starts `node server.js --port <port>` in stRoot. `ready` resolves to true
 // once the server answers, or false if it exits or takes over two minutes.
-export function startServer(stRoot, port, label) {
+// opts: { env, args, profile } from perfmode.js (the same performance values
+// the main server gets; profile applies priority, cores and logs the values).
+export function startServer(stRoot, port, label, opts = {}) {
     const tag = `[${label} :${port}]`;
     log(`${tag} Starting SillyTavern from ${stRoot} ...`);
-    const child = spawn('node', ['server.js', '--port', String(port)], {
-        cwd: stRoot, windowsHide: true, env: serverEnv(), shell: false,
+    const child = spawn('node', [...(opts.args || []), 'server.js', '--port', String(port)], {
+        cwd: stRoot, windowsHide: true, env: serverEnv(opts.env), shell: false,
     });
     const srv = { child, port, stRoot, label, exited: false };
     servers.add(srv);
+    if (opts.profile) {
+        const applied = perfmode.applyProcess(child.pid, opts.profile);
+        log(`${tag} ${perfmode.describe(opts.profile, applied)}`);
+    }
     const out = l => { if (l.trim()) log(`${tag} ${l.trim()}`); };
     onLines(child.stdout, out);
     onLines(child.stderr, out);

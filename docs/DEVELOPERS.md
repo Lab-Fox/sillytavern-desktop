@@ -63,6 +63,10 @@ Like the exe, `npm start` finds your SillyTavern install by itself or shows the 
 |---|---|
 | `main.js` | Main process: server start/stop, maintenance tasks, windows, tray, IPC, startup |
 | `shell.js` | The SillyTavern window: frameless window, tabs, top bar, full screen, shortcuts |
+| `perfmode.js` | Performance modes (`Off`, `Auto`, `High`, `Custom`): PC facts, limits, server environment/args, priority/cores, GPU switch, PC line |
+| `pagekit.js`, `page/smooth.js`, `page/smooth.css` | Page parts put into SillyTavern pages at runtime (never web tabs); Batch 12/13 smooth long chats and Show more in pieces |
+| `nozip.js` | Leaves the app's own server answers unzipped (local only; live with the mode) |
+| `keptready.js` | Quiet guard for the hidden kept-ready SillyTavern page (no sounds, pop-ups or questions while hidden) |
 | `stbar.html`, `bar-preload.js` | The top bar's page and its bridge to `shell.js` |
 | `launcher.html`, `preload.js` | The launcher UI (one file, no external dependencies) and its bridge (`window.desktop.*`) |
 | `i18n.js`, `i18n-dom.js`, `locales/` | Languages: `t()` for the main process, the page translator and `T()` for the launcher and top bar, one JSON file per language (English text is the key; see `locales/README.md`) |

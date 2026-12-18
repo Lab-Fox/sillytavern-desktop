@@ -61,6 +61,7 @@ Needs **Windows 10 or 11**. Linux and macOS aren't supported yet ([help wanted](
 ## Highlights
 
 - **Its own window with tabs**: full screen, always on top, drag tabs into windows of their own.
+- **Performance modes** next to **Open SillyTavern**: Off, Auto (long chats stay smooth), High (keeps SillyTavern ready so it opens at once) or Custom (memory, cores, priority, graphics card).
 - **Safe updates** for SillyTavern and its extensions, with backups first and undo after.
 - **Profiles**: several SillyTavern installs or versions side by side, switched from the top bar. Download any version in one click.
 - **Migrate data** between installs: characters, chats, presets, extensions, item by item, always undoable.

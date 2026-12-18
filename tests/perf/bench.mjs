@@ -126,25 +126,27 @@ try {
     out.inChat = await P.ev(`SillyTavern.getContext().chat.length`);
     out.drawn = await P.ev(`document.querySelectorAll('#chat .mes').length`);
 
+    // With the smooth part on, "Show all" is the app's own control (pieces of 25,
+    // progress, Stop); with it off, SillyTavern's raw call, as a control.
+    const showAll = `const host = document.querySelector('#show_more_messages > [data-stdesk-part="smooth"]');
+        if (host && host.shadowRoot) {
+            const all = host.shadowRoot.querySelector('button.all');
+            if (all && !all.disabled) {
+                all.click();
+                for (let i = 0; i < 4000; i++) {
+                    await new Promise(r => setTimeout(r, 10));
+                    const b = document.querySelector('#show_more_messages');
+                    if (!b) break;
+                    const h = b.querySelector('[data-stdesk-part="smooth"]');
+                    const busy = h?.shadowRoot?.querySelector('.busy');
+                    if (!busy || busy.hidden) break;
+                }
+                await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+            } else { await S.showMoreMessages(100000); }
+        } else { await S.showMoreMessages(100000); }`;
+
     if (QUICK) {
-        // With the smooth part on, "Show all" is the app's own control (pieces of 25,
-        // progress, Stop); with it off, SillyTavern's raw call, as a control.
-        await run('showAll', `const host = document.querySelector('#show_more_messages > [data-stdesk-part="smooth"]');
-            if (host && host.shadowRoot) {
-                const all = host.shadowRoot.querySelector('button.all');
-                if (all && !all.disabled) {
-                    all.click();
-                    for (let i = 0; i < 4000; i++) {
-                        await new Promise(r => setTimeout(r, 10));
-                        const b = document.querySelector('#show_more_messages');
-                        if (!b) break;
-                        const h = b.querySelector('[data-stdesk-part="smooth"]');
-                        const busy = h?.shadowRoot?.querySelector('.busy');
-                        if (!busy || busy.hidden) break;
-                    }
-                    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
-                } else { await S.showMoreMessages(100000); }
-            } else { await S.showMoreMessages(100000); }`);
+        await run('showAll', showAll);
         await run('typingAll', typing);
         await run('scrollingAll', scrolling);
     } else {
@@ -169,7 +171,7 @@ try {
         await run('scrolling', scrolling);
         for (const [k, sel] of [['drawerPresets', '#leftNavDrawerIcon'], ['drawerCards', '#rightNavDrawerIcon']]) { await run(k, `document.querySelector('${sel}').click(); await new Promise(r => setTimeout(r, 350));`); await run(`${k}Shut`, `document.querySelector('${sel}').click(); await new Promise(r => setTimeout(r, 350));`); }
         await run('edit', `const m = document.querySelector('#chat .mes.last_mes'); m.querySelector('.mes_edit').click(); await new Promise(r => setTimeout(r, 50)); m.querySelector('.mes_edit_done').click();`);
-        await run('showAll', `await S.showMoreMessages(100000);`);
+        await run('showAll', showAll);
         await run('scrollingAll', scrolling);
         await run('typingAll', typing);
         fake.reply({ text: text(800, random(98)), chunks: 400, delayMs: 8 });
