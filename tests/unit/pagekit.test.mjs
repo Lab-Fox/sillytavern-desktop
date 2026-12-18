@@ -1,0 +1,326 @@
+// pagekit.js: parts go only into SillyTavern pages (not web tabs), only while
+// wanted, come out live when turned off, and say why when they can't work.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import * as pagekit from '../../pagekit.js';
+
+const AUTO = { mode: 'auto', custom: {} };
+const set = perf => ({ performance: perf });
+const OFF = { mode: 'off', custom: {} };
+
+beforeEach(() => pagekit.update(set(AUTO)));
+
+function makePage({ messages = 0, chat = true } = {}) {
+    const classes = new Set();
+    const list = () => ({ length: 0, forEach() {} });
+    const makeEl = () => {
+        const own = new Set();
+        return { classList: { add: c => own.add(c), remove: c => own.delete(c), contains: c => own.has(c) } };
+    };
+    const page = { messages, classes, observers: [], msgs: [] };
+    page.setMessages = n => { page.messages = n; while (page.msgs.length < n) page.msgs.push(makeEl()); page.msgs.length = n; };
+    page.setMessages(messages);
+    page.styleProps = new Map();
+    const styleProto = {
+        setProperty(name, value, priority = '') { page.styleProps.set(name, { value: String(value), priority: priority || '' }); },
+        getPropertyValue(name) { return page.styleProps.get(name)?.value ?? ''; },
+        getPropertyPriority(name) { return page.styleProps.get(name)?.priority ?? ''; },
+    };
+    page.style = Object.create(styleProto);
+    page.window = {};
+    page.doc = {
+        documentElement: { style: page.style },
+        body: {
+            classList: {
+                toggle(c, on) { const want = on === undefined ? !classes.has(c) : !!on; if (want) classes.add(c); else classes.delete(c); return want; },
+                add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains: c => classes.has(c),
+            },
+        },
+        querySelector: sel => (sel === '#chat' && chat ? { id: 'chat' } : null),
+        querySelectorAll: sel => (sel === '#chat > .mes' ? page.msgs : list()),
+        addEventListener() {}, removeEventListener() {},
+    };
+    page.MutationObserver = class {
+        constructor(cb) { this.cb = cb; this.on = false; page.observers.push(this); }
+        observe() { this.on = true; }
+        disconnect() { this.on = false; }
+    };
+    return page;
+}
+
+function Element() {}
+Object.defineProperty(Element.prototype, 'scrollTop', { configurable: true, get() { return 0; }, set() {} });
+Element.prototype.scrollTo = function () {};
+
+function makeWc(page = makePage()) {
+    const handlers = new Map();
+    const timers = new Map();
+    let nextTimer = 1;
+    const wc = {
+        page, destroyed: false, css: [], removed: [], scripts: [], timers,
+        isDestroyed: () => wc.destroyed,
+        getURL: () => 'http://localhost:8123/',
+        on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return wc; },
+        once(ev, fn) { return wc.on(ev, fn); },
+        emit(ev, ...args) { for (const fn of handlers.get(ev) || []) fn(...args); },
+        countTimers(ms) { let n = 0; for (const t of timers.values()) if (t.ms === ms) n++; return n; },
+        runTimers(ms) { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } },
+        async insertCSS(css) { wc.css.push(css); return wc.css.length; },
+        async removeInsertedCSS(key) { wc.removed.push(key); },
+        async executeJavaScript(code) {
+            wc.scripts.push(code);
+            const current = wc.page;
+            const ctx = vm.createContext({
+                window: current.window, document: current.doc, MutationObserver: current.MutationObserver, Element,
+                performance: { now: () => 0 },
+                setTimeout(fn, ms = 0) { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
+                clearTimeout(id) { timers.delete(id); },
+            });
+            return vm.runInContext(code, ctx, { timeout: 1000 });
+        },
+    };
+    return wc;
+}
+
+function dispose(wc) {
+    wc.destroyed = true;
+    wc.emit('destroyed');
+}
+
+test('wanted: auto and high on, off off, custom follows its own switch', () => {
+    assert.equal(pagekit.wanted('smooth'), true);
+    assert.equal(pagekit.wanted('smooth', { mode: 'auto' }), true);
+    assert.equal(pagekit.wanted('smooth', { mode: 'high' }), true);
+    assert.equal(pagekit.wanted('smooth', { mode: 'off' }), false);
+    assert.equal(pagekit.wanted('smooth', { mode: 'custom', custom: {} }), true);
+    assert.equal(pagekit.wanted('smooth', { mode: 'custom', custom: { smooth: true } }), true);
+    assert.equal(pagekit.wanted('smooth', { mode: 'custom', custom: { smooth: false } }), false);
+});
+
+test('a SillyTavern page gets the smooth part when on; message-count class only from 60 shown', async () => {
+    const page = makePage({ messages: 10 });
+    const wc = makeWc(page);
+    pagekit.attach(wc, { kind: 'main' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on' });
+    assert.equal(wc.css.length, 1);
+    assert.match(wc.css[0], /body\.stdesk-smooth-many #chat > \.mes\s*\{[^}]*content-visibility:\s*auto/);
+    assert.match(wc.css[0], /contain-intrinsic-size:\s*auto 600px/);
+    assert.match(wc.css[0], /flex-shrink:\s*0/);
+    assert.equal(wc.css[0].includes('stdesk-far'), false);
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    page.setMessages(60);
+    page.observers.filter(o => o.on).forEach(o => o.cb());
+    assert.equal(page.classes.has('stdesk-smooth-many'), true);
+    dispose(wc);
+});
+
+test('turning the setting off takes the part out without reload; on puts it back', async () => {
+    const page = makePage({ messages: 60 });
+    const wc = makeWc(page);
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(page.classes.has('stdesk-smooth-many'), true);
+    await pagekit.update(set(OFF));
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    assert.equal(page.observers[0].on, false);
+    assert.deepEqual(wc.removed, [1]);
+    const before = wc.scripts.length;
+    await pagekit.update(set(AUTO));
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on' });
+    assert.equal(page.classes.has('stdesk-smooth-many'), true);
+    assert.equal(wc.scripts.length, before + 1); // only a set(true) call, the script stays loaded
+    dispose(wc);
+});
+
+test('typing: Moonlit Echoes --formSheldHeight waits for a pause in a long chat, flushes when off', async () => {
+    const page = makePage({ messages: 60 });
+    const wc = makeWc(page);
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(page.classes.has('stdesk-smooth-many'), true);
+    const style = page.style;
+    assert.equal(Object.hasOwn(style, 'setProperty'), true);
+    style.setProperty('--formSheldHeight', '100px');
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '');
+    assert.equal(wc.countTimers(250), 1);
+    // A new write replaces the old one and starts the pause over.
+    style.setProperty('--formSheldHeight', '120px');
+    assert.equal(wc.countTimers(250), 1);
+    // Other properties still go through at once.
+    style.setProperty('--other', '5px');
+    assert.equal(style.getPropertyValue('--other'), '5px');
+    wc.runTimers(250);
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '120px');
+    assert.equal(wc.countTimers(250), 0);
+    // Writing the value already shown is dropped.
+    style.setProperty('--formSheldHeight', '120px');
+    assert.equal(wc.countTimers(250), 0);
+    // Off puts the pending write through and returns the style object.
+    style.setProperty('--formSheldHeight', '150px');
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '120px');
+    await pagekit.update(set(OFF));
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '150px');
+    assert.equal(Object.hasOwn(style, 'setProperty'), false);
+    // A held write is dropped when the chat gets short again.
+    await pagekit.update(set(AUTO));
+    style.setProperty('--formSheldHeight', '160px');
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '150px');
+    page.setMessages(10);
+    page.observers.filter(o => o.on).forEach(o => o.cb());
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    style.setProperty('--formSheldHeight', '170px');
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '170px');
+    wc.runTimers(250);
+    assert.equal(style.getPropertyValue('--formSheldHeight'), '170px');
+    dispose(wc);
+});
+
+test('typing: a short chat writes --formSheldHeight at once', async () => {
+    const page = makePage({ messages: 10 });
+    const wc = makeWc(page);
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    page.style.setProperty('--formSheldHeight', '90px');
+    assert.equal(page.style.getPropertyValue('--formSheldHeight'), '90px');
+    assert.equal(wc.countTimers(250), 0);
+    dispose(wc);
+});
+
+test('off from the start: nothing is put into the page, no script runs', async () => {
+    const page = makePage({ messages: 60 });
+    const wc = makeWc(page);
+    await pagekit.update(set(OFF));
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(OFF));
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    assert.equal(wc.css.length, 0);
+    assert.equal(wc.scripts.length, 0);
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    assert.equal(page.window.__stDesktopPageKit, undefined);
+    dispose(wc);
+});
+
+test('web tabs never get page parts', async () => {
+    const wc = makeWc(makePage());
+    pagekit.attach(wc, { kind: 'web', anyWeb: true });
+    assert.match(pagekit.status(wc).smooth, /^not possible:/);
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(wc.css.length, 0);
+    assert.equal(wc.scripts.length, 0);
+    assert.match(pagekit.status(wc).smooth, /^not possible:/);
+    dispose(wc);
+});
+
+test('read-only tabs, other installs, second servers and remote SillyTavern get the part', async () => {
+    for (const kind of ['readonly', 'other', 'port', 'remote']) {
+        const wc = makeWc(makePage());
+        pagekit.attach(wc, { kind, origin: 'http://localhost:8123' });
+        wc.emit('dom-ready');
+        await pagekit.update(set(AUTO));
+        assert.equal(pagekit.status(wc).smooth, 'on', kind);
+        dispose(wc);
+    }
+});
+
+test('a page without a chat says why and gets no CSS', async () => {
+    const wc = makeWc(makePage({ chat: false }));
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.match(pagekit.status(wc).smooth, /^not possible: .*chat/);
+    assert.equal(wc.css.length, 0);
+    assert.equal(wc.removed.length, 0);
+    dispose(wc);
+});
+
+test('a reload starts over and puts the part into the new document', async () => {
+    const wc = makeWc(makePage({ messages: 60 }));
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(pagekit.status(wc).smooth, 'on');
+    const scripts = wc.scripts.length, css = wc.css.length;
+    wc.page = makePage({ messages: 60 });
+    wc.emit('did-navigate');
+    assert.equal(pagekit.status(wc).smooth, 'off');
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(pagekit.status(wc).smooth, 'on');
+    assert.equal(wc.scripts.length, scripts + 1);
+    assert.equal(wc.css.length, css + 1);
+    assert.equal(wc.page.classes.has('stdesk-smooth-many'), true);
+    assert.equal(Object.hasOwn(wc.page.style, 'setProperty'), true);
+    dispose(wc);
+});
+
+test('a stylesheet inserted while the page navigates is removed again', async () => {
+    const wc = makeWc(makePage({ messages: 10 }));
+    let release = null;
+    wc.insertCSS = css => { wc.css.push(css); return new Promise(r => { release = () => r(77); }); };
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    const done = pagekit.update(set(AUTO));
+    await new Promise(r => setImmediate(r));
+    assert.equal(typeof release, 'function');
+    wc.emit('did-navigate');
+    release();
+    await done;
+    assert.deepEqual(wc.removed, [77]);
+    dispose(wc);
+});
+
+test('a part that fails to start rolls back and starts on the next update', async () => {
+    const page = makePage({ messages: 60 });
+    let chatEl = { id: 'chat' };
+    Object.defineProperty(chatEl, 'scrollTo', { configurable: false, writable: false, value() {} });
+    page.doc.querySelector = sel => (sel === '#chat' ? chatEl : null);
+    const wc = makeWc(page);
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.match(pagekit.status(wc).smooth, /^not possible:/);
+    assert.equal(wc.css.length, 0);
+    assert.equal(Object.hasOwn(chatEl, 'scrollTop'), false); // rolled back
+    assert.equal(page.classes.has('stdesk-smooth-many'), false);
+    chatEl = { id: 'chat' };
+    await pagekit.update(set(AUTO));
+    assert.equal(pagekit.status(wc).smooth, 'on');
+    assert.equal(Object.hasOwn(chatEl, 'scrollTop'), true);
+    assert.equal(Object.hasOwn(chatEl, 'scrollTo'), true);
+    assert.equal(wc.css.length, 1);
+    dispose(wc);
+});
+
+test('a setting change while the page loads is used once it is ready', async () => {
+    const wc = makeWc(makePage());
+    pagekit.attach(wc, { kind: 'main' });
+    await pagekit.update(set(OFF));
+    assert.equal(wc.scripts.length, 0);
+    wc.emit('dom-ready');
+    await pagekit.update(set(OFF));
+    assert.equal(pagekit.status(wc).smooth, 'off');
+    assert.equal(wc.scripts.length, 0);
+    dispose(wc);
+});
+
+test('a closed page is forgotten and updates do not throw', async () => {
+    const wc = makeWc(makePage());
+    pagekit.attach(wc, { kind: 'main' });
+    wc.emit('dom-ready');
+    await pagekit.update(set(AUTO));
+    assert.equal(pagekit.status(wc).smooth, 'on');
+    dispose(wc);
+    assert.match(pagekit.status(wc).smooth, /^not possible:/);
+    await pagekit.update(set(AUTO));
+});

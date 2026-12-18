@@ -24,8 +24,8 @@ export const addLorebook = P => P.ev(`await (async () => {
     return 'ok';
 })()`);
 
-// Opens the first character and gives it a made-up chat of MESSAGES messages.
-export const openTestChat = P => P.ev(`await (async () => {
+// Opens the first character and gives it a made-up chat of count messages.
+export const openTestChat = (P, count = MESSAGES) => P.ev(`await (async () => {
     const wait = async (ok, ms = 30000) => { for (let t = 0; t < ms / 100 && !ok(); t++) await new Promise(r => setTimeout(r, 100)); return ok(); };
     // A fresh SillyTavern waits on its welcome dialog before it loads the characters.
     if (!SillyTavern.getContext().characters.length) await SillyTavern.getContext().getCharacters();
@@ -39,8 +39,8 @@ export const openTestChat = P => P.ev(`await (async () => {
     const ctx = SillyTavern.getContext();
     ctx.chat.splice(1);
     // As SillyTavern writes them: distinct dates, and a character message's text also as its first swipe.
-    const t0 = Date.now() - ${MESSAGES} * 60000;
-    for (let n = 1; n < ${MESSAGES}; n++) {
+    const t0 = Date.now() - ${count} * 60000;
+    for (let n = 1; n < ${count}; n++) {
         const send_date = new Date(t0 + n * 60000).toISOString(), mes = 'Test message ' + n + ' about the lantern.';
         const m = { name: n % 2 ? ctx.name1 : ctx.name2, is_user: n % 2 === 1, is_system: false, send_date, mes, extra: {} };
         if (!m.is_user) Object.assign(m, { swipes: [mes], swipe_id: 0, swipe_info: [{ send_date, extra: {} }] });

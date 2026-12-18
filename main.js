@@ -37,6 +37,8 @@ import * as remote from './remote.js';
 import * as cm from './contextmenu.js';
 import * as addons from './addons.js';
 import * as crx from './chromeext.js';
+import * as pagekit from './pagekit.js';
+import { attachNoZip, isOwnServerUrl } from './nozip.js';
 import * as i18n from './i18n.js';
 import { t } from './i18n.js';
 import https from 'https';
@@ -143,6 +145,7 @@ const DEFAULT_SETTINGS = {
     appOptions: {},             // app id → { model, ctx, layers, port, … }
     appAutostart: {},           // app id → true: started with SillyTavern
     civitaiKey: null,           // { enc } (safeStorage) — Civitai API key for picture-model downloads; never sent to the launcher
+    performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
 };
 function loadSettings() {
     try {
@@ -253,6 +256,8 @@ function logLine(line) {
     if (!pendingLog.length) setTimeout(flushLog, LOG_FLUSH_MS);
     pendingLog.push(entry);
 }
+pagekit.init({ logLine });
+pagekit.update(settings);
 
 // The main server's address: https when it runs with the app's certificate.
 const scheme = () => (settings.https ? 'https' : 'http');
@@ -763,6 +768,11 @@ function isLocal(url) {
         return u.hostname === settings.host || u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
     } catch { return false; }
 }
+// Ports of extra SillyTavern servers this app started on this PC (port → server).
+// A server's port leaves again when it stops: a later unrelated program on it
+// is not ours.
+const ownPorts = new Map();
+const isOwnHttpUrl = url => isOwnServerUrl(url, settings.host, settings.port, ownPorts);
 
 // A remote SillyTavern's pages stay on its own address; local ones on this PC.
 // Web tabs (the Chrome Web Store, pages Chrome extensions open) may show any website.
@@ -781,6 +791,7 @@ function lockToServer(wc, host, instance) {
     // web tabs (other websites) get neither the page scripts nor a session of their own.
     if (!instance.anyWeb) {
         ext.attachPage(wc);
+        pagekit.attach(wc, instance);
         crx.attachSession(wc.session, instance.webPreferences?.partition || '');
     }
     attachPageMenu(wc, host, instance);
@@ -928,6 +939,7 @@ function mainInstance() {
 // Same server, but every save, delete and send is blocked (see instances.js).
 function readOnlyInstance() {
     instances.readOnlySession();
+    attachNoZip(session.fromPartition(instances.READ_ONLY_PARTITION), isOwnHttpUrl);
     const d = instances.describe(stRoot());
     readOnlyInst ||= { kind: 'readonly', readOnly: true, webPreferences: { ...stWebPreferences(), partition: instances.READ_ONLY_PARTITION } };
     return Object.assign(readOnlyInst, {
@@ -946,17 +958,23 @@ async function extraInstance(dir, kind) {
     // Another install is named by its profile (if it has one) in the tip and the bar.
     const name = second ? '' : settings.profiles.find(p => prof.sameDir(p.path, dir))?.name || '';
     const srv = instances.startServer(dir, port, second ? 'second server' : name || `SillyTavern ${d.version}`);
+    const partition = instances.partitionFor(dir);
+    ownPorts.set(port, srv);
+    attachNoZip(session.fromPartition(partition), isOwnHttpUrl);
     const inst = {
         kind, server: srv, dir,
         url: `http://${settings.host}:${port}/`,
-        webPreferences: { ...stWebPreferences(), partition: instances.partitionFor(dir) },
+        webPreferences: { ...stWebPreferences(), partition },
         chip: second ? `:${port} · ${t('2nd')}` : `${d.version} :${port}`,
         tip: second ? t('SillyTavern {version} on port {port} (second server, same folder)', { version: versionText(d), port: String(port) }) : `${name ? `${name}: ` : ''}${t('SillyTavern {version} on port {port}', { version: versionText(d), port: String(port) })} (${dir})`,
         info: second ? `${versionText(d)} · :${port} · ${t('2nd server')}` : `${name ? `${name} · ` : ''}${versionText(d)} · :${port} · ${dir}`,
         onUnused: () => instances.stopServer(srv),
     };
     // Tabs of a server that stopped (or crashed) would only show an error.
-    srv.child.once('exit', () => stWins.forEach(w => w.closeTabsOf(inst)));
+    srv.child.once('exit', () => {
+        if (ownPorts.get(port) === srv) ownPorts.delete(port);
+        stWins.forEach(w => w.closeTabsOf(inst));
+    });
     return inst;
 }
 
@@ -2051,7 +2069,7 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
 const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
-    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage'];
+    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
         t('Look, start-up, updates and SillyTavern window options go back to their defaults. Your SillyTavern folders, profiles, phone access, server options and programs stay as they are.'),
@@ -2059,6 +2077,7 @@ ipcMain.handle('settings-reset', async () => {
     const hadPreview = settings.appPreview;
     for (const k of RESETTABLE) if (k in DEFAULT_SETTINGS) settings[k] = DEFAULT_SETTINGS[k];
     saveSettings(settings);
+    await pagekit.update(settings);
     setTheme(settings.theme);
     stWins.forEach(w => w.setLayer(settings.windowLayer));
     fitLauncherToZoom();
@@ -2164,11 +2183,13 @@ ipcMain.handle('ext:panel', (_e, id) => (ext.isValidId(id) && settings.desktopEx
 ipcMain.handle('ext:invoke', (_e, id, channel, args) => ext.invoke(id, channel, Array.isArray(args) ? args : []));
 ipcMain.handle('ext:add-example', () => ext.addExample(EXAMPLE_EXTENSION));
 ipcMain.handle('set-tabs', (_e, on) => setTabs(on));
-ipcMain.handle('save-settings', (_e, s) => {
+ipcMain.handle('save-settings', async (_e, s) => {
     settings = { ...settings, ...s };
     saveSettings(settings);
     syncTray();
     if ('themeAnimations' in s) stWins.forEach(w => w.push());
+    // Page parts (pagekit.js) switch at once, without a reload.
+    if ('performance' in s) await pagekit.update(settings);
 });
 
 // ---------- setup, requirements, install location ----------
@@ -2961,6 +2982,7 @@ if (gotLock) {
         themes.initThemes(USER_DATA);
         initThemeRoute(themes.packagesDir());
         guardFileRequests(session.defaultSession, __dirname, url => logLine(`Blocked a page from loading ${url}`));
+        attachNoZip(session.defaultSession, isOwnHttpUrl);
         // Electron says yes to every permission unless told otherwise. A scene gets none,
         // like notifications it could fake a message with. Everything else stays as it was.
         const inScene = (wc, details) => details?.isMainFrame === false && wc === launcherWin?.webContents;

@@ -6,7 +6,18 @@ Everything here runs outside the app build (`package.json` lists the shipped fil
 
     npm test
 
-Checks the theme CSS checker with hostile samples, and the folder rules, the data-folder logic and the change journal add-ons use (`unit/`; set `ST_TEST_DATA` to keep their temporary folders off C:, Node's own test runner). Needs nothing else.
+Checks the theme CSS checker with hostile samples, and the folder rules, the data-folder logic, the change journal add-ons use and the speed-test chat maker and bench limits (`unit/`; set `ST_TEST_DATA` to keep their temporary folders off C:, Node's own test runner). Needs nothing else.
+
+## Speed (`perf/`)
+
+    node tests/perf/bench.mjs --messages 1000 --name base
+    node tests/perf/bench.mjs --compare base smooth
+    node tests/perf/bench.mjs --quick
+    node tests/perf/load.mjs --name load
+    node tests/perf/server.mjs
+    node tests/perf/make-chat.mjs --out <file.jsonl> --messages 1000 --min 300 --max 1000 --seed 1
+
+Throwaway clone only (`ST_CLONE`); never a real install. `make-chat` writes a random chat (300–1,000 tokens a message, roleplay marks, same seed = same chat) and refuses paths under a real SillyTavern. `bench` runs the app on a clone with 1,000 messages: open, save, prompt, a streamed reply through `tests/copilot/fake-model.mjs`, typing, scrolling, and "Show more messages"/"Show all"; `--compare a b` prints a table of two saved runs; `--quick` runs only the long-chat part and exits 1 unless the Batch 12 limits hold: typing p95 under 60 ms, scrolling under 1.5 s, no "Show all" block over 200 ms. `load` profiles the first load and three reloads; `server` measures SillyTavern's server with 450 made-up cards and 94 presets. Test data and results go to `.test-runs\` (ignored by git, on the SSD) by default; `ST_PERF_RUNS` overrides it. Do not put it on S: — a hard disk makes loading tests five times too slow. Set `ST_EXE` to test a built app. Delete `.test-runs` afterwards.
 
 ## Theme suites (`theme/`)
 
@@ -41,6 +52,8 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/underlines.mjs
     node tests/app/datadir.mjs
     node tests/app/server-start.mjs
+    node tests/app/pagekit.mjs
+    node tests/app/nozip.mjs
     node tests/app/motion-startup.mjs
     node tests/app/addon-relaunch.mjs
     node tests/app/sidepanel.mjs
@@ -49,7 +62,7 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/addon-update.mjs
     pwsh -File tests/app/portable-second.ps1 -Exe <portable exe> -Run <empty test folder>
 
-`datadir` (built app only, see below) covers where the app keeps its data and moving it; `favicon` covers the tab icon (http, HTTPS, another site, too big, not a picture), `header` the page titles in every language, `pages-lang` every page and Settings tab at 820 and 1024 px in other languages (nothing leaves its card, no sideways scrolling, no script errors, new strings translated; `LANGS=ja,zh-CN` by default, with a control that must be caught), `underlines` the spellchecker on a new profile, `portable-second` a second launch of the portable, `server-start` two starts at once (one server, Stop reaches it) and quitting with the server running (it only counts and cleans up servers started with `--port 8123`), `motion-startup` the Theme animations setting from the first moment, `addon-relaunch` an add-on restarting the app (same data, switches kept; with `ST_EXE` + `ST_PORTABLE=1` also through the portable exe), `sidepanel` add-on side panels (bar button, docking, the bridge both ways, resize and its limits, tab switches, reloads, full screen, the profile and quit events), `st-access` add-ons reaching SillyTavern (API requests, a server restart, user accounts on, the named page functions, streamed generation through a Connection Profile pointing at `tests/copilot/fake-model.mjs`: order, no preset prompts sent, Stop, a reload mid-request, Connection Manager off, the change journal through an add-on; it adds a test profile and points the clone's Chat Completion connection at the fake model), `copilot` the co-pilot add-on in its panel (profiles and where they send, a streamed reply, the request it makes, Stop, a failed reply, sessions, lookups, proposals, applying and undoing changes to cards, lorebooks, the open chat, personas and presets, the guard, Apply all, the Changes view, the server stopping and starting, a read-only tab, a profile switch; `SHOT=<png>` and `SHOT9=<png>` save pictures of the panel), `sidepanel-frames` frame times of the real SillyTavern page with a side panel open and closed (`ST_REAL=<folder>`; `PANEL=copilot` for the co-pilot's panel).
+`datadir` (built app only, see below) covers where the app keeps its data and moving it; `favicon` covers the tab icon (http, HTTPS, another site, too big, not a picture), `header` the page titles in every language, `pages-lang` every page and Settings tab at 820 and 1024 px in other languages (nothing leaves its card, no sideways scrolling, no script errors, new strings translated; `LANGS=ja,zh-CN` by default, with a control that must be caught), `underlines` the spellchecker on a new profile, `portable-second` a second launch of the portable, `server-start` two starts at once (one server, Stop reaches it) and quitting with the server running (it only counts and cleans up servers started with `--port 8123`), `pagekit` the smooth page part (off from start leaves SillyTavern's DOM, on by default with 60 shown messages, live off/on without a reload, custom switch, read-only tab, other pages not possible), `nozip` the app's own SillyTavern asked for unzipped answers (control: the server zips when gzip is accepted; own page fetch arrives whole with no content-encoding; another server on this PC keeps its header), `motion-startup` the Theme animations setting from the first moment, `addon-relaunch` an add-on restarting the app (same data, switches kept; with `ST_EXE` + `ST_PORTABLE=1` also through the portable exe), `sidepanel` add-on side panels (bar button, docking, the bridge both ways, resize and its limits, tab switches, reloads, full screen, the profile and quit events), `st-access` add-ons reaching SillyTavern (API requests, a server restart, user accounts on, the named page functions, streamed generation through a Connection Profile pointing at `tests/copilot/fake-model.mjs`: order, no preset prompts sent, Stop, a reload mid-request, Connection Manager off, the change journal through an add-on; it adds a test profile and points the clone's Chat Completion connection at the fake model), `copilot` the co-pilot add-on in its panel (profiles and where they send, a streamed reply, the request it makes, Stop, a failed reply, sessions, lookups, proposals, applying and undoing changes to cards, lorebooks, the open chat, personas and presets, the guard, Apply all, the Changes view, the server stopping and starting, a read-only tab, a profile switch; `SHOT=<png>` and `SHOT9=<png>` save pictures of the panel), `sidepanel-frames` frame times of the real SillyTavern page with a side panel open and closed (`ST_REAL=<folder>`; `PANEL=copilot` for the co-pilot's panel).
 
 `datadir.mjs` needs a built app (`ST_EXE`; add `ST_PORTABLE=1` for the portable exe): it runs without `--user-data-dir` and with fake "%APPDATA%" folders in `ST_RUNS` (`ST_DESKTOP_APPDATA`), so a real install's data is never read.
 

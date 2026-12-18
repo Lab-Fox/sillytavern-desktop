@@ -1,0 +1,32 @@
+/* Long chats (Batch 12). Smooth part, only while it is on. */
+
+/* 12.3: messages far out of view are not laid out. Only while page/smooth.js
+   says 60 or more messages are shown. Measured better than marking far
+   messages with an IntersectionObserver: simpler, no observer churn, and
+   near messages (menus, avatars, theme decorations) are never clipped. */
+body.stdesk-smooth-many #chat > .mes {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+    /* SillyTavern's #chat is a flex column: without this the skipped messages shrink to a few pixels. */
+    flex-shrink: 0;
+}
+
+/* 12.4: our controls live in one shadow root inside SillyTavern's own
+   "Show more messages" button (kept where extensions expect it). */
+#show_more_messages > [data-stdesk-part="smooth"] {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin-left: 10px;
+    font-weight: normal;
+    font-size: 0.85em;
+    cursor: default;
+    text-align: left;
+}
+
+/* Print only SillyTavern's own button, as when the part is off. */
+@media print {
+    #show_more_messages > [data-stdesk-part="smooth"] {
+        display: none !important;
+    }
+}

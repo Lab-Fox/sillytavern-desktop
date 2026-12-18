@@ -26,6 +26,9 @@
     "productName": "SillyTavern Desktop",
     "files": [
       "main.js",
+      "pagekit.js",
+      "nozip.js",
+      "page/**",
       "datadir.js",
       "folders.js",
       "preload.js",
