@@ -38,6 +38,7 @@ import * as cm from './contextmenu.js';
 import * as addons from './addons.js';
 import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
+import * as pluspresets from './pluspresets.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -148,6 +149,7 @@ const DEFAULT_SETTINGS = {
     appAutostart: {},           // app id → true: started with SillyTavern
     civitaiKey: null,           // { enc } (safeStorage) — Civitai API key for picture-model downloads; never sent to the launcher
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
+    plus: false,                // SillyTavern+ (pagekit.js, page/presets.js); off until asked
 };
 function loadSettings() {
     try {
@@ -263,6 +265,7 @@ function logLine(line) {
 }
 pagekit.init({ logLine });
 pagekit.update(settings);
+pluspresets.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -1089,6 +1092,8 @@ const insideOf = instance => url => {
     try { return new URL(url).origin === instance.origin; } catch { return false; }
 };
 
+// Which SillyTavern instance a page belongs to (pluspresets finds its folder).
+const pageInstances = new WeakMap();
 // --- ST-specialized browser behavior ---
 // Keeps a page on the local server; external links go to the real browser.
 // host: the StWindow the page lives in, which takes new pages as tabs.
@@ -1097,6 +1102,7 @@ function lockToServer(wc, host, instance) {
     // Desktop extensions and Chrome extensions belong to SillyTavern pages;
     // web tabs (other websites) get neither the page scripts nor a session of their own.
     if (!instance.anyWeb) {
+        pageInstances.set(wc, instance);
         ext.attachPage(wc);
         pagekit.attach(wc, instance);
         crx.attachSession(wc.session, instance.webPreferences?.partition || '');
@@ -1549,6 +1555,8 @@ function stWindowMenu(w) {
         { label: t('Full screen'), type: 'checkbox', checked: w.fullScreen, accelerator: 'F11', registerAccelerator: false, click: () => w.toggleFullScreen() },
         { label: t('Reload'), accelerator: 'F5', registerAccelerator: false, click: () => w.reload() },
         { type: 'separator' },
+        { label: t('SillyTavern+'), type: 'checkbox', checked: !!settings.plus, click: () => setPlus(!settings.plus) },
+        { type: 'separator' },
         { label: t('New SillyTavern'), submenu: newSillyTavernMenu(w) },
         ...(settings.profiles.length > 1 ? [{ label: t('Switch profile'), submenu: profileMenu() }] : []),
         ...(ext.menuItems().length ? [{ label: t('Extensions'), submenu: ext.menuItems() }] : []),
@@ -1564,6 +1572,18 @@ function setTabs(on) {
     saveSettings(settings);
     stWins.forEach(w => w.push());
     broadcast('settings', publicSettings());
+}
+
+// SillyTavern+ (Batch 14): page parts switch at once, no reload; the
+// SillyTavern window menu and the launcher's Home switch follow.
+async function setPlus(on) {
+    settings.plus = !!on;
+    saveSettings(settings);
+    await pagekit.update(settings);
+    stWins.forEach(w => w.push());
+    broadcast('settings', publicSettings());
+    logLine(settings.plus ? 'SillyTavern+ turned on.' : 'SillyTavern+ turned off.');
+    return settings.plus;
 }
 
 function setLayer(mode) {
@@ -2409,7 +2429,7 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
 const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
-    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance'];
+    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
         t('Look, start-up, updates and SillyTavern window options go back to their defaults. Your SillyTavern folders, profiles, phone access, server options and programs stay as they are.'),
@@ -2526,11 +2546,12 @@ ipcMain.handle('set-tabs', (_e, on) => setTabs(on));
 ipcMain.handle('save-settings', async (_e, s) => {
     settings = { ...settings, ...s };
     if ('performance' in s) settings.performance = perfmode.cleanChoice(settings.performance);
+    if ('plus' in s) settings.plus = s.plus === true;
     saveSettings(settings);
     syncTray();
-    if ('themeAnimations' in s) stWins.forEach(w => w.push());
+    if ('themeAnimations' in s || 'plus' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
-    if ('performance' in s) await pagekit.update(settings);
+    if ('performance' in s || 'plus' in s) await pagekit.update(settings);
     // A mode (or Auto's "start the server with the app") may now want -
     // or no longer want - SillyTavern kept ready (Batch 13.3).
     if ('performance' in s || 'autoStart' in s) {
@@ -2542,6 +2563,28 @@ ipcMain.handle('save-settings', async (_e, s) => {
 });
 // Performance modes: the menu's info, and saving a mode or Custom choice.
 ipcMain.handle('perf-info', () => perfInfo());
+
+// SillyTavern+ preset library (pluspresets.js, Batch 14): page code reaches
+// this through st-preload.js; the folder comes from the page, never the request.
+const PLUS_OPS = new Set(['load', 'sync', 'meta', 'used', 'rename', 'deleted', 'addFolder', 'updateFolder', 'deleteFolder', 'move', 'applySort', 'undoSort', 'suggestSort']);
+ipcMain.handle('plus:store', (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (typeof op !== 'string' || !PLUS_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const folder = inst.kind === 'main' || inst.kind === 'readonly' ? stRoot()
+        : inst.kind === 'remote' ? inst.url : inst.dir || '';
+    if (!folder) return { error: 'no folder for this page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        // "Sort for me" looks only at names; no preset kind or folder involved.
+        if (op === 'suggestSort') return pluspresets.suggestSort(list[0]);
+        return pluspresets[op](folder, ...list);
+    } catch (err) {
+        logLine(`ERROR: preset library: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
 ipcMain.handle('perf-set', async (_e, choice) => {
     settings.performance = perfmode.cleanChoice(choice);
     saveSettings(settings);

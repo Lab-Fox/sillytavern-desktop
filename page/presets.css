@@ -1,0 +1,9 @@
+/* page/presets.css - SillyTavern+ preset library host (Batch 14).
+   One element on <body>; everything inside it lives in its shadow root (see
+   page/presets.js). Only the host itself is styled from the page. */
+div[data-stdesk-part="presets"] {
+    position: fixed;
+    inset: 0;
+    z-index: 30000;
+    pointer-events: none;
+}

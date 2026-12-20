@@ -16,6 +16,10 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('SillyTavernDesktop', {
         invoke: (id, channel, ...args) => ipcRenderer.invoke('ext:page-invoke', String(id), String(channel), args),
     });
+    // SillyTavern+ preset library (Batch 14): main checks the setting and the page's folder.
+    contextBridge.exposeInMainWorld('__stDesktopPlus', {
+        call: (op, ...args) => ipcRenderer.invoke('plus:store', String(op), args),
+    });
 }
 
 const scripts = ipcRenderer.sendSync('us:for-url', location.href, process.isMainFrame);

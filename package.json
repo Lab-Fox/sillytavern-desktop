@@ -28,6 +28,7 @@
       "main.js",
       "keptready.js",
       "pagekit.js",
+      "pluspresets.js",
       "perfmode.js",
       "nozip.js",
       "page/**",

@@ -218,6 +218,8 @@
   .hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .hero h3 .tip { margin-left: 4px; }
   .hero .btn.primary { padding: 9px 20px; font-size: 16px; }
+  .hero-plus { border-top: var(--divider); padding: 12px 0 0; }
+  .hero-plus b { font-size: 15px; }
   .hero-ver { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 12px; border-top: var(--divider); font-size: 14px; }
   #infoVersion { color: var(--title); }
   .hero-links { margin-left: auto; display: flex; gap: 14px; }
@@ -694,6 +696,10 @@
               <button class="btn ghost" id="btnHomeBrowser" title="Open SillyTavern in your normal web browser"><svg class="i"><use href="#i-external"/></svg>Open in browser</button>
               <span class="muted small mono" id="heroUrl"></span>
             </div>
+            <label class="switch hero-plus" title="A tidier SillyTavern: preset folders, search, sorting and what is inside each preset. Works without a reload; nothing is sent anywhere.">
+              <input type="checkbox" id="homePlus">
+              <div><b>SillyTavern+</b><span>A tidier SillyTavern: a preset library with folders, search, sorting and details beside the chat.</span></div>
+            </label>
             <div class="hero-ver">
               <span id="infoVersion">—</span>
               <span id="infoBranch"></span>
@@ -2568,6 +2574,8 @@
     if (!unsaved.lan) fillLanForm();
   }
   const saveNow = async s => { await D.saveSettings(s); current = { ...current, ...s }; };
+  const plusSync = on => { $('homePlus').checked = !!on; };
+  $('homePlus').onchange = () => saveNow({ plus: $('homePlus').checked });
   const TOGGLES = { setAuto: 'autoStart', setCheck: 'checkUpdatesOnLaunch', setUpdLaunch: 'updateOnLaunch', setAppUpd: 'checkAppUpdates', setBackup: 'backupBeforeUpdate', setConfirm: 'confirmBeforeQuit', setTray: 'closeToTray', setInspect: 'inspectMenu' };
   for (const [id, key] of Object.entries(TOGGLES)) $(id).onchange = () => saveNow({ [key]: $(id).checked });
   const clampInt = (v, min, max, def) => Math.min(max, Math.max(min, parseInt(v, 10) || def));
@@ -3581,7 +3589,7 @@
     loadProfiles();
     loadNews();
     loadThemes();
-    D.getState().then(s => { current = s.settings; perfLabelSync(s.settings.performance); if (state.page === 'settings') loadSettingsForm(); });
+    D.getState().then(s => { current = s.settings; perfLabelSync(s.settings.performance); plusSync(s.settings.plus); if (state.page === 'settings') loadSettingsForm(); });
     // loadPage below already covers the info/extensions of the open page.
     loadSetup().then(st => {
       if (!st.ready) return;
@@ -4250,7 +4258,7 @@
   D.onBusy(setBusy);
   D.onRefresh(refreshAll);
   D.onTheme(loadThemes);
-  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); perfLabelSync(s.performance); if (state.page === 'settings') loadSettingsForm(); });
+  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); perfLabelSync(s.performance); plusSync(s.plus); if (state.page === 'settings') loadSettingsForm(); });
   D.onWindows(w => { state.windows = w; renderStatus(); });
   D.onAppUpdate(renderAppUpdate);
   D.onProfiles(loadProfiles);
@@ -4847,6 +4855,7 @@
     const s = await D.getState();
     current = s.settings;
     perfLabelSync(current.performance);
+    plusSync(current.plus);
     applyLogFont(current.consoleFont, current.consoleFontSize);
     applyUiFont(current.uiFont || '', current.uiZoom);
     Object.assign(state, { running: s.running, startedAt: s.startedAt, url: s.url, windows: s.windows, logs: [...s.logs] });

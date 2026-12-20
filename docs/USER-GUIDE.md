@@ -83,6 +83,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 - Several SillyTavern at once, including a **read-only copy** to browse chats and presets without changing anything, and other installs on your PC side by side.
 - **SillyTavern on another computer** (another PC, a home server, a VPS) as a tab, with its login saved encrypted and a warning for unencrypted addresses.
 - **Performance modes** next to **Open SillyTavern**: **Off**, **Auto** (default: smooth long chats), **High** (also keeps SillyTavern ready in the background, so it opens at once) and **Custom** (memory cache and limit, processor cores, priority, graphics card).
+- **SillyTavern+** (off until switched on, on Home or in the SillyTavern window's menu): a tidier preset picker with search, folders, stars, notes, the prompt list and unsaved-change prompt, opened from SillyTavern's own preset drop-downs.
 
 **Keeps your SillyTavern healthy**
 - Safe one-click updates for SillyTavern and all its extensions, and switching between the **release** and **staging** versions.
@@ -172,6 +173,18 @@ Next to **Open SillyTavern** on Home is the performance menu, labelled with the 
 SillyTavern's long-chat limits pass with **Auto** (typing step under 60 ms, scrolling under 1.5 s, Show all never blocking over 200 ms); with **Off**, Show all pauses for about 2.4 s and scrolling takes about 1.7 s. Startup, streaming, drawers, saving and prompt building stayed about the same within run-to-run noise: saving and prompts moved by up to about 10-20% either way between whole runs, and repeated in-place measurements found no difference (prompt build 37.4 → 37.0 ms, save chat 303 → 296 ms, save settings 44.3 → 43.6 ms).
 
 **High, kept ready:** after the 2.5 s idle wait, the hidden page was ready in about 5.3 s and used about 0.7 GB for the app plus 0.3 GB for the server. **Open SillyTavern** showed that page in about 10 ms (well under a second). If free memory drops below 4 GB, the hidden window closes and a server started only for kept ready stops. These numbers are one PC and one test chat: other PCs and chats will differ, so take them as a guide, not a promise.
+
+### SillyTavern+
+
+**SillyTavern+** is off by default, so an update doesn't change how SillyTavern looks until you switch it on. The switch is on Home under **Open SillyTavern**, and in the SillyTavern window's menu. It takes effect at once, without reloading; switched off again, SillyTavern is as it was.
+
+With it on, clicking a preset drop-down in SillyTavern (Chat Completion, Text Completion, KoboldAI, NovelAI, Context, Instruct, System Prompt and Reasoning templates) opens the preset library instead, while the drop-down stays in the page for extensions and scripts:
+
+- **Find:** the search box is focused; Starred, Recent and your folders come first, then all presets. Arrow keys move, Enter switches, Escape clears the search first and then closes the picker.
+- **See what's inside:** beside the list: context size, reply length and temperature where the preset has them, a note of your own, and for Chat Completion presets the prompts with their on/off switches and token estimates. Other kinds show their template preview (system prompt text, story string, input and output sequences).
+- **Organize:** drag presets into folders (Ctrl+click several, Shift+click a range), right-click a preset for Switch, Star, Move to folder, Rename, Duplicate, Export or Delete, and make folders, one inside another. **Sort for me** groups presets by their names (same maker or family, versions together, newest first), shows the old and new order before you apply it and can be undone; it uses no AI and sends nothing.
+- **Changes and files:** Import, Duplicate, Rename, Delete and Export call SillyTavern's own functions. If the preset in use was changed but not saved, a dot and **Save** show beside it, and switching away asks **Save**, **Switch without saving** or **Cancel**.
+- **Where it keeps things:** folders, stars, notes and last used are stored in the app's data folder (`plus\presets.json`), per SillyTavern folder and preset kind; nothing is written into the preset files. A preset renamed in SillyTavern keeps its place; a deleted one keeps its place for 30 days.
 
 ### Profiles
 

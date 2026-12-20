@@ -1,0 +1,2472 @@
+// page/presets.js — SillyTavern+ preset library (Batch 14). Put into
+// SillyTavern's page by pagekit.js while the SillyTavern+ setting is on; adds
+// nothing while off. Clicking any of SillyTavern's own preset pickers opens
+// this library instead (the picker stays in the page and keeps working):
+// search, starred, recent, folders, right-click menu, drag into folders,
+// "Sort for me" (groups only by the preset names; no AI, nothing sent), a
+// details pane and a prompt for unsaved changes. All UI lives in one host
+// element on <body> with its own shadow root. Preset actions call
+// SillyTavern's own manager functions or its own buttons.
+(() => {
+    const kit = window.__stDesktopPageKit;
+    if (!kit || kit.parts.presets) return;
+
+    const PART = 'presets';
+    const HOST_ATTR = 'data-stdesk-part';
+    const SELECTOR = 'select[data-preset-manager-for]';
+    const KIND_LABEL = {
+        openai: 'Chat completion presets',
+        textgenerationwebui: 'Text completion presets',
+        kobold: 'KoboldAI presets',
+        novel: 'NovelAI presets',
+        context: 'Context templates',
+        instruct: 'Instruct templates',
+        sysprompt: 'System prompts',
+        reasoning: 'Reasoning templates',
+    };
+    const COLORS = ['#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd', '#d19a66', '#abb2bf'];
+    const CANCEL = Symbol('cancel');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const tick = () => new Promise(r => setTimeout(r, 0));
+    const normalizeKind = id => {
+        const k = String(id || '').trim();
+        return k === 'koboldhorde' ? 'kobold' : k;
+    };
+
+    let on = false;
+    let host = null;
+    let root = null;
+    let ui = null;
+    let built = false;
+
+    // Picker state
+    let open = false;
+    let kind = '';
+    let selectEl = null;
+    let names = [];
+    let lib = { folders: [], presets: {}, order: null, orderUndo: null };
+    let libs = new Map();          // kind -> last library seen
+    let collapsed = new Map();     // kind -> Set of collapsed keys
+    let collapsedReady = new Set();// kinds whose default collapse was applied
+    let query = '';
+    let selection = new Set();
+    let anchorName = null;
+    let activeName = null;         // row the details show / keyboard lands on
+    let detailsName = null;
+    let navNames = [];             // visible rows for keyboard, in order, unique
+    let rowsByName = new Map();    // name -> [row el]
+    let bridgeBroken = false;
+
+    // Dirty tracking
+    let openaiMod = null;
+    let openaiLoading = null;
+    let utilsMod = null;
+
+    // Drag state
+    let drag = null;
+    let suppressClickUntil = 0;
+
+    // Menu state
+    let menuState = null;
+    let menuOutside = null;
+
+    // Dialog state
+    let dialogState = null;
+
+    // Token caching for prompt rows
+    let tokenCache = new Map();    // name -> Map(identifier -> count)
+    let tokenJob = 0;
+
+    // Listeners to remove on disable
+    const docListeners = [];
+    const winListeners = [];
+    let eventSubs = [];
+    let jqChange = null;
+
+    // While the picker itself switches, saves, renames or deletes presets,
+    // SillyTavern fires its own change events. Those must not count as a use
+    // or start another refresh; each flow records what it did itself.
+    let internalOps = 0;
+    async function internal(fn) {
+        internalOps++;
+        try { return await fn(); }
+        finally { if (internalOps > 0) internalOps--; }
+    }
+
+    const ctx = () => {
+        try { return window.SillyTavern?.getContext?.() || null; } catch { return null; }
+    };
+    const eventTypes = () => {
+        const c = ctx();
+        return c?.eventTypes || c?.event_types || null;
+    };
+    const pm = (apiId = kind) => {
+        const c = ctx();
+        if (!c || typeof c.getPresetManager !== 'function') return null;
+        const k = normalizeKind(apiId);
+        try { return c.getPresetManager(k) || null; } catch { return null; }
+    };
+    const el = (tag, cls, text) => {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    };
+    const setText = (node, text) => { if (node && node.textContent !== text) node.textContent = text; };
+    const cleanErr = e => String(e && e.message || e || 'unknown error').slice(0, 160);
+
+    // ---- bridge to the app (pluspresets.js in the main process) ----
+    let bridgeWarned = false;
+    function notify(text, ms = 4500) {
+        if (!ui?.warn) return;
+        setText(ui.warn, text || '');
+        ui.warn.hidden = !text;
+        if (ms) setTimeout(() => { if (ui?.warn && ui.warn.textContent === text) { ui.warn.hidden = true; ui.warn.textContent = ''; } }, ms);
+    }
+    function warnBridge(reason) {
+        bridgeBroken = true;
+        if (!bridgeWarned) {
+            bridgeWarned = true;
+            console.warn('[SillyTavern+] preset library bridge unavailable:', reason);
+        }
+        notify('The preset library could not be reached. Changes here are not saved.', 0);
+    }
+    async function storeOp(op, ...args) {
+        const b = window.__stDesktopPlus;
+        if (!b || typeof b.call !== 'function') { warnBridge('no bridge'); return null; }
+        try {
+            const r = await b.call(op, ...args);
+            if (r && typeof r === 'object' && r.error) { warnBridge(r.error); return null; }
+            if (bridgeBroken) { bridgeBroken = false; if (ui) ui.warn.hidden = true; }
+            return r;
+        } catch (e) {
+            warnBridge(cleanErr(e));
+            return null;
+        }
+    }
+    function kindSlice(folderLib, k) {
+        // pluspresets.js stores one library per SillyTavern folder:
+        //   { kinds: { openai: { folders, presets, order, orderUndo }, … } }
+        // The page works on the slice for one kind.
+        const slice = k && folderLib && folderLib.kinds && typeof folderLib.kinds === 'object'
+            ? folderLib.kinds[k] : null;
+        if (!slice || typeof slice !== 'object') return emptyLib();
+        return {
+            folders: Array.isArray(slice.folders) ? slice.folders : [],
+            presets: slice.presets && typeof slice.presets === 'object' ? slice.presets : {},
+            order: Array.isArray(slice.order) ? slice.order : null,
+            orderUndo: slice.orderUndo && typeof slice.orderUndo === 'object' ? slice.orderUndo : null,
+        };
+    }
+    function takeLib(res, k = kind) {
+        const folderLib = res && res.lib && typeof res.lib === 'object' ? res.lib : null;
+        if (!folderLib || !folderLib.kinds || typeof folderLib.kinds !== 'object') return false;
+        const slice = kindSlice(folderLib, k);
+        if (k) libs.set(k, slice);
+        if (open && k === kind) lib = slice;
+        return true;
+    }
+
+    const emptyLib = () => ({ folders: [], presets: {}, order: null, orderUndo: null });
+    const metaOf = name => lib?.presets?.[name] || null;
+    const folderById = id => lib?.folders?.find(f => f.id === id) || null;
+
+    function ordered(list, order) {
+        const arr = (Array.isArray(list) ? list : []).slice();
+        if (!Array.isArray(order) || !order.length) return arr;
+        const rank = new Map(order.map((n, i) => [n, i]));
+        return arr.map((n, i) => ({ n, i, r: rank.has(n) ? rank.get(n) : Number.MAX_SAFE_INTEGER }))
+            .sort((a, b) => (a.r - b.r) || (a.i - b.i)).map(x => x.n);
+    }
+
+    function readNames(sel) {
+        if (!sel) return [];
+        const out = [];
+        for (const o of sel.options) {
+            if (!o || o.value === 'gui') continue;
+            const t = o.text;
+            if (t && !out.includes(t)) out.push(t);
+        }
+        return out;
+    }
+
+    async function ensureOpenAI() {
+        if (openaiMod) return openaiMod;
+        if (!openaiLoading) {
+            openaiLoading = import('/scripts/openai.js')
+                .then(m => { openaiMod = m; return m; })
+                .catch(e => { openaiLoading = null; throw e; });
+        }
+        return openaiLoading;
+    }
+    async function getUtils() {
+        if (utilsMod) return utilsMod;
+        try { utilsMod = await import('/scripts/utils.js'); } catch { utilsMod = null; }
+        return utilsMod;
+    }
+    async function emitEvent(name, payload) {
+        const et = eventTypes();
+        const es = ctx()?.eventSource;
+        if (!et || !es || !name) return;
+        const key = et[name];
+        if (!key) return;
+        try { await es.emit(key, payload); } catch { /* extensions may throw */ }
+    }
+    async function waitOpenAIApplied() {
+        try {
+            const m = await ensureOpenAI();
+            if (typeof m?.getPresetApplicationPromise === 'function') {
+                await Promise.race([m.getPresetApplicationPromise().catch(() => {}), sleep(3000)]);
+            }
+        } catch { /* not loaded */ }
+    }
+    const stableJson = v => {
+        if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+        if (v && typeof v === 'object') {
+            return `{${Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableJson(v[k])).join(',')}}`;
+        }
+        return JSON.stringify(v);
+    };
+    async function waitUntil(fn, ms = 2000, step = 80) {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+            try { if (fn()) return true; } catch { /* try again */ }
+            await sleep(step);
+        }
+        try { return !!fn(); } catch { return false; }
+    }
+
+    // ---- CSS inside the shadow root ----
+    const CSS = `
+        :host { all: initial; }
+        *, *::before, *::after { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        .overlay { position: fixed; inset: 0; z-index: 30000; pointer-events: auto; }
+        .panel {
+            position: fixed; display: flex; flex-direction: column; overflow: hidden;
+            width: min(780px, calc(100vw - 24px));
+            height: min(580px, calc(100vh - 24px));
+            color: var(--SmartThemeBodyColor, #e8e8ea);
+            background: var(--SmartThemeBlurTintColor, rgba(22, 22, 27, .97));
+            background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22,22,27,.97)) 92%, #000);
+            border: 1px solid var(--SmartThemeBorderColor, #555);
+            border-radius: 10px;
+            box-shadow: 0 14px 44px rgba(0, 0, 0, .55);
+            font-family: inherit; font-size: inherit; line-height: 1.35;
+        }
+        button { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; padding: 3px 7px; }
+        button:hover { background: rgba(127, 127, 127, .22); }
+        button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #7aa2f7); outline-offset: -2px; }
+        button:disabled { opacity: .45; cursor: default; }
+        input, textarea, select { font: inherit; color: inherit; background: rgba(127, 127, 127, .14); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 6px; }
+        input[type="checkbox"] { accent-color: var(--SmartThemeQuoteColor, #7aa2f7); }
+        .top { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; border-bottom: 1px solid rgba(127, 127, 127, .28); }
+        .search { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 9px; }
+        .close { font-size: 15px; padding: 3px 8px; }
+        .bulk { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid rgba(127, 127, 127, .28); background: rgba(127, 127, 127, .12); flex-wrap: wrap; }
+        .bulk-text { font-weight: 600; margin-right: 4px; }
+        .bulk button { border-color: var(--SmartThemeBorderColor, #555); padding: 2px 8px; }
+        .main { flex: 1 1 auto; min-height: 0; display: flex; }
+        .list { flex: 1 1 58%; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 6px 10px; outline: none; user-select: none; }
+        .details { flex: 0 0 42%; min-width: 240px; max-width: 340px; overflow-y: auto; padding: 10px 12px; border-left: 1px solid rgba(127, 127, 127, .28); }
+        .foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid rgba(127, 127, 127, .28); font-size: .9em; flex-wrap: wrap; }
+        .kind { opacity: .7; white-space: nowrap; }
+        .spacer { flex: 1 1 auto; }
+        .warn { color: var(--SmartThemeEmColor, #f0b232); font-weight: 600; }
+        .foot > button { border-color: var(--SmartThemeBorderColor, #555); padding: 3px 9px; }
+        .section { margin-top: 4px; }
+        .sec-head { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 4px 6px; font-weight: 600; opacity: .86; font-size: .86em; text-transform: uppercase; letter-spacing: .04em; }
+        .sec-head .sec-count { opacity: .65; font-weight: 400; margin-left: auto; }
+        .chev { display: inline-block; width: 12px; text-align: center; opacity: .75; flex: 0 0 auto; }
+        .folder-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+        .folder-row:hover { background: rgba(127, 127, 127, .16); }
+        .folder-row.child { padding-left: 22px; }
+        .folder-row.drop-hover, .folder-row.drop-target { background: rgba(127, 162, 247, .28); outline: 1px dashed var(--SmartThemeQuoteColor, #7aa2f7); outline-offset: -2px; }
+        .fdot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+        .fname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .fcount { opacity: .6; font-size: .85em; font-variant-numeric: tabular-nums; padding-right: 2px; }
+        .row { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border-radius: 6px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 28px; }
+        .row.indent { padding-left: 26px; }
+        .row.child-indent { padding-left: 44px; }
+        .row:hover { background: rgba(127, 127, 127, .16); }
+        .row.active, .row.kbd { background: rgba(127, 127, 127, .22); }
+        .row.selected { background: rgba(127, 162, 247, .24); box-shadow: inset 2px 0 0 var(--SmartThemeQuoteColor, #7aa2f7); }
+        .row.current .rname { font-weight: 700; }
+        .row.dragging { opacity: .55; }
+        .star { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 13px; color: var(--SmartThemeEmColor, #b9b9c0); border: 0; }
+        .star.on { color: var(--SmartThemeQuoteColor, #e5c07b); }
+        .rname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chip { flex: 0 0 auto; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78em; opacity: .72; border: 1px solid rgba(127, 127, 127, .45); border-radius: 9px; padding: 0 6px; }
+        .dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeEmColor, #e5c07b); }
+        .empty { padding: 14px 10px; opacity: .75; }
+        .sec-empty { padding: 4px 10px 6px 24px; opacity: .6; font-size: .9em; }
+        .d-empty { opacity: .65; padding: 6px 2px; }
+        .d-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+        .d-title { font-weight: 700; word-break: break-word; flex: 1 1 auto; min-width: 0; }
+        .d-save { border-color: var(--SmartThemeBorderColor, #555); padding: 1px 8px; flex: 0 0 auto; }
+        .d-folder { display: flex; align-items: center; gap: 5px; font-size: .88em; opacity: .85; margin-bottom: 4px; }
+        .d-usage { font-size: .82em; opacity: .65; margin-bottom: 8px; }
+        .d-stats { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: .9em; margin-bottom: 8px; }
+        .d-stats .k { opacity: .68; }
+        .d-stats .v { font-variant-numeric: tabular-nums; text-align: right; }
+        .d-prompts { margin: 6px 0 8px; border-top: 1px solid rgba(127, 127, 127, .25); padding-top: 6px; }
+        .d-prompts h4 { margin: 0 0 4px; font-size: .86em; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+        .prow { display: flex; align-items: center; gap: 5px; padding: 1px 0; font-size: .88em; }
+        .prow input { flex: 0 0 auto; margin: 0; }
+        .prow .pname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .prow .ptok { flex: 0 0 auto; opacity: .6; font-variant-numeric: tabular-nums; font-size: .86em; }
+        .prow.off .pname { opacity: .5; }
+        .d-note-label { display: block; font-size: .82em; opacity: .7; margin: 6px 0 3px; }
+        .d-note { width: 100%; resize: vertical; min-height: 36px; padding: 4px 6px; display: block; }
+        .d-preview { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 127, .12); font-size: .82em; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; opacity: .88; }
+        .d-actions { margin-top: 8px; display: flex; gap: 6px; }
+        .d-use { border-color: var(--SmartThemeBorderColor, #555); padding: 3px 10px; }
+        .menu { position: fixed; z-index: 30010; pointer-events: auto; min-width: 190px; max-width: 300px; max-height: min(70vh, 440px); overflow-y: auto; padding: 4px; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .98)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: .95em; }
+        .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .menu-item .mi-note { margin-left: auto; opacity: .55; font-size: .82em; }
+        .menu-item.danger { color: #ff8f8f; }
+        .menu-item.disabled { opacity: .45; pointer-events: none; }
+        .menu-sep { height: 1px; margin: 4px 4px; background: rgba(127, 127, 127, .3); }
+        .menu-title { padding: 3px 8px 4px; font-size: .78em; text-transform: uppercase; letter-spacing: .04em; opacity: .6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
+        .modal { position: fixed; inset: 0; z-index: 30020; pointer-events: auto; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .dlg { width: min(460px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .99)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 10px; box-shadow: 0 16px 46px rgba(0, 0, 0, .6); padding: 14px 16px; }
+        .dlg-title { font-weight: 700; font-size: 1.05em; margin-bottom: 8px; word-break: break-word; }
+        .dlg-body { overflow-y: auto; font-size: .94em; }
+        .dlg-text { white-space: pre-line; }
+        .dlg-err { color: #ff8f8f; font-size: .88em; margin-top: 6px; min-height: 1em; }
+        .dlg-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+        .dlg-btn { border-color: var(--SmartThemeBorderColor, #555); padding: 4px 12px; }
+        .dlg-btn.primary { background: rgba(122, 162, 247, .3); border-color: var(--SmartThemeQuoteColor, #7aa2f7); font-weight: 600; }
+        .dlg-btn.danger { background: rgba(224, 108, 117, .28); border-color: #e06c75; }
+        .prompt-label { display: block; margin-bottom: 5px; opacity: .85; }
+        .prompt-input { width: 100%; height: 32px; padding: 0 8px; }
+        .pick-list { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; max-height: 260px; overflow-y: auto; }
+        .pick-item { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; padding: 5px 8px; border-color: var(--SmartThemeBorderColor, #555); }
+        .sort-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+        .sort-col h5 { margin: 0 0 4px; font-size: .82em; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+        .sort-list { border: 1px solid rgba(127, 127, 127, .35); border-radius: 6px; padding: 4px; max-height: 240px; overflow-y: auto; font-size: .86em; }
+        .sort-item { padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 3px; }
+        .sort-item.changed { background: rgba(127, 162, 247, .2); }
+        .sort-hint { font-size: .84em; opacity: .72; margin-top: 8px; }
+        .ghost { position: fixed; z-index: 30030; pointer-events: none; padding: 4px 9px; border-radius: 6px; font-size: .86em; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .96)); border: 1px solid var(--SmartThemeQuoteColor, #7aa2f7); box-shadow: 0 6px 18px rgba(0, 0, 0, .5); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        @media (max-width: 700px) { .details { display: none; } .list { flex-basis: 100%; } }
+    `;
+
+    const elRefs = {};
+    const ref = name => elRefs[name];
+
+    // Builds the one host element and its shadow tree. Nothing is added to the
+    // page until this runs (part enabled and usable).
+    function buildHost() {
+        if (built) return true;
+        host = document.createElement('div');
+        host.setAttribute(HOST_ATTR, PART);
+        root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+        const style = document.createElement('style');
+        style.textContent = CSS;
+
+        // Overlay + panel
+        const overlay = el('div', 'overlay');
+        overlay.hidden = true;
+        const panel = el('div', 'panel');
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Preset library');
+
+        const top = el('div', 'top');
+        const search = el('input', 'search');
+        search.type = 'search';
+        search.placeholder = 'Search presets…';
+        search.autocomplete = 'off';
+        search.spellcheck = false;
+        search.setAttribute('aria-label', 'Search presets');
+        const count = el('span', 'count');
+        const closeBtn = el('button', 'close', '✕');
+        closeBtn.type = 'button';
+        closeBtn.title = 'Close (Esc)';
+        top.append(search, count, closeBtn);
+
+        const bulk = el('div', 'bulk');
+        bulk.hidden = true;
+        const bulkText = el('span', 'bulk-text');
+        const bulkStar = el('button', '', 'Star');
+        const bulkUnstar = el('button', '', 'Unstar');
+        const bulkMove = el('button', '', 'Move to folder…');
+        const bulkClear = el('button', '', 'Clear');
+        for (const b of [bulkStar, bulkUnstar, bulkMove, bulkClear]) b.type = 'button';
+        bulk.append(bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear);
+
+        const main = el('div', 'main');
+        const list = el('div', 'list');
+        list.tabIndex = -1;
+        list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-label', 'Presets');
+        list.setAttribute('aria-multiselectable', 'true');
+
+        const details = el('aside', 'details');
+        details.tabIndex = -1;
+        const dEmpty = el('div', 'd-empty', 'Hover or pick a preset to see its details here.');
+        const dBody = el('div', 'd-body');
+        dBody.hidden = true;
+        const dHead = el('div', 'd-head');
+        const dTitle = el('div', 'd-title');
+        const dDot = el('span', 'dot');
+        dDot.title = 'Unsaved changes';
+        dDot.hidden = true;
+        const dSave = el('button', 'd-save', 'Save');
+        dSave.type = 'button';
+        dSave.title = 'Save changes to this preset';
+        dSave.hidden = true;
+        dHead.append(dTitle, dDot, dSave);
+        const dFolder = el('div', 'd-folder');
+        const dUsage = el('div', 'd-usage');
+        const dStats = el('div', 'd-stats');
+        const dPrompts = el('div', 'd-prompts');
+        const dPreview = el('div', 'd-preview');
+        dPreview.hidden = true;
+        const dNoteLabel = el('label', 'd-note-label', 'Note');
+        const dNote = el('textarea', 'd-note');
+        dNote.rows = 2;
+        dNote.placeholder = 'Add a note for yourself…';
+        dNote.setAttribute('aria-label', 'Preset note');
+        dNoteLabel.append(dNote);
+        const dActions = el('div', 'd-actions');
+        const dUse = el('button', 'd-use', 'Use this preset');
+        dUse.type = 'button';
+        dActions.append(dUse);
+        dBody.append(dHead, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
+        details.append(dEmpty, dBody);
+
+        main.append(list, details);
+
+        const foot = el('div', 'foot');
+        const kindLabel = el('span', 'kind');
+        const warn = el('span', 'warn');
+        warn.hidden = true;
+        const spacer = el('span', 'spacer');
+        const importBtn = el('button', 'import', 'Import…');
+        importBtn.type = 'button';
+        importBtn.title = 'Import a preset file with SillyTavern\'s own import';
+        const undo = el('button', 'undo', 'Undo sort');
+        undo.type = 'button';
+        undo.hidden = true;
+        const sortBtn = el('button', 'sort', 'Sort for me');
+        sortBtn.type = 'button';
+        sortBtn.title = 'Group presets by their names: same maker or family together, newest first';
+        foot.append(kindLabel, warn, spacer, importBtn, undo, sortBtn);
+
+        panel.append(top, bulk, main, foot);
+        overlay.append(panel);
+
+        const menu = el('div', 'menu');
+        menu.hidden = true;
+        menu.setAttribute('role', 'menu');
+
+        const modal = el('div', 'modal');
+        modal.hidden = true;
+        const dlg = el('div', 'dlg');
+        dlg.setAttribute('role', 'dialog');
+        dlg.setAttribute('aria-modal', 'true');
+        const dlgTitle = el('div', 'dlg-title');
+        const dlgBody = el('div', 'dlg-body');
+        const dlgErr = el('div', 'dlg-err');
+        const dlgButtons = el('div', 'dlg-buttons');
+        dlg.append(dlgTitle, dlgBody, dlgErr, dlgButtons);
+        modal.append(dlg);
+
+        const ghost = el('div', 'ghost');
+        ghost.hidden = true;
+
+        root.append(style, overlay, menu, modal, ghost);
+
+        Object.assign(elRefs, {
+            overlay, panel, top, search, count, closeBtn, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
+            main, list, details, dEmpty, dBody, dHead, dTitle, dDot, dSave, dFolder, dUsage, dStats, dPrompts,
+            dPreview, dNoteLabel, dNote, dActions, dUse, foot, kindLabel, warn, importBtn, undo, sortBtn,
+            menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
+        });
+        ui = elRefs;
+        built = true;
+        document.body.appendChild(host);
+        wireUi();
+        return true;
+    }
+
+    // ---- dialogs ----
+    function closeDialog(value) {
+        const d = dialogState;
+        if (!d) return;
+        dialogState = null;
+        ui.modal.hidden = true;
+        ui.dlgBody.replaceChildren();
+        ui.dlgButtons.replaceChildren();
+        ui.dlgErr.textContent = '';
+        d.resolve(value);
+    }
+    function showDialog({ title, body, buttons = [], initialFocus = null, onOpen = null }) {
+        if (!built) buildHost();
+        if (dialogState) closeDialog(CANCEL);
+        return new Promise(resolve => {
+            const d = { resolve, cancelValue: CANCEL };
+            dialogState = d;
+            ui.dlgTitle.textContent = title || '';
+            ui.dlgErr.textContent = '';
+            ui.dlgBody.replaceChildren();
+            if (body instanceof Node) ui.dlgBody.append(body);
+            else if (body !== undefined && body !== null) ui.dlgBody.append(el('div', 'dlg-text', String(body)));
+            ui.dlgButtons.replaceChildren();
+            let primaryBtn = null;
+            for (const b of buttons) {
+                const btn = el('button', 'dlg-btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''), b.label);
+                btn.type = 'button';
+                if (b.cancel) d.cancelValue = b.value;
+                btn.addEventListener('click', () => {
+                    if (typeof b.validate === 'function') {
+                        const problem = b.validate();
+                        if (problem) { ui.dlgErr.textContent = problem; return; }
+                    }
+                    closeDialog(b.value);
+                });
+                ui.dlgButtons.append(btn);
+                if (b.primary && !primaryBtn) primaryBtn = btn;
+            }
+            ui.modal.hidden = false;
+            const focus = initialFocus instanceof HTMLElement ? initialFocus : primaryBtn || ui.dlgButtons.lastElementChild;
+            setTimeout(() => { try { focus?.focus?.(); focus?.select?.(); } catch { /* gone */ } }, 0);
+            if (typeof onOpen === 'function') onOpen(ui.dlgBody);
+        });
+    }
+    async function promptDialog({ title, label, value = '', ok = 'OK', validate = null }) {
+        const wrap = el('div', 'prompt');
+        if (label) wrap.append(el('label', 'prompt-label', label));
+        const input = el('input', 'prompt-input');
+        input.type = 'text';
+        input.value = value;
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        wrap.append(input);
+        const res = await showDialog({
+            title,
+            body: wrap,
+            initialFocus: input,
+            buttons: [
+                { label: ok, value: 'ok', primary: true, validate: () => { const v = input.value.trim(); return validate ? validate(v) : (v ? null : 'Please enter a name.'); } },
+                { label: 'Cancel', value: CANCEL, cancel: true },
+            ],
+        });
+        return res === 'ok' ? input.value.trim() : null;
+    }
+    function confirmDialog({ title, text, ok = 'OK', danger = false }) {
+        return showDialog({
+            title,
+            body: text,
+            buttons: [
+                { label: ok, value: true, primary: !danger, danger },
+                { label: 'Cancel', value: false, cancel: true },
+            ],
+        }).then(v => v === true);
+    }
+    function pickFolderDialog(title, opts = {}) {
+        const { exclude = null, allowNew = true, noneLabel = 'Not in a folder' } = opts;
+        const wrap = el('div');
+        const listBox = el('div', 'pick-list');
+        wrap.append(listBox);
+        const add = (label, value, color) => {
+            const b = el('button', 'pick-item');
+            b.type = 'button';
+            if (color) { const s = el('span', 'swatch'); s.style.background = color; b.append(s); }
+            b.append(el('span', '', label));
+            b.addEventListener('click', () => closeDialog(value));
+            listBox.append(b);
+        };
+        add(noneLabel, null, null);
+        const tops = (lib?.folders || []).filter(f => !f.parent);
+        for (const f of tops) {
+            if (exclude && f.id === exclude) continue;
+            add(f.name, f.id, f.color);
+            for (const c of (lib?.folders || []).filter(x => x.parent === f.id)) {
+                if (exclude && c.id === exclude) continue;
+                add(`└ ${c.name}`, c.id, c.color);
+            }
+        }
+        if (allowNew) {
+            listBox.append(el('div', 'menu-sep'));
+            const nb = el('button', 'pick-item', '+ New folder…');
+            nb.type = 'button';
+            nb.addEventListener('click', () => closeDialog('__new__'));
+            listBox.append(nb);
+        }
+        return showDialog({ title, body: wrap, buttons: [{ label: 'Cancel', value: CANCEL, cancel: true }] });
+    }
+
+    // ---- context menu ----
+    function closeMenu() {
+        if (menuOutside) { menuOutside(); menuOutside = null; }
+        menuState = null;
+        if (built) ui.menu.hidden = true;
+    }
+    function openMenu(items, x, y, opts = {}) {
+        if (!built) buildHost();
+        closeMenu();
+        const menu = ui.menu;
+        menu.replaceChildren();
+        menuState = { items, opts, x, y };
+        const build = list => {
+            menu.replaceChildren();
+            for (const it of list) {
+                if (it === '-' || it === null) { menu.append(el('div', 'menu-sep')); continue; }
+                if (it.title) { menu.append(el('div', 'menu-title', it.title)); continue; }
+                const b = el('button', 'menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : ''));
+                b.type = 'button';
+                if (it.color) { const s = el('span', 'swatch'); s.style.background = it.color; b.append(s); }
+                b.append(el('span', '', it.label));
+                if (it.note) b.append(el('span', 'mi-note', it.note));
+                b.addEventListener('click', () => {
+                    if (it.disabled) return;
+                    if (it.submenu) { build(typeof it.submenu === 'function' ? it.submenu() : it.submenu); positionMenu(x, y); return; }
+                    closeMenu();
+                    try { it.run?.(); } catch (e) { notify(cleanErr(e)); }
+                });
+                menu.append(b);
+            }
+        };
+        build(items);
+        menu.hidden = false;
+        positionMenu(x, y);
+        // Clicking anywhere else closes the menu; the same press still reaches
+        // the page so the click is not swallowed.
+        const onDown = e => {
+            if (!built) return;
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+            if (path.includes(menu) || e.target === menu) return;
+            closeMenu();
+        };
+        menuOutside = () => document.removeEventListener('pointerdown', onDown, true);
+        document.addEventListener('pointerdown', onDown, true);
+        menu.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); };
+    }
+    function positionMenu(x, y) {
+        const menu = ui.menu;
+        const r = menu.getBoundingClientRect();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const left = Math.max(6, Math.min(x, vw - r.width - 6));
+        const top = Math.max(6, Math.min(y, vh - r.height - 6));
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+    }
+
+    // ---- list rendering ----
+    function applyDefaultCollapse(k, library) {
+        if (collapsedReady.has(k)) return;
+        collapsedReady.add(k);
+        let set = collapsed.get(k);
+        if (!set) { set = new Set(); collapsed.set(k, set); }
+        if ((library?.folders?.length || 0) > 0) { set.add('all'); set.add('f:__none__'); }
+    }
+    function isCollapsed(key) {
+        return !!collapsed.get(kind)?.has(key);
+    }
+    function toggleCollapsed(key) {
+        let set = collapsed.get(kind);
+        if (!set) { set = new Set(); collapsed.set(kind, set); }
+        if (set.has(key)) set.delete(key); else set.add(key);
+        renderList();
+        refreshRowStates();
+    }
+    function countInFolder(id) {
+        let n = 0;
+        for (const name of names) if ((metaOf(name)?.folder || null) === id) n++;
+        return n;
+    }
+    function folderChip(name) {
+        const id = metaOf(name)?.folder;
+        if (!id) return null;
+        return folderById(id)?.name || null;
+    }
+    let navSet = new Set();
+
+    function makeRow(name, opts = {}) {
+        const meta = metaOf(name);
+        const row = el('div', 'row' + (opts.indent ? ' indent' : '') + (opts.childIndent ? ' child-indent' : ''));
+        row.dataset.name = name;
+        row.title = name;
+        row.setAttribute('role', 'option');
+        const star = el('button', 'star' + (meta?.star ? ' on' : ''), meta?.star ? '★' : '☆');
+        star.type = 'button';
+        star.tabIndex = -1;
+        star.title = meta?.star ? 'Unstar' : 'Star';
+        star.dataset.star = name;
+        const nm = el('span', 'rname', name);
+        row.append(star, nm);
+        if (opts.chip) row.append(el('span', 'chip', opts.chip));
+        const dot = el('span', 'dot');
+        dot.hidden = true;
+        row.append(dot);
+        row._star = star;
+        row._dot = dot;
+        let arr = rowsByName.get(name);
+        if (!arr) { arr = []; rowsByName.set(name, arr); }
+        arr.push(row);
+        if (!navSet.has(name)) { navSet.add(name); navNames.push(name); }
+        return row;
+    }
+
+    function sectionHead(key, title, count) {
+        const b = el('button', 'sec-head');
+        b.type = 'button';
+        b.dataset.collapse = key;
+        b.setAttribute('aria-expanded', isCollapsed(key) ? 'false' : 'true');
+        b.append(el('span', 'chev', isCollapsed(key) ? '▸' : '▾'), el('span', 'sec-title', title), el('span', 'sec-count', String(count)));
+        b.title = isCollapsed(key) ? 'Show' : 'Hide';
+        return b;
+    }
+
+    function renderList() {
+        if (!built) return;
+        const list = ui.list;
+        list.replaceChildren();
+        rowsByName = new Map();
+        navNames = [];
+        navSet = new Set();
+        const orderedNames = ordered(names, lib.order);
+        const addRows = (parent, listNames, opts = {}) => {
+            for (const n of listNames) parent.append(makeRow(n, { ...opts, chip: opts.chip ? folderChip(n) : null }));
+        };
+        const section = (key, title, count, fill) => {
+            const sec = el('div', 'section');
+            sec.dataset.section = key;
+            sec.append(sectionHead(key, title, count));
+            if (!isCollapsed(key)) {
+                const body = el('div', 'sec-body');
+                fill(body, sec);
+                sec.append(body);
+            }
+            list.append(sec);
+        };
+
+        if (!names.length) {
+            list.append(el('div', 'empty', 'No presets of this kind yet. They show up here when SillyTavern has them.'));
+            return;
+        }
+
+        if (query) {
+            const q = query.toLowerCase();
+            const hits = orderedNames.filter(n => n.toLowerCase().includes(q));
+            section('search', 'Search results', hits.length, body => {
+                if (!hits.length) body.append(el('div', 'empty', `No presets match “${query}”.`));
+                addRows(body, hits, { chip: true });
+            });
+            return;
+        }
+
+        const starred = names.filter(n => metaOf(n)?.star);
+        if (starred.length) {
+            const inOrder = orderedNames.filter(n => metaOf(n)?.star);
+            section('starred', 'Starred', inOrder.length, body => addRows(body, inOrder, { chip: true }));
+        }
+
+        const recent = names.filter(n => (metaOf(n)?.lastUsed || 0) > 0)
+            .sort((a, b) => (metaOf(b)?.lastUsed || 0) - (metaOf(a)?.lastUsed || 0))
+            .slice(0, 6);
+        if (recent.length) {
+            section('recent', 'Recent', recent.length, body => addRows(body, recent, { chip: true }));
+        }
+
+        const folders = Array.isArray(lib.folders) ? lib.folders : [];
+        const appendFolder = (parent, folder, depth) => {
+            const key = `f:${folder.id}`;
+            const isOpen = !isCollapsed(key);
+            const count = countInFolder(folder.id);
+            const frow = el('div', 'folder-row' + (depth ? ' child' : ''));
+            frow.dataset.folder = folder.id;
+            frow.title = folder.name;
+            const dot = el('span', 'fdot');
+            dot.style.background = folder.color;
+            frow.append(el('span', 'chev', isOpen ? '▾' : '▸'), dot, el('span', 'fname', folder.name), el('span', 'fcount', String(count)));
+            parent.append(frow);
+            if (!isOpen) return;
+            const kids = folders.filter(f => f.parent === folder.id);
+            for (const kid of kids) appendFolder(parent, kid, 1);
+            const inside = orderedNames.filter(n => metaOf(n)?.folder === folder.id);
+            if (!inside.length) {
+                if (!kids.length) parent.append(el('div', 'sec-empty', 'Empty folder — drag presets here'));
+            } else {
+                addRows(parent, inside, depth ? { childIndent: true } : { indent: true });
+            }
+        };
+        const tops = folders.filter(f => !f.parent);
+        if (tops.length) {
+            const box = el('div', 'folders');
+            box.dataset.section = 'folders';
+            for (const f of tops) appendFolder(box, f, 0);
+            // Drop target to take presets out of folders.
+            const noKey = 'f:__none__';
+            const unsorted = names.filter(n => !metaOf(n)?.folder);
+            const noOpen = !isCollapsed(noKey);
+            const nrow = el('div', 'folder-row nofolder');
+            nrow.dataset.nofolder = '1';
+            nrow.title = 'Presets that are not in a folder';
+            nrow.append(el('span', 'chev', noOpen ? '▾' : '▸'), el('span', 'fname', 'No folder'), el('span', 'fcount', String(unsorted.length)));
+            box.append(nrow);
+            if (noOpen) {
+                const inOrder = orderedNames.filter(n => !metaOf(n)?.folder);
+                if (inOrder.length) addRows(box, inOrder, { indent: true });
+                else box.append(el('div', 'sec-empty', 'Presets outside folders show here'));
+            }
+            list.append(box);
+        }
+
+        section('all', 'All presets', names.length, body => addRows(body, orderedNames, {}));
+    }
+
+    function refreshBulk() {
+        const n = selection.size;
+        ui.bulk.hidden = n < 2;
+        if (n >= 2) setText(ui.bulkText, `${n} selected`);
+    }
+
+    function refreshRowStates() {
+        if (!built) return;
+        const cur = selectedNameOf(kind);
+        const dirty = isDirty();
+        const currentShown = names.includes(cur);
+        for (const [name, rowList] of rowsByName) {
+            const meta = metaOf(name);
+            const starOn = !!meta?.star;
+            const selected = selection.has(name);
+            const active = activeName === name;
+            const current = currentShown && cur === name;
+            const dotShown = dirty && current;
+            for (const row of rowList) {
+                row.classList.toggle('selected', selected);
+                row.classList.toggle('active', active);
+                row.classList.toggle('current', current);
+                row.setAttribute('aria-selected', selected ? 'true' : 'false');
+                if (row._star) {
+                    const ch = starOn ? '★' : '☆';
+                    if (row._star.textContent !== ch) row._star.textContent = ch;
+                    row._star.classList.toggle('on', starOn);
+                    row._star.title = starOn ? 'Unstar' : 'Star';
+                }
+                if (row._dot) row._dot.hidden = !dotShown;
+            }
+        }
+        refreshBulk();
+        const showDetailsDot = dirty && currentShown && detailsName === cur;
+        ui.dDot.hidden = !showDetailsDot;
+        ui.dSave.hidden = !showDetailsDot;
+        ui.dSave.dataset.name = showDetailsDot ? cur : '';
+        ui.undo.hidden = !lib?.orderUndo;
+        ui.sortBtn.disabled = names.length < 2;
+        if (ui.warn.hidden && !bridgeBroken) ui.warn.textContent = '';
+    }
+
+    function setActive(name) {
+        if (!built) return;
+        if (name === activeName) return;
+        const prev = activeName;
+        activeName = name;
+        if (prev) for (const row of rowsByName.get(prev) || []) row.classList.remove('active');
+        if (name) for (const row of rowsByName.get(name) || []) row.classList.add('active');
+        showDetails(name);
+    }
+
+    // ---- unsaved changes ----
+    const baselines = new Map();   // kind -> { name, json }
+    const baselineTimers = new Map();
+    const baselineJobs = new Map();
+    function liveJson(name, k) {
+        if (k === 'openai') {
+            const m = openaiMod;
+            if (!m || typeof m.getChatCompletionPreset !== 'function') return '';
+            try {
+                const settings = m.oai_settings || ctx()?.chatCompletionSettings;
+                if (!settings) return '';
+                return JSON.stringify(m.getChatCompletionPreset(settings));
+            } catch { return ''; }
+        }
+        const p = pm(k);
+        if (!p) return '';
+        try {
+            const live = p.getPresetSettings?.(name) || {};
+            const raw = p.getCompletionPresetByName?.(name);
+            if (raw && typeof raw === 'object') {
+                const out = {};
+                for (const key of Object.keys(raw)) {
+                    if (key !== 'name') out[key] = live[key];
+                }
+                return JSON.stringify(out);
+            }
+            const clone = { ...live };
+            delete clone.name;
+            return JSON.stringify(clone);
+        } catch { return ''; }
+    }
+    function selectedNameOf(k) {
+        try { return pm(k)?.getSelectedPresetName?.() || ''; } catch { return ''; }
+    }
+    function isDirtyKind(k) {
+        const base = baselines.get(k);
+        if (!base) return false;
+        const cur = selectedNameOf(k);
+        if (!cur || cur !== base.name) return false;
+        const live = liveJson(cur, k);
+        return !!live && live !== base.json;
+    }
+    function isDirty() { return kind ? isDirtyKind(kind) : false; }
+    function updateDirty() {
+        if (!built) return;
+        refreshRowStates();
+    }
+    async function captureBaselineFor(k, attempt = 0) {
+        if (!on) return;
+        const p = pm(k);
+        if (!p) {
+            if (attempt < 40) setTimeout(() => { if (on) captureBaselineFor(k, attempt + 1); }, 250);
+            return;
+        }
+        if (k === 'openai') {
+            try { await ensureOpenAI(); } catch { /* dirty stays off */ }
+            await waitOpenAIApplied();
+        }
+        if (!on) return;
+        const cur = selectedNameOf(k);
+        if (!cur) { baselines.delete(k); return; }
+        baselines.set(k, { name: cur, json: liveJson(cur, k) });
+        if (kind === k) updateDirty();
+    }
+    function captureAllBaselines() {
+        for (const k of Object.keys(KIND_LABEL)) if (pm(k)) captureBaselineFor(k);
+    }
+    function resetBaselineFor(k, delay = 0) {
+        if (!on) return;
+        const job = (baselineJobs.get(k) || 0) + 1;
+        baselineJobs.set(k, job);
+        const old = baselineTimers.get(k);
+        if (old) clearTimeout(old);
+        baselineTimers.set(k, setTimeout(async () => {
+            baselineTimers.delete(k);
+            if (!on || baselineJobs.get(k) !== job) return;
+            if (k === 'openai') {
+                try { await ensureOpenAI(); } catch { /* stays as it was */ }
+                await waitOpenAIApplied();
+            }
+            if (!on || baselineJobs.get(k) !== job) return;
+            const cur = selectedNameOf(k);
+            if (cur) baselines.set(k, { name: cur, json: liveJson(cur, k) });
+            else baselines.delete(k);
+            if (kind === k) updateDirty();
+        }, delay));
+    }
+    const resetBaselinesFor = (kinds, delay = 100) => { for (const k of kinds) resetBaselineFor(k, delay); };
+
+    // ---- details pane ----
+    const strHash = s => {
+        let h = 5381;
+        for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+        return (h >>> 0).toString(36);
+    };
+    function formatWhen(ms) {
+        try { return new Date(Number(ms)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); }
+        catch { return ''; }
+    }
+    function fmtNum(v) {
+        const n = Number(v);
+        return Number.isFinite(n) ? n.toLocaleString() : String(v);
+    }
+    function settingsFor(name, selected) {
+        const p = pm();
+        if (!p) return null;
+        try {
+            if (kind === 'openai') {
+                if (selected && openaiMod?.getChatCompletionPreset) {
+                    const s = openaiMod.oai_settings || ctx()?.chatCompletionSettings;
+                    if (s) return openaiMod.getChatCompletionPreset(s);
+                }
+                return p.getCompletionPresetByName?.(name) || null;
+            }
+            if (selected) return p.getPresetSettings?.(name) || null;
+            return p.getCompletionPresetByName?.(name) || null;
+        } catch { return null; }
+    }
+    function promptLists(settings) {
+        const prompts = Array.isArray(settings?.prompts)
+            ? settings.prompts.filter(p => p && typeof p === 'object' && p.identifier && !p.marker)
+            : [];
+        const orderList = Array.isArray(settings?.prompt_order) ? settings.prompt_order : [];
+        let order = [];
+        if (orderList.length) {
+            const pmgr = openaiMod?.promptManager;
+            const active = pmgr?.activeCharacter?.id;
+            const list = (active !== undefined && active !== null
+                ? orderList.find(o => o && String(o.character_id) === String(active))
+                : null) || orderList[0];
+            order = Array.isArray(list?.order) ? list.order : [];
+        }
+        const flags = new Map();
+        for (const o of order) if (o && o.identifier) flags.set(o.identifier, o.enabled !== false);
+        return { prompts, flags };
+    }
+    function showDetails(name) {
+        if (!built) return;
+        const valid = name && names.includes(name);
+        if (!valid) {
+            detailsName = null;
+            ui.dEmpty.hidden = false;
+            ui.dBody.hidden = true;
+            return;
+        }
+        if (detailsName && detailsName !== name && ui.dNote.dataset.name === detailsName) {
+            const prevNote = ui.dNote.value.slice(0, 2000);
+            if (prevNote !== (metaOf(detailsName)?.note || '')) saveNote().catch(() => {});
+        }
+        detailsName = name;
+        ui.dEmpty.hidden = true;
+        ui.dBody.hidden = false;
+        const cur = selectedNameOf(kind);
+        const sel = name === cur;
+        const meta = metaOf(name);
+        ui.dTitle.textContent = name;
+        const dirty = sel && isDirty();
+        ui.dDot.hidden = !dirty;
+        ui.dSave.hidden = !dirty;
+        ui.dSave.dataset.name = sel ? name : '';
+
+        ui.dFolder.replaceChildren();
+        const f = meta?.folder ? folderById(meta.folder) : null;
+        if (f) {
+            const sw = el('span', 'fdot');
+            sw.style.background = f.color;
+            ui.dFolder.append(sw, el('span', '', `Folder: ${f.name}`));
+        } else {
+            ui.dFolder.append(el('span', '', 'Not in a folder'));
+        }
+        const bits = [];
+        if (meta?.lastUsed) bits.push(`Last used ${formatWhen(meta.lastUsed)}`);
+        if (meta?.count) bits.push(`${meta.count} use${meta.count === 1 ? '' : 's'}`);
+        ui.dUsage.textContent = bits.join(' · ');
+        ui.dUsage.hidden = !bits.length;
+
+        const settings = settingsFor(name, sel);
+        renderStats(settings, name);
+        renderPrompts(name, settings, sel);
+        renderPreview(settings);
+
+        if (!(root?.activeElement === ui.dNote && ui.dNote.dataset.name === name)) {
+            ui.dNote.value = meta?.note || '';
+            ui.dNote.dataset.name = name;
+        }
+        ui.dUse.textContent = sel ? 'This preset is in use' : 'Use this preset';
+        ui.dUse.disabled = sel;
+        ui.dUse.dataset.name = name;
+        ui.dSave.title = sel ? `Save changes to “${name}”` : '';
+    }
+    function renderStats(settings, name) {
+        const rows = [];
+        const num = v => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v));
+        const add = (k, v) => rows.push([k, String(v)]);
+        if (settings && typeof settings === 'object') {
+            if (kind === 'openai') {
+                if (num(settings.openai_max_context)) add('Context size', fmtNum(settings.openai_max_context));
+                if (num(settings.openai_max_tokens)) add('Reply length', fmtNum(settings.openai_max_tokens));
+                if (num(settings.temperature)) add('Temperature', String(settings.temperature));
+            } else if (kind === 'textgenerationwebui' || kind === 'kobold') {
+                // Context and reply length are global settings for these APIs,
+                // not saved in the preset; only the selected preset knows them.
+                if (num(settings.max_length)) add('Context size', fmtNum(settings.max_length));
+                if (num(settings.genamt)) add('Reply length', fmtNum(settings.genamt));
+                if (num(settings.temp)) add('Temperature', String(settings.temp));
+            } else if (kind === 'novel') {
+                if (num(settings.max_context)) add('Context size', fmtNum(settings.max_context));
+                if (num(settings.max_length)) add('Reply length', fmtNum(settings.max_length));
+                if (num(settings.temperature)) add('Temperature', String(settings.temperature));
+            }
+        }
+        ui.dStats.replaceChildren();
+        for (const [k, v] of rows) ui.dStats.append(el('span', 'k', k), el('span', 'v', v));
+        ui.dStats.hidden = !rows.length;
+    }
+    function renderPrompts(name, settings, sel) {
+        const box = ui.dPrompts;
+        box.replaceChildren();
+        if (kind !== 'openai') { box.hidden = true; return; }
+        const { prompts, flags } = promptLists(settings);
+        if (!prompts.length) { box.hidden = true; return; }
+        box.hidden = false;
+        const enabledCount = prompts.filter(p => flags.get(p.identifier) !== false).length;
+        box.append(el('h4', '', `Prompts (${enabledCount} of ${prompts.length} on)`));
+        const entries = [];
+        for (const p of prompts) {
+            const on = flags.get(p.identifier) !== false;
+            const row = el('div', 'prow' + (on ? '' : ' off'));
+            row.dataset.prompt = p.identifier;
+            row.title = p.name || p.identifier;
+            const cb = el('input');
+            cb.type = 'checkbox';
+            cb.checked = on;
+            cb.disabled = !sel;
+            cb.dataset.prompt = p.identifier;
+            cb.title = sel ? 'Include this prompt when generating' : 'Use this preset to change its prompts';
+            cb.setAttribute('aria-label', p.name || p.identifier);
+            const nm = el('span', 'pname', p.name || p.identifier);
+            const tok = el('span', 'ptok', '');
+            row.append(cb, nm, tok);
+            box.append(row);
+            entries.push({ p, tok, cb });
+        }
+        const job = ++tokenJob;
+        fillTokens(name, entries, job);
+    }
+    async function fillTokens(name, entries, job) {
+        const c = ctx();
+        const fn = c?.getTokenCountAsync;
+        if (typeof fn !== 'function') return;
+        let cache = tokenCache.get(name);
+        if (!cache) {
+            if (tokenCache.size > 30) tokenCache.clear();
+            cache = new Map();
+            tokenCache.set(name, cache);
+        }
+        const countOne = async p => {
+            const text = typeof p.content === 'string' ? p.content
+                : (typeof p.system_prompt === 'string' ? p.system_prompt : '');
+            if (!text) return 0;
+            const key = `${p.identifier}|${text.length}|${strHash(text)}`;
+            if (cache.has(key)) return cache.get(key);
+            let n = 0;
+            try { n = Number(await fn.call(c, text)); } catch { n = 0; }
+            if (!Number.isFinite(n)) n = 0;
+            cache.set(key, n);
+            return n;
+        };
+        let done = 0;
+        for (const e of entries) {
+            countOne(e.p).then(n => {
+                if (job !== tokenJob || detailsName !== name) return;
+                e.tok.textContent = n ? `~${n} tok` : '0 tok';
+                e.tok.title = n ? `About ${n} tokens` : 'No tokens';
+                done++;
+            });
+        }
+        return done;
+    }
+    async function togglePrompt(identifier, enabled) {
+        if (kind !== 'openai') return;
+        const m = await ensureOpenAI();
+        const pmgr = m.promptManager;
+        const oai = m.oai_settings || ctx()?.chatCompletionSettings;
+        if (!pmgr) throw new Error('Prompt manager is not ready');
+        let entry = null;
+        const character = pmgr.activeCharacter || null;
+        if (character && typeof pmgr.getPromptOrderEntry === 'function') {
+            try { entry = pmgr.getPromptOrderEntry(character, identifier); } catch { entry = null; }
+        }
+        if (!entry) {
+            const lists = oai?.prompt_order;
+            if (Array.isArray(lists) && lists.length) {
+                const list = (character ? lists.find(l => String(l?.character_id) === String(character.id)) : null) || lists[0];
+                entry = (list?.order || []).find(o => o && o.identifier === identifier) || null;
+            }
+        }
+        if (!entry) throw new Error('Prompt not found in this preset');
+        entry.enabled = enabled === true;
+        // render(false): redraw SillyTavern's prompt list only; no dry-run.
+        try { pmgr.render?.(false); } catch { /* UI only */ }
+        updateDirty();
+        try {
+            const saved = typeof pmgr.saveServiceSettings === 'function' ? pmgr.saveServiceSettings() : null;
+            if (saved && typeof saved.catch === 'function') saved.catch(() => {});
+        } catch { /* saved later */ }
+    }
+    function renderPreview(settings) {
+        let text = '';
+        if (settings && typeof settings === 'object') {
+            if (kind === 'sysprompt' && typeof settings.content === 'string') text = settings.content;
+            else if (kind === 'context' && typeof settings.story_string === 'string') text = settings.story_string;
+            else if (kind === 'instruct') {
+                const a = settings.input_sequence, b = settings.output_sequence;
+                if (typeof a === 'string' || typeof b === 'string') text = `Input sequence: ${typeof a === 'string' ? a : ''}\nOutput sequence: ${typeof b === 'string' ? b : ''}`;
+            } else if (kind === 'reasoning') {
+                const p = typeof settings.prefix === 'string' ? settings.prefix : '';
+                const s = typeof settings.suffix === 'string' ? settings.suffix : '';
+                if (p || s) text = `${p}…${s}`;
+            }
+        }
+        if (!text.trim()) { ui.dPreview.hidden = true; ui.dPreview.textContent = ''; return; }
+        const LIMIT = 700;
+        ui.dPreview.hidden = false;
+        ui.dPreview.textContent = text.length > LIMIT ? `${text.slice(0, LIMIT)}…` : text;
+    }
+
+    // Note editing
+    let noteTimer = null;
+    async function saveNote(k = kind) {
+        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+        if (!built || !k) return;
+        const name = ui.dNote.dataset.name;
+        if (!name || !names.includes(name)) return;
+        const note = ui.dNote.value.slice(0, 2000);
+        if ((metaOf(name)?.note || '') === note) return;
+        const r = await storeOp('meta', k, name, { note });
+        takeLib(r, k);
+    }
+
+    // ---- actions ----
+    function sanitizeName(name) {
+        return String(name || '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    }
+    function uniqueCopyName(base) {
+        const taken = new Set(names);
+        const stem = sanitizeName(base) || 'Preset';
+        let candidate = sanitizeName(`${stem} (copy)`);
+        let n = 2;
+        while (taken.has(candidate)) candidate = sanitizeName(`${stem} (copy ${n++})`);
+        return candidate;
+    }
+    function expandFolder(id) {
+        if (!id) return;
+        let set = collapsed.get(kind);
+        if (!set) { set = new Set(); collapsed.set(kind, set); }
+        set.delete(`f:${id}`);
+        const f = folderById(id);
+        if (f?.parent) set.delete(`f:${f.parent}`);
+    }
+    async function switchTo(name) {
+        const k = kind;
+        const p = pm(k);
+        if (!p) throw new Error('SillyTavern preset manager not found');
+        if (name === selectedNameOf(k)) return;
+        const value = p.findPreset(name);
+        if (value === undefined || value === null) throw new Error(`Preset “${name}” was not found`);
+        await internal(async () => {
+            await p.selectPreset(value);
+            if (k === 'openai') await waitOpenAIApplied();
+            const r = await storeOp('used', k, name);
+            takeLib(r, k);
+        });
+        if (built && open && kind === k) {
+            refreshRowStates();
+            if (detailsName === name) showDetails(name);
+        }
+        resetBaselineFor(k, 0);
+    }
+    async function saveCurrentPreset() {
+        const k = kind;
+        const p = pm(k);
+        if (!p) return false;
+        const name = selectedNameOf(k);
+        try {
+            const done = await internal(async () => {
+                if (k === 'openai') {
+                    const btn = document.querySelector('#update_oai_preset');
+                    if (!btn) { notify('SillyTavern has no update button for this preset kind.'); return false; }
+                    btn.click();
+                    const okay = await waitUntil(() => {
+                        const raw = p.getCompletionPresetByName?.(name);
+                        const liveText = liveJson(name, 'openai');
+                        if (!raw || !liveText) return false;
+                        try { return stableJson(raw) === stableJson(JSON.parse(liveText)); } catch { return false; }
+                    }, 2500);
+                    if (!okay) await sleep(200);
+                    await waitOpenAIApplied();
+                } else {
+                    const btn = document.querySelector(`[data-preset-manager-update="${k}"]`);
+                    if (btn) btn.click();
+                    else await p.savePreset(name);
+                    await sleep(450);
+                }
+                await sleep(60);
+                return true;
+            });
+            if (!done) return false;
+        } catch (e) { notify(cleanErr(e)); return false; }
+        resetBaselineFor(k, 0);
+        if (built && kind === k) updateDirty();
+        return true;
+    }
+    async function activate(name) {
+        if (!names.includes(name)) return;
+        if (name === selectedNameOf(kind)) { closePicker(); return; }
+        if (isDirtyKind(kind)) {
+            const k = kind;
+            const cur = selectedNameOf(k);
+            const choice = await showDialog({
+                title: 'Save changes?',
+                body: `“${cur}” has unsaved changes. Save them before switching to “${name}”?`,
+                buttons: [
+                    { label: 'Save', value: 'save', primary: true },
+                    { label: 'Switch without saving', value: 'discard' },
+                    { label: 'Cancel', value: CANCEL, cancel: true },
+                ],
+            });
+            if (choice === CANCEL) return;
+            if (choice === 'save') {
+                const ok = await saveCurrentPreset();
+                if (!ok) return;
+            }
+            if (!names.includes(name)) return;
+        }
+        try {
+            await switchTo(name);
+            closePicker();
+        } catch (e) { notify(cleanErr(e)); }
+    }
+    async function setStar(targets, starT) {
+        const k = kind;
+        const list = targets.filter(n => names.includes(n));
+        if (!list.length) return;
+        let res = null;
+        for (const name of list) {
+            res = await storeOp('meta', k, name, { star: !!starT });
+            if (!res) break;
+        }
+        if (takeLib(res, k)) render(); else updateDirty();
+    }
+    async function moveToFolder(targets, folderId) {
+        const k = kind;
+        const list = targets.filter(n => names.includes(n));
+        if (!list.length) return;
+        const r = await storeOp('move', k, list, folderId || null);
+        if (takeLib(r, k)) {
+            if (folderId) expandFolder(folderId);
+            render();
+        } else notify('Could not move the presets.');
+    }
+    async function createFolder(parent = null, color = null) {
+        const name = await promptDialog({
+            title: parent ? 'New folder inside' : 'New folder',
+            label: 'Folder name',
+            value: '',
+            ok: 'Create',
+            validate: v => {
+                if (!v) return 'Please enter a folder name.';
+                if (v.length > 60) return 'Keep it to 60 characters or fewer.';
+                if ((lib?.folders || []).some(f => f.name.toLowerCase() === v.toLowerCase() && (f.parent || null) === (parent || null))) return 'A folder with that name already exists here.';
+                return null;
+            },
+        });
+        if (!name) return null;
+        const r = await storeOp('addFolder', kind, { name: sanitizeName(name).slice(0, 60) || name.slice(0, 60), parent: parent || null, color: color || undefined });
+        if (r && r.id) {
+            takeLib(r);
+            expandFolder(r.id);
+            if (parent) expandFolder(parent);
+            render();
+            return r.id;
+        }
+        notify('Could not create the folder.');
+        return null;
+    }
+    async function renameFolder(id) {
+        const f = folderById(id);
+        if (!f) return;
+        const name = await promptDialog({
+            title: 'Rename folder',
+            label: 'Folder name',
+            value: f.name,
+            ok: 'Rename',
+            validate: v => {
+                if (!v) return 'Please enter a folder name.';
+                if (v.length > 60) return 'Keep it to 60 characters or fewer.';
+                if ((lib?.folders || []).some(x => x.id !== id && x.name.toLowerCase() === v.toLowerCase() && (x.parent || null) === (f.parent || null))) return 'A folder with that name already exists here.';
+                return null;
+            },
+        });
+        if (!name || name === f.name) return;
+        const r = await storeOp('updateFolder', kind, id, { name: name.slice(0, 60) });
+        if (takeLib(r)) render(); else notify('Could not rename the folder.');
+    }
+    async function applyFolderColor(id, color) {
+        const r = await storeOp('updateFolder', kind, id, { color });
+        if (takeLib(r)) render(); else notify('Could not change the colour.');
+    }
+    async function moveFolderTo(id, parentId) {
+        const r = await storeOp('updateFolder', kind, id, { parent: parentId || null });
+        if (takeLib(r)) {
+            if (parentId) expandFolder(parentId);
+            render();
+        } else notify('Could not move the folder.');
+    }
+    async function deleteFolderFlow(id) {
+        const f = folderById(id);
+        if (!f) return;
+        const ok = await confirmDialog({
+            title: 'Delete folder?',
+            text: `Delete the folder “${f.name}”? Presets in it stay, but move to No folder.`,
+            ok: 'Delete folder',
+            danger: true,
+        });
+        if (!ok) return;
+        const r = await storeOp('deleteFolder', kind, id);
+        if (takeLib(r)) render(); else notify('Could not delete the folder.');
+    }
+    async function settlePicker(k) {
+        if (k === 'openai') await waitOpenAIApplied();
+        await tick();
+    }
+    async function renamePresetFlow(oldName, inputName) {
+        const k = kind;
+        const p = pm(k);
+        if (!p) throw new Error('SillyTavern preset manager not found');
+        let newName = sanitizeName(inputName);
+        if (!newName || newName === oldName) return null;
+        try {
+            const u = await getUtils();
+            if (typeof u?.getSanitizedFilename === 'function') newName = await u.getSanitizedFilename(newName);
+        } catch { /* keep local sanitizing */ }
+        newName = sanitizeName(newName);
+        if (!newName || newName === oldName) return null;
+        if (names.includes(newName)) { notify('A preset with that name already exists.'); return null; }
+        const before = p.getSelectedPresetName();
+        const selected = before === oldName;
+        const prevValue = p.getSelectedPreset();
+        await internal(async () => {
+            await emitEvent('PRESET_RENAMED_BEFORE', { apiId: k, oldName, newName });
+            if (selected) {
+                let extensions = null;
+                try { extensions = p.readPresetExtensionField?.({ name: oldName, path: '' }); } catch { extensions = null; }
+                await p.renamePreset(newName);
+                if (extensions !== null && extensions !== undefined) {
+                    try { await p.writePresetExtensionField?.({ name: newName, path: '', value: extensions }); } catch { /* extension data only */ }
+                }
+                await emitEvent('PRESET_RENAMED', { apiId: k, oldName, newName });
+                if (k === 'openai') {
+                    // Same as SillyTavern's own rename: the manager leaves an
+                    // empty body behind for openai, and its update button saves
+                    // the live settings over it.
+                    const btn = document.querySelector('#update_oai_preset');
+                    if (btn) {
+                        btn.click();
+                        await waitUntil(() => {
+                            const raw = p.getCompletionPresetByName?.(newName);
+                            return !!raw && Object.keys(raw).length > 0;
+                        }, 2500);
+                    }
+                }
+            } else {
+                const raw = p.getCompletionPresetByName(oldName);
+                if (!raw) throw new Error('Preset not found');
+                const body = structuredClone(raw);
+                if (body && typeof body === 'object' && 'name' in body) body.name = newName;
+                await p.savePreset(newName, body);
+                if (k === 'openai') await waitOpenAIApplied();
+                // savePreset() picks the new preset; put the old selection back.
+                await p.selectPreset(prevValue);
+                if (k === 'openai') await waitOpenAIApplied();
+                await p.deletePreset(oldName);
+                await emitEvent('PRESET_RENAMED', { apiId: k, oldName, newName });
+            }
+            await settlePicker(k);
+            const r = await storeOp('rename', k, oldName, newName);
+            takeLib(r, k);
+        });
+        resetBaselineFor(k, 0);
+        if (open) scheduleRefresh(10);
+        return newName;
+    }
+    async function promptRenamePreset(oldName) {
+        if (!names.includes(oldName)) return;
+        const input = await promptDialog({
+            title: 'Rename preset',
+            label: `New name for “${oldName}”`,
+            value: oldName,
+            ok: 'Rename',
+            validate: v => {
+                if (!v) return 'Please enter a name.';
+                const clean = sanitizeName(v);
+                if (!clean) return 'That name is not allowed.';
+                if (clean === oldName) return 'The name is the same.';
+                if (names.includes(clean)) return 'A preset with that name already exists.';
+                return null;
+            },
+        });
+        if (!input) return;
+        try {
+            const done = await renamePresetFlow(oldName, input);
+            if (done) notify(`Renamed to “${done}”`);
+        } catch (e) { notify(`Could not rename: ${cleanErr(e)}`); }
+    }
+    async function duplicatePreset(name) {
+        const k = kind;
+        const p = pm(k);
+        if (!p) return;
+        const copyName = uniqueCopyName(name);
+        const selected = p.getSelectedPresetName();
+        const prevValue = p.getSelectedPreset();
+        const wasSelected = name === selected;
+        let body;
+        if (wasSelected) {
+            if (k === 'openai') {
+                const m = await ensureOpenAI();
+                const live = m.oai_settings || ctx()?.chatCompletionSettings;
+                body = live ? m.getChatCompletionPreset(live) : null;
+            } else {
+                body = p.getPresetSettings(name);
+                if (body && typeof body === 'object') delete body.name;
+            }
+        } else {
+            body = p.getCompletionPresetByName(name);
+        }
+        if (!body) throw new Error('Preset not found');
+        body = structuredClone(body);
+        if (k !== 'openai' && body && typeof body === 'object' && 'name' in body) body.name = copyName;
+        let made = copyName;
+        await internal(async () => {
+            await p.savePreset(copyName, body);
+            if (k === 'openai') await waitOpenAIApplied();
+            made = p.getSelectedPresetName() || copyName;
+            if (!wasSelected) {
+                // savePreset() picks the copy; keep the preset the user was on.
+                if (p.getSelectedPresetName() === made) {
+                    await p.selectPreset(prevValue);
+                    if (k === 'openai') await waitOpenAIApplied();
+                }
+            } else {
+                await storeOp('used', k, made);
+            }
+            await settlePicker(k);
+        });
+        resetBaselineFor(k, 0);
+        if (open && kind === k) scheduleRefresh(10);
+        notify(`Created “${made}”`);
+    }
+    async function exportPreset(name) {
+        const k = kind;
+        const p = pm(k);
+        if (!p) return;
+        const selected = p.getSelectedPresetName();
+        if (name === selected) {
+            if (k === 'openai') {
+                const btn = document.querySelector('#export_oai_preset');
+                if (btn) { closePicker(); await tick(); btn.click(); return; }
+            } else {
+                const btn = document.querySelector(`[data-preset-manager-export="${k}"]`);
+                if (btn) { btn.click(); return; }
+            }
+        }
+        let data = p.getCompletionPresetByName(name);
+        if (name === selected && k !== 'openai') data = p.getPresetSettings(name);
+        if (!data) { notify('Preset not found.'); return; }
+        const text = JSON.stringify(data, null, 4);
+        const file = `${sanitizeName(name).slice(0, 120) || 'preset'}.json`;
+        const u = await getUtils();
+        if (typeof u?.download === 'function') { u.download(text, file, 'application/json'); return; }
+        const blob = new Blob([text], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = file;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+    async function importPreset() {
+        const k = kind;
+        closePicker();
+        await tick();
+        let btn = k === 'openai' ? document.querySelector('#import_oai_preset') : null;
+        if (!btn) btn = document.querySelector(`[data-preset-manager-import="${k}"]`);
+        if (btn) btn.click();
+        else notify('SillyTavern has no import button for this preset kind.');
+    }
+    async function deletePresetsFlow(targets) {
+        const k = kind;
+        const list = [...new Set(targets.filter(n => names.includes(n)))];
+        if (!list.length) return;
+        const one = list.length === 1;
+        const ok = await confirmDialog({
+            title: one ? 'Delete preset?' : `Delete ${list.length} presets?`,
+            text: one ? `Delete “${list[0]}”? This cannot be undone.`
+                : `Delete these ${list.length} presets? This cannot be undone.\n${list.slice(0, 8).join('\n')}${list.length > 8 ? '\n…' : ''}`,
+            ok: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
+        const p = pm(k);
+        if (!p) return;
+        await internal(async () => {
+            for (const name of list) {
+                if (!names.includes(name)) continue;
+                try {
+                    const current = p.getSelectedPresetName() === name;
+                    await p.deletePreset(current ? undefined : name);
+                }
+                catch (e) { notify(`Could not delete “${name}”: ${cleanErr(e)}`); break; }
+                await emitEvent('PRESET_DELETED', { apiId: k, name });
+                const r = await storeOp('deleted', k, name);
+                if (takeLib(r, k)) { /* lib updated */ }
+                if (open && kind === k) {
+                    names = readNames(selectEl);
+                    render();
+                }
+            }
+            await settlePicker(k);
+        });
+        resetBaselineFor(k, 0);
+        selection.clear();
+        anchorName = null;
+        if (open && kind === k) {
+            names = readNames(selectEl);
+            if (activeName && !names.includes(activeName)) activeName = names[0] || null;
+            render();
+        }
+    }
+    async function openSortDialog() {
+        const k = kind;
+        if (names.length < 2) return;
+        const base = ordered(names, lib.order);
+        const suggestion = await storeOp('suggestSort', base);
+        if (!Array.isArray(suggestion)) { notify('Could not sort the presets.'); return; }
+        const set = new Set(names);
+        const seen = new Set();
+        const next = [];
+        for (const n of suggestion) if (set.has(n) && !seen.has(n)) { seen.add(n); next.push(n); }
+        for (const n of base) if (!seen.has(n)) { seen.add(n); next.push(n); }
+        const changed = next.some((n, i) => n !== base[i]);
+        const wrap = el('div', 'sort-wrap');
+        wrap.append(el('div', '', 'Groups presets by name: same maker or family together, versions and dates newest first. Only the preset names are looked at — no AI, nothing is sent.'));
+        const cols = el('div', 'sort-cols');
+        const makeCol = (title, list, mark) => {
+            const c = el('div', 'sort-col');
+            c.append(el('h5', '', title));
+            const box = el('div', 'sort-list');
+            list.slice(0, 100).forEach((n, i) => {
+                const item = el('div', 'sort-item' + (mark && base[i] !== n ? ' changed' : ''), n);
+                item.title = n;
+                box.append(item);
+            });
+            if (list.length > 100) box.append(el('div', 'sort-hint', `…and ${list.length - 100} more`));
+            c.append(box);
+            return c;
+        };
+        cols.append(makeCol(`Current order (${base.length})`, base, false), makeCol(`New order (${next.length})`, next, true));
+        wrap.append(cols);
+        if (!changed) wrap.append(el('div', 'sort-hint', 'These presets are already in this order.'));
+        const res = await showDialog({
+            title: 'Sort for me',
+            body: wrap,
+            buttons: [
+                { label: 'Apply', value: 'apply', primary: true },
+                { label: 'Cancel', value: CANCEL, cancel: true },
+            ],
+        });
+        if (res !== 'apply' || !changed) return;
+        const r = await storeOp('applySort', k, next);
+        if (takeLib(r, k)) {
+            const set2 = collapsed.get(k);
+            if (set2) set2.delete('all');
+            render();
+            notify('Presets sorted. Use Undo sort to go back.');
+        } else notify('Could not save the new order.');
+    }
+    async function undoSort() {
+        const k = kind;
+        if (!lib?.orderUndo) return;
+        const r = await storeOp('undoSort', k);
+        if (takeLib(r, k)) { render(); notify('Sort undone.'); }
+        else notify('Nothing to undo.');
+    }
+
+    // ---- drag into folders ----
+    function startDrag(e, type, name, folderId) {
+        cleanupDrag();
+        drag = { type, name, folderId, x: e.clientX, y: e.clientY, active: false, names: null, targetEl: null, targetFolder: null, targetNone: false };
+        window.addEventListener('pointermove', onDragMove);
+        window.addEventListener('pointerup', onDragEnd);
+        window.addEventListener('pointercancel', onDragCancel);
+    }
+    function cleanupDrag() {
+        if (!drag) return;
+        window.removeEventListener('pointermove', onDragMove);
+        window.removeEventListener('pointerup', onDragEnd);
+        window.removeEventListener('pointercancel', onDragCancel);
+        const d = drag;
+        drag = null;
+        try { d.targetEl?.classList.remove('drop-hover'); } catch { /* gone */ }
+        if (d.active) {
+            for (const n of d.names || []) for (const r of rowsByName.get(n) || []) r.classList.remove('dragging');
+            if (built && d.type === 'folder' && d.folderId) {
+                for (const r of ui.list.querySelectorAll('.folder-row.dragging')) r.classList.remove('dragging');
+            }
+            if (built) { ui.ghost.hidden = true; ui.panel.classList.remove('dragging'); }
+        }
+    }
+    function onDragMove(e) {
+        if (!drag) return;
+        if (!drag.active) {
+            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+            if (drag.type === 'preset') {
+                if (!(selection.has(drag.name) && selection.size > 1)) {
+                    selection = new Set([drag.name]);
+                    refreshRowStates();
+                }
+                drag.names = [...selection].filter(n => names.includes(n));
+                if (!drag.names.length) { cleanupDrag(); return; }
+                ui.ghost.textContent = drag.names.length === 1 ? drag.names[0] : `${drag.names.length} presets`;
+                for (const n of drag.names) for (const r of rowsByName.get(n) || []) r.classList.add('dragging');
+            } else {
+                const f = folderById(drag.folderId);
+                if (!f) { cleanupDrag(); return; }
+                ui.ghost.textContent = `Folder: ${f.name}`;
+                for (const r of ui.list.querySelectorAll(`.folder-row[data-folder="${drag.folderId}"]`)) r.classList.add('dragging');
+            }
+            drag.active = true;
+            ui.ghost.hidden = false;
+            ui.panel.classList.add('dragging');
+        }
+        if (e.cancelable) e.preventDefault();
+        ui.ghost.style.left = `${e.clientX + 12}px`;
+        ui.ghost.style.top = `${e.clientY + 12}px`;
+        const under = root?.elementFromPoint ? root.elementFromPoint(e.clientX, e.clientY) : null;
+        const folderEl = under?.closest?.('.folder-row[data-folder]') || null;
+        const noneEl = under?.closest?.('.folder-row[data-nofolder]') || null;
+        let targetEl = folderEl || noneEl;
+        let targetId = folderEl ? folderEl.dataset.folder : null;
+        if (drag.type === 'folder' && targetId) {
+            const t = folderById(targetId);
+            // Folders nest one level: only a top-level folder can take another,
+            // and never itself.
+            if (targetId === drag.folderId || !t || t.parent) { targetEl = null; targetId = null; }
+        }
+        if (drag.targetEl !== targetEl) {
+            try { drag.targetEl?.classList.remove('drop-hover'); } catch { /* gone */ }
+            targetEl?.classList.add('drop-hover');
+            drag.targetEl = targetEl;
+        }
+        drag.targetFolder = targetId;
+        drag.targetNone = !!noneEl && !folderEl && !!targetEl;
+        const lr = ui.list.getBoundingClientRect();
+        if (e.clientX >= lr.left && e.clientX <= lr.right && e.clientY >= lr.top && e.clientY <= lr.bottom) {
+            if (e.clientY < lr.top + 26) ui.list.scrollTop -= 14;
+            else if (e.clientY > lr.bottom - 26) ui.list.scrollTop += 14;
+        }
+    }
+    function onDragEnd(e) {
+        const d = drag;
+        if (!d) return;
+        const hadTarget = d.active && !!d.targetEl;
+        const targetNone = d.targetNone;
+        const targetFolder = d.targetFolder;
+        if (d.active) {
+            suppressClickUntil = performance.now() + 300;
+            if (e?.cancelable) e.preventDefault();
+        }
+        cleanupDrag();
+        if (!hadTarget) return;
+        if (d.type === 'preset') {
+            const folderId = targetNone ? null : targetFolder;
+            // The dragged presets were only selected for the drag.
+            selection = new Set();
+            anchorName = null;
+            if (built) refreshRowStates();
+            moveToFolder(d.names || [], folderId).catch(err => notify(cleanErr(err)));
+        } else if (d.folderId) {
+            const f = folderById(d.folderId);
+            if (!f) return;
+            if (targetNone) {
+                if (f.parent) moveFolderTo(d.folderId, null).catch(err => notify(cleanErr(err)));
+                return;
+            }
+            const target = folderById(targetFolder);
+            if (!target || target.id === f.id || target.parent) return;
+            if (f.parent !== target.id) moveFolderTo(d.folderId, target.id).catch(err => notify(cleanErr(err)));
+        }
+    }
+    function onDragCancel() { cleanupDrag(); }
+
+    // ---- list events ----
+    function onListClick(e) {
+        if (performance.now() < suppressClickUntil) return;
+        const t = e.target;
+        const starBtn = t?.closest?.('.star');
+        if (starBtn) {
+            const name = starBtn.closest('.row')?.dataset.name;
+            if (name) setStar([name], !metaOf(name)?.star);
+            return;
+        }
+        const collapse = t?.closest?.('[data-collapse]');
+        if (collapse) { toggleCollapsed(collapse.dataset.collapse); return; }
+        const frow = t?.closest?.('.folder-row');
+        if (frow) {
+            if (frow.dataset.nofolder) toggleCollapsed('f:__none__');
+            else if (frow.dataset.folder) toggleCollapsed(`f:${frow.dataset.folder}`);
+            return;
+        }
+        const row = t?.closest?.('.row');
+        if (!row?.dataset.name) return;
+        const name = row.dataset.name;
+        if (e.shiftKey) {
+            const nav = navNames;
+            const a = anchorName && nav.includes(anchorName) ? nav.indexOf(anchorName) : nav.indexOf(name);
+            const b = nav.indexOf(name);
+            if (a >= 0 && b >= 0) {
+                const [lo, hi] = a < b ? [a, b] : [b, a];
+                if (!(e.ctrlKey || e.metaKey)) selection = new Set();
+                for (let i = lo; i <= hi; i++) selection.add(nav[i]);
+                anchorName = name;
+                refreshRowStates();
+                return;
+            }
+        }
+        if (e.ctrlKey || e.metaKey) {
+            if (selection.has(name)) selection.delete(name); else selection.add(name);
+            anchorName = name;
+            refreshRowStates();
+            return;
+        }
+        anchorName = name;
+        activate(name).catch(err => notify(cleanErr(err)));
+    }
+    function onListOver(e) {
+        if (drag?.active) return;
+        const row = e.target?.closest?.('.row');
+        if (!row?.dataset.name) return;
+        const name = row.dataset.name;
+        if (name !== activeName) setActive(name);
+    }
+    function onListPointerDown(e) {
+        if (e.button !== 0 || drag) return;
+        const t = e.target;
+        if (t?.closest?.('.star')) return;
+        const row = t?.closest?.('.row');
+        if (row?.dataset.name) { startDrag(e, 'preset', row.dataset.name, null); return; }
+        const frow = t?.closest?.('.folder-row[data-folder]');
+        if (frow?.dataset.folder) startDrag(e, 'folder', null, frow.dataset.folder);
+    }
+    function onListContextMenu(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (drag?.active) return;
+        const row = e.target?.closest?.('.row');
+        if (row?.dataset.name) {
+            const name = row.dataset.name;
+            if (!selection.has(name)) selection = new Set([name]);
+            anchorName = name;
+            activeName = name;
+            refreshRowStates();
+            showDetails(name);
+            openPresetMenu(e.clientX, e.clientY, [...selection].filter(n => names.includes(n)));
+            return;
+        }
+        const frow = e.target?.closest?.('.folder-row[data-folder]');
+        if (frow?.dataset.folder) { openFolderMenu(e.clientX, e.clientY, frow.dataset.folder); return; }
+        openMenu([
+            { label: 'New folder…', run: () => createFolder(null) },
+            { label: 'Sort for me', run: () => openSortDialog() },
+        ], e.clientX, e.clientY);
+    }
+    function moveSubmenu(targets) {
+        const items = [];
+        const list = lib?.folders || [];
+        const tops = list.filter(f => !f.parent);
+        items.push({ label: 'Not in a folder', run: () => moveToFolder(targets, null) });
+        if (tops.length) items.push('-');
+        for (const f of tops) {
+            items.push({ label: f.name, color: f.color, run: () => moveToFolder(targets, f.id) });
+            for (const c of list.filter(x => x.parent === f.id)) {
+                items.push({ label: `└ ${c.name}`, color: c.color, run: () => moveToFolder(targets, c.id) });
+            }
+        }
+        items.push('-');
+        items.push({
+            label: '+ New folder…',
+            run: async () => {
+                const id = await createFolder(null);
+                if (id) await moveToFolder(targets, id);
+            },
+        });
+        return items;
+    }
+    function openPresetMenu(x, y, targets) {
+        const one = targets.length === 1;
+        const name = targets[0];
+        const meta = one ? metaOf(name) : null;
+        const cur = selectedNameOf(kind);
+        const items = [];
+        if (one) {
+            items.push({ label: name === cur ? 'In use' : 'Switch to this preset', disabled: name === cur, run: () => activate(name).catch(e => notify(cleanErr(e))) });
+        }
+        const starred = targets.filter(n => metaOf(n)?.star).length;
+        if (starred < targets.length) items.push({ label: one ? 'Star' : 'Star selected', run: () => setStar(targets, true) });
+        if (starred > 0) items.push({ label: one ? 'Unstar' : 'Unstar selected', run: () => setStar(targets, false) });
+        items.push('-');
+        items.push({ label: 'Move to folder…', submenu: () => moveSubmenu(targets) });
+        items.push({ label: 'New folder…', run: () => createFolder(null) });
+        if (one) {
+            items.push('-');
+            items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
+            items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
+            items.push({ label: 'Export…', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
+            items.push('-');
+            items.push({ label: 'Delete…', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
+        } else {
+            items.push('-');
+            items.push({ label: `Delete ${targets.length} presets…`, danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
+        }
+        openMenu(items, x, y);
+    }
+    function openFolderMenu(x, y, id) {
+        const f = folderById(id);
+        if (!f) return;
+        const items = [
+            { label: 'Rename…', run: () => renameFolder(id) },
+            {
+                label: 'Colour',
+                submenu: () => COLORS.map((c, i) => ({
+                    label: ['Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Orange', 'Grey'][i] || c,
+                    color: c,
+                    run: () => applyFolderColor(id, c),
+                })),
+            },
+        ];
+        if (f.parent) {
+            items.push({ label: 'Move to top level', run: () => moveFolderTo(id, null) });
+        } else {
+            items.push({
+                label: 'Move into folder…',
+                submenu: () => {
+                    const tops = (lib?.folders || []).filter(x => !x.parent && x.id !== id);
+                    if (!tops.length) return [{ label: 'No other folders', disabled: true }];
+                    return tops.map(x => ({ label: x.name, color: x.color, run: () => moveFolderTo(id, x.id) }));
+                },
+            });
+        }
+        items.push('-');
+        items.push({ label: 'Delete folder…', danger: true, run: () => deleteFolderFlow(id) });
+        openMenu(items, x, y);
+    }
+
+    function onPromptToggle(e) {
+        const cb = e.target?.closest?.('input[data-prompt]');
+        if (!cb) return;
+        const name = detailsName;
+        const identifier = cb.dataset.prompt;
+        const enabled = cb.checked;
+        const prow = cb.closest('.prow');
+        prow?.classList?.toggle('off', !enabled);
+        togglePrompt(identifier, enabled)
+            .then(() => {
+                if (!built) return;
+                if (detailsName === name) showDetails(name);
+                updateDirty();
+            })
+            .catch(err => {
+                cb.checked = !enabled;
+                prow?.classList?.toggle('off', !cb.checked);
+                notify(cleanErr(err));
+            });
+    }
+
+    function wireUi() {
+        ui.closeBtn.addEventListener('click', () => closePicker());
+        ui.search.addEventListener('input', () => {
+            query = ui.search.value.trim();
+            renderList();
+            if (!activeName || !navNames.includes(activeName)) activeName = navNames[0] || null;
+            followCurrent = !!activeName && activeName === selectedNameOf(kind);
+            refreshRowStates();
+            showDetails(activeName);
+        });
+        ui.list.addEventListener('click', onListClick);
+        ui.list.addEventListener('pointerover', onListOver);
+        ui.list.addEventListener('pointerdown', onListPointerDown);
+        ui.list.addEventListener('contextmenu', onListContextMenu);
+        ui.dPrompts.addEventListener('change', onPromptToggle);
+        ui.dNote.addEventListener('input', () => {
+            clearTimeout(noteTimer);
+            noteTimer = setTimeout(() => { saveNote().catch(() => {}); }, 400);
+        });
+        ui.dNote.addEventListener('blur', () => { saveNote().catch(() => {}); });
+        ui.dUse.addEventListener('click', () => {
+            const name = ui.dUse.dataset.name;
+            if (name) activate(name).catch(err => notify(cleanErr(err)));
+        });
+        ui.dSave.addEventListener('click', () => {
+            if (ui.dSave.dataset.name) saveCurrentPreset().catch(err => notify(cleanErr(err)));
+        });
+        ui.bulkStar.addEventListener('click', () => setStar([...selection], true).catch(err => notify(cleanErr(err))));
+        ui.bulkUnstar.addEventListener('click', () => setStar([...selection], false).catch(err => notify(cleanErr(err))));
+        ui.bulkMove.addEventListener('click', async () => {
+            const targets = [...selection].filter(n => names.includes(n));
+            if (!targets.length) return;
+            const v = await pickFolderDialog(`Move ${targets.length} preset${targets.length === 1 ? '' : 's'} to…`);
+            if (v === CANCEL) return;
+            if (v === '__new__') {
+                const id = await createFolder(null);
+                if (id) await moveToFolder(targets, id);
+                return;
+            }
+            await moveToFolder(targets, v).catch(err => notify(cleanErr(err)));
+        });
+        ui.bulkClear.addEventListener('click', () => {
+            selection.clear();
+            anchorName = null;
+            refreshRowStates();
+        });
+        ui.sortBtn.addEventListener('click', () => openSortDialog().catch(err => notify(cleanErr(err))));
+        ui.undo.addEventListener('click', () => undoSort().catch(err => notify(cleanErr(err))));
+        ui.importBtn.addEventListener('click', () => importPreset().catch(err => notify(cleanErr(err))));
+        ui.modal.addEventListener('pointerdown', e => {
+            if (e.target !== ui.modal) return;
+            e.preventDefault();
+            closeDialog(CANCEL);
+        });
+        ui.overlay.addEventListener('pointerdown', e => {
+            if (e.target !== ui.overlay) return;
+            closeMenu();
+            e.preventDefault();
+            closePicker();
+        });
+        ui.overlay.addEventListener('contextmenu', e => e.preventDefault());
+    }
+
+    // ---- open / close / refresh ----
+    let followCurrent = true;
+    let refreshTimer = null;
+    let posRaf = 0;
+    function renderFooter() {
+        if (!built) return;
+        ui.kindLabel.textContent = KIND_LABEL[kind] || 'Presets';
+        ui.count.textContent = names.length ? `${names.length} preset${names.length === 1 ? '' : 's'}` : '';
+        ui.undo.hidden = !lib?.orderUndo;
+        ui.sortBtn.disabled = names.length < 2;
+    }
+    function ensureSelectionValid() {
+        for (const n of [...selection]) if (!names.includes(n)) selection.delete(n);
+        if (anchorName && !names.includes(anchorName)) anchorName = null;
+    }
+    function render() {
+        if (!built || !open) return;
+        ensureSelectionValid();
+        const cur = selectedNameOf(kind);
+        if (followCurrent && names.includes(cur)) activeName = cur;
+        if (!activeName || !names.includes(activeName)) activeName = names.includes(cur) ? cur : (names[0] || null);
+        renderList();
+        renderFooter();
+        refreshRowStates();
+        showDetails(activeName);
+    }
+    function scheduleRefresh(delay = 30) {
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+            refreshTimer = null;
+            if (!open || !built) { updateDirty(); return; }
+            if (selectEl?.isConnected) names = readNames(selectEl);
+            if (activeName && !names.includes(activeName)) activeName = null;
+            render();
+        }, delay);
+    }
+    function positionPanel(sel) {
+        if (!built || !sel) return;
+        const r = sel.getBoundingClientRect();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const pw = Math.max(240, Math.min(780, vw - 24));
+        const ph = Math.max(200, Math.min(580, vh - 24));
+        ui.panel.style.width = `${pw}px`;
+        ui.panel.style.height = `${ph}px`;
+        const left = Math.max(8, Math.min(r.left, vw - pw - 8));
+        let top = r.bottom + 4;
+        if (top + ph > vh - 8) {
+            const above = r.top - 4 - ph;
+            top = above >= 8 ? above : Math.max(8, vh - ph - 8);
+        }
+        ui.panel.style.left = `${Math.round(left)}px`;
+        ui.panel.style.top = `${Math.round(top)}px`;
+    }
+    function onReposition() {
+        if (!open || !built || posRaf) return;
+        posRaf = requestAnimationFrame(() => {
+            posRaf = 0;
+            if (open && selectEl?.isConnected) positionPanel(selectEl);
+        });
+    }
+    async function openFor(sel) {
+        if (!on || !sel || !sel.isConnected) return;
+        const k = normalizeKind(sel.dataset.presetManagerFor);
+        if (!KIND_LABEL[k]) return;
+        if (open) closePicker();
+        ensureBuilt();
+        kind = k;
+        selectEl = sel;
+        query = '';
+        ui.search.value = '';
+        selection = new Set();
+        anchorName = null;
+        activeName = null;
+        detailsName = null;
+        followCurrent = true;
+        tokenJob++;
+        lib = libs.get(k) || emptyLib();
+        names = readNames(sel);
+        const cur = selectedNameOf(k);
+        activeName = names.includes(cur) ? cur : (names[0] || null);
+        open = true;
+        ui.overlay.hidden = false;
+        positionPanel(sel);
+        render();
+        try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ }
+        const r = await storeOp('sync', k, names);
+        if (!open || kind !== k) return;
+        // sync gives the folder library itself; other store calls give { lib }.
+        if (r && r.kinds && typeof r.kinds === 'object') {
+            lib = kindSlice(r, k);
+            libs.set(k, lib);
+            applyDefaultCollapse(k, lib);
+        }
+        const base = baselines.get(k);
+        if (!base || base.name !== selectedNameOf(k)) captureBaselineFor(k);
+        render();
+        updateDirty();
+    }
+    function closePicker() {
+        if (!open) { cleanupDrag(); return; }
+        open = false;
+        followCurrent = true;
+        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+        saveNote().catch(() => {});
+        if (built) {
+            closeMenu();
+            if (dialogState) closeDialog(CANCEL);
+            cleanupDrag();
+            ui.overlay.hidden = true;
+            ui.panel.classList.remove('dragging');
+            ui.ghost.hidden = true;
+            ui.list.replaceChildren();
+            ui.dPrompts.replaceChildren();
+            ui.bulk.hidden = true;
+        }
+        cleanupDrag();
+        selection = new Set();
+        query = '';
+        detailsName = null;
+        activeName = null;
+        names = [];
+        rowsByName = new Map();
+        navNames = [];
+        tokenJob++;
+        kind = '';
+        selectEl = null;
+        lib = emptyLib();
+    }
+
+    // ---- page listeners ----
+    function addDoc(type, fn, opts) {
+        document.addEventListener(type, fn, opts);
+        docListeners.push([type, fn, opts]);
+    }
+    function addWin(type, fn, opts) {
+        window.addEventListener(type, fn, opts);
+        winListeners.push([type, fn, opts]);
+    }
+    function onDocMouseDown(e) {
+        if (!on || e.button !== 0) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        if (host && path.includes(host)) return;
+        const sel = e.target?.closest?.(SELECTOR);
+        if (!sel) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openFor(sel).catch(err => notify(cleanErr(err)));
+    }
+    function onDocKeyDown(e) {
+        if (!on) return;
+        if (dialogState) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDialog(CANCEL); return; }
+            if (e.key === 'Enter' && !e.shiftKey) {
+                const t = root?.activeElement;
+                if (t && t.tagName === 'INPUT' && t.type !== 'checkbox') {
+                    const primary = ui.dlgButtons.querySelector('.dlg-btn.primary');
+                    if (primary) { e.preventDefault(); e.stopPropagation(); primary.click(); }
+                }
+            }
+            return;
+        }
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        const inHost = !!host && path.includes(host);
+        if (!open && !inHost) {
+            const sel = e.target?.closest?.(SELECTOR);
+            if (sel && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+                e.preventDefault();
+                e.stopPropagation();
+                openFor(sel).catch(err => notify(cleanErr(err)));
+            }
+            return;
+        }
+        if (!open) return;
+        if (menuState && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (query) { query = ''; ui.search.value = ''; render(); try { ui.search.focus({ preventScroll: true }); } catch {} }
+            else closePicker();
+            return;
+        }
+        const active = root?.activeElement;
+        const inSearch = active === ui.search;
+        const inList = active === ui.list;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (inSearch && e.key === 'ArrowUp') return;
+            if (!inSearch && !inList) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const nav = navNames;
+            if (!nav.length) return;
+            if (inSearch) {
+                if (!nav.includes(activeName)) activeName = nav[0];
+                pickActive(activeName, true);
+                try { ui.list.focus({ preventScroll: true }); } catch { /* older */ }
+                return;
+            }
+            const idx = nav.indexOf(activeName);
+            if (e.key === 'ArrowUp' && idx <= 0) {
+                try { ui.search.focus({ preventScroll: true }); } catch { /* older */ }
+                return;
+            }
+            const next = e.key === 'ArrowDown'
+                ? Math.min(nav.length - 1, idx < 0 ? 0 : idx + 1)
+                : Math.max(0, idx - 1);
+            pickActive(nav[next], true);
+            return;
+        }
+        if (e.key === 'PageDown' || e.key === 'PageUp') {
+            if (!inSearch && !inList) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const nav = navNames;
+            if (!nav.length) return;
+            const idx = Math.max(0, nav.indexOf(activeName));
+            const step = e.key === 'PageDown' ? 10 : -10;
+            pickActive(nav[Math.max(0, Math.min(nav.length - 1, idx + step))], true);
+            if (inSearch) { try { ui.list.focus({ preventScroll: true }); } catch { /* older */ } }
+            return;
+        }
+        if (inSearch && e.key === 'Enter') {
+            if (activeName) {
+                e.preventDefault();
+                e.stopPropagation();
+                activate(activeName).catch(err => notify(cleanErr(err)));
+            }
+            return;
+        }
+        if (inList) {
+            if (e.key === 'Enter') {
+                if (activeName) { e.preventDefault(); e.stopPropagation(); activate(activeName).catch(err => notify(cleanErr(err))); }
+                return;
+            }
+            if (e.key === ' ') {
+                if (activeName) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (selection.has(activeName)) selection.delete(activeName); else selection.add(activeName);
+                    anchorName = activeName;
+                    refreshRowStates();
+                }
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+                e.preventDefault();
+                e.stopPropagation();
+                selection = new Set(navNames);
+                refreshRowStates();
+                return;
+            }
+            if (e.key === 'Home' || e.key === 'End') {
+                e.preventDefault();
+                e.stopPropagation();
+                const nav = navNames;
+                if (nav.length) pickActive(e.key === 'Home' ? nav[0] : nav[nav.length - 1], true);
+                return;
+            }
+        }
+    }
+    function pickActive(name, scroll) {
+        setActive(name);
+        if (followCurrent !== (name === selectedNameOf(kind))) {
+            followCurrent = name === selectedNameOf(kind);
+        }
+        if (scroll) {
+            const row = rowsByName.get(name)?.[0];
+            if (row) { try { row.scrollIntoView({ block: 'nearest' }); } catch { /* older engine */ } }
+        }
+    }
+    function onDocChange(e) {
+        if (!on || internalOps > 0) return;
+        const t = e?.target?.matches?.(SELECTOR) ? e.target
+            : e?.currentTarget?.matches?.(SELECTOR) ? e.currentTarget : null;
+        const sel = t;
+        if (!sel) return;
+        const k = normalizeKind(sel.dataset.presetManagerFor);
+        const opt = sel.options?.[sel.selectedIndex];
+        if (opt && opt.value === 'gui') return;
+        const name = opt?.text || '';
+        if (name) {
+            storeOp('used', k, name).then(r => {
+                if (!r?.lib) return;
+                const slice = kindSlice(r.lib, k);
+                libs.set(k, slice);
+                if (open && kind === k) {
+                    lib = slice;
+                    refreshRowStates();
+                    if (detailsName) showDetails(detailsName);
+                }
+            }).catch(() => {});
+        }
+        resetBaselineFor(k, 0);
+        if (open && k === kind) scheduleRefresh(30);
+    }
+
+    // ---- SillyTavern events ----
+    let eventsAttempts = 0;
+    function attachEvents() {
+        if (!on || eventSubs.length) return;
+        const es = ctx()?.eventSource;
+        const et = eventTypes();
+        if (!es || !et || typeof es.on !== 'function') {
+            if (++eventsAttempts < 60) setTimeout(() => { if (on && !eventSubs.length) attachEvents(); }, 250);
+            return;
+        }
+        const onEv = (name, fn) => {
+            const key = et[name];
+            if (!key) return;
+            try { es.on(key, fn); eventSubs.push({ es, key, fn }); } catch { /* not this version */ }
+        };
+        onEv('PRESET_CHANGED', payload => {
+            if (internalOps > 0) return;
+            const k = normalizeKind(payload?.apiId || '');
+            if (!k) return;
+            resetBaselineFor(k, 40);
+            if (open && k === kind) scheduleRefresh(20);
+        });
+        onEv('PRESET_RENAMED', payload => {
+            if (internalOps > 0) return;
+            const k = normalizeKind(payload?.apiId || '');
+            const oldName = payload?.oldName, newName = payload?.newName;
+            if (!k || !oldName || !newName) return;
+            storeOp('rename', k, oldName, newName).then(r => {
+                if (!r?.lib) return;
+                const slice = kindSlice(r.lib, k);
+                libs.set(k, slice);
+                if (open && kind === k) { lib = slice; scheduleRefresh(10); }
+            }).catch(() => {});
+            resetBaselineFor(k, 40);
+            if (open && k === kind) scheduleRefresh(20);
+        });
+        onEv('PRESET_DELETED', payload => {
+            if (internalOps > 0) return;
+            const k = normalizeKind(payload?.apiId || '');
+            const name = payload?.name;
+            if (!k || !name) return;
+            storeOp('deleted', k, name).then(r => {
+                if (!r?.lib) return;
+                const slice = kindSlice(r.lib, k);
+                libs.set(k, slice);
+                if (open && kind === k) { lib = slice; scheduleRefresh(10); }
+            }).catch(() => {});
+            resetBaselineFor(k, 40);
+            if (open && k === kind) scheduleRefresh(20);
+        });
+        onEv('CONNECTION_PROFILE_LOADED', () => {
+            resetBaselinesFor(Object.keys(KIND_LABEL), 180);
+            if (open) scheduleRefresh(120);
+        });
+        onEv('MAIN_API_CHANGED', () => {
+            resetBaselinesFor(Object.keys(KIND_LABEL), 180);
+            if (open) scheduleRefresh(120);
+        });
+        onEv('CHATCOMPLETION_SOURCE_CHANGED', () => resetBaselineFor('openai', 180));
+        onEv('CHATCOMPLETION_MODEL_CHANGED', () => resetBaselineFor('openai', 180));
+    }
+    // SillyTavern's own switches call $(select).trigger('change'); jQuery's
+    // synthetic change does not reach native change listeners, so listen
+    // through jQuery when it is there (it also catches real changes) and fall
+    // back to a native listener otherwise.
+    function attachChangeWatch() {
+        const jq = window.jQuery || window.$;
+        if (typeof jq === 'function' && jq.fn && typeof jq.fn.on === 'function') {
+            try {
+                jq(document).on('change.presetsPlus', SELECTOR, onDocChange);
+                jqChange = jq;
+                return;
+            } catch { /* fall back to the native listener */ }
+        }
+        addDoc('change', onDocChange, false);
+    }
+    function attachListeners() {
+        addDoc('mousedown', onDocMouseDown, true);
+        addDoc('keydown', onDocKeyDown, true);
+        attachChangeWatch();
+        addDoc('scroll', onReposition, true);
+        addWin('resize', onReposition);
+    }
+    function ensureBuilt() { if (!built) buildHost(); }
+    function turnOff() {
+        on = false;
+        closePicker();
+        for (const [type, fn, opts] of docListeners.splice(0)) document.removeEventListener(type, fn, opts);
+        for (const [type, fn, opts] of winListeners.splice(0)) window.removeEventListener(type, fn, opts);
+        if (jqChange) {
+            try { jqChange(document).off('change.presetsPlus', SELECTOR, onDocChange); } catch { /* gone */ }
+            jqChange = null;
+        }
+        for (const s of eventSubs.splice(0)) {
+            try {
+                if (typeof s.es.removeListener === 'function') s.es.removeListener(s.key, s.fn);
+                else if (typeof s.es.off === 'function') s.es.off(s.key, s.fn);
+            } catch { /* gone */ }
+        }
+        eventsAttempts = 0;
+        for (const t of baselineTimers.values()) clearTimeout(t);
+        baselineTimers.clear();
+        baselineJobs.clear();
+        baselines.clear();
+        if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+        if (posRaf) { cancelAnimationFrame(posRaf); posRaf = 0; }
+        cleanupDrag();
+        if (host) { try { host.remove(); } catch { /* gone */ } }
+        host = null;
+        root = null;
+        ui = null;
+        built = false;
+        for (const key of Object.keys(elRefs)) delete elRefs[key];
+        open = false;
+        kind = '';
+        selectEl = null;
+        names = [];
+        rowsByName = new Map();
+        navNames = [];
+        selection = new Set();
+        lib = emptyLib();
+        libs = new Map();
+        collapsed = new Map();
+        collapsedReady = new Set();
+        tokenCache = new Map();
+        tokenJob++;
+        followCurrent = true;
+        openaiMod = null;
+        openaiLoading = null;
+        bridgeBroken = false;
+        bridgeWarned = false;
+        menuState = null;
+        if (menuOutside) { menuOutside(); menuOutside = null; }
+        dialogState = null;
+    }
+
+    kit.parts.presets = {
+        enable() {
+            if (on) return 'on';
+            if (!document.querySelector(SELECTOR)) return 'not possible: this page has no preset pickers';
+            on = true;
+            try {
+                attachListeners();
+                attachEvents();
+                captureAllBaselines();
+                return 'on';
+            } catch (e) {
+                turnOff();
+                throw e;
+            }
+        },
+        disable() {
+            turnOff();
+        },
+    };
+})();

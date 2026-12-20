@@ -102,10 +102,10 @@ test('a SillyTavern page gets the smooth part when on; message-count class only 
     const page = makePage({ messages: 10 });
     const wc = makeWc(page);
     pagekit.attach(wc, { kind: 'main' });
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off' });
     assert.equal(wc.css.length, 1);
     assert.match(wc.css[0], /body\.stdesk-smooth-many #chat > \.mes\s*\{[^}]*content-visibility:\s*auto/);
     assert.match(wc.css[0], /contain-intrinsic-size:\s*auto 600px/);
@@ -126,13 +126,13 @@ test('turning the setting off takes the part out without reload; on puts it back
     await pagekit.update(set(AUTO));
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     assert.equal(page.observers[0].on, false);
     assert.deepEqual(wc.removed, [1]);
     const before = wc.scripts.length;
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     assert.equal(wc.scripts.length, before + 1); // only a set(true) call, the script stays loaded
     dispose(wc);
@@ -202,7 +202,7 @@ test('off from the start: nothing is put into the page, no script runs', async (
     pagekit.attach(wc, { kind: 'main' });
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
     assert.equal(wc.css.length, 0);
     assert.equal(wc.scripts.length, 0);
     assert.equal(page.classes.has('stdesk-smooth-many'), false);

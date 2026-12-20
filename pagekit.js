@@ -18,9 +18,12 @@ import { fileURLToPath } from 'url';
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page');
 
 // Parts in page/, by id: the same name for the .js and the .css.
-export const PARTS = ['smooth'];
+//   smooth   performance modes (Batch 12)
+//   presets  SillyTavern+ preset library (Batch 14)
+export const PARTS = ['smooth', 'presets'];
 
 let perf = { mode: 'auto', custom: {} };
+let plus = false;
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -30,23 +33,33 @@ export function init(opts = {}) {
 
 const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 200);
 
-// The performance setting decides: auto and high turn the smooth parts on,
-// off turns them off, custom follows its own switch (on unless it says false).
-export function wanted(id, setting = perf) {
-    if (id !== 'smooth') return false;
-    const p = setting && typeof setting === 'object' ? setting : {};
-    const mode = p.mode || 'auto';
-    if (mode === 'off') return false;
-    if (mode === 'custom') return p.custom?.smooth !== false;
-    return true;
+// The performance setting decides about smooth: auto and high turn it on,
+// off off, custom follows its own switch (on unless it says false).
+// SillyTavern+ (presets) is a switch of its own.
+export function wanted(id, setting) {
+    if (id === 'smooth') {
+        const p = setting && typeof setting === 'object' ? setting : perf;
+        const mode = p.mode || 'auto';
+        if (mode === 'off') return false;
+        if (mode === 'custom') return p.custom?.smooth !== false;
+        return true;
+    }
+    if (id === 'presets') {
+        if (typeof setting === 'boolean') return setting;
+        if (setting && typeof setting === 'object' && typeof setting.plus === 'boolean') return setting.plus;
+        return plus;
+    }
+    return false;
 }
 
-// Reads `performance` from the settings and brings every open page up to date.
+// Reads `performance` and `plus` from the settings and brings every open
+// page up to date, without a reload.
 export function update(settings) {
     const p = settings?.performance;
     perf = p && typeof p === 'object'
         ? { mode: String(p.mode || 'auto'), custom: p.custom && typeof p.custom === 'object' ? { ...p.custom } : {} }
         : { mode: 'auto', custom: {} };
+    plus = settings?.plus === true;
     const jobs = [];
     for (const entry of [...pages.values()]) {
         if (entry.wc.isDestroyed()) { pages.delete(entry.wc); continue; }
