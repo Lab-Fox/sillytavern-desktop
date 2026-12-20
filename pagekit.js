@@ -20,7 +20,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 // Parts in page/, by id: the same name for the .js and the .css.
 //   smooth   performance modes (Batch 12)
 //   presets  SillyTavern+ preset library (Batch 14)
-export const PARTS = ['smooth', 'presets'];
+//   layout   SillyTavern+ layout: icon strip, quick bar, menus (Batch 15)
+export const PARTS = ['smooth', 'presets', 'layout'];
 
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
@@ -35,7 +36,7 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 
 // The performance setting decides about smooth: auto and high turn it on,
 // off off, custom follows its own switch (on unless it says false).
-// SillyTavern+ (presets) is a switch of its own.
+// SillyTavern+ (presets and layout) is a switch of its own.
 export function wanted(id, setting) {
     if (id === 'smooth') {
         const p = setting && typeof setting === 'object' ? setting : perf;
@@ -44,7 +45,7 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets') {
+    if (id === 'presets' || id === 'layout') {
         if (typeof setting === 'boolean') return setting;
         if (setting && typeof setting === 'object' && typeof setting.plus === 'boolean') return setting.plus;
         return plus;

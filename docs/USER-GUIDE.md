@@ -186,6 +186,13 @@ With it on, clicking a preset drop-down in SillyTavern (Chat Completion, Text Co
 - **Changes and files:** Import, Duplicate, Rename, Delete and Export call SillyTavern's own functions. If the preset in use was changed but not saved, a dot and **Save** show beside it, and switching away asks **Save**, **Switch without saving** or **Cancel**.
 - **Where it keeps things:** folders, stars, notes and last used are stored in the app's data folder (`plus\presets.json`), per SillyTavern folder and preset kind; nothing is written into the preset files. A preset renamed in SillyTavern keeps its place; a deleted one keeps its place for 30 days.
 
+The layout is part of SillyTavern+ too, and comes and goes with the switch without a reload:
+
+- **Strip on the left:** SillyTavern's own icons with names, in its order: Characters, Persona, Connection, Presets, Formatting, Lorebooks, Extensions, Background, Settings. Below 900 px wide only the icons show. Each one opens SillyTavern's own drawer beside the chat instead of over it; one is open at a time, and a second can be pinned on the right. Drag the drawer's inner edge to change its width; it is remembered. Hover an entry and click the pin to move it to the right; click the pin again to bring it back.
+- **Quick bar above the chat:** the character and chat name, then Connection · Model · Preset · Persona · Lorebooks (how many are active). Each chip opens a small list to switch in two clicks while the chat stays in view. Preset opens the preset library above; Connection lists Connection Manager profiles, or opens the connection drawer if Connection Manager is off.
+- **Menus and messages:** the options menu beside the text box is grouped Tools, Chat and Message, and the extensions menu has a heading; both are easier to read. Message buttons show when you hover a message, in place of the "...", and each shows its name while hovered. When scrolled up, a down-arrow button returns to the end of the chat.
+- **What cannot work with it:** Moonlit Echoes, Guinevere UI, seeker mode, movable UI, SillyTavern's pinned drawers, custom CSS and visual novel mode change the page in ways the layout cannot follow. In that case the app says why once and leaves the page exactly as it is. The app's co-pilot panel on the right is unaffected.
+
 ### Profiles
 
 A profile is a name for a SillyTavern folder ("Main", "Testing staging", "SillyTavern 1.18.0"…). Each folder has its own chats, characters and settings. The app runs one profile at a time; pick it from the **profile list at the top of the launcher**, the **Profiles** page, the tray icon's menu or the SillyTavern window's menu (**Switch profile**).

@@ -98,14 +98,22 @@ test('wanted: auto and high on, off off, custom follows its own switch', () => {
     assert.equal(pagekit.wanted('smooth', { mode: 'custom', custom: { smooth: false } }), false);
 });
 
+test('wanted: layout follows SillyTavern+', () => {
+    assert.equal(pagekit.wanted('layout'), false);
+    assert.equal(pagekit.wanted('layout', false), false);
+    assert.equal(pagekit.wanted('layout', true), true);
+    assert.equal(pagekit.wanted('layout', { plus: false }), false);
+    assert.equal(pagekit.wanted('layout', { plus: true }), true);
+});
+
 test('a SillyTavern page gets the smooth part when on; message-count class only from 60 shown', async () => {
     const page = makePage({ messages: 10 });
     const wc = makeWc(page);
     pagekit.attach(wc, { kind: 'main' });
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off' });
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off' });
     assert.equal(wc.css.length, 1);
     assert.match(wc.css[0], /body\.stdesk-smooth-many #chat > \.mes\s*\{[^}]*content-visibility:\s*auto/);
     assert.match(wc.css[0], /contain-intrinsic-size:\s*auto 600px/);
@@ -126,13 +134,13 @@ test('turning the setting off takes the part out without reload; on puts it back
     await pagekit.update(set(AUTO));
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     assert.equal(page.observers[0].on, false);
     assert.deepEqual(wc.removed, [1]);
     const before = wc.scripts.length;
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     assert.equal(wc.scripts.length, before + 1); // only a set(true) call, the script stays loaded
     dispose(wc);
@@ -202,7 +210,7 @@ test('off from the start: nothing is put into the page, no script runs', async (
     pagekit.attach(wc, { kind: 'main' });
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off' });
     assert.equal(wc.css.length, 0);
     assert.equal(wc.scripts.length, 0);
     assert.equal(page.classes.has('stdesk-smooth-many'), false);

@@ -43,6 +43,7 @@
     let open = false;
     let kind = '';
     let selectEl = null;
+    let anchorEl = null;           // element the panel sits under (the chip that opened it)
     let names = [];
     let lib = { folders: [], presets: {}, order: null, orderUndo: null };
     let libs = new Map();          // kind -> last library seen
@@ -2075,10 +2076,10 @@
         if (!open || !built || posRaf) return;
         posRaf = requestAnimationFrame(() => {
             posRaf = 0;
-            if (open && selectEl?.isConnected) positionPanel(selectEl);
+            if (open) positionPanel(anchorEl?.isConnected ? anchorEl : selectEl);
         });
     }
-    async function openFor(sel) {
+    async function openFor(sel, anchor = null) {
         if (!on || !sel || !sel.isConnected) return;
         const k = normalizeKind(sel.dataset.presetManagerFor);
         if (!KIND_LABEL[k]) return;
@@ -2086,6 +2087,7 @@
         ensureBuilt();
         kind = k;
         selectEl = sel;
+        anchorEl = anchor && anchor.isConnected ? anchor : null;
         query = '';
         ui.search.value = '';
         selection = new Set();
@@ -2100,7 +2102,7 @@
         activeName = names.includes(cur) ? cur : (names[0] || null);
         open = true;
         ui.overlay.hidden = false;
-        positionPanel(sel);
+        positionPanel(anchorEl || sel);
         render();
         try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ }
         const r = await storeOp('sync', k, names);
@@ -2144,6 +2146,7 @@
         tokenJob++;
         kind = '';
         selectEl = null;
+        anchorEl = null;
         lib = emptyLib();
     }
 
@@ -2430,6 +2433,7 @@
         open = false;
         kind = '';
         selectEl = null;
+        anchorEl = null;
         names = [];
         rowsByName = new Map();
         navNames = [];
@@ -2459,6 +2463,9 @@
                 attachListeners();
                 attachEvents();
                 captureAllBaselines();
+                // The layout part opens the picker from its own chips; the
+                // host has to exist even if the picker was never opened.
+                ensureBuilt();
                 return 'on';
             } catch (e) {
                 turnOff();
@@ -2467,6 +2474,11 @@
         },
         disable() {
             turnOff();
+        },
+        // Used by the layout part's Preset chip: same picker, placed under
+        // the chip instead of the native select.
+        openFor(sel, anchor = null) {
+            return openFor(sel, anchor);
         },
     };
 })();

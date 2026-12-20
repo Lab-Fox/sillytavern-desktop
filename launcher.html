@@ -4699,7 +4699,7 @@
     ['high', 'High', 'Also keeps SillyTavern ready in the background, so it opens at once. Needs about 1 GB more memory.'],
     ['custom', 'Custom', 'You decide: memory, processor cores, priority, graphics card.'],
   ];
-  const PERF_PART_NAMES = { smooth: 'Smooth long chats' };
+  const PERF_PART_NAMES = { smooth: 'Smooth long chats', layout: 'New layout' };
   const perfModeName = mode => { const m = PERF_MODES.find(x => x[0] === mode); return T(m ? m[1] : 'Auto'); };
   const perfLabelSync = p => { $('perfModeLabel').textContent = perfModeName(p?.mode); };
   // Global: tests and the refresh path draw the menu from one object.
