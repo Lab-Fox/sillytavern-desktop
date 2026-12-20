@@ -136,8 +136,8 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('layout', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, basic: true } }), false);
     assert.equal(pagekit.wanted('plus', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, basic: true } }), false);
     // cleanPlusParts defaults.
-    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false });
-    assert.deepEqual(pagekit.cleanPlusParts({ strip: false, basic: true }), { strip: false, quickBar: true, picker: true, basic: true });
+    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false, allowCustomCss: false });
+    assert.deepEqual(pagekit.cleanPlusParts({ strip: false, basic: true, allowCustomCss: true }), { strip: false, quickBar: true, picker: true, basic: true, allowCustomCss: true });
 });
 
 test('a SillyTavern page gets the smooth part when on; message-count class only from 60 shown', async () => {

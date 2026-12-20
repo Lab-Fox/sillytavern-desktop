@@ -11,6 +11,10 @@ body.stdesk-plus-layout.stdesk-plus-strip {
     --stdesk-layout-strip: 148px;
 }
 
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-rail-collapsed {
+    --stdesk-layout-strip: 52px;
+}
+
 @media (max-width: 899px) {
     body.stdesk-plus-layout.stdesk-plus-strip {
         --stdesk-layout-strip: 52px;
@@ -181,8 +185,15 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover {
     z-index: 1;
 }
 
-body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover::after {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button[data-stdesk-tip]:hover::after {
+    content: attr(data-stdesk-tip);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button[title]:not([data-stdesk-tip]):hover::after {
     content: attr(title);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover::after {
     position: absolute;
     top: calc(100% + 4px);
     right: 0;
@@ -196,4 +207,29 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover::after {
     white-space: nowrap;
     pointer-events: none;
     z-index: 20;
+}
+
+/* Zen reading mode (Batch 17A.1): placed last with higher specificity so it
+   overrides strip/quick/drawer offsets cleanly while active. */
+body.stdesk-plus-layout.stdesk-plus-zen #top-bar,
+body.stdesk-plus-layout.stdesk-plus-zen #top-settings-holder > .drawer > .drawer-toggle,
+body.stdesk-plus-layout.stdesk-plus-zen #top-settings-holder > .drawer > .drawer-content,
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-zen #top-settings-holder > .drawer > .drawer-content,
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick.stdesk-plus-zen #top-settings-holder > .drawer > .drawer-content {
+    display: none !important;
+}
+
+body.stdesk-plus-layout.stdesk-plus-zen #sheld,
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-zen #sheld,
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick.stdesk-plus-zen #sheld,
+body.stdesk-plus-layout.stdesk-plus-quick.stdesk-plus-zen:not(.stdesk-plus-strip) #sheld {
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: none !important;
+    margin: 0 !important;
 }

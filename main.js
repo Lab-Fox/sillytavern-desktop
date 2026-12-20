@@ -1615,6 +1615,7 @@ function plusPartsMenu() {
         item('picker', 'Preset library'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
+        item('allowCustomCss', 'Allow layout with custom CSS'),
     ];
 }
 async function setPlus(on) {

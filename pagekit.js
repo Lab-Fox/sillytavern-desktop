@@ -30,6 +30,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     quickBar: true,
     picker: true,
     basic: false,
+    allowCustomCss: false,
 });
 
 export function cleanPlusParts(raw) {
@@ -39,6 +40,7 @@ export function cleanPlusParts(raw) {
         quickBar: p.quickBar !== false,
         picker: p.picker !== false,
         basic: p.basic === true,
+        allowCustomCss: p.allowCustomCss === true,
     };
 }
 
@@ -91,7 +93,7 @@ export function wanted(id, setting) {
 }
 
 function partConfig(id) {
-    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar };
+    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss };
     if (id === 'plus') return { ...plusParts };
     return undefined;
 }

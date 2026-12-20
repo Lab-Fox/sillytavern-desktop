@@ -606,11 +606,18 @@
             background-color: var(--SmartThemeBlurTintColor, rgba(20, 22, 28, 0.7));
             overflow: hidden;
         }
+        .hdr-bar {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding-right: 5px;
+        }
         .hdr {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            width: 100%;
+            flex: 1 1 auto;
+            min-width: 0;
             padding: 6px 9px;
             font-size: 12.5px;
             font-weight: 700;
@@ -620,15 +627,43 @@
         .hdr:hover { background: rgba(255, 255, 255, 0.05); }
         .hdr-left { display: inline-flex; align-items: center; gap: 6px; }
         .hdr-chev { font-size: 11px; opacity: 0.75; }
+        .hdr-new {
+            flex: 0 0 auto;
+            width: 24px;
+            height: 24px;
+            border-radius: 5px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            opacity: 0.8;
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+        }
+        .hdr-new:hover { opacity: 1; background: rgba(255, 255, 255, 0.09); color: var(--SmartThemeQuoteColor, #e18a24); }
+        .hdr-new:disabled { opacity: 0.35; cursor: default; }
         .body {
             border-top: 1px solid var(--SmartThemeBorderColor, #444);
-            max-height: 240px;
+            max-height: 280px;
             overflow-y: auto;
             padding: 5px;
             display: flex;
             flex-direction: column;
             gap: 6px;
         }
+        .chats-filter {
+            width: 100%;
+            padding: 4px 7px;
+            font: inherit;
+            font-size: 12px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            border-radius: 5px;
+            background: rgba(0, 0, 0, 0.22);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+            outline: none;
+        }
+        .chats-filter:focus { border-color: var(--SmartThemeQuoteColor, #e18a24); }
+        .chats-filter::placeholder { color: var(--SmartThemeBodyColor, #e8ebf0); opacity: 0.5; }
+        .secs { display: flex; flex-direction: column; gap: 6px; }
         .sec-title {
             font-size: 11px;
             font-weight: 700;
@@ -639,11 +674,19 @@
             padding: 2px 5px;
         }
         .list { display: flex; flex-direction: column; gap: 2px; }
+        .item-row {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            border-radius: 6px;
+        }
+        .item-row:hover { background: rgba(255, 255, 255, 0.04); }
         .item {
             display: flex;
             align-items: center;
             gap: 6px;
-            width: 100%;
+            flex: 1 1 auto;
+            min-width: 0;
             padding: 4px 7px;
             border-radius: 6px;
             border: 1px solid transparent;
@@ -657,6 +700,59 @@
         .item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
         .item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .item-meta { font-size: 11px; opacity: 0.68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .item-acts {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 1px;
+            padding-right: 2px;
+            opacity: 0.48;
+            transition: opacity 0.12s;
+        }
+        .item-row:hover .item-acts, .item-row:focus-within .item-acts, .item-acts.pinned-vis { opacity: 1; }
+        .item-act {
+            width: 22px;
+            height: 22px;
+            border-radius: 5px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10.5px;
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+        }
+        .item-act:hover { background: rgba(255, 255, 255, 0.12); }
+        .item-act.on { color: var(--SmartThemeQuoteColor, #e18a24); }
+        .rename-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            width: 100%;
+            padding: 3px 4px;
+        }
+        .rename-inp {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 3px 6px;
+            font: inherit;
+            font-size: 12px;
+            border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+            border-radius: 5px;
+            background: rgba(0, 0, 0, 0.3);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+            outline: none;
+        }
+        .rename-btn {
+            width: 22px;
+            height: 22px;
+            border-radius: 5px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            border: 1px solid var(--SmartThemeBorderColor, #555);
+        }
+        .rename-btn.ok { color: #7ee787; border-color: #7ee787; }
+        .rename-btn:hover { background: rgba(255, 255, 255, 0.12); }
         .empty { font-size: 12px; opacity: 0.68; padding: 4px 6px; }
     `;
 
@@ -700,6 +796,7 @@
     let findActiveIdx = 0;
     let findReturnFocus = null;
     let findChatCache = { key: '', items: [] };
+    let findRecentCache = [];
     let findFetchToken = 0;
     let flashEl = null;
     let flashTimer = 0;
@@ -722,6 +819,8 @@
     let chatsLoadedOnce = false;
     let chatsDrawerObs = null;
     let chatsDrawerWasOpen = false;
+    let chatsFilter = '';
+    let chatsRenamingKey = '';
 
     // Subscriptions
     const docListeners = [];
@@ -1087,6 +1186,17 @@
         }));
     }
 
+    function mergeChatFindItems(charItems, recentItems) {
+        const seen = new Set();
+        const out = [];
+        for (const it of [...(charItems || []), ...(recentItems || [])]) {
+            if (!it || seen.has(it.id)) continue;
+            seen.add(it.id);
+            out.push(it);
+        }
+        return out;
+    }
+
     function openFind() {
         if (!on || !cfg.strip) return false;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
@@ -1102,17 +1212,23 @@
         findItems = gatherSyncItems();
         const ctx = getCtx();
         const key = openCharCacheKey(ctx);
-        if (key && findChatCache.key === key && findChatCache.items.length) {
-            findItems.push(...findChatCache.items);
-        }
-        if (key) {
+        const cachedChar = (key && findChatCache.key === key) ? findChatCache.items : [];
+        const cachedMerged = mergeChatFindItems(cachedChar, findRecentCache);
+        if (cachedMerged.length) findItems.push(...cachedMerged);
+        if (ctx) {
             const tok = ++findFetchToken;
-            fetchOpenCharChats(ctx).then(list => {
+            Promise.all([
+                key ? fetchOpenCharChats(ctx).catch(() => []) : Promise.resolve([]),
+                fetchRecentChats(ctx).catch(() => []),
+            ]).then(([charList, recentList]) => {
                 if (!on || !cfg.strip || tok !== findFetchToken) return;
-                const mapped = chatItemsFromList(list, ctx);
-                findChatCache = { key, items: mapped };
+                const mappedChar = chatItemsFromList(charList, ctx);
+                const mappedRecent = chatItemsFromList(recentList, ctx);
+                if (key) findChatCache = { key, items: mappedChar };
+                findRecentCache = mappedRecent;
                 if (!findOpen) return;
-                findItems = findItems.filter(x => x.kind !== 'chat').concat(mapped);
+                const merged = mergeChatFindItems(mappedChar, mappedRecent);
+                findItems = findItems.filter(x => x.kind !== 'chat').concat(merged);
                 renderFindList();
             }).catch(() => {});
         }
@@ -1711,6 +1827,100 @@
         }
     }
 
+    function writePinnedChats(ctx, state) {
+        try {
+            ctx?.accountStorage?.setItem?.('pinnedChats', JSON.stringify(state || {}));
+            return true;
+        } catch { return false; }
+    }
+
+    function togglePinChat(entry) {
+        const ctx = getCtx();
+        if (!ctx || !entry || !entry.file_name) return;
+        const pinState = { ...readPinnedChats(ctx) };
+        const key = pinKeyOf(entry);
+        if (key in pinState) {
+            delete pinState[key];
+        } else {
+            const rec = { file_name: entry.file_name };
+            if (entry.group) rec.group = entry.group;
+            if (entry.avatar) rec.avatar = entry.avatar;
+            pinState[key] = rec;
+        }
+        writePinnedChats(ctx, pinState);
+        chatsCharList = sortChats(chatsCharList.map(c => ({ ...c, pinned: false })), pinState);
+        chatsRecentList = sortChats(chatsRecentList.map(c => ({ ...c, pinned: false })), pinState);
+        findChatCache = { key: '', items: [] };
+        findRecentCache = [];
+        renderChats();
+    }
+
+    async function renameChatEntry(entry, rawNextName) {
+        const ctx = getCtx();
+        if (!ctx || !entry || !entry.chat_name) return false;
+        const clean = String(rawNextName || '').trim().replace(/\.jsonl$/i, '').trim();
+        if (!clean || clean === entry.chat_name) return false;
+        let characterId;
+        let groupId;
+        if (entry.group) {
+            groupId = entry.group;
+        } else if (entry.avatar && Array.isArray(ctx.characters)) {
+            const idx = ctx.characters.findIndex(c => c && c.avatar === entry.avatar);
+            if (idx < 0) return false;
+            characterId = idx;
+        } else if (ctx.characterId != null) {
+            characterId = ctx.characterId;
+        } else {
+            return false;
+        }
+        try {
+            const mod = await import('/script.js');
+            if (typeof mod?.renameGroupOrCharacterChat !== 'function') return false;
+            await mod.renameGroupOrCharacterChat({
+                characterId,
+                groupId,
+                oldFileName: entry.chat_name,
+                newFileName: clean,
+                loader: false,
+            });
+            // Migrate pinned entry if this chat was pinned.
+            const oldKey = pinKeyOf(entry);
+            const pinState = { ...readPinnedChats(ctx) };
+            if (oldKey in pinState) {
+                const oldRec = pinState[oldKey];
+                delete pinState[oldKey];
+                const nextFile = `${clean}.jsonl`;
+                const nextRec = { ...oldRec, file_name: nextFile };
+                pinState[pinKeyOf(nextRec)] = nextRec;
+                writePinnedChats(ctx, pinState);
+            }
+            findChatCache = { key: '', items: [] };
+            findRecentCache = [];
+            await refreshChats();
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async function startNewChat() {
+        const ctx = getCtx();
+        if (!ctx || (ctx.characterId == null && !ctx.groupId)) return;
+        try {
+            let fn = typeof ctx.doNewChat === 'function' ? ctx.doNewChat : null;
+            if (!fn) {
+                const mod = await import('/script.js');
+                if (typeof mod?.doNewChat === 'function') fn = mod.doNewChat;
+            }
+            if (typeof fn === 'function') {
+                await fn({ deleteCurrentChat: false });
+                findChatCache = { key: '', items: [] };
+                findRecentCache = [];
+                await refreshChats();
+            }
+        } catch { /* ignore */ }
+    }
+
     function mountChatsHost() {
         if (!on || !cfg.strip || kit.parts.layout?.hasConflict?.()) { unmountChatsHost(); return; }
         const panel = document.querySelector('#right-nav-panel');
@@ -1726,6 +1936,7 @@
         style.textContent = CHATS_SHADOW_CSS;
 
         const box = el('div', 'box');
+        const hdrBar = el('div', 'hdr-bar');
         const hdr = el('button', 'hdr');
         hdr.type = 'button';
         hdr.setAttribute('data-guide', 'ui-plus-chats-header');
@@ -1739,8 +1950,27 @@
         chev.setAttribute('aria-hidden', 'true');
         hdr.append(hdrLeft, chev);
 
+        const newBtn = el('button', 'hdr-new');
+        newBtn.type = 'button';
+        newBtn.title = 'Start a new chat';
+        newBtn.setAttribute('aria-label', 'Start a new chat');
+        newBtn.setAttribute('data-guide', 'ui-plus-chats-new');
+        const newIcon = el('i', 'fa-solid fa-plus');
+        newIcon.setAttribute('aria-hidden', 'true');
+        newBtn.append(newIcon);
+        hdrBar.append(hdr, newBtn);
+
         const body = el('div', 'body');
         body.hidden = chatsCollapsed;
+
+        const filterInput = el('input', 'chats-filter');
+        filterInput.type = 'search';
+        filterInput.placeholder = 'Filter chats…';
+        filterInput.value = chatsFilter;
+        filterInput.setAttribute('aria-label', 'Filter chats');
+        filterInput.setAttribute('data-guide', 'ui-plus-chats-search');
+
+        const secs = el('div', 'secs');
         const charSec = el('div', 'sec');
         charSec.hidden = true;
         const charTitle = el('div', 'sec-title', 'This character');
@@ -1752,8 +1982,9 @@
         const recentList = el('div', 'list');
         recentSec.append(recentTitle, recentList);
 
-        body.append(charSec, recentSec);
-        box.append(hdr, body);
+        secs.append(charSec, recentSec);
+        body.append(filterInput, secs);
+        box.append(hdrBar, body);
         chatsRoot.append(style, box);
         container.insertBefore(chatsHost, container.firstChild);
 
@@ -1765,7 +1996,43 @@
             chev.className = 'hdr-chev fa-solid ' + (chatsCollapsed ? 'fa-chevron-right' : 'fa-chevron-down');
             if (!chatsCollapsed && !chatsLoadedOnce) refreshChats();
         });
+        newBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            startNewChat();
+        });
+        filterInput.addEventListener('input', () => {
+            chatsFilter = filterInput.value;
+            renderChats();
+        });
+        filterInput.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && chatsFilter) {
+                e.stopPropagation();
+                chatsFilter = '';
+                filterInput.value = '';
+                renderChats();
+            }
+        });
         body.addEventListener('click', e => {
+            const pinBtn = e.target?.closest?.('.act-pin');
+            if (pinBtn) {
+                e.stopPropagation();
+                togglePinChat({
+                    chat_name: pinBtn.dataset.chat || '',
+                    file_name: pinBtn.dataset.file || '',
+                    avatar: pinBtn.dataset.avatar || '',
+                    group: pinBtn.dataset.group || '',
+                });
+                return;
+            }
+            const renBtn = e.target?.closest?.('.act-ren');
+            if (renBtn) {
+                e.stopPropagation();
+                chatsRenamingKey = renBtn.dataset.renKey || '';
+                renderChats();
+                const inp = chatsRoot?.querySelector('.rename-inp');
+                if (inp) { try { inp.focus(); inp.select(); } catch { /* none */ } }
+                return;
+            }
             const btn = e.target?.closest?.('.item');
             if (!btn) return;
             e.stopPropagation();
@@ -1776,7 +2043,7 @@
             });
         });
 
-        chatsUi = { box, hdr, body, charSec, charTitle, charList, recentSec, recentTitle, recentList };
+        chatsUi = { box, hdr, newBtn, body, filterInput, secs, charSec, charTitle, charList, recentSec, recentTitle, recentList };
 
         chatsDrawerWasOpen = panel.classList.contains('openDrawer');
         if (!chatsDrawerObs) {
@@ -1803,18 +2070,73 @@
         chatsLoadedOnce = false;
         chatsDrawerWasOpen = false;
         chatsCharKey = '';
+        chatsFilter = '';
+        chatsRenamingKey = '';
     }
 
-    function renderChatRows(container, list, showCharName, currentChat, curAvatar, curGroup) {
+    function renderChatRows(container, list, showCharName, currentChat, curAvatar, curGroup, secTag) {
         container.replaceChildren();
-        if (!list.length) {
-            container.append(el('div', 'empty', 'No chats yet'));
+        const q = chatsFilter.trim().toLowerCase();
+        const filtered = q
+            ? list.filter(c => String(c.chat_name || '').toLowerCase().includes(q)
+                || String(c.char_name || '').toLowerCase().includes(q))
+            : list;
+        if (!filtered.length) {
+            container.append(el('div', 'empty', q ? 'No matching chats' : 'No chats yet'));
             return;
         }
         const frag = document.createDocumentFragment();
-        for (const c of list) {
+        for (const c of filtered) {
             const sameEntity = c.group ? String(c.group) === String(curGroup || '') : (!c.avatar || c.avatar === curAvatar);
             const isActive = sameEntity && currentChat && c.chat_name === currentChat;
+            const renKey = `${secTag}:${pinKeyOf(c)}`;
+            const row = el('div', 'item-row');
+            if (chatsRenamingKey && chatsRenamingKey === renKey) {
+                const rbox = el('div', 'rename-row');
+                const inp = el('input', 'rename-inp');
+                inp.type = 'text';
+                inp.value = c.chat_name;
+                inp.setAttribute('aria-label', 'New chat name');
+                inp.setAttribute('data-guide', 'ui-plus-chats-rename');
+                const okBtn = el('button', 'rename-btn ok');
+                okBtn.type = 'button';
+                okBtn.title = 'Save chat name';
+                okBtn.setAttribute('aria-label', 'Save chat name');
+                okBtn.setAttribute('data-guide', 'ui-plus-chats-rename');
+                const okIc = el('i', 'fa-solid fa-check');
+                okIc.setAttribute('aria-hidden', 'true');
+                okBtn.append(okIc);
+                const cancelBtn = el('button', 'rename-btn');
+                cancelBtn.type = 'button';
+                cancelBtn.title = 'Cancel rename';
+                cancelBtn.setAttribute('aria-label', 'Cancel rename');
+                cancelBtn.setAttribute('data-guide', 'ui-plus-chats-rename');
+                const cxIc = el('i', 'fa-solid fa-xmark');
+                cxIc.setAttribute('aria-hidden', 'true');
+                cancelBtn.append(cxIc);
+                const commit = async () => {
+                    const nextVal = inp.value;
+                    chatsRenamingKey = '';
+                    renderChats();
+                    await renameChatEntry(c, nextVal);
+                };
+                const cancel = () => {
+                    chatsRenamingKey = '';
+                    renderChats();
+                };
+                inp.addEventListener('keydown', e => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+                    else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+                });
+                okBtn.addEventListener('click', e => { e.stopPropagation(); commit(); });
+                cancelBtn.addEventListener('click', e => { e.stopPropagation(); cancel(); });
+                rbox.append(inp, okBtn, cancelBtn);
+                row.append(rbox);
+                frag.append(row);
+                continue;
+            }
+
             const btn = el('button', 'item' + (isActive ? ' active' : ''));
             btn.type = 'button';
             btn.dataset.chat = c.chat_name;
@@ -1835,7 +2157,34 @@
             if (when) metaBits.push(when);
             if (metaBits.length) main.append(el('span', 'item-meta', metaBits.join(' · ')));
             btn.append(main);
-            frag.append(btn);
+
+            const acts = el('span', 'item-acts' + (c.pinned ? ' pinned-vis' : ''));
+            const pinAct = el('button', 'item-act act-pin' + (c.pinned ? ' on' : ''));
+            pinAct.type = 'button';
+            pinAct.title = c.pinned ? 'Unpin chat' : 'Pin chat';
+            pinAct.setAttribute('aria-label', c.pinned ? 'Unpin chat' : 'Pin chat');
+            pinAct.setAttribute('data-guide', 'ui-plus-chats-pin');
+            pinAct.dataset.chat = c.chat_name;
+            pinAct.dataset.file = c.file_name || `${c.chat_name}.jsonl`;
+            if (c.avatar) pinAct.dataset.avatar = c.avatar;
+            if (c.group) pinAct.dataset.group = String(c.group);
+            const pinActIc = el('i', 'fa-solid fa-thumbtack');
+            pinActIc.setAttribute('aria-hidden', 'true');
+            pinAct.append(pinActIc);
+
+            const renAct = el('button', 'item-act act-ren');
+            renAct.type = 'button';
+            renAct.title = 'Rename chat';
+            renAct.setAttribute('aria-label', 'Rename chat');
+            renAct.setAttribute('data-guide', 'ui-plus-chats-rename');
+            renAct.dataset.renKey = renKey;
+            const renActIc = el('i', 'fa-solid fa-pen');
+            renActIc.setAttribute('aria-hidden', 'true');
+            renAct.append(renActIc);
+
+            acts.append(pinAct, renAct);
+            row.append(btn, acts);
+            frag.append(row);
         }
         container.append(frag);
     }
@@ -1850,15 +2199,16 @@
             ? (ctx?.groups?.find(g => String(g.id) === String(curGroup))?.name || 'This group')
             : (curChar?.name || '');
 
+        if (chatsUi.newBtn) chatsUi.newBtn.disabled = !entityName;
         if (entityName) {
             chatsUi.charSec.hidden = false;
             chatsUi.charTitle.textContent = `Chats with ${entityName}`;
-            renderChatRows(chatsUi.charList, chatsCharList, false, curChat, curChar?.avatar || '', curGroup);
+            renderChatRows(chatsUi.charList, chatsCharList, false, curChat, curChar?.avatar || '', curGroup, 'char');
         } else {
             chatsUi.charSec.hidden = true;
             chatsUi.charList.replaceChildren();
         }
-        renderChatRows(chatsUi.recentList, chatsRecentList.slice(0, 10), true, curChat, curChar?.avatar || '', curGroup);
+        renderChatRows(chatsUi.recentList, chatsRecentList.slice(0, 10), true, curChat, curChar?.avatar || '', curGroup, 'rec');
     }
 
     async function fetchRecentChats(ctx) {
@@ -1958,6 +2308,7 @@
         const types = ctx.eventTypes || {};
         const onChatChange = () => {
             findChatCache = { key: '', items: [] };
+            findRecentCache = [];
             if (on && cfg.strip && document.querySelector('#right-nav-panel')?.classList?.contains('openDrawer')) {
                 refreshChats();
             } else if (chatsUi) {
@@ -2023,6 +2374,7 @@
         unmountChatsHost();
         unmountFindHost();
         findChatCache = { key: '', items: [] };
+        findRecentCache = [];
         for (const [type, fn, opts] of docListeners.splice(0)) document.removeEventListener(type, fn, opts);
         for (const [type, fn, opts] of winListeners.splice(0)) window.removeEventListener(type, fn, opts);
         for (const s of stSubs.splice(0)) {

@@ -23,8 +23,11 @@
     const BODY_CLASS = 'stdesk-plus-layout';
     const STRIP_CLASS = 'stdesk-plus-strip';
     const QUICK_CLASS = 'stdesk-plus-quick';
+    const COLLAPSED_CLASS = 'stdesk-rail-collapsed';
+    const ZEN_CLASS = 'stdesk-plus-zen';
     const DOCK_KEY = 'stdesk-layout.dockWidth';
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
+    const COLLAPSE_KEY = 'stdesk-layout.railCollapsed';
     const MIN_W = 240;
     const MAX_W = 560;
     const DEFAULT_W = 300;
@@ -169,6 +172,31 @@
         }
         .rail-find:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
         .rail-find .row-name { opacity: 0.78; }
+        .rail-foot {
+            margin-top: auto;
+            padding-top: 6px;
+            border-top: 1px solid var(--SmartThemeBorderColor);
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .rail-util {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 30px;
+            padding: 4px 8px;
+            border-radius: 7px;
+            color: var(--SmartThemeBodyColor);
+            text-align: left;
+            opacity: 0.78;
+        }
+        .rail-util:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
+        .rail.collapsed .row-name { display: none; }
+        .rail.collapsed .row-btn, .rail.collapsed .rail-find, .rail.collapsed .rail-util { justify-content: center; gap: 0; padding: 5px 0; }
+        .rail.collapsed .row:hover .row-btn, .rail.collapsed .row.pinned .row-btn { padding-right: 0; }
+        .rail.collapsed .row-pin { right: -1px; }
         .row-icon {
             width: 20px;
             min-width: 20px;
@@ -208,10 +236,11 @@
 
         @media (max-width: 899px) {
             .row-name { display: none; }
-            .row-btn { justify-content: center; gap: 0; padding: 5px 0; }
+            .row-btn, .rail-util { justify-content: center; gap: 0; padding: 5px 0; }
             .rail-find { justify-content: center; gap: 0; padding: 4px 0; }
             .row:hover .row-btn, .row.pinned .row-btn { padding-right: 0; }
             .row-pin { right: -1px; }
+            .rail-collapse { display: none; }
         }
 
         .quick {
@@ -244,12 +273,13 @@
             text-overflow: ellipsis;
             max-width: 170px;
         }
-        .quick-chips { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+        .quick-chips { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
         .chip {
+            position: relative;
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            max-width: 240px;
+            max-width: 175px;
             height: 26px;
             padding: 0 9px;
             border: 1px solid var(--SmartThemeBorderColor);
@@ -257,17 +287,50 @@
             color: var(--SmartThemeBodyColor);
             font-size: 12.5px;
             white-space: nowrap;
+            flex: 0 0 auto;
+            overflow: hidden;
         }
+        .chip.chip-overflowed { display: none !important; }
         .chip:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
         .chip i { width: 13px; font-size: 11px; opacity: 0.8; flex: 0 0 auto; }
         .chip .chip-text { overflow: hidden; text-overflow: ellipsis; }
+        .chip-context { padding-bottom: 1px; }
+        .ctx-meter {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            bottom: 1px;
+            height: 2px;
+            border-radius: 2px;
+            background: rgba(255, 255, 255, 0.14);
+            overflow: hidden;
+            pointer-events: none;
+        }
+        .ctx-meter-fill { height: 100%; width: 0%; background: #4ec98b; transition: width 180ms ease; }
+        .ctx-meter-fill.warn { background: #e1a824; }
+        .ctx-meter-fill.high { background: #e15241; }
+        .quick-more {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 26px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 13px;
+            color: var(--SmartThemeBodyColor);
+            font-size: 12px;
+            opacity: 0.88;
+        }
+        .quick-more:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
 
         .menu {
             position: absolute;
-            min-width: 210px;
+            min-width: 220px;
             max-width: min(420px, calc(100vw - 20px));
             max-height: min(60vh, 460px);
-            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
             padding: 5px;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 9px;
@@ -277,6 +340,25 @@
             pointer-events: auto;
             z-index: 10;
         }
+        .menu-search-wrap {
+            padding: 2px 2px 5px;
+            border-bottom: 1px solid var(--SmartThemeBorderColor);
+            margin-bottom: 4px;
+            flex: 0 0 auto;
+        }
+        .menu-search {
+            width: 100%;
+            padding: 5px 8px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 6px;
+            background: rgba(0, 0, 0, 0.2);
+            color: var(--SmartThemeBodyColor);
+            font: inherit;
+            font-size: 12.5px;
+            outline: none;
+        }
+        .menu-search:focus { border-color: var(--SmartThemeQuoteColor); }
+        .menu-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
         .menu-item {
             display: flex;
             align-items: center;
@@ -293,9 +375,122 @@
         }
         .menu-item::before { content: ''; width: 12px; flex: 0 0 auto; }
         .menu-item.active::before { content: '\\2713'; color: var(--SmartThemeQuoteColor); }
-        .menu-item:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
+        .menu-item:hover, .menu-item.kb-active { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); background: rgba(255, 255, 255, 0.05); }
         .menu-item.active { color: var(--SmartThemeQuoteColor); font-weight: 600; }
         .menu-empty { padding: 8px; opacity: 0.7; font-size: 12.5px; }
+
+        .zen-exit {
+            position: fixed;
+            top: 10px;
+            right: 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 11px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 999px;
+            background-color: var(--SmartThemeBlurTintColor);
+            color: var(--SmartThemeBodyColor);
+            font-size: 12px;
+            opacity: 0.35;
+            transition: opacity 150ms ease;
+            pointer-events: auto;
+            z-index: 30;
+        }
+        .zen-exit:hover, .zen-exit:focus-visible { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
+
+        .inspector-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.45);
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            padding: min(8vh, 60px) 14px 14px;
+            pointer-events: auto;
+            z-index: 40;
+        }
+        .inspector-dialog {
+            width: min(680px, 100%);
+            max-height: min(80vh, 620px);
+            display: flex;
+            flex-direction: column;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 11px;
+            background-color: var(--SmartThemeBlurTintColor);
+            color: var(--SmartThemeBodyColor);
+            box-shadow: 0 14px 38px var(--SmartThemeShadowColor);
+            overflow: hidden;
+        }
+        .insp-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--SmartThemeBorderColor);
+        }
+        .insp-title { font-weight: 700; font-size: 14.5px; display: inline-flex; align-items: center; gap: 8px; }
+        .insp-close {
+            width: 26px; height: 26px; border-radius: 6px;
+            display: inline-flex; align-items: center; justify-content: center; opacity: 0.78;
+        }
+        .insp-close:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
+        .insp-summary {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--SmartThemeBorderColor);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-size: 12.5px;
+        }
+        .insp-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .insp-bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+        .insp-bar-fill { height: 100%; background: #4ec98b; }
+        .insp-bar-fill.warn { background: #e1a824; }
+        .insp-bar-fill.high { background: #e15241; }
+        .insp-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; opacity: 0.85; font-size: 12px; }
+        .insp-filter {
+            padding: 2px 9px; border-radius: 999px; border: 1px solid var(--SmartThemeBorderColor); font-size: 11.5px;
+        }
+        .insp-filter.active { border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
+        .insp-list { flex: 1 1 auto; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+        .insp-row {
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 7px;
+            padding: 6px 9px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .insp-row.disabled { opacity: 0.55; }
+        .insp-row-top { display: flex; align-items: center; gap: 8px; }
+        .insp-role {
+            font-size: 10px; font-weight: 700; text-transform: uppercase;
+            padding: 1px 5px; border-radius: 4px; border: 1px solid var(--SmartThemeBorderColor); opacity: 0.85; flex: 0 0 auto;
+        }
+        .insp-name { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .insp-tok { font-size: 12px; opacity: 0.82; white-space: nowrap; flex: 0 0 auto; }
+        .insp-jump {
+            font-size: 11px; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--SmartThemeBorderColor); opacity: 0.82; flex: 0 0 auto;
+        }
+        .insp-jump:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
+        .insp-share { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+        .insp-share > span { display: block; height: 100%; background: var(--SmartThemeQuoteColor, #e18a24); }
+        .insp-snippet {
+            font-size: 11.5px; opacity: 0.72; white-space: pre-wrap; max-height: 76px; overflow-y: auto;
+            padding-top: 3px; border-top: 1px dashed var(--SmartThemeBorderColor);
+        }
+        .insp-foot {
+            padding: 7px 14px;
+            border-top: 1px solid var(--SmartThemeBorderColor);
+            font-size: 12px;
+            opacity: 0.8;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
 
         .resize-handle {
             position: absolute;
@@ -314,7 +509,7 @@
         .scroll-end {
             position: absolute;
             right: calc(var(--stdesk-layout-right, 0px) + 20px);
-            bottom: 168px;
+            bottom: calc(var(--stdesk-form-h, 152px) + 16px);
             width: 34px;
             height: 34px;
             border-radius: 50%;
@@ -335,6 +530,9 @@
     let on = false;
     let showStrip = true;
     let showQuick = true;
+    let allowCustomCss = false;
+    let railCollapsed = false;
+    let zenMode = false;
     let host = null;
     let root = null;
     let ui = null;
@@ -346,18 +544,29 @@
     let rightWidth = DEFAULT_W;
     let menuKind = '';
     let menuChip = null;
+    let menuFilter = '';
+    let menuEntries = [];
+    let menuKbIdx = -1;
+    let inspectorOpen = false;
+    let inspectorOnlyEnabled = true;
     let internalDepth = 0;
     let pendingKey = null;       // a drawer SillyTavern opens after its 125ms delay
     let pendingUntil = 0;
     let drag = null;
     let chatEl = null;
+    let formEl = null;
+    let formObs = null;
     let personasMod = null;
     let personasLoading = null;
+    let openaiMod = null;
+    let openaiLoading = null;
     let stEventsAttached = false;
     let ctxTimer = null;
     let optionsObs = null;
     let pinRetryTimer = null;
     let chatBindTimer = null;
+    let quickLayoutRaf = 0;
+    let stashedTipEl = null;
 
     const docListeners = [];
     const winListeners = [];
@@ -403,16 +612,19 @@
         }
         return !!document.querySelector('#top-settings-holder .drawer-content.pinnedOpen:not(.stdesk-layout-pinned)');
     }
-    function findConflict() {
+    function findConflict(cfgOverride) {
         const ctx = getCtx();
         if (!ctx) return '';
         const pu = ctx.powerUserSettings || {};
+        const allowCss = cfgOverride && typeof cfgOverride === 'object' && 'allowCustomCss' in cfgOverride
+            ? cfgOverride.allowCustomCss === true
+            : allowCustomCss;
         if (/moonlit\s*echoes/i.test(String(pu.theme || ''))) return 'Moonlit Echoes changes the page layout';
         if (ctx.extensionSettings?.['Guinevere-UI-Extension']?.enabled === true) return 'the Guinevere UI extension changes the page layout';
         if (document.body.classList.contains('seeker')) return 'seeker mode changes the page layout';
         if (pu.movingUI) return 'movable UI is on';
         if (nativePinned()) return 'native pinned panels are in use';
-        if (String(pu.custom_css || '').trim() && pu.custom_css_enabled !== false) return 'custom CSS is on';
+        if (!allowCss && String(pu.custom_css || '').trim() && pu.custom_css_enabled !== false) return 'custom CSS is on';
         if (pu.waifuMode) return 'visual novel mode is on';
         return '';
     }
@@ -434,20 +646,55 @@
     function applyDock() {
         if (!on || !showStrip) return;
         document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
-        if (ui) ui.leftHandle.hidden = false;
+        if (ui) ui.leftHandle.hidden = zenMode;
+        scheduleQuickLayout();
     }
     function clearDock() {
         document.body.style.removeProperty('--stdesk-layout-dock');
         if (ui) ui.leftHandle.hidden = true;
+        scheduleQuickLayout();
     }
     function applyRight() {
         if (!on || !showStrip) return;
         document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
-        if (ui) ui.rightHandle.hidden = false;
+        if (ui) ui.rightHandle.hidden = zenMode;
+        scheduleQuickLayout();
     }
     function clearRight() {
         document.body.style.removeProperty('--stdesk-layout-right');
         if (ui) ui.rightHandle.hidden = true;
+        scheduleQuickLayout();
+    }
+    function readCollapsed() {
+        try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+    }
+    function setRailCollapsed(collapsed) {
+        railCollapsed = Boolean(collapsed);
+        try { localStorage.setItem(COLLAPSE_KEY, railCollapsed ? '1' : '0'); } catch { /* none */ }
+        document.body.classList.toggle(COLLAPSED_CLASS, Boolean(on && showStrip && railCollapsed));
+        if (ui) {
+            ui.rail.classList.toggle('collapsed', railCollapsed);
+            const ic = ui.railCollapse.querySelector('i');
+            if (ic) ic.className = 'row-icon fa-solid ' + (railCollapsed ? 'fa-angles-right' : 'fa-angles-left');
+            ui.railCollapse.title = railCollapsed ? 'Expand strip' : 'Collapse strip';
+            ui.railCollapse.setAttribute('aria-label', railCollapsed ? 'Expand panel strip' : 'Collapse panel strip');
+            const nm = ui.railCollapse.querySelector('.row-name');
+            if (nm) nm.textContent = railCollapsed ? 'Expand' : 'Collapse';
+        }
+        scheduleQuickLayout();
+    }
+    function setZenMode(next) {
+        zenMode = Boolean(next);
+        document.body.classList.toggle(ZEN_CLASS, Boolean(on && zenMode));
+        if (ui) {
+            ui.rail.hidden = zenMode || !showStrip;
+            ui.quick.hidden = zenMode || !showQuick;
+            ui.leftHandle.hidden = zenMode || !leftKey || !showStrip;
+            ui.rightHandle.hidden = zenMode || !pinnedKey || !showStrip;
+            ui.zenExit.hidden = !zenMode;
+            if (zenMode) closeMenu();
+        }
+        if (!zenMode) scheduleQuickLayout();
     }
     function updatePinButtons() {
         if (!ui) return;
@@ -630,15 +877,15 @@
             if (!document.body.style.getPropertyValue('--stdesk-layout-dock') || Math.round(parseFloat(document.body.style.getPropertyValue('--stdesk-layout-dock'))) !== Math.round(dockWidth)) {
                 applyDock();
             } else if (ui) {
-                ui.leftHandle.hidden = false;
+                ui.leftHandle.hidden = zenMode;
             }
         } else {
             leftKey = null;
             clearDock();
         }
         if (ui) {
-            ui.leftHandle.hidden = leftKey == null;
-            ui.rightHandle.hidden = pinnedKey == null;
+            ui.leftHandle.hidden = zenMode || leftKey == null;
+            ui.rightHandle.hidden = zenMode || pinnedKey == null;
         }
     }
 
@@ -715,10 +962,92 @@
         const profile = id ? cm.profiles.find(p => p.id === id) : null;
         return profile?.name || 'No profile';
     }
+    function loadOpenAI() {
+        if (openaiMod) return Promise.resolve(openaiMod);
+        if (openaiLoading) return openaiLoading;
+        openaiLoading = import('/scripts/openai.js')
+            .then(m => {
+                openaiMod = m;
+                openaiLoading = null;
+                if (on) {
+                    refreshContextChip();
+                    if (inspectorOpen) renderInspector();
+                }
+                return m;
+            })
+            .catch(() => { openaiLoading = null; return null; });
+        return openaiLoading;
+    }
+
+    function fmtTok(n) {
+        const v = Number(n) || 0;
+        if (v >= 10000) return `${(v / 1000).toFixed(1)}k`;
+        if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+        return String(Math.round(v));
+    }
+
+    function contextSummary(ctx) {
+        const oai = openaiMod?.oai_settings || ctx?.chatCompletionSettings || null;
+        const pmgr = openaiMod?.promptManager || null;
+        let used = 0;
+        let counts = null;
+        try {
+            counts = pmgr?.tokenHandler?.getCounts?.() || null;
+            const tot = Number(pmgr?.tokenHandler?.getTotal?.());
+            if (Number.isFinite(tot) && tot > 0) used = tot;
+            else if (counts && typeof counts === 'object') {
+                for (const v of Object.values(counts)) {
+                    const n = Number(v);
+                    if (Number.isFinite(n) && n > 0) used += n;
+                }
+            }
+        } catch { /* read-only */ }
+        if (!used) {
+            const headerEl = document.querySelector('#completion_prompt_manager .completion_prompt_manager_header > :last-child');
+            const m = headerEl && /(\d[\d,]*)/.exec(headerEl.textContent || '');
+            if (m) used = Number(m[1].replace(/,/g, '')) || 0;
+        }
+        const maxCtx = Number(oai?.openai_max_context || ctx?.maxContext || document.querySelector('#openai_max_context')?.value || 0);
+        const maxReply = Number(oai?.openai_max_tokens || document.querySelector('#openai_max_tokens')?.value || 0);
+        const pct = maxCtx > 0 ? Math.min(100, Math.round((used / maxCtx) * 100)) : 0;
+        return { used, maxCtx, maxReply, pct, counts, pmgr, oai };
+    }
+
+    function refreshContextChip() {
+        if (!ui || !ui.chips.context) return;
+        const ctx = getCtx();
+        const { used, maxCtx, pct } = contextSummary(ctx);
+        const label = maxCtx > 0
+            ? (used > 0 ? `${fmtTok(used)} / ${fmtTok(maxCtx)}` : `0 / ${fmtTok(maxCtx)}`)
+            : (used > 0 ? `${fmtTok(used)} tok` : 'Context');
+        setChip('context', label);
+        ui.chips.context.btn.title = maxCtx > 0
+            ? `Context budget: ${used.toLocaleString()} / ${maxCtx.toLocaleString()} tokens (${pct}%) — click to inspect`
+            : 'Context & prompt breakdown — click to inspect';
+        if (ui.ctxFill) {
+            ui.ctxFill.style.width = `${pct}%`;
+            ui.ctxFill.classList.toggle('warn', pct >= 70 && pct < 90);
+            ui.ctxFill.classList.toggle('high', pct >= 90);
+        }
+    }
+
     function modelSelect(ctx) {
         const source = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || '');
         const selector = MODEL_SELECTS[source];
-        return selector ? document.querySelector(selector) : null;
+        const direct = selector ? document.querySelector(selector) : null;
+        if (direct && direct.options && direct.options.length > 0) return direct;
+        // Dynamic fallback for Text Completion or newly added SillyTavern sources.
+        const block = document.querySelector('#rm_api_block');
+        if (block) {
+            const selects = block.querySelectorAll('select');
+            for (const s of selects) {
+                if (!/model/i.test(s.id || s.name || '')) continue;
+                if (!s.options || !s.options.length) continue;
+                const cs = getComputedStyle(s);
+                if (cs.display !== 'none' && cs.visibility !== 'hidden' && s.offsetParent !== null) return s;
+            }
+        }
+        return direct;
     }
     function modelLabel(ctx) {
         try {
@@ -765,18 +1094,104 @@
         return sel ? [...sel.options].map(o => o.textContent.trim()).filter(Boolean) : [];
     }
 
+    function restoreStashedTip() {
+        if (!stashedTipEl) return;
+        try {
+            const tip = stashedTipEl.getAttribute('data-stdesk-tip');
+            if (tip != null && !stashedTipEl.getAttribute('title')) stashedTipEl.setAttribute('title', tip);
+            stashedTipEl.removeAttribute('data-stdesk-tip');
+        } catch { /* gone */ }
+        stashedTipEl = null;
+    }
+    function onChatOver(e) {
+        if (!on || !showStrip) return;
+        const btn = e.target?.closest?.('.mes_button');
+        if (btn === stashedTipEl) return;
+        restoreStashedTip();
+        if (!btn) return;
+        const title = btn.getAttribute('title');
+        if (!title) return;
+        btn.setAttribute('data-stdesk-tip', title);
+        btn.removeAttribute('title');
+        stashedTipEl = btn;
+    }
+    function onChatOut(e) {
+        if (!stashedTipEl) return;
+        if (!e.relatedTarget || !stashedTipEl.contains(e.relatedTarget)) restoreStashedTip();
+    }
+
+    function updateFormHeight() {
+        if (!host) return;
+        const f = formEl && formEl.isConnected ? formEl : document.querySelector('#form_sheld');
+        if (!f) return;
+        const h = Math.round(f.getBoundingClientRect().height);
+        if (h > 20 && h < 500) host.style.setProperty('--stdesk-form-h', `${h}px`);
+    }
+    function bindForm() {
+        const f = document.querySelector('#form_sheld');
+        if (f === formEl) { updateFormHeight(); return; }
+        if (formObs) { try { formObs.disconnect(); } catch { /* gone */ } formObs = null; }
+        formEl = f || null;
+        if (formEl) {
+            updateFormHeight();
+            if (typeof ResizeObserver === 'function') {
+                try {
+                    formObs = new ResizeObserver(() => { if (on) updateFormHeight(); });
+                    formObs.observe(formEl);
+                } catch { formObs = null; }
+            }
+        }
+    }
+
     function bindChat() {
         const c = document.querySelector('#chat');
         if (c === chatEl) return;
-        if (chatEl) chatEl.removeEventListener('scroll', onChatScroll);
+        if (chatEl) {
+            chatEl.removeEventListener('scroll', onChatScroll);
+            chatEl.removeEventListener('mouseover', onChatOver);
+            chatEl.removeEventListener('mouseout', onChatOut);
+        }
         chatEl = c || null;
-        if (chatEl) chatEl.addEventListener('scroll', onChatScroll, { passive: true });
+        if (chatEl) {
+            chatEl.addEventListener('scroll', onChatScroll, { passive: true });
+            chatEl.addEventListener('mouseover', onChatOver);
+            chatEl.addEventListener('mouseout', onChatOut);
+        }
     }
     function ensureChat() {
+        bindForm();
         if (chatEl && chatEl.isConnected) return;
         bindChat();
         if (!chatEl && !chatBindTimer) {
             chatBindTimer = setTimeout(() => { chatBindTimer = null; if (on) ensureChat(); }, 300);
+        }
+    }
+
+    function scheduleQuickLayout() {
+        if (!on || !built || !showQuick || quickLayoutRaf) return;
+        quickLayoutRaf = requestAnimationFrame(() => {
+            quickLayoutRaf = 0;
+            if (on && built && showQuick && !zenMode) layoutQuickChips();
+        });
+    }
+
+    function layoutQuickChips() {
+        if (!ui || !ui.chipsWrap || !ui.quickMore) return;
+        const order = ['connection', 'model', 'preset', 'persona', 'lorebooks', 'context'];
+        for (const k of order) ui.chips[k]?.btn.classList.remove('chip-overflowed');
+        ui.quickMore.hidden = true;
+        const barW = ui.quick.clientWidth;
+        if (barW <= 0) return;
+        // Measure available width inside chipsWrap after quick-who.
+        const fits = () => ui.chipsWrap.scrollWidth <= ui.chipsWrap.clientWidth + 2
+            && ui.quick.scrollWidth <= ui.quick.clientWidth + 2;
+        if (fits()) return;
+        ui.quickMore.hidden = false;
+        // Hide chips from lowest-priority right side first until chipsWrap fits cleanly.
+        const hideOrder = ['context', 'lorebooks', 'persona', 'connection', 'model'];
+        for (const k of hideOrder) {
+            if (fits()) break;
+            ui.chips[k]?.btn.classList.add('chip-overflowed');
         }
     }
 
@@ -803,9 +1218,12 @@
         setChip('persona', personaLabel(ctx));
         if (!personasMod) loadPersonas();
         setChip('lorebooks', `Lorebooks (${loreState().count})`);
+        if (!openaiMod) loadOpenAI();
+        refreshContextChip();
 
         syncLoreMenu();
         onChatScroll();
+        scheduleQuickLayout();
     }
 
     function scheduleCtx() {
@@ -840,32 +1258,38 @@
         }
     }
 
-    // ---- menu ----
+    // ---- menu (searchable when >8 items, plus overflow menu) ----
     function closeMenu() {
         menuKind = '';
         menuChip = null;
+        menuFilter = '';
+        menuEntries = [];
+        menuKbIdx = -1;
         if (ui && ui.menu) {
             ui.menu.hidden = true;
             ui.menu.replaceChildren();
         }
     }
 
-    function menuItem(value, text, active) {
-        const b = el('button', 'menu-item' + (active ? ' active' : ''));
-        b.type = 'button';
-        b.dataset.value = value;
-        b.setAttribute('role', 'menuitem');
-        b.textContent = text;
-        ui.menu.append(b);
-        return b;
-    }
-
-    function renderMenu() {
-        if (!ui) return;
-        const ctx = getCtx();
-        ui.menu.replaceChildren();
-        if (!ctx) return;
-        let added = 0;
+    function collectMenuEntries(ctx) {
+        const entries = [];
+        if (menuKind === 'more') {
+            const labels = {
+                connection: 'Connection',
+                model: 'Model',
+                preset: 'Preset',
+                persona: 'Persona',
+                lorebooks: 'Lorebooks',
+                context: 'Context breakdown',
+            };
+            for (const [key, c] of Object.entries(ui.chips)) {
+                if (!c.btn.classList.contains('chip-overflowed')) continue;
+                const valText = c.text.textContent.trim();
+                entries.push({ value: key, text: valText ? `${labels[key] || key}: ${valText}` : (labels[key] || key), active: false });
+            }
+            return entries;
+        }
+        if (!ctx) return entries;
         if (menuKind === 'model') {
             const select = modelSelect(ctx);
             const current = modelLabel(ctx);
@@ -874,8 +1298,7 @@
                     if (!o.value) continue;
                     const value = o.value;
                     const text = o.textContent.trim() || value;
-                    menuItem(value, text, value === current || o.selected);
-                    added++;
+                    entries.push({ value, text, active: value === current || o.selected });
                 }
             }
         } else if (menuKind === 'connection') {
@@ -884,19 +1307,13 @@
             const activeId = (sel && sel.value) || cm?.selectedProfile || '';
             if (cm) {
                 const list = [...cm.profiles].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-                for (const p of list) {
-                    menuItem(String(p.id), String(p.name || p.id), p.id === activeId);
-                    added++;
-                }
+                for (const p of list) entries.push({ value: String(p.id), text: String(p.name || p.id), active: p.id === activeId });
             }
         } else if (menuKind === 'persona') {
             const personas = ctx.powerUserSettings?.personas || {};
             const avatar = personasMod?.user_avatar || '';
             const list = Object.entries(personas).sort((a, b) => String(a[1] || a[0]).localeCompare(String(b[1] || b[0])));
-            for (const [file, name] of list) {
-                menuItem(String(file), String(name || file), String(file) === avatar);
-                added++;
-            }
+            for (const [file, name] of list) entries.push({ value: String(file), text: String(name || file), active: String(file) === avatar });
         } else if (menuKind === 'preset') {
             const select = document.querySelector('#settings_preset_openai');
             const current = presetLabel(ctx);
@@ -905,29 +1322,112 @@
                     if (o.disabled || o.value === 'gui') continue;
                     const text = o.textContent.trim();
                     if (!text) continue;
-                    menuItem(o.value, text, text === current || o.selected);
-                    added++;
+                    entries.push({ value: o.value, text, active: text === current || o.selected });
                 }
             }
         } else if (menuKind === 'lorebooks') {
             const names = lorebookNames(ctx);
             const { active } = loreState();
-            for (const name of names) {
-                menuItem(String(name), String(name), active.has(name));
-                added++;
-            }
+            for (const name of names) entries.push({ value: String(name), text: String(name), active: active.has(name) });
         }
-        if (!added) ui.menu.append(el('div', 'menu-empty', 'Nothing here yet'));
+        return entries;
+    }
+
+    function renderMenuList(listEl) {
+        if (!listEl) return;
+        listEl.replaceChildren();
+        const q = menuFilter.trim().toLowerCase();
+        let filtered = q
+            ? menuEntries.filter(it => it.text.toLowerCase().includes(q) || it.value.toLowerCase().includes(q))
+            : menuEntries.slice();
+        // Pin active items at top when list is long (>8) and unfiltered.
+        if (!q && menuEntries.length > 8 && menuKind !== 'more') {
+            const active = filtered.filter(it => it.active);
+            const rest = filtered.filter(it => !it.active);
+            filtered = [...active, ...rest];
+        }
+        if (!filtered.length) {
+            listEl.append(el('div', 'menu-empty', q ? 'No matches' : 'Nothing here yet'));
+            menuKbIdx = -1;
+            return;
+        }
+        if (menuKbIdx >= filtered.length) menuKbIdx = filtered.length - 1;
+        const frag = document.createDocumentFragment();
+        filtered.forEach((it, idx) => {
+            const b = el('button', 'menu-item' + (it.active ? ' active' : '') + (idx === menuKbIdx ? ' kb-active' : ''));
+            b.type = 'button';
+            b.dataset.value = it.value;
+            b.setAttribute('role', 'menuitem');
+            b.setAttribute('data-guide', menuKind === 'more' ? 'layout-quick-bar' : 'layout-chip-' + menuKind);
+            b.textContent = it.text;
+            frag.append(b);
+        });
+        listEl.append(frag);
+    }
+
+    function renderMenu() {
+        if (!ui) return;
+        const ctx = getCtx();
+        menuEntries = collectMenuEntries(ctx);
+        menuKbIdx = -1;
+        ui.menu.replaceChildren();
+        const needSearch = menuKind !== 'more' && menuEntries.length > 8;
+        let searchInput = null;
+        if (needSearch) {
+            const wrap = el('div', 'menu-search-wrap');
+            searchInput = el('input', 'menu-search');
+            searchInput.type = 'text';
+            searchInput.placeholder = 'Filter…';
+            searchInput.value = menuFilter;
+            searchInput.setAttribute('aria-label', 'Filter list');
+            searchInput.setAttribute('data-guide', 'layout-menu-search');
+            wrap.append(searchInput);
+            ui.menu.append(wrap);
+        }
+        const listEl = el('div', 'menu-list');
+        ui.menu.append(listEl);
+        renderMenuList(listEl);
+        if (searchInput) {
+            searchInput.addEventListener('input', () => {
+                menuFilter = searchInput.value;
+                menuKbIdx = menuFilter.trim() ? 0 : -1;
+                renderMenuList(listEl);
+            });
+            searchInput.addEventListener('keydown', e => {
+                const rows = [...listEl.querySelectorAll('.menu-item')];
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+                if (e.key === 'ArrowDown' && rows.length) {
+                    e.preventDefault();
+                    menuKbIdx = (menuKbIdx + 1) % rows.length;
+                    rows.forEach((r, i) => r.classList.toggle('kb-active', i === menuKbIdx));
+                    try { rows[menuKbIdx].scrollIntoView({ block: 'nearest' }); } catch { /* none */ }
+                    return;
+                }
+                if (e.key === 'ArrowUp' && rows.length) {
+                    e.preventDefault();
+                    menuKbIdx = (menuKbIdx <= 0 ? rows.length : menuKbIdx) - 1;
+                    rows.forEach((r, i) => r.classList.toggle('kb-active', i === menuKbIdx));
+                    try { rows[menuKbIdx].scrollIntoView({ block: 'nearest' }); } catch { /* none */ }
+                    return;
+                }
+                if (e.key === 'Enter' && rows.length) {
+                    e.preventDefault();
+                    const pick = rows[menuKbIdx >= 0 ? menuKbIdx : 0];
+                    if (pick) pick.click();
+                }
+            });
+            requestAnimationFrame(() => { if (!ui?.menu?.hidden) { try { searchInput.focus(); } catch { /* none */ } } });
+        }
     }
 
     function syncLoreMenu() {
         if (!ui || ui.menu.hidden || menuKind !== 'lorebooks') return;
         const ctx = getCtx();
         const names = ctx ? lorebookNames(ctx) : [];
-        const items = [...ui.menu.querySelectorAll('.menu-item')];
-        if (items.length !== names.length) { renderMenu(); return; }
+        if (menuEntries.length !== names.length) { renderMenu(); return; }
         const { active } = loreState();
-        for (const item of items) item.classList.toggle('active', active.has(item.dataset.value));
+        for (const entry of menuEntries) entry.active = active.has(entry.value);
+        for (const item of ui.menu.querySelectorAll('.menu-item')) item.classList.toggle('active', active.has(item.dataset.value));
     }
 
     function positionMenu(chipEl) {
@@ -947,6 +1447,7 @@
         if (menuKind === kind && !ui.menu.hidden) { closeMenu(); return; }
         menuKind = kind;
         menuChip = chipEl;
+        menuFilter = '';
         renderMenu();
         ui.menu.hidden = false;
         positionMenu(chipEl);
@@ -956,15 +1457,147 @@
         const item = e.target?.closest?.('.menu-item');
         if (!item) return;
         const value = item.dataset.value;
+        if (menuKind === 'more') {
+            const anchor = ui.quickMore;
+            closeMenu();
+            if (ui.chips[value]) onChipClick(value, anchor);
+            return;
+        }
         if (menuKind === 'model') { applyModel(value); closeMenu(); }
         else if (menuKind === 'connection') { applyConnection(value); closeMenu(); }
         else if (menuKind === 'preset') { applyPreset(value); closeMenu(); }
         else if (menuKind === 'persona') { applyPersona(value); closeMenu(); }
-        else if (menuKind === 'lorebooks') { toggleLorebook(value); renderMenu(); }
+        else if (menuKind === 'lorebooks') { toggleLorebook(value); syncLoreMenu(); }
+    }
+
+    // ---- Dry-Run Context & Prompt Inspector (17A.3, read-only) ----
+    function closeInspector() {
+        inspectorOpen = false;
+        if (ui?.inspectorBackdrop) ui.inspectorBackdrop.hidden = true;
+    }
+
+    async function renderInspector() {
+        if (!ui || !ui.inspectorBody) return;
+        const ctx = getCtx();
+        const mod = await loadOpenAI();
+        const info = contextSummary(ctx);
+        ui.inspectorBody.replaceChildren();
+
+        const barRow = el('div', 'insp-bar-row');
+        const usedStr = info.used.toLocaleString();
+        const maxStr = info.maxCtx > 0 ? info.maxCtx.toLocaleString() : '—';
+        barRow.append(
+            el('span', '', `Used: ${usedStr} / ${maxStr} tokens${info.maxCtx > 0 ? ` (${info.pct}%)` : ''}`),
+            el('span', '', info.maxReply > 0 ? `Max reply: ${info.maxReply.toLocaleString()} tok` : ''),
+        );
+        const bar = el('div', 'insp-bar');
+        const fill = el('div', 'insp-bar-fill' + (info.pct >= 90 ? ' high' : (info.pct >= 70 ? ' warn' : '')));
+        fill.style.width = `${info.pct}%`;
+        bar.append(fill);
+
+        const controls = el('div', 'insp-controls');
+        const filterBtn = el('button', 'insp-filter' + (inspectorOnlyEnabled ? ' active' : ''), inspectorOnlyEnabled ? 'Showing enabled prompts' : 'Showing all prompts');
+        filterBtn.type = 'button';
+        filterBtn.setAttribute('data-guide', 'layout-chip-context');
+        filterBtn.addEventListener('click', () => {
+            inspectorOnlyEnabled = !inspectorOnlyEnabled;
+            renderInspector();
+        });
+        const activeLore = [...loreState().active];
+        controls.append(filterBtn, el('span', '', `Active lorebooks: ${activeLore.length ? activeLore.join(', ') : 'none'}`));
+        ui.inspectorSummary.replaceChildren(barRow, bar, controls);
+
+        const pmgr = mod?.promptManager || info.pmgr;
+        const svc = pmgr?.serviceSettings || info.oai;
+        const allPrompts = Array.isArray(svc?.prompts) ? svc.prompts : [];
+        const byId = new Map(allPrompts.map(p => [p.identifier, p]));
+        let order = [];
+        try {
+            if (pmgr && typeof pmgr.getPromptOrderForCharacter === 'function') {
+                order = pmgr.getPromptOrderForCharacter(pmgr.activeCharacter) || [];
+            } else if (Array.isArray(svc?.prompt_order) && svc.prompt_order.length) {
+                order = svc.prompt_order[0]?.order || [];
+            }
+        } catch { order = []; }
+
+        const counts = info.counts || {};
+        const rows = [];
+        for (const entry of order) {
+            if (!entry || !entry.identifier) continue;
+            const p = byId.get(entry.identifier);
+            if (!p) continue;
+            const enabled = entry.enabled !== false;
+            if (inspectorOnlyEnabled && !enabled) continue;
+            const tok = Number(counts[p.identifier]) || 0;
+            rows.push({ p, enabled, tok });
+        }
+
+        if (!rows.length) {
+            ui.inspectorBody.append(el('div', 'menu-empty', 'No Chat Completion prompts found for the current preset.'));
+            ui.inspectorFoot.textContent = 'Read-only preview — no AI request is sent.';
+            return;
+        }
+
+        const totalDenom = Math.max(1, info.used || rows.reduce((s, r) => s + r.tok, 0));
+        const frag = document.createDocumentFragment();
+        for (const r of rows) {
+            const row = el('div', 'insp-row' + (r.enabled ? '' : ' disabled'));
+            const top = el('div', 'insp-row-top');
+            const roleLabel = r.p.marker ? 'MRK' : (r.p.role === 'user' ? 'USR' : (r.p.role === 'assistant' ? 'AST' : 'SYS'));
+            top.append(
+                el('span', 'insp-role', roleLabel),
+                el('span', 'insp-name', r.p.name || r.p.identifier),
+                el('span', 'insp-tok', r.tok > 0 ? `${r.tok.toLocaleString()} tok` : (r.enabled ? '—' : 'off')),
+            );
+            const jump = el('button', 'insp-jump', 'Open');
+            jump.type = 'button';
+            jump.setAttribute('data-guide', 'layout-chip-context');
+            jump.addEventListener('click', () => {
+                closeInspector();
+                if (showStrip) openPanel('presets');
+                else toggleOf(panelByKey('presets'))?.click();
+                setTimeout(() => {
+                    const target = document.querySelector(`#completion_prompt_manager_list [data-pm-identifier="${CSS.escape(r.p.identifier)}"]`);
+                    if (target) {
+                        try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* none */ }
+                    }
+                }, 180);
+            });
+            top.append(jump);
+            row.append(top);
+            if (r.tok > 0) {
+                const share = el('div', 'insp-share');
+                const barSpan = el('span');
+                barSpan.style.width = `${Math.min(100, Math.round((r.tok / totalDenom) * 100))}%`;
+                share.append(barSpan);
+                row.append(share);
+            }
+            const rawBody = typeof r.p.content === 'string' ? r.p.content.trim() : '';
+            if (rawBody) {
+                const snip = el('div', 'insp-snippet', rawBody.length > 260 ? `${rawBody.slice(0, 260)}…` : rawBody);
+                row.append(snip);
+            }
+            frag.append(row);
+        }
+        ui.inspectorBody.append(frag);
+        ui.inspectorFoot.textContent = `${rows.length} prompt${rows.length === 1 ? '' : 's'} shown · Read-only breakdown (zero API calls)`;
+    }
+
+    function openInspector() {
+        if (!on || !ui?.inspectorBackdrop) return false;
+        closeMenu();
+        inspectorOpen = true;
+        ui.inspectorBackdrop.hidden = false;
+        renderInspector();
+        return true;
     }
 
     function onChipClick(key, btn) {
         if (!on) return;
+        if (key === 'context') {
+            openInspector();
+            return;
+        }
         if (key === 'preset') {
             closeMenu();
             const select = document.querySelector('#settings_preset_openai');
@@ -1114,10 +1747,26 @@
         if (t && t.classList && t.classList.contains('drawer-content')) syncFromDom();
     }
     function onDocKeyDown(e) {
-        if (e.key === 'Escape') closeMenu();
+        if (!on) return;
+        if (document.documentElement.classList.contains('stdesk-guide-ask')) return;
+        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat
+            && (e.code === 'KeyZ' || String(e.key || '').toLowerCase() === 'z')) {
+            e.preventDefault();
+            e.stopPropagation();
+            setZenMode(!zenMode);
+            return;
+        }
+        if (e.key === 'Escape') {
+            if (inspectorOpen) { e.preventDefault(); e.stopPropagation(); closeInspector(); return; }
+            if (ui && !ui.menu.hidden) { closeMenu(); return; }
+            if (zenMode) { setZenMode(false); return; }
+            closeMenu();
+        }
     }
     function onResize() {
-        if (on && !ui.menu.hidden) positionMenu(menuChip);
+        if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
+        updateFormHeight();
+        scheduleQuickLayout();
     }
     function addDoc(type, fn, opts) {
         document.addEventListener(type, fn, opts);
@@ -1138,6 +1787,12 @@
             closeMenu();
             kit.parts.plus?.openFind?.();
         });
+        ui.railZen.addEventListener('click', () => { if (on) setZenMode(!zenMode); });
+        ui.zenExit.addEventListener('click', () => { if (on) setZenMode(false); });
+        ui.railCollapse.addEventListener('click', () => { if (on) setRailCollapsed(!railCollapsed); });
+        ui.quickMore.addEventListener('click', () => { if (on) openMenu('more', ui.quickMore); });
+        ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
+        ui.inspectorClose.addEventListener('click', closeInspector);
         for (const p of PANELS) {
             const row = ui.rows[p.key];
             row.querySelector('.row-btn').addEventListener('click', () => onRowButton(p.key));
@@ -1238,6 +1893,26 @@
             rail.append(row);
             rows[p.key] = row;
         }
+        const railFoot = el('div', 'rail-foot');
+        const railZen = el('button', 'rail-util rail-zen');
+        railZen.type = 'button';
+        railZen.title = 'Zen reading mode (Alt+Z)';
+        railZen.setAttribute('aria-label', 'Zen reading mode (Alt+Z)');
+        railZen.setAttribute('data-guide', 'layout-zen');
+        const zenIcon = el('i', 'row-icon fa-solid fa-expand');
+        zenIcon.setAttribute('aria-hidden', 'true');
+        railZen.append(zenIcon, el('span', 'row-name', 'Zen mode'));
+
+        const railCollapse = el('button', 'rail-util rail-collapse');
+        railCollapse.type = 'button';
+        railCollapse.title = 'Collapse strip';
+        railCollapse.setAttribute('aria-label', 'Collapse panel strip');
+        railCollapse.setAttribute('data-guide', 'layout-rail-collapse');
+        const colIcon = el('i', 'row-icon fa-solid fa-angles-left');
+        colIcon.setAttribute('aria-hidden', 'true');
+        railCollapse.append(colIcon, el('span', 'row-name', 'Collapse'));
+        railFoot.append(railZen, railCollapse);
+        rail.append(railFoot);
 
         const quick = el('div', 'quick');
         quick.setAttribute('data-guide', 'layout-quick-bar');
@@ -1252,9 +1927,58 @@
             preset: makeChip('preset', 'fa-solid fa-sliders', 'Chat completion preset'),
             persona: makeChip('persona', 'fa-solid fa-face-smile', 'Persona'),
             lorebooks: makeChip('lorebooks', 'fa-solid fa-book-atlas', 'Lorebooks'),
+            context: makeChip('context', 'fa-solid fa-gauge-high', 'Context budget & prompt breakdown'),
         };
+        chips.context.btn.classList.add('chip-context');
+        const ctxMeter = el('span', 'ctx-meter');
+        const ctxFill = el('span', 'ctx-meter-fill');
+        ctxMeter.append(ctxFill);
+        chips.context.btn.append(ctxMeter);
         for (const c of Object.values(chips)) chipsWrap.append(c.btn);
-        quick.append(who, chipsWrap);
+        const quickMore = el('button', 'quick-more');
+        quickMore.type = 'button';
+        quickMore.hidden = true;
+        quickMore.title = 'More quick controls';
+        quickMore.setAttribute('aria-label', 'More quick controls');
+        quickMore.setAttribute('data-guide', 'layout-quick-bar');
+        const moreIc = el('i', 'fa-solid fa-ellipsis');
+        moreIc.setAttribute('aria-hidden', 'true');
+        quickMore.append(moreIc);
+        quick.append(who, chipsWrap, quickMore);
+
+        const zenExit = el('button', 'zen-exit');
+        zenExit.type = 'button';
+        zenExit.hidden = true;
+        zenExit.setAttribute('data-guide', 'layout-zen');
+        const exitIc = el('i', 'fa-solid fa-compress');
+        exitIc.setAttribute('aria-hidden', 'true');
+        zenExit.append(exitIc, el('span', '', 'Exit Zen (Alt+Z)'));
+
+        const inspectorBackdrop = el('div', 'inspector-backdrop');
+        inspectorBackdrop.hidden = true;
+        const inspDialog = el('div', 'inspector-dialog');
+        inspDialog.setAttribute('role', 'dialog');
+        inspDialog.setAttribute('aria-modal', 'true');
+        inspDialog.setAttribute('aria-label', 'Context and prompt breakdown');
+        const inspHead = el('div', 'insp-head');
+        const inspTitle = el('span', 'insp-title');
+        const inspIc = el('i', 'fa-solid fa-gauge-high');
+        inspIc.setAttribute('aria-hidden', 'true');
+        inspTitle.append(inspIc, el('span', '', 'Context & Prompt Breakdown'));
+        const inspectorClose = el('button', 'insp-close');
+        inspectorClose.type = 'button';
+        inspectorClose.title = 'Close (Esc)';
+        inspectorClose.setAttribute('aria-label', 'Close context breakdown');
+        inspectorClose.setAttribute('data-guide', 'layout-chip-context');
+        const closeX = el('i', 'fa-solid fa-xmark');
+        closeX.setAttribute('aria-hidden', 'true');
+        inspectorClose.append(closeX);
+        inspHead.append(inspTitle, inspectorClose);
+        const inspectorSummary = el('div', 'insp-summary');
+        const inspectorBody = el('div', 'insp-list');
+        const inspectorFoot = el('div', 'insp-foot');
+        inspDialog.append(inspHead, inspectorSummary, inspectorBody, inspectorFoot);
+        inspectorBackdrop.append(inspDialog);
 
         const menu = el('div', 'menu');
         menu.hidden = true;
@@ -1279,12 +2003,14 @@
         down.setAttribute('aria-hidden', 'true');
         scrollEnd.append(down);
 
-        root.append(fa, faSolid, style, rail, quick, menu, leftHandle, rightHandle, scrollEnd);
+        root.append(fa, faSolid, style, rail, quick, menu, leftHandle, rightHandle, scrollEnd, zenExit, inspectorBackdrop);
         document.body.appendChild(host);
 
         ui = {
-            rail, railFind, quick, quickChar, quickChat, chips, rows, menu,
+            rail, railFind, railZen, railCollapse, zenExit,
+            quick, quickChar, quickChat, chipsWrap, chips, ctxFill, quickMore, rows, menu,
             leftHandle, rightHandle, scrollEnd,
+            inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
         built = true;
         wireUi();
@@ -1293,18 +2019,22 @@
     function applyPieces(cfg) {
         const nextStrip = cfg?.strip !== false;
         const nextQuick = cfg?.quickBar !== false;
+        allowCustomCss = cfg?.allowCustomCss === true;
         showStrip = nextStrip;
         showQuick = nextQuick;
         document.body.classList.toggle(STRIP_CLASS, showStrip);
         document.body.classList.toggle(QUICK_CLASS, showQuick);
+        document.body.classList.toggle(COLLAPSED_CLASS, Boolean(showStrip && railCollapsed));
+        document.body.classList.toggle(ZEN_CLASS, Boolean(zenMode));
         if (ui) {
-            ui.rail.hidden = !showStrip;
-            ui.quick.hidden = !showQuick;
+            ui.rail.hidden = zenMode || !showStrip;
+            ui.quick.hidden = zenMode || !showQuick;
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
             ui.leftHandle.classList.toggle('no-quick', !showQuick);
             ui.rightHandle.classList.toggle('no-quick', !showQuick);
+            ui.zenExit.hidden = !zenMode;
         }
-        if (!showQuick) closeMenu();
+        if (!showQuick) { closeMenu(); closeInspector(); }
         if (!showStrip) {
             pendingKey = null;
             pendingUntil = 0;
@@ -1325,6 +2055,7 @@
             onChatScroll();
         }
         if (showQuick) refresh();
+        scheduleQuickLayout();
     }
 
     // ---- enable / disable ----
@@ -1332,12 +2063,19 @@
         on = false;
         showStrip = true;
         showQuick = true;
+        allowCustomCss = false;
+        zenMode = false;
         closeMenu();
+        closeInspector();
+        restoreStashedTip();
         pendingKey = null;
         pendingUntil = 0;
         if (pinRetryTimer) { clearTimeout(pinRetryTimer); pinRetryTimer = null; }
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = null; }
         if (chatBindTimer) { clearTimeout(chatBindTimer); chatBindTimer = null; }
+        if (quickLayoutRaf) { cancelAnimationFrame(quickLayoutRaf); quickLayoutRaf = 0; }
+        if (formObs) { try { formObs.disconnect(); } catch { /* gone */ } formObs = null; }
+        formEl = null;
         if (host) {
             host.removeEventListener('mousedown', onHostPointer);
             host.removeEventListener('touchstart', onHostPointer);
@@ -1361,16 +2099,23 @@
         stEventsAttached = false;
         if (optionsObs) { try { optionsObs.disconnect(); } catch { /* gone */ } optionsObs = null; }
         removeOptionGroups();
-        if (chatEl) { chatEl.removeEventListener('scroll', onChatScroll); chatEl = null; }
+        if (chatEl) {
+            chatEl.removeEventListener('scroll', onChatScroll);
+            chatEl.removeEventListener('mouseover', onChatOver);
+            chatEl.removeEventListener('mouseout', onChatOut);
+            chatEl = null;
+        }
         // Our pinned / dock state on SillyTavern's elements goes away.
         if (pinnedEl) removePinnedClasses(pinnedEl, pinnedKey);
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS);
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS);
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
         personaModReset();
+        openaiMod = null;
+        openaiLoading = null;
     }
     function personaModReset() {
         personasMod = null;
@@ -1379,17 +2124,25 @@
 
     kit.parts.layout = {
         enable(cfg) {
-            if (on) { applyPieces(cfg); return 'on'; }
+            allowCustomCss = cfg?.allowCustomCss === true;
+            if (on) {
+                const why = findConflict(cfg);
+                if (why) { turnOff(); return `not possible: ${why}`; }
+                applyPieces(cfg);
+                return 'on';
+            }
             // Conflicts are checked before anything is added: the page stays
             // exactly as it is.
-            const why = findConflict();
+            const why = findConflict(cfg);
             if (why) return `not possible: ${why}`;
             on = true;
             try {
                 dockWidth = readWidth(DOCK_KEY);
                 rightWidth = readWidth(RIGHT_KEY);
+                railCollapsed = readCollapsed();
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
+                setRailCollapsed(railCollapsed);
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
                 const wc = window.SillyTavern?.getContext?.();
@@ -1402,7 +2155,10 @@
             }
         },
         configure(cfg) {
+            allowCustomCss = cfg?.allowCustomCss === true;
             if (!on) return 'off';
+            const why = findConflict(cfg);
+            if (why) { turnOff(); return `not possible: ${why}`; }
             applyPieces(cfg);
             return 'on';
         },
@@ -1413,6 +2169,7 @@
         // dock state in sync.
         openDrawer(drawerSelector) {
             if (!on || !showStrip) return false;
+            if (zenMode) setZenMode(false);
             const panel = PANELS.find(p => p.drawer === drawerSelector);
             if (!panel) return false;
             const drawer = drawerElOf(panel);
@@ -1420,6 +2177,22 @@
             if (drawer.classList.contains('openDrawer')) return true;
             openPanel(panel.key);
             return true;
+        },
+        setZen(next) {
+            if (!on) return false;
+            setZenMode(next);
+            return zenMode;
+        },
+        setRailCollapsed(next) {
+            if (!on) return false;
+            setRailCollapsed(next);
+            return railCollapsed;
+        },
+        openInspector() {
+            return openInspector();
+        },
+        closeInspector() {
+            closeInspector();
         },
         hasConflict() {
             return Boolean(findConflict());

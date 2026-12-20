@@ -283,6 +283,25 @@ try {
             }
         }
         window.__ownNew = note();
+        // Also briefly open the Model quick-bar dropdown so its search box is verified.
+        const modelChip = lay?.querySelector('[data-guide="layout-chip-model"]');
+        if (modelChip) {
+            modelChip.click();
+            await wait(120);
+            const menu = lay.querySelector('.menu');
+            if (menu && !menu.hidden) {
+                for (const el of menu.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+                note();
+            }
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wait(80);
+        }
         // Also open Find briefly so its visible controls (including result items) are checked.
         const plusPart = window.__stDesktopPageKit?.parts?.plus;
         if (plusPart && typeof plusPart.openFind === 'function') {

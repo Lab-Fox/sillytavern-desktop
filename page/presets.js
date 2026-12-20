@@ -294,6 +294,8 @@
         .row.selected { background: rgba(127, 162, 247, .24); box-shadow: inset 2px 0 0 var(--SmartThemeQuoteColor, #7aa2f7); }
         .row.current .rname { font-weight: 700; }
         .row.dragging { opacity: .55; }
+        .row.drop-before { box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor, #7aa2f7); }
+        .row.drop-after { box-shadow: inset 0 -2px 0 var(--SmartThemeQuoteColor, #7aa2f7); }
         .star { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 13px; color: var(--SmartThemeEmColor, #b9b9c0); border: 0; }
         .star.on { color: var(--SmartThemeQuoteColor, #e5c07b); }
         .rname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -332,6 +334,27 @@
         .swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
         .modal { position: fixed; inset: 0; z-index: 30020; pointer-events: auto; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
         .dlg { width: min(460px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .99)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 10px; box-shadow: 0 16px 46px rgba(0, 0, 0, .6); padding: 14px 16px; }
+        .dlg.wide { width: min(680px, 100%); }
+        .cmp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+        .cmp-a { font-weight: 700; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cmp-vs { opacity: .6; font-size: .85em; }
+        .cmp-select { flex: 1 1 180px; min-width: 140px; height: 28px; padding: 0 6px; }
+        .cmp-summary { font-size: .85em; opacity: .75; margin-bottom: 8px; }
+        .cmp-sec { margin-top: 10px; }
+        .cmp-sec h5 { margin: 0 0 5px; font-size: .82em; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+        .cmp-tbl { width: 100%; border-collapse: collapse; font-size: .88em; }
+        .cmp-tbl th, .cmp-tbl td { padding: 4px 7px; border-bottom: 1px solid rgba(127, 127, 127, .22); text-align: left; }
+        .cmp-tbl th { opacity: .72; font-weight: 600; }
+        .cmp-tbl td.num { font-variant-numeric: tabular-nums; }
+        .cmp-plist { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+        .cmp-prow { display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px; background: rgba(127, 127, 127, .1); font-size: .88em; }
+        .cmp-pname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+        .cmp-tag { flex: 0 0 auto; font-size: .78em; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(127, 127, 127, .45); white-space: nowrap; }
+        .cmp-tag.only-a { color: #7ee787; border-color: #7ee787; }
+        .cmp-tag.only-b { color: #7aa2f7; border-color: #7aa2f7; }
+        .cmp-tag.toggle { color: #f0b232; border-color: #f0b232; }
+        .cmp-tag.edited { color: #d2a8ff; border-color: #d2a8ff; }
+        .cmp-none { font-size: .88em; opacity: .68; padding: 4px 2px; }
         .dlg-title { font-weight: 700; font-size: 1.05em; margin-bottom: 8px; word-break: break-word; }
         .dlg-body { overflow-y: auto; font-size: .94em; }
         .dlg-text { white-space: pre-line; }
@@ -377,10 +400,10 @@
         const top = el('div', 'top');
         const search = el('input', 'search');
         search.type = 'search';
-        search.placeholder = 'Search presets…';
+        search.placeholder = 'Search presets or notes…';
         search.autocomplete = 'off';
         search.spellcheck = false;
-        search.setAttribute('aria-label', 'Search presets');
+        search.setAttribute('aria-label', 'Search presets or notes');
         search.setAttribute('data-guide', 'ui-preset-search');
         const count = el('span', 'count');
         const closeBtn = el('button', 'close', '✕');
@@ -443,7 +466,11 @@
         const dUse = el('button', 'd-use', 'Use this preset');
         dUse.type = 'button';
         dUse.setAttribute('data-guide', 'ui-preset-use');
-        dActions.append(dUse);
+        const dCompare = el('button', 'd-use d-compare', 'Compare…');
+        dCompare.type = 'button';
+        dCompare.title = 'Compare this preset with another preset';
+        dCompare.setAttribute('data-guide', 'ui-preset-compare');
+        dActions.append(dUse, dCompare);
         dBody.append(dHead, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
         details.append(dEmpty, dBody);
 
@@ -496,7 +523,7 @@
         Object.assign(elRefs, {
             overlay, panel, top, search, count, closeBtn, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
             main, list, details, dEmpty, dBody, dHead, dTitle, dDot, dSave, dFolder, dUsage, dStats, dPrompts,
-            dPreview, dNoteLabel, dNote, dActions, dUse, foot, kindLabel, warn, importBtn, undo, sortBtn,
+            dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, foot, kindLabel, warn, importBtn, undo, sortBtn,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
         });
         ui = elRefs;
@@ -512,17 +539,19 @@
         if (!d) return;
         dialogState = null;
         ui.modal.hidden = true;
+        ui.dlg.classList.remove('wide');
         ui.dlgBody.replaceChildren();
         ui.dlgButtons.replaceChildren();
         ui.dlgErr.textContent = '';
         d.resolve(value);
     }
-    function showDialog({ title, body, buttons = [], initialFocus = null, onOpen = null }) {
+    function showDialog({ title, body, buttons = [], initialFocus = null, onOpen = null, wide = false }) {
         if (!built) buildHost();
         if (dialogState) closeDialog(CANCEL);
         return new Promise(resolve => {
             const d = { resolve, cancelValue: CANCEL };
             dialogState = d;
+            ui.dlg.classList.toggle('wide', !!wide);
             ui.dlgTitle.textContent = title || '';
             ui.dlgErr.textContent = '';
             ui.dlgBody.replaceChildren();
@@ -767,7 +796,8 @@
 
         if (query) {
             const q = query.toLowerCase();
-            const hits = orderedNames.filter(n => n.toLowerCase().includes(q));
+            const hits = orderedNames.filter(n => n.toLowerCase().includes(q)
+                || String(metaOf(n)?.note || '').toLowerCase().includes(q));
             section('search', 'Search results', hits.length, body => {
                 if (!hits.length) body.append(el('div', 'empty', `No presets match “${query}”.`));
                 addRows(body, hits, { chip: true });
@@ -1075,6 +1105,9 @@
         ui.dUse.textContent = sel ? 'This preset is in use' : 'Use this preset';
         ui.dUse.disabled = sel;
         ui.dUse.dataset.name = name;
+        ui.dCompare.hidden = kind !== 'openai';
+        ui.dCompare.disabled = names.length < 2;
+        ui.dCompare.dataset.name = name;
         ui.dSave.title = sel ? `Save changes to “${name}”` : '';
     }
     function renderStats(settings, name) {
@@ -1682,10 +1715,202 @@
         else notify('Nothing to undo.');
     }
 
-    // ---- drag into folders ----
+    const COMPARE_PARAMS = [
+        ['openai_max_context', 'Context size'],
+        ['openai_max_tokens', 'Reply length'],
+        ['temperature', 'Temperature'],
+        ['top_p', 'Top P'],
+        ['top_k', 'Top K'],
+        ['min_p', 'Min P'],
+        ['top_a', 'Top A'],
+        ['frequency_penalty', 'Frequency penalty'],
+        ['presence_penalty', 'Presence penalty'],
+        ['repetition_penalty', 'Repetition penalty'],
+        ['seed', 'Seed'],
+        ['n', 'Choices (n)'],
+        ['openai_reasoning_effort', 'Reasoning effort'],
+        ['openai_verbosity', 'Verbosity'],
+        ['stream_openai', 'Streaming'],
+    ];
+
+    function fmtCompareVal(v) {
+        if (v === undefined || v === null || v === '') return '—';
+        if (typeof v === 'boolean') return v ? 'On' : 'Off';
+        if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '—';
+        return String(v);
+    }
+
+    function diffPresets(settingsA, settingsB) {
+        const paramDiffs = [];
+        for (const [key, label] of COMPARE_PARAMS) {
+            const aVal = settingsA && typeof settingsA === 'object' ? settingsA[key] : undefined;
+            const bVal = settingsB && typeof settingsB === 'object' ? settingsB[key] : undefined;
+            if (fmtCompareVal(aVal) !== fmtCompareVal(bVal)) {
+                paramDiffs.push({ key, label, a: fmtCompareVal(aVal), b: fmtCompareVal(bVal) });
+            }
+        }
+        const listA = promptLists(settingsA);
+        const listB = promptLists(settingsB);
+        const mapA = new Map(listA.prompts.map(p => [p.identifier, p]));
+        const mapB = new Map(listB.prompts.map(p => [p.identifier, p]));
+        const allIds = [];
+        const seen = new Set();
+        for (const p of listA.prompts) { if (!seen.has(p.identifier)) { seen.add(p.identifier); allIds.push(p.identifier); } }
+        for (const p of listB.prompts) { if (!seen.has(p.identifier)) { seen.add(p.identifier); allIds.push(p.identifier); } }
+        const promptDiffs = [];
+        const textOf = p => typeof p?.content === 'string' ? p.content : (typeof p?.system_prompt === 'string' ? p.system_prompt : '');
+        for (const id of allIds) {
+            const pA = mapA.get(id);
+            const pB = mapB.get(id);
+            const name = pA?.name || pB?.name || id;
+            if (pA && !pB) {
+                promptDiffs.push({ id, name, tags: [{ cls: 'only-a', text: 'Only in A' }] });
+                continue;
+            }
+            if (!pA && pB) {
+                promptDiffs.push({ id, name, tags: [{ cls: 'only-b', text: 'Only in B' }] });
+                continue;
+            }
+            const onA = listA.flags.get(id) !== false;
+            const onB = listB.flags.get(id) !== false;
+            const tA = textOf(pA);
+            const tB = textOf(pB);
+            const tags = [];
+            if (onA !== onB) tags.push({ cls: 'toggle', text: onA ? 'On → Off' : 'Off → On' });
+            if (tA !== tB) {
+                const delta = tB.length - tA.length;
+                const sign = delta > 0 ? `+${delta}` : String(delta);
+                tags.push({ cls: 'edited', text: `Edited (${sign} chars)` });
+            }
+            if (tags.length) promptDiffs.push({ id, name, tags });
+        }
+        return { paramDiffs, promptDiffs };
+    }
+
+    async function openCompareDialog(presetA, presetB) {
+        if (kind !== 'openai' || names.length < 2 || !names.includes(presetA)) return;
+        try { await ensureOpenAI(); } catch { /* fallback to saved JSON */ }
+        const cur = selectedNameOf(kind);
+        const others = ordered(names, lib.order).filter(n => n !== presetA);
+        if (!others.length) return;
+        let other = (presetB && others.includes(presetB))
+            ? presetB
+            : (cur && others.includes(cur) ? cur : others[0]);
+
+        const wrap = el('div', 'cmp-wrap');
+        const head = el('div', 'cmp-head');
+        const aLbl = el('span', 'cmp-a', `A: ${presetA}`);
+        aLbl.title = presetA;
+        const vs = el('span', 'cmp-vs', 'vs');
+        const sel = el('select', 'cmp-select');
+        sel.setAttribute('aria-label', 'Preset to compare against');
+        sel.setAttribute('data-guide', 'ui-preset-compare');
+        for (const n of others) {
+            const opt = el('option', '', `B: ${n}`);
+            opt.value = n;
+            if (n === other) opt.selected = true;
+            sel.append(opt);
+        }
+        head.append(aLbl, vs, sel);
+
+        const summary = el('div', 'cmp-summary');
+        const content = el('div', 'cmp-content');
+        wrap.append(head, summary, content);
+
+        const renderDiff = () => {
+            other = sel.value;
+            const sA = settingsFor(presetA, presetA === cur);
+            const sB = settingsFor(other, other === cur);
+            const { paramDiffs, promptDiffs } = diffPresets(sA, sB);
+            summary.textContent = `${paramDiffs.length} setting ${paramDiffs.length === 1 ? 'difference' : 'differences'} · ${promptDiffs.length} prompt ${promptDiffs.length === 1 ? 'difference' : 'differences'} (read-only)`;
+            content.replaceChildren();
+
+            const pSec = el('div', 'cmp-sec');
+            pSec.append(el('h5', '', 'Sampler & Generation Settings'));
+            if (!paramDiffs.length) {
+                pSec.append(el('div', 'cmp-none', 'All sampler settings are identical.'));
+            } else {
+                const tbl = el('table', 'cmp-tbl');
+                const thead = el('thead');
+                const hr = el('tr');
+                hr.append(el('th', '', 'Setting'), el('th', '', 'A'), el('th', '', 'B'));
+                thead.append(hr);
+                const tbody = el('tbody');
+                for (const d of paramDiffs) {
+                    const tr = el('tr');
+                    tr.append(el('td', '', d.label), el('td', 'num', d.a), el('td', 'num', d.b));
+                    tbody.append(tr);
+                }
+                tbl.append(thead, tbody);
+                pSec.append(tbl);
+            }
+            content.append(pSec);
+
+            const mSec = el('div', 'cmp-sec');
+            mSec.append(el('h5', '', 'Prompts'));
+            if (!promptDiffs.length) {
+                mSec.append(el('div', 'cmp-none', 'Prompts are identical.'));
+            } else {
+                const plist = el('div', 'cmp-plist');
+                for (const d of promptDiffs) {
+                    const row = el('div', 'cmp-prow');
+                    const nm = el('span', 'cmp-pname', d.name);
+                    nm.title = d.name;
+                    row.append(nm);
+                    for (const t of d.tags) row.append(el('span', `cmp-tag ${t.cls}`, t.text));
+                    plist.append(row);
+                }
+                mSec.append(plist);
+            }
+            content.append(mSec);
+        };
+
+        sel.addEventListener('change', renderDiff);
+        renderDiff();
+
+        await showDialog({
+            title: 'Compare presets',
+            body: wrap,
+            wide: true,
+            buttons: [{ label: 'Close', value: 'close', primary: true, cancel: true }],
+        });
+    }
+
+    async function reorderPresets(movedNames, targetName, after, targetFolder) {
+        const k = kind;
+        const base = ordered(names, lib.order);
+        const movedSet = new Set(movedNames.filter(n => names.includes(n)));
+        if (!movedSet.size || !names.includes(targetName) || movedSet.has(targetName)) return;
+        const movedOrdered = base.filter(n => movedSet.has(n));
+        const rest = base.filter(n => !movedSet.has(n));
+        const idx = rest.indexOf(targetName);
+        if (idx < 0) return;
+        rest.splice(after ? idx + 1 : idx, 0, ...movedOrdered);
+        if (targetFolder !== undefined) {
+            const needMove = movedOrdered.filter(n => (metaOf(n)?.folder || null) !== targetFolder);
+            if (needMove.length) {
+                const mr = await storeOp('move', k, needMove, targetFolder);
+                takeLib(mr, k);
+            }
+        }
+        const changed = rest.some((n, i) => n !== base[i]);
+        if (changed) {
+            const r = await storeOp('applySort', k, rest);
+            if (takeLib(r, k)) render();
+            else notify('Could not save the new order.');
+        } else {
+            render();
+        }
+    }
+
+    // ---- drag into folders & manual reorder ----
     function startDrag(e, type, name, folderId) {
         cleanupDrag();
-        drag = { type, name, folderId, x: e.clientX, y: e.clientY, active: false, names: null, targetEl: null, targetFolder: null, targetNone: false };
+        drag = {
+            type, name, folderId, x: e.clientX, y: e.clientY, active: false, names: null,
+            targetEl: null, targetFolder: null, targetNone: false,
+            dropLineEl: null, targetRowName: null, dropAfter: false, targetRowFolder: undefined,
+        };
         window.addEventListener('pointermove', onDragMove);
         window.addEventListener('pointerup', onDragEnd);
         window.addEventListener('pointercancel', onDragCancel);
@@ -1698,6 +1923,7 @@
         const d = drag;
         drag = null;
         try { d.targetEl?.classList.remove('drop-hover'); } catch { /* gone */ }
+        try { d.dropLineEl?.classList.remove('drop-before', 'drop-after'); } catch { /* gone */ }
         if (d.active) {
             for (const n of d.names || []) for (const r of rowsByName.get(n) || []) r.classList.remove('dragging');
             if (built && d.type === 'folder' && d.folderId) {
@@ -1750,6 +1976,37 @@
         }
         drag.targetFolder = targetId;
         drag.targetNone = !!noneEl && !folderEl && !!targetEl;
+
+        // Manual drag-to-reorder between preset rows when not hovering a folder row.
+        let dropLineEl = null;
+        let targetRowName = null;
+        let dropAfter = false;
+        let targetRowFolder = undefined;
+        if (drag.type === 'preset' && !targetEl) {
+            const rowEl = under?.closest?.('.row[data-name]') || null;
+            const rname = rowEl?.dataset?.name || '';
+            if (rowEl && rname && !drag.names.includes(rname) && !rowEl.closest('[data-section="recent"]')) {
+                const rect = rowEl.getBoundingClientRect();
+                dropLineEl = rowEl;
+                targetRowName = rname;
+                dropAfter = e.clientY >= rect.top + rect.height / 2;
+                if (rowEl.closest('[data-section="folders"]')) {
+                    targetRowFolder = metaOf(rname)?.folder || null;
+                }
+            }
+        }
+        if (drag.dropLineEl && drag.dropLineEl !== dropLineEl) {
+            try { drag.dropLineEl.classList.remove('drop-before', 'drop-after'); } catch { /* gone */ }
+        }
+        if (dropLineEl) {
+            dropLineEl.classList.toggle('drop-before', !dropAfter);
+            dropLineEl.classList.toggle('drop-after', dropAfter);
+        }
+        drag.dropLineEl = dropLineEl;
+        drag.targetRowName = targetRowName;
+        drag.dropAfter = dropAfter;
+        drag.targetRowFolder = targetRowFolder;
+
         const lr = ui.list.getBoundingClientRect();
         if (e.clientX >= lr.left && e.clientX <= lr.right && e.clientY >= lr.top && e.clientY <= lr.bottom) {
             if (e.clientY < lr.top + 26) ui.list.scrollTop -= 14;
@@ -1759,23 +2016,31 @@
     function onDragEnd(e) {
         const d = drag;
         if (!d) return;
-        const hadTarget = d.active && !!d.targetEl;
+        const hadFolderTarget = d.active && !!d.targetEl;
+        const hadRowTarget = d.active && !hadFolderTarget && !!d.targetRowName;
         const targetNone = d.targetNone;
         const targetFolder = d.targetFolder;
+        const targetRowName = d.targetRowName;
+        const dropAfter = d.dropAfter;
+        const targetRowFolder = d.targetRowFolder;
         if (d.active) {
             suppressClickUntil = performance.now() + 300;
             if (e?.cancelable) e.preventDefault();
         }
         cleanupDrag();
-        if (!hadTarget) return;
+        if (!hadFolderTarget && !hadRowTarget) return;
         if (d.type === 'preset') {
-            const folderId = targetNone ? null : targetFolder;
             // The dragged presets were only selected for the drag.
             selection = new Set();
             anchorName = null;
             if (built) refreshRowStates();
-            moveToFolder(d.names || [], folderId).catch(err => notify(cleanErr(err)));
-        } else if (d.folderId) {
+            if (hadFolderTarget) {
+                const folderId = targetNone ? null : targetFolder;
+                moveToFolder(d.names || [], folderId).catch(err => notify(cleanErr(err)));
+            } else if (hadRowTarget) {
+                reorderPresets(d.names || [], targetRowName, dropAfter, targetRowFolder).catch(err => notify(cleanErr(err)));
+            }
+        } else if (d.folderId && hadFolderTarget) {
             const f = folderById(d.folderId);
             if (!f) return;
             if (targetNone) {
@@ -1909,6 +2174,12 @@
         items.push({ label: 'New folder…', run: () => createFolder(null) });
         if (one) {
             items.push('-');
+            if (kind === 'openai' && names.length >= 2) {
+                items.push({
+                    label: name !== cur && cur ? 'Compare with current…' : 'Compare with…',
+                    run: () => openCompareDialog(name, name !== cur && cur ? cur : undefined).catch(e => notify(cleanErr(e))),
+                });
+            }
             items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
             items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
             items.push({ label: 'Export…', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
@@ -1995,6 +2266,10 @@
         ui.dUse.addEventListener('click', () => {
             const name = ui.dUse.dataset.name;
             if (name) activate(name).catch(err => notify(cleanErr(err)));
+        });
+        ui.dCompare.addEventListener('click', () => {
+            const name = ui.dCompare.dataset.name;
+            if (name) openCompareDialog(name).catch(err => notify(cleanErr(err)));
         });
         ui.dSave.addEventListener('click', () => {
             if (ui.dSave.dataset.name) saveCurrentPreset().catch(err => notify(cleanErr(err)));
