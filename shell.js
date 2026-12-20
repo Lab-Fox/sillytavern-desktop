@@ -490,6 +490,17 @@ export class StWindow {
         if (input.key === 'F11') return handled() && this.toggleFullScreen();
         if (input.key === 'F5' || (input.control && key === 'r' && !input.alt)) return handled() && this.reload();
         if (!input.control || input.alt) return;
+        // SillyTavern+ Find (Batch 17.1): Ctrl+Shift+K only (Ctrl+K stays "code"
+        // in SillyTavern's text box). Only intercepted when Find is active.
+        if (!input.isAutoRepeat && (input.code === 'KeyK' || key === 'k') && input.shift && this.active) {
+            const wc = this.active.view.webContents;
+            if (!wc.isDestroyed() && pagekit.canTogglePlusFind(wc)) {
+                e.preventDefault();
+                wc.focus();
+                pagekit.togglePlusFind(wc).catch(() => {});
+                return;
+            }
+        }
         if (input.key === 'Tab' && this.tabs.length > 1) return handled() && this.cycleTabs(input.shift ? -1 : 1);
         // Ctrl+PgUp/PgDn: previous/next tab; with Shift: move the tab left/right.
         if ((input.key === 'PageUp' || input.key === 'PageDown') && this.tabs.length > 1) {

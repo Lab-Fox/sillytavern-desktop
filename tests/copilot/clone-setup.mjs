@@ -19,8 +19,29 @@ export const addLorebook = P => P.ev(`await (async () => {
     } };
     await fetch('/api/worldinfo/edit', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ name: '${LORE}', data }) });
     const wi = await import('/scripts/world-info.js');
+    // Third-party preset-cards intercepts /api/settings/get via WASM and returns a JS Map,
+    // which makes world-info.js see data.world_names === undefined; unwrap it during setup only.
+    const refreshWi = async () => {
+        const prevFetch = window.fetch;
+        window.fetch = async (...args) => {
+            const res = await prevFetch(...args);
+            if (args[0] === '/api/settings/get' && res && typeof res.json === 'function') {
+                return {
+                    ok: res.ok, status: res.status, headers: res.headers,
+                    text: () => res.text(),
+                    json: async () => {
+                        const d = await res.json();
+                        return d instanceof Map ? Object.fromEntries(d) : d;
+                    },
+                };
+            }
+            return res;
+        };
+        try { await wi.updateWorldInfoList?.(); }
+        finally { window.fetch = prevFetch; }
+    };
     // (an answer from SillyTavern's own start may come later and drop it again: looked at until it stays)
-    for (let same = 0, k = 0; same < 3 && k < 20; k++) { if (c.getWorldInfoNames().includes('${LORE}')) same++; else { same = 0; await wi.updateWorldInfoList?.(); } await new Promise(r => setTimeout(r, 300)); }
+    for (let same = 0, k = 0; same < 3 && k < 20; k++) { if (c.getWorldInfoNames().includes('${LORE}')) same++; else { same = 0; await refreshWi(); } await new Promise(r => setTimeout(r, 300)); }
     return 'ok';
 })()`);
 

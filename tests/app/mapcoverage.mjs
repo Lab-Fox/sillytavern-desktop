@@ -283,12 +283,52 @@ try {
             }
         }
         window.__ownNew = note();
+        // Also open Find briefly so its visible controls (including result items) are checked.
+        const plusPart = window.__stDesktopPageKit?.parts?.plus;
+        if (plusPart && typeof plusPart.openFind === 'function') {
+            plusPart.openFind();
+            await wait(150);
+            const pr = document.querySelector('[data-stdesk-part="plus"]')?.shadowRoot;
+            if (pr) {
+                for (const el of pr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            plusPart.closeFind?.();
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;
     check('SillyTavern+ controls (rail, quick bar, preset picker) all have an entry', own.picker && own.total > 0 && own.unmapped.length === 0, `${own.mapped}/${own.total} = ${ownPct}%${own.unmapped.length ? ' missing: ' + own.unmapped.map(x => x.s + ' "' + x.label + '"').slice(0, 8).join(' | ') : ''}`);
     await evA(`(() => { const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot; const chip = lay?.querySelector('[data-guide="layout-chip-preset"]'); if (chip) chip.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok'; })()`);
     await sleep(300);
+
+    // Briefly turn Basic mode on so its drawer footer control is also verified in the map.
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: true } }); 'ok'`);
+    await until(() => evA(`!!document.querySelector('[data-stdesk-part="basic-more"]')?.shadowRoot`), 8000, 100);
+    const basicOwn = await evA(`(() => {
+        const { resolveEl, describe, vis, CONTROL, note } = window.__cov;
+        const out = { total: 0, mapped: 0, unmapped: [] };
+        for (const h of document.querySelectorAll('[data-stdesk-part="basic-more"]')) {
+            const r = h.shadowRoot;
+            if (!r) continue;
+            for (const el of r.querySelectorAll(CONTROL)) {
+                out.total++;
+                if (resolveEl(el)) out.mapped++;
+                else out.unmapped.push(describe(el));
+            }
+        }
+        note();
+        return out;
+    })()`);
+    check('Basic mode footer buttons all have a map entry', basicOwn.total > 0 && basicOwn.unmapped.length === 0, `${basicOwn.mapped}/${basicOwn.total}`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: false } }); 'ok'`);
+    await until(() => evA(`!document.querySelector('[data-stdesk-part="basic-more"]')`), 8000, 100);
 
     // Main buttons: SillyTavern's top drawer icons, the send form, options menu, message buttons.
     const main = await evA(`(async () => {

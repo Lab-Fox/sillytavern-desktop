@@ -83,7 +83,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 - Several SillyTavern at once, including a **read-only copy** to browse chats and presets without changing anything, and other installs on your PC side by side.
 - **SillyTavern on another computer** (another PC, a home server, a VPS) as a tab, with its login saved encrypted and a warning for unencrypted addresses.
 - **Performance modes** next to **Open SillyTavern**: **Off**, **Auto** (default: smooth long chats), **High** (also keeps SillyTavern ready in the background, so it opens at once) and **Custom** (memory cache and limit, processor cores, priority, graphics card).
-- **SillyTavern+** (off until switched on, on Home or in the SillyTavern window's menu): a tidier preset picker with search, folders, stars, notes, the prompt list and unsaved-change prompt, opened from SillyTavern's own preset drop-downs.
+- **SillyTavern+** (off until switched on, on Home or in the SillyTavern window's menu, with per-piece switches under **SillyTavern+ …**): a tidier preset library, docked side strip and quick bar, **Find anything** (**Ctrl+Shift+K**), **Basic settings only** (hides unchanged advanced settings while keeping changed ones and extensions visible), and **Chats** at the top of the Characters panel.
 - **Ask mode** (the magnifier-with-question-mark button in the top bar, **Shift+F1**, or **Ask mode** in the window menu): click any control to see what it does and when to change it, without pressing or changing anything. Controls not in the map show their own tooltip and label, the heading they stand under, their extension and a documentation search.
 
 **Keeps your SillyTavern healthy**
@@ -194,6 +194,13 @@ The layout is part of SillyTavern+ too, and comes and goes with the switch witho
 - **Menus and messages:** the options menu beside the text box is grouped Tools, Chat and Message, and the extensions menu has a heading; both are easier to read. Message buttons show when you hover a message, in place of the "...", and each shows its name while hovered. When scrolled up, a down-arrow button returns to the end of the chat.
 - **What cannot work with it:** Moonlit Echoes, Guinevere UI, seeker mode, movable UI, SillyTavern's pinned drawers, custom CSS and visual novel mode change the page in ways the layout cannot follow. In that case the app says why once and leaves the page exactly as it is. The app's co-pilot panel on the right is unaffected.
 
+SillyTavern+ also includes:
+
+- **Find anything** (**Find…** at the top of the left strip, or **Ctrl+Shift+K**; **Ctrl+K** stays "code" in SillyTavern's message box): searches settings across all drawers, presets, characters, the open character's chats, lorebooks and slash commands in one place. Everyday phrases work too (like "shorter replies" → **Max reply tokens**). Picking a setting opens its drawer, expands any collapsed section, scrolls straight to it and highlights it; picking a slash command inserts it into the message box without sending or erasing an existing draft.
+- **Basic settings only** (starts with **Everything**): hides unchanged advanced SillyTavern settings in each drawer and adds an **"N more settings"** button at the bottom of the drawer to reveal or fold them back. Anything you changed from its default, and every setting added by extensions, always stays visible. Jumping to a hidden setting from Find reveals it automatically.
+- **Chats in Characters:** a collapsible **Chats** card at the top of the Characters panel showing the open character's chats and your last ten recent chats, with pinned chats at the top, reading only what SillyTavern already lists.
+- **Pick the pieces you want:** click **SillyTavern+ …** next to the switch on Home, or open **SillyTavern+ …** in the SillyTavern window's menu, to toggle **Panel strip**, **Quick bar**, **Preset library** and **Basic settings only** separately — for example, keeping only the preset library on while leaving SillyTavern's layout untouched. Changes take effect live without reloading.
+
 ### Profiles
 
 A profile is a name for a SillyTavern folder ("Main", "Testing staging", "SillyTavern 1.18.0"…). Each folder has its own chats, characters and settings. The app runs one profile at a time; pick it from the **profile list at the top of the launcher**, the **Profiles** page, the tray icon's menu or the SillyTavern window's menu (**Switch profile**).
@@ -255,6 +262,8 @@ The history lives in `st-history.json` in the app's data folder; release notes c
 | Give a tab its own window | Drag it down out of the bar, or right-click it → **Move to new window**. Drag it onto another SillyTavern window's tabs to move it there. The page moves as it is, nothing reloads |
 | Close a tab | **×**, middle-click, or **Ctrl+W** (never closes the last tab) |
 | Reload | **F5** or **Ctrl+R** |
+| Find anything (with SillyTavern+ strip on) | **Ctrl+Shift+K** (**Ctrl+K** stays "code" in SillyTavern's text box) |
+| Ask mode (explain any control) | **Shift+F1** or the magnifier-with-question-mark button in the top bar |
 
 **Right-click** on a SillyTavern page for a menu like a browser's: on text boxes cut, copy, paste, **paste as plain text** and select all, with spelling suggestions and **Add to dictionary** on an underlined word; on selected text copy and **search the web** (Google, DuckDuckGo or Bing, in Settings); on links **open in a new tab**, open in your browser or copy; on images **open in a new tab**, **save**, **copy** the image or its address. Desktop extensions can add their own entries. (Pages that draw their own right-click menu keep it.)
 

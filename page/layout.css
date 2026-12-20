@@ -1,46 +1,72 @@
-/* SillyTavern+ layout (Batch 15). Page-level part, only while
+/* SillyTavern+ layout (Batches 15 & 17.4). Page-level part, only while
    body.stdesk-plus-layout is on: pagekit removes this stylesheet when the part
-   is off, and page/layout.js removes the class. Our own controls (strip, quick
-   bar, menu, handles, "to the end") live in the part's shadow root and are
-   styled there; this file only moves SillyTavern's own elements and makes its
-   two menus and message buttons readable. Only --SmartTheme colours. */
+   is off, and page/layout.js removes the classes. Sub-classes stdesk-plus-strip
+   and stdesk-plus-quick let users turn on only the strip or only the quick bar.
+   Our own controls live in the part's shadow root and are styled there; this
+   file only moves SillyTavern's own elements and makes its two menus and
+   message buttons readable. Only --SmartTheme colours. */
 
 /* The strip's width; the shadow root reads it through inheritance. */
-body.stdesk-plus-layout {
+body.stdesk-plus-layout.stdesk-plus-strip {
     --stdesk-layout-strip: 148px;
 }
 
 @media (max-width: 899px) {
-    body.stdesk-plus-layout {
+    body.stdesk-plus-layout.stdesk-plus-strip {
         --stdesk-layout-strip: 52px;
     }
 }
 
-/* SillyTavern's empty top bar would double the tint behind the quick bar. */
-body.stdesk-plus-layout #top-bar {
+body.stdesk-plus-layout:not(.stdesk-plus-strip) {
+    --stdesk-layout-strip: 0px;
+}
+
+/* SillyTavern's empty top bar would double the tint behind our strip/quick bar. */
+body.stdesk-plus-layout.stdesk-plus-strip #top-bar {
     display: none !important;
 }
 
 /* The nine icons move to our strip. The drawers themselves stay where they
-   are; only their toggles are hidden. */
-body.stdesk-plus-layout #top-settings-holder > .drawer > .drawer-toggle {
+   are; only their toggles are hidden while the strip is on. */
+body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-toggle {
     display: none !important;
 }
 
 /* The chat takes the room between the strip, the open drawer and a drawer
-   pinned on the right. */
-body.stdesk-plus-layout #sheld {
-    top: 40px;
+   pinned on the right. Top offset is 40px only when the quick bar is on. */
+body.stdesk-plus-layout.stdesk-plus-strip #sheld {
+    top: 0;
     /* !important: SillyTavern's mobile stylesheet (<=1000px) forces the chat
        to 100dvw at left 0, over the strip. */
     left: calc(var(--stdesk-layout-strip, 148px) + var(--stdesk-layout-dock, 0px)) !important;
     right: var(--stdesk-layout-right, 0px) !important;
     width: auto !important;
     max-width: none !important;
-    height: calc(100vh - 40px);
-    height: calc(100dvh - 40px);
+    height: 100vh;
+    height: 100dvh;
     max-height: none !important;
     margin: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick #sheld {
+    top: 40px;
+    height: calc(100vh - 40px);
+    height: calc(100dvh - 40px);
+}
+
+/* Quick bar on without the strip: sit cleanly below SillyTavern's top bar,
+   and offset open drawers so the quick bar never overlaps their top header. */
+body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #sheld {
+    top: calc(var(--topBarBlockSize, 45px) + 40px) !important;
+    height: calc(100vh - var(--topBarBlockSize, 45px) - 40px) !important;
+    height: calc(100dvh - var(--topBarBlockSize, 45px) - 40px) !important;
+    max-height: none !important;
+}
+
+body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #top-settings-holder > .drawer > .drawer-content {
+    top: calc(var(--topBarBlockSize, 45px) + 40px) !important;
+    max-height: calc(100vh - var(--topBarBlockSize, 45px) - 48px) !important;
+    max-height: calc(100dvh - var(--topBarBlockSize, 45px) - 48px) !important;
 }
 
 body.stdesk-plus-layout #chat {
@@ -51,17 +77,17 @@ body.stdesk-plus-layout #chat {
 
 /* An open drawer sits beside the chat, never over it. The width is dragged
    and remembered by page/layout.js (--stdesk-layout-dock on <body>). */
-body.stdesk-plus-layout #top-settings-holder > .drawer > .drawer-content {
+body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content {
     position: fixed;
-    top: 40px !important;
+    top: 0 !important;
     /* !important: SillyTavern's mobile stylesheet (<=1000px) forces a drawer
        to 100dvw at left 0 with !important. */
     left: var(--stdesk-layout-strip, 148px) !important;
     right: auto !important;
     width: var(--stdesk-layout-dock, 300px) !important;
-    height: calc(100vh - 48px);
-    height: calc(100dvh - 48px);
-    max-height: calc(100dvh - 48px);
+    height: calc(100vh - 8px);
+    height: calc(100dvh - 8px);
+    max-height: calc(100dvh - 8px);
     min-width: 0 !important;
     max-width: none !important;
     min-height: 0 !important;
@@ -70,8 +96,15 @@ body.stdesk-plus-layout #top-settings-holder > .drawer > .drawer-content {
     z-index: 3001;
 }
 
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick #top-settings-holder > .drawer > .drawer-content {
+    top: 40px !important;
+    height: calc(100vh - 48px);
+    height: calc(100dvh - 48px);
+    max-height: calc(100dvh - 48px);
+}
+
 /* The one drawer pinned on the right (--stdesk-layout-right). */
-body.stdesk-plus-layout #top-settings-holder > .drawer > .drawer-content.stdesk-layout-pinned {
+body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content.stdesk-layout-pinned {
     left: auto !important;
     right: 0 !important;
     width: var(--stdesk-layout-right, 300px) !important;
@@ -80,12 +113,12 @@ body.stdesk-plus-layout #top-settings-holder > .drawer > .drawer-content.stdesk-
 
 /* 15.3: the options menu beside the text box gets group headings and full
    opacity; the headings are put in by page/layout.js. */
-body.stdesk-plus-layout #options .options-content > a {
+body.stdesk-plus-layout.stdesk-plus-strip #options .options-content > a {
     opacity: 1 !important;
     font-size: calc(var(--mainFontSize, 15px) * 1.05);
 }
 
-body.stdesk-plus-layout #options .options-content > .stdesk-layout-group {
+body.stdesk-plus-layout.stdesk-plus-strip #options .options-content > .stdesk-layout-group {
     display: block;
     padding: 7px 6px 3px;
     margin-top: 2px;
@@ -99,12 +132,12 @@ body.stdesk-plus-layout #options .options-content > .stdesk-layout-group {
     pointer-events: none;
 }
 
-body.stdesk-plus-layout #options .options-content > .stdesk-layout-group:first-child {
+body.stdesk-plus-layout.stdesk-plus-strip #options .options-content > .stdesk-layout-group:first-child {
     margin-top: 0;
 }
 
 /* 15.3: the extensions menu gets a heading and readable names. */
-body.stdesk-plus-layout #extensionsMenu::before {
+body.stdesk-plus-layout.stdesk-plus-strip #extensionsMenu::before {
     content: 'Extensions';
     display: block;
     padding: 5px 7px 4px;
@@ -116,8 +149,8 @@ body.stdesk-plus-layout #extensionsMenu::before {
     border-bottom: 1px solid var(--SmartThemeBorderColor);
 }
 
-body.stdesk-plus-layout #extensionsMenu > .extension_container > div,
-body.stdesk-plus-layout #extensionsMenu > div:not(.extension_container) {
+body.stdesk-plus-layout.stdesk-plus-strip #extensionsMenu > .extension_container > div,
+body.stdesk-plus-layout.stdesk-plus-strip #extensionsMenu > div:not(.extension_container) {
     opacity: 1 !important;
     font-size: calc(var(--mainFontSize, 15px) * 1.05);
     padding: 6px 7px;
@@ -125,30 +158,30 @@ body.stdesk-plus-layout #extensionsMenu > div:not(.extension_container) {
 
 /* 15.3: message buttons show when the message is hovered, in place of the
    ellipsis, and each button shows its name while hovered. */
-body.stdesk-plus-layout #chat .mes:hover .extraMesButtons {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover .extraMesButtons {
     display: flex !important;
     overflow: visible !important;
 }
 
-body.stdesk-plus-layout #chat .mes:hover .extraMesButtonsHint {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover .extraMesButtonsHint {
     display: none !important;
 }
 
-body.stdesk-plus-layout #chat .mes:hover .mes_button {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover .mes_button {
     opacity: 1 !important;
     transition: none !important;
     position: relative;
 }
 
-body.stdesk-plus-layout #chat .mes:hover .mes_buttons {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover .mes_buttons {
     overflow: visible !important;
 }
 
-body.stdesk-plus-layout #chat .mes:hover {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:hover {
     z-index: 1;
 }
 
-body.stdesk-plus-layout #chat .mes .mes_button:hover::after {
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover::after {
     content: attr(title);
     position: absolute;
     top: calc(100% + 4px);

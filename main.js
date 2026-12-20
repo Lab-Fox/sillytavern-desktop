@@ -149,13 +149,22 @@ const DEFAULT_SETTINGS = {
     appAutostart: {},           // app id → true: started with SillyTavern
     civitaiKey: null,           // { enc } (safeStorage) — Civitai API key for picture-model downloads; never sent to the launcher
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
-    plus: false,                // SillyTavern+ (pagekit.js, page/presets.js); off until asked
+    plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
+    plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // per-piece SillyTavern+ toggles (Batch 17.4): strip, quickBar, picker, basic
 };
 function loadSettings() {
     try {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+        const s = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+        if (s.plus && typeof s.plus === 'object') {
+            s.plusParts = pagekit.cleanPlusParts(s.plus);
+            s.plus = s.plus.on === true;
+        } else {
+            s.plus = s.plus === true;
+            s.plusParts = pagekit.cleanPlusParts(s.plusParts);
+        }
+        return s;
     } catch {
-        return { ...DEFAULT_SETTINGS };
+        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS } };
     }
 }
 // Write then rename: a crash mid-write must not wipe the settings.
@@ -1570,6 +1579,7 @@ function stWindowMenu(w) {
         { label: t('Ask mode (click a control to explain it)'), type: 'checkbox', checked: !!w.ask, accelerator: 'Shift+F1', registerAccelerator: false, click: () => w.setAsk(!w.ask) },
         { type: 'separator' },
         { label: t('SillyTavern+'), type: 'checkbox', checked: !!settings.plus, click: () => setPlus(!settings.plus) },
+        { label: t('SillyTavern+ …'), submenu: plusPartsMenu() },
         { type: 'separator' },
         { label: t('New SillyTavern'), submenu: newSillyTavernMenu(w) },
         ...(settings.profiles.length > 1 ? [{ label: t('Switch profile'), submenu: profileMenu() }] : []),
@@ -1588,8 +1598,25 @@ function setTabs(on) {
     broadcast('settings', publicSettings());
 }
 
-// SillyTavern+ (Batch 14): page parts switch at once, no reload; the
-// SillyTavern window menu and the launcher's Home switch follow.
+// SillyTavern+ (Batches 14, 15, 17): page parts switch at once, no reload;
+// the SillyTavern window menu and the launcher's Home switch follow.
+function plusPartsMenu() {
+    const p = pagekit.cleanPlusParts(settings.plusParts);
+    const item = (key, label) => ({
+        label: t(label),
+        type: 'checkbox',
+        checked: !!p[key],
+        click: () => setPlusPart(key, !p[key]),
+    });
+    return [
+        ...(!settings.plus ? [{ label: t('Turn on SillyTavern+ to use these'), enabled: false }, { type: 'separator' }] : []),
+        item('strip', 'Panel strip'),
+        item('quickBar', 'Quick bar'),
+        item('picker', 'Preset library'),
+        { type: 'separator' },
+        item('basic', 'Basic settings only'),
+    ];
+}
 async function setPlus(on) {
     settings.plus = !!on;
     saveSettings(settings);
@@ -1598,6 +1625,15 @@ async function setPlus(on) {
     broadcast('settings', publicSettings());
     logLine(settings.plus ? 'SillyTavern+ turned on.' : 'SillyTavern+ turned off.');
     return settings.plus;
+}
+async function setPlusPart(key, on) {
+    settings.plusParts = pagekit.cleanPlusParts({ ...settings.plusParts, [key]: !!on });
+    saveSettings(settings);
+    await pagekit.update(settings);
+    stWins.forEach(w => w.push());
+    broadcast('settings', publicSettings());
+    logLine(`SillyTavern+ ${key} turned ${settings.plusParts[key] ? 'on' : 'off'}.`);
+    return settings.plusParts;
 }
 
 function setLayer(mode) {
@@ -2457,13 +2493,16 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
 const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
-    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus'];
+    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
         t('Look, start-up, updates and SillyTavern window options go back to their defaults. Your SillyTavern folders, profiles, phone access, server options and programs stay as they are.'),
         t('Reset')))) return false;
     const hadPreview = settings.appPreview;
-    for (const k of RESETTABLE) if (k in DEFAULT_SETTINGS) settings[k] = DEFAULT_SETTINGS[k];
+    for (const k of RESETTABLE) if (k in DEFAULT_SETTINGS) {
+        const v = DEFAULT_SETTINGS[k];
+        settings[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+    }
     saveSettings(settings);
     await pagekit.update(settings);
     setTheme(settings.theme);
@@ -2572,14 +2611,23 @@ ipcMain.handle('ext:invoke', (_e, id, channel, args) => ext.invoke(id, channel, 
 ipcMain.handle('ext:add-example', () => ext.addExample(EXAMPLE_EXTENSION));
 ipcMain.handle('set-tabs', (_e, on) => setTabs(on));
 ipcMain.handle('save-settings', async (_e, s) => {
+    const prevPlusParts = settings.plusParts;
     settings = { ...settings, ...s };
     if ('performance' in s) settings.performance = perfmode.cleanChoice(settings.performance);
-    if ('plus' in s) settings.plus = s.plus === true;
+    if ('plus' in s) {
+        if (s.plus && typeof s.plus === 'object') {
+            settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...s.plus });
+            settings.plus = s.plus.on === true;
+        } else {
+            settings.plus = s.plus === true;
+        }
+    }
+    if ('plusParts' in s) settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...(s.plusParts || {}) });
     saveSettings(settings);
     syncTray();
-    if ('themeAnimations' in s || 'plus' in s) stWins.forEach(w => w.push());
+    if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
-    if ('performance' in s || 'plus' in s) await pagekit.update(settings);
+    if ('performance' in s || 'plus' in s || 'plusParts' in s) await pagekit.update(settings);
     // A mode (or Auto's "start the server with the app") may now want -
     // or no longer want - SillyTavern kept ready (Batch 13.3).
     if ('performance' in s || 'autoStart' in s) {
@@ -2597,6 +2645,7 @@ ipcMain.handle('perf-info', () => perfInfo());
 const PLUS_OPS = new Set(['load', 'sync', 'meta', 'used', 'rename', 'deleted', 'addFolder', 'updateFolder', 'deleteFolder', 'move', 'applySort', 'undoSort', 'suggestSort']);
 ipcMain.handle('plus:store', (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.picker === false) return { error: 'Preset library is off' };
     if (typeof op !== 'string' || !PLUS_OPS.has(op)) return { error: 'unknown operation' };
     const inst = pageInstances.get(e.sender);
     if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };

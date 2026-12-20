@@ -21,6 +21,8 @@
     const HOST_ATTR = 'data-stdesk-part';
     const PART = 'layout';
     const BODY_CLASS = 'stdesk-plus-layout';
+    const STRIP_CLASS = 'stdesk-plus-strip';
+    const QUICK_CLASS = 'stdesk-plus-quick';
     const DOCK_KEY = 'stdesk-layout.dockWidth';
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
     const MIN_W = 240;
@@ -151,6 +153,22 @@
             text-align: left;
         }
         .row-btn:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
+        .rail-find {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 32px;
+            padding: 4px 8px;
+            margin-bottom: 4px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 7px;
+            color: var(--SmartThemeBodyColor);
+            text-align: left;
+            opacity: 0.92;
+        }
+        .rail-find:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
+        .rail-find .row-name { opacity: 0.78; }
         .row-icon {
             width: 20px;
             min-width: 20px;
@@ -191,6 +209,7 @@
         @media (max-width: 899px) {
             .row-name { display: none; }
             .row-btn { justify-content: center; gap: 0; padding: 5px 0; }
+            .rail-find { justify-content: center; gap: 0; padding: 4px 0; }
             .row:hover .row-btn, .row.pinned .row-btn { padding-right: 0; }
             .row-pin { right: -1px; }
         }
@@ -209,6 +228,11 @@
             border-bottom: 1px solid var(--SmartThemeBorderColor);
             pointer-events: auto;
             overflow: hidden;
+        }
+        .quick.quick-standalone {
+            top: var(--topBarBlockSize, 45px);
+            left: 0;
+            right: 0;
         }
         .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
         .quick-char { font-weight: 600; color: var(--SmartThemeBodyColor); white-space: nowrap; }
@@ -282,6 +306,7 @@
             pointer-events: auto;
             z-index: 20;
         }
+        .resize-handle.no-quick { top: 0; }
         .resize-handle:hover { background-color: var(--SmartThemeQuoteColor); opacity: 0.35; }
         .resize-handle.left { left: calc(var(--stdesk-layout-strip, 148px) + var(--stdesk-layout-dock, 0px) - 4px); }
         .resize-handle.right { right: calc(var(--stdesk-layout-right, 0px) - 4px); }
@@ -308,6 +333,8 @@
 
     // ---- state ----
     let on = false;
+    let showStrip = true;
+    let showQuick = true;
     let host = null;
     let root = null;
     let ui = null;
@@ -405,7 +432,7 @@
 
     // ---- dock / pin state on <body> ----
     function applyDock() {
-        if (!on) return;
+        if (!on || !showStrip) return;
         document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
         if (ui) ui.leftHandle.hidden = false;
     }
@@ -414,7 +441,7 @@
         if (ui) ui.leftHandle.hidden = true;
     }
     function applyRight() {
-        if (!on) return;
+        if (!on || !showStrip) return;
         document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
         if (ui) ui.rightHandle.hidden = false;
     }
@@ -564,7 +591,7 @@
     // Adopt what SillyTavern's own drawer code did (outside clicks auto-close
     // open drawers, .drawer-opener opens one, etc.).
     function syncFromDom() {
-        if (!on) return;
+        if (!on || !showStrip) return;
         // A drawer that SillyTavern is about to open after its own 125ms delay:
         // keep the room reserved, and do not treat the gap as "all closed".
         if (pendingKey) {
@@ -870,6 +897,18 @@
                 menuItem(String(file), String(name || file), String(file) === avatar);
                 added++;
             }
+        } else if (menuKind === 'preset') {
+            const select = document.querySelector('#settings_preset_openai');
+            const current = presetLabel(ctx);
+            if (select) {
+                for (const o of select.options) {
+                    if (o.disabled || o.value === 'gui') continue;
+                    const text = o.textContent.trim();
+                    if (!text) continue;
+                    menuItem(o.value, text, text === current || o.selected);
+                    added++;
+                }
+            }
         } else if (menuKind === 'lorebooks') {
             const names = lorebookNames(ctx);
             const { active } = loreState();
@@ -919,6 +958,7 @@
         const value = item.dataset.value;
         if (menuKind === 'model') { applyModel(value); closeMenu(); }
         else if (menuKind === 'connection') { applyConnection(value); closeMenu(); }
+        else if (menuKind === 'preset') { applyPreset(value); closeMenu(); }
         else if (menuKind === 'persona') { applyPersona(value); closeMenu(); }
         else if (menuKind === 'lorebooks') { toggleLorebook(value); renderMenu(); }
     }
@@ -929,18 +969,40 @@
             closeMenu();
             const select = document.querySelector('#settings_preset_openai');
             const presets = kit.parts.presets;
-            if (select && presets && typeof presets.openFor === 'function') presets.openFor(select, btn);
+            if (select && presets && presets.isOn?.() && typeof presets.openFor === 'function') {
+                presets.openFor(select, btn);
+                return;
+            }
+            if (select) { openMenu('preset', btn); return; }
+            if (showStrip) openPanel('presets');
             return;
         }
         if (key === 'connection') {
             const ctx = getCtx();
             if (ctx && !connectionManager(ctx)) {
                 closeMenu();
-                openPanel('connection');
+                if (showStrip) openPanel('connection');
+                else toggleOf(panelByKey('connection'))?.click();
                 return;
             }
         }
         openMenu(key, btn);
+    }
+
+    function applyPreset(value) {
+        const select = document.querySelector('#settings_preset_openai');
+        if (!select) return;
+        select.value = value;
+        let dispatched = false;
+        const jq = window.jQuery || window.$;
+        if (typeof jq === 'function') {
+            try { jq(select).val(value).trigger('change'); dispatched = true; } catch { dispatched = false; }
+        }
+        if (!dispatched) {
+            try { select.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* none */ }
+        }
+        const opt = select.selectedOptions?.[0];
+        if (opt) setChip('preset', opt.textContent.trim() || value);
     }
 
     function applyModel(value) {
@@ -1014,6 +1076,7 @@
     // ---- scroll to end (15.3) ----
     function onChatScroll() {
         if (!ui) return;
+        if (!showStrip) { ui.scrollEnd.hidden = true; return; }
         const c = chatEl && chatEl.isConnected ? chatEl : document.querySelector('#chat');
         if (!c) { ui.scrollEnd.hidden = true; return; }
         ui.scrollEnd.hidden = !(c.scrollTop + c.clientHeight < c.scrollHeight - 24);
@@ -1070,6 +1133,11 @@
         host.addEventListener('touchstart', onHostPointer);
         ui.menu.addEventListener('click', onMenuClick);
 
+        ui.railFind.addEventListener('click', () => {
+            if (!on) return;
+            closeMenu();
+            kit.parts.plus?.openFind?.();
+        });
         for (const p of PANELS) {
             const row = ui.rows[p.key];
             row.querySelector('.row-btn').addEventListener('click', () => onRowButton(p.key));
@@ -1135,6 +1203,16 @@
         rail.setAttribute('role', 'toolbar');
         rail.setAttribute('aria-label', 'SillyTavern panels');
         rail.setAttribute('data-guide', 'layout-rail');
+        const railFind = el('button', 'rail-find');
+        railFind.type = 'button';
+        railFind.title = 'Find anything (Ctrl+Shift+K)';
+        railFind.setAttribute('aria-label', 'Find anything (Ctrl+Shift+K)');
+        railFind.setAttribute('data-guide', 'layout-find');
+        const findIcon = el('i', 'row-icon fa-solid fa-magnifying-glass');
+        findIcon.setAttribute('aria-hidden', 'true');
+        const findName = el('span', 'row-name', 'Find…');
+        railFind.append(findIcon, findName);
+        rail.append(railFind);
         const rows = {};
         for (const p of PANELS) {
             const row = el('div', 'row');
@@ -1205,16 +1283,55 @@
         document.body.appendChild(host);
 
         ui = {
-            rail, quick, quickChar, quickChat, chips, rows, menu,
+            rail, railFind, quick, quickChar, quickChat, chips, rows, menu,
             leftHandle, rightHandle, scrollEnd,
         };
         built = true;
         wireUi();
     }
 
+    function applyPieces(cfg) {
+        const nextStrip = cfg?.strip !== false;
+        const nextQuick = cfg?.quickBar !== false;
+        showStrip = nextStrip;
+        showQuick = nextQuick;
+        document.body.classList.toggle(STRIP_CLASS, showStrip);
+        document.body.classList.toggle(QUICK_CLASS, showQuick);
+        if (ui) {
+            ui.rail.hidden = !showStrip;
+            ui.quick.hidden = !showQuick;
+            ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
+            ui.leftHandle.classList.toggle('no-quick', !showQuick);
+            ui.rightHandle.classList.toggle('no-quick', !showQuick);
+        }
+        if (!showQuick) closeMenu();
+        if (!showStrip) {
+            pendingKey = null;
+            pendingUntil = 0;
+            if (pinRetryTimer) { clearTimeout(pinRetryTimer); pinRetryTimer = null; }
+            if (pinnedEl) removePinnedClasses(pinnedEl, pinnedKey);
+            else if (pinnedKey) removePinnedClasses(null, pinnedKey);
+            pinnedKey = null; pinnedEl = null;
+            leftKey = null;
+            clearDock();
+            clearRight();
+            updatePinButtons();
+            if (optionsObs) { try { optionsObs.disconnect(); } catch { /* gone */ } optionsObs = null; }
+            removeOptionGroups();
+            if (ui) ui.scrollEnd.hidden = true;
+        } else {
+            watchOptions();
+            syncFromDom();
+            onChatScroll();
+        }
+        if (showQuick) refresh();
+    }
+
     // ---- enable / disable ----
     function turnOff() {
         on = false;
+        showStrip = true;
+        showQuick = true;
         closeMenu();
         pendingKey = null;
         pendingUntil = 0;
@@ -1250,7 +1367,7 @@
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
-        document.body.classList.remove(BODY_CLASS);
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS);
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
         personaModReset();
@@ -1261,8 +1378,8 @@
     }
 
     kit.parts.layout = {
-        enable() {
-            if (on) return 'on';
+        enable(cfg) {
+            if (on) { applyPieces(cfg); return 'on'; }
             // Conflicts are checked before anything is added: the page stays
             // exactly as it is.
             const why = findConflict();
@@ -1273,8 +1390,7 @@
                 rightWidth = readWidth(RIGHT_KEY);
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
-                watchOptions();
-                refresh();
+                applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
                 const wc = window.SillyTavern?.getContext?.();
                 if (wc) attachStEvents(wc);
@@ -1285,8 +1401,28 @@
                 throw e;
             }
         },
+        configure(cfg) {
+            if (!on) return 'off';
+            applyPieces(cfg);
+            return 'on';
+        },
         disable() {
             turnOff();
+        },
+        // Used by page/plus.js Find to open a drawer while keeping the strip's
+        // dock state in sync.
+        openDrawer(drawerSelector) {
+            if (!on || !showStrip) return false;
+            const panel = PANELS.find(p => p.drawer === drawerSelector);
+            if (!panel) return false;
+            const drawer = drawerElOf(panel);
+            if (!drawer) return false;
+            if (drawer.classList.contains('openDrawer')) return true;
+            openPanel(panel.key);
+            return true;
+        },
+        hasConflict() {
+            return Boolean(findConflict());
         },
     };
 })();

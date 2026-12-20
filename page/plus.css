@@ -1,0 +1,46 @@
+/* SillyTavern+ finder highlight, Basic/Everything and Chats host (Batch 17).
+   Loaded only while SillyTavern+ is on; pagekit removes this stylesheet when
+   turned off. Our own UI lives inside open shadow roots ([data-stdesk-part="plus"],
+   [data-stdesk-part="chats"], [data-stdesk-part="basic-more"]). Only --SmartTheme
+   colours. */
+
+@keyframes stdesk-plus-flash-anim {
+    0% {
+        outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+        outline-offset: 3px;
+        box-shadow: 0 0 0 4px rgba(225, 138, 36, 0.28);
+    }
+    70% {
+        outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+        outline-offset: 3px;
+        box-shadow: 0 0 0 4px rgba(225, 138, 36, 0.14);
+    }
+    100% {
+        outline: 2px solid transparent;
+        outline-offset: 3px;
+        box-shadow: none;
+    }
+}
+
+.stdesk-plus-flash {
+    border-radius: 6px;
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: 3px;
+    animation: stdesk-plus-flash-anim 2.2s ease-out;
+}
+
+body.stdesk-plus-basic .stdesk-basic-hide {
+    display: none !important;
+}
+
+[data-stdesk-part="basic-more"] {
+    display: block;
+    width: 100%;
+    margin: 10px 0 6px;
+}
+
+[data-stdesk-part="chats"] {
+    display: block;
+    width: 100%;
+    margin: 0 0 8px;
+}

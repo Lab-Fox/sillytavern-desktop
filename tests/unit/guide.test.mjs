@@ -93,5 +93,5 @@ test('every data-guide tag in page scripts exists in the map, including per-pane
         assert.equal(ids.has('layout-pin-' + k), true);
     }
     const noSel = map.page.filter(e => e.sel.length === 0).map(e => e.id);
-    for (const id of noSel) assert.match(id, /^(layout-|ui-preset-)/, `${id}: entry without selector must be an own-UI data-guide`);
+    for (const id of noSel) assert.match(id, /^(layout-|ui-preset-|ui-plus-)/, `${id}: entry without selector must be an own-UI data-guide`);
 });

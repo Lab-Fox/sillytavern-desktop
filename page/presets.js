@@ -2491,10 +2491,34 @@
         disable() {
             turnOff();
         },
+        isOn() {
+            return on;
+        },
         // Used by the layout part's Preset chip: same picker, placed under
         // the chip instead of the native select.
         openFor(sel, anchor = null) {
             return openFor(sel, anchor);
+        },
+        // Used by page/plus.js Find so preset switches honour the unsaved-
+        // changes prompt and record usage without double-firing change events.
+        async selectPresetByName(sel, name) {
+            if (!on || !sel || !name) return false;
+            const k = normalizeKind(sel.dataset.presetManagerFor);
+            if (!KIND_LABEL[k]) return false;
+            if (name === selectedNameOf(k)) return true;
+            if (isDirtyKind(k)) {
+                await openFor(sel);
+                await activate(name);
+                return true;
+            }
+            const prevKind = kind;
+            kind = k;
+            try {
+                await switchTo(name);
+                return true;
+            } finally {
+                kind = prevKind;
+            }
         },
     };
 })();

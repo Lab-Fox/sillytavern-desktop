@@ -218,8 +218,17 @@
   .hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .hero h3 .tip { margin-left: 4px; }
   .hero .btn.primary { padding: 9px 20px; font-size: 16px; }
-  .hero-plus { border-top: var(--divider); padding: 12px 0 0; }
+  .hero-plus-row { border-top: var(--divider); padding: 12px 0 0; display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .hero-plus { flex: 1 1 260px; min-width: 0; padding: 0; }
   .hero-plus b { font-size: 15px; }
+  #plusPop {
+    position: fixed; z-index: 90; display: none; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto;
+    background: var(--panel); border: var(--px) solid var(--border); box-shadow: var(--shadow-card); padding: 12px 14px;
+  }
+  #plusPop.show { display: block; }
+  #plusPop h3 { font-size: 15px; color: var(--title); margin-bottom: 10px; }
+  #plusPop .stack { gap: 10px; }
+  #plusPopNote { margin-top: 10px; padding-top: 8px; border-top: var(--divider); font-size: 13px; color: var(--muted); }
   .hero-ver { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 12px; border-top: var(--divider); font-size: 14px; }
   #infoVersion { color: var(--title); }
   .hero-links { margin-left: auto; display: flex; gap: 14px; }
@@ -696,10 +705,13 @@
               <button class="btn ghost" id="btnHomeBrowser" title="Open SillyTavern in your normal web browser"><svg class="i"><use href="#i-external"/></svg>Open in browser</button>
               <span class="muted small mono" id="heroUrl"></span>
             </div>
-            <label class="switch hero-plus" title="A tidier SillyTavern: preset folders, search, sorting and what is inside each preset. Works without a reload; nothing is sent anywhere.">
-              <input type="checkbox" id="homePlus">
-              <div><b>SillyTavern+</b><span>A tidier SillyTavern: a preset library with folders, search, sorting and details beside the chat.</span></div>
-            </label>
+            <div class="hero-plus-row">
+              <label class="switch hero-plus" title="A tidier SillyTavern: panel strip, quick bar, preset library, finder and chats at hand. Works without a reload; nothing is sent anywhere.">
+                <input type="checkbox" id="homePlus">
+                <div><b>SillyTavern+</b><span>A tidier SillyTavern: panel strip, quick bar, preset library, finder and chats at hand.</span></div>
+              </label>
+              <button class="btn sm ghost" id="btnPlusParts" type="button" aria-haspopup="dialog" aria-expanded="false">SillyTavern+ …</button>
+            </div>
             <div class="hero-ver">
               <span id="infoVersion">—</span>
               <span id="infoBranch"></span>
@@ -1572,6 +1584,18 @@
       <div class="stack" id="chgBody" style="gap:10px"></div>
       <div class="row" id="chgActions"></div>
     </div>
+  </div>
+
+  <!-- ===== SillyTavern+ pieces (Batch 17.4) ===== -->
+  <div id="plusPop" role="dialog" aria-label="SillyTavern+ pieces">
+    <h3>SillyTavern+ …</h3>
+    <div class="stack">
+      <label class="switch"><input type="checkbox" id="plusPartStrip"><div><b>Panel strip</b><span>Left icon strip, docked drawers, Find (Ctrl+Shift+K) and Chats in Characters.</span></div></label>
+      <label class="switch"><input type="checkbox" id="plusPartQuick"><div><b>Quick bar</b><span>Character, chat name and quick-switch buttons above the chat.</span></div></label>
+      <label class="switch"><input type="checkbox" id="plusPartPicker"><div><b>Preset library</b><span>Search, folders, sorting and details on every preset picker.</span></div></label>
+      <label class="switch"><input type="checkbox" id="plusPartBasic"><div><b>Basic settings only</b><span>Shows usual settings in each drawer with a button for the rest. Changed settings and extensions stay visible.</span></div></label>
+    </div>
+    <div id="plusPopNote" hidden>Turn on SillyTavern+ to use these.</div>
   </div>
 
   <!-- ===== performance modes ===== -->
@@ -2574,8 +2598,53 @@
     if (!unsaved.lan) fillLanForm();
   }
   const saveNow = async s => { await D.saveSettings(s); current = { ...current, ...s }; };
-  const plusSync = on => { $('homePlus').checked = !!on; };
-  $('homePlus').onchange = () => saveNow({ plus: $('homePlus').checked });
+  const PLUS_PARTS_DEF = { strip: true, quickBar: true, picker: true, basic: false };
+  const cleanPlusParts = p => ({
+    strip: p?.strip !== false,
+    quickBar: p?.quickBar !== false,
+    picker: p?.picker !== false,
+    basic: p?.basic === true,
+  });
+  const plusSync = (on, parts) => {
+    const p = cleanPlusParts(parts ?? current.plusParts ?? PLUS_PARTS_DEF);
+    $('homePlus').checked = !!on;
+    $('plusPartStrip').checked = p.strip;
+    $('plusPartQuick').checked = p.quickBar;
+    $('plusPartPicker').checked = p.picker;
+    $('plusPartBasic').checked = p.basic;
+    $('plusPopNote').hidden = !!on;
+  };
+  const closePlusPop = () => { $('plusPop').classList.remove('show'); $('btnPlusParts').setAttribute('aria-expanded', 'false'); };
+  const positionPlusPop = () => {
+    const pop = $('plusPop'), r = $('btnPlusParts').getBoundingClientRect();
+    pop.style.top = `${Math.round(Math.max(12, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 12)))}px`;
+    pop.style.left = `${Math.round(Math.max(12, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 12)))}px`;
+  };
+  $('btnPlusParts').onclick = e => {
+    e.stopPropagation();
+    const pop = $('plusPop');
+    if (pop.classList.contains('show')) { closePlusPop(); return; }
+    $('perfPop').classList.remove('show');
+    plusSync(current.plus, current.plusParts);
+    pop.classList.add('show');
+    $('btnPlusParts').setAttribute('aria-expanded', 'true');
+    positionPlusPop();
+  };
+  $('homePlus').onchange = () => {
+    const on = $('homePlus').checked;
+    $('plusPopNote').hidden = on;
+    saveNow({ plus: on });
+  };
+  const savePlusParts = () => {
+    const plusParts = {
+      strip: $('plusPartStrip').checked,
+      quickBar: $('plusPartQuick').checked,
+      picker: $('plusPartPicker').checked,
+      basic: $('plusPartBasic').checked,
+    };
+    saveNow({ plusParts });
+  };
+  for (const id of ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartBasic']) $(id).onchange = savePlusParts;
   const TOGGLES = { setAuto: 'autoStart', setCheck: 'checkUpdatesOnLaunch', setUpdLaunch: 'updateOnLaunch', setAppUpd: 'checkAppUpdates', setBackup: 'backupBeforeUpdate', setConfirm: 'confirmBeforeQuit', setTray: 'closeToTray', setInspect: 'inspectMenu' };
   for (const [id, key] of Object.entries(TOGGLES)) $(id).onchange = () => saveNow({ [key]: $(id).checked });
   const clampInt = (v, min, max, def) => Math.min(max, Math.max(min, parseInt(v, 10) || def));
@@ -3589,7 +3658,7 @@
     loadProfiles();
     loadNews();
     loadThemes();
-    D.getState().then(s => { current = s.settings; perfLabelSync(s.settings.performance); plusSync(s.settings.plus); if (state.page === 'settings') loadSettingsForm(); });
+    D.getState().then(s => { current = s.settings; perfLabelSync(s.settings.performance); plusSync(s.settings.plus, s.settings.plusParts); if (state.page === 'settings') loadSettingsForm(); });
     // loadPage below already covers the info/extensions of the open page.
     loadSetup().then(st => {
       if (!st.ready) return;
@@ -4258,7 +4327,7 @@
   D.onBusy(setBusy);
   D.onRefresh(refreshAll);
   D.onTheme(loadThemes);
-  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); perfLabelSync(s.performance); plusSync(s.plus); if (state.page === 'settings') loadSettingsForm(); });
+  D.onSettings(s => { current = s; updateMotion(); applyUiFont(s.uiFont || '', s.uiZoom); applyLogFont(s.consoleFont, s.consoleFontSize || 18); perfLabelSync(s.performance); plusSync(s.plus, s.plusParts); if (state.page === 'settings') loadSettingsForm(); });
   D.onWindows(w => { state.windows = w; renderStatus(); });
   D.onAppUpdate(renderAppUpdate);
   D.onProfiles(loadProfiles);
@@ -4699,7 +4768,7 @@
     ['high', 'High', 'Also keeps SillyTavern ready in the background, so it opens at once. Needs about 1 GB more memory.'],
     ['custom', 'Custom', 'You decide: memory, processor cores, priority, graphics card.'],
   ];
-  const PERF_PART_NAMES = { smooth: 'Smooth long chats', layout: 'New layout' };
+  const PERF_PART_NAMES = { smooth: 'Smooth long chats', layout: 'New layout', plus: 'SillyTavern+' };
   const perfModeName = mode => { const m = PERF_MODES.find(x => x[0] === mode); return T(m ? m[1] : 'Auto'); };
   const perfLabelSync = p => { $('perfModeLabel').textContent = perfModeName(p?.mode); };
   // Global: tests and the refresh path draw the menu from one object.
@@ -4733,6 +4802,7 @@
     e.stopPropagation();
     const pop = $('perfPop');
     if (pop.classList.contains('show')) { pop.classList.remove('show'); return; }
+    closePlusPop();
     pop.classList.add('show');
     positionPerfPop();
     await refreshPerf();
@@ -4752,10 +4822,14 @@
     try { await perfSave({ mode, custom: perfInfoCache?.custom || {} }); }
     catch (err) { append(T('ERROR:') + ' ' + (err?.message || err)); }
   };
-  document.addEventListener('click', e => { if (!e.target.closest?.('#perfPop') && !e.target.closest?.('#btnPerf')) $('perfPop').classList.remove('show'); });
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('#perfPop') && !e.target.closest?.('#btnPerf')) $('perfPop').classList.remove('show');
+    if (!e.target.closest?.('#plusPop') && !e.target.closest?.('#btnPlusParts')) closePlusPop();
+  });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if ($('perfPop').classList.contains('show')) $('perfPop').classList.remove('show');
+    if ($('plusPop').classList.contains('show')) closePlusPop();
+    else if ($('perfPop').classList.contains('show')) $('perfPop').classList.remove('show');
     else if ($('perfModal').classList.contains('show')) $('perfModal').classList.remove('show');
   });
   $('perfRestart').onclick = async () => {
@@ -4855,7 +4929,7 @@
     const s = await D.getState();
     current = s.settings;
     perfLabelSync(current.performance);
-    plusSync(current.plus);
+    plusSync(current.plus, current.plusParts);
     applyLogFont(current.consoleFont, current.consoleFontSize);
     applyUiFont(current.uiFont || '', current.uiZoom);
     Object.assign(state, { running: s.running, startedAt: s.startedAt, url: s.url, windows: s.windows, logs: [...s.logs] });

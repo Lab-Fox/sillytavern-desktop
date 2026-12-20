@@ -22,10 +22,42 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   presets  SillyTavern+ preset library (Batch 14)
 //   layout   SillyTavern+ layout: icon strip, quick bar, menus (Batch 15)
 //   guide    the ask mode: click a control to have it explained (Batch 16)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide'];
+//   plus     SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus'];
+
+export const DEFAULT_PLUS_PARTS = Object.freeze({
+    strip: true,
+    quickBar: true,
+    picker: true,
+    basic: false,
+});
+
+export function cleanPlusParts(raw) {
+    const p = raw && typeof raw === 'object' ? raw : {};
+    return {
+        strip: p.strip !== false,
+        quickBar: p.quickBar !== false,
+        picker: p.picker !== false,
+        basic: p.basic === true,
+    };
+}
+
+function readPlus(setting) {
+    if (typeof setting === 'boolean') return { on: setting, parts: { ...DEFAULT_PLUS_PARTS } };
+    if (setting && typeof setting === 'object') {
+        if ('plus' in setting) {
+            const raw = setting.plus;
+            if (raw && typeof raw === 'object') return { on: raw.on === true, parts: cleanPlusParts(raw) };
+            return { on: raw === true, parts: cleanPlusParts(setting.plusParts) };
+        }
+        if ('on' in setting) return { on: setting.on === true, parts: cleanPlusParts(setting) };
+    }
+    return { on: plus, parts: plusParts };
+}
 
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
+let plusParts = { ...DEFAULT_PLUS_PARTS };
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -37,32 +69,50 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 
 // The performance setting decides about smooth: auto and high turn it on,
 // off off, custom follows its own switch (on unless it says false).
-// SillyTavern+ (presets and layout) is a switch of its own.
+// SillyTavern+ (presets, layout, plus) follows the master switch and the
+// per-piece toggles in plusParts (Batch 17.4).
 export function wanted(id, setting) {
     if (id === 'guide') return true; // always there; nothing to do until Ask is on
     if (id === 'smooth') {
-        const p = setting && typeof setting === 'object' ? setting : perf;
+        const p = setting && typeof setting === 'object' ? (setting.performance || setting) : perf;
         const mode = p.mode || 'auto';
         if (mode === 'off') return false;
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout') {
-        if (typeof setting === 'boolean') return setting;
-        if (setting && typeof setting === 'object' && typeof setting.plus === 'boolean') return setting.plus;
-        return plus;
+    if (id === 'presets' || id === 'layout' || id === 'plus') {
+        const { on, parts } = readPlus(setting);
+        if (!on) return false;
+        if (id === 'presets') return parts.picker;
+        if (id === 'layout') return parts.strip || parts.quickBar;
+        return parts.strip || parts.basic;
     }
     return false;
 }
 
-// Reads `performance` and `plus` from the settings and brings every open
-// page up to date, without a reload.
+function partConfig(id) {
+    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar };
+    if (id === 'plus') return { ...plusParts };
+    return undefined;
+}
+
+// Reads `performance`, `plus` and `plusParts` from the settings and brings
+// every open page up to date, without a reload.
 export function update(settings) {
     const p = settings?.performance;
     perf = p && typeof p === 'object'
         ? { mode: String(p.mode || 'auto'), custom: p.custom && typeof p.custom === 'object' ? { ...p.custom } : {} }
         : { mode: 'auto', custom: {} };
-    plus = settings?.plus === true;
+    if (settings && typeof settings === 'object' && 'plus' in settings) {
+        const next = readPlus(settings);
+        plus = next.on;
+        plusParts = next.parts;
+    } else if (settings && typeof settings === 'object' && 'plusParts' in settings) {
+        plusParts = cleanPlusParts(settings.plusParts);
+    } else {
+        plus = false;
+        plusParts = { ...DEFAULT_PLUS_PARTS };
+    }
     const jobs = [];
     for (const entry of [...pages.values()]) {
         if (entry.wc.isDestroyed()) { pages.delete(entry.wc); continue; }
@@ -73,7 +123,7 @@ export function update(settings) {
 
 export function attach(wc, instance) {
     if (!wc || wc.isDestroyed?.() || instance?.anyWeb || pages.has(wc)) return;
-    const entry = { wc, instance, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), status: {}, chain: Promise.resolve(), ask: false };
+    const entry = { wc, instance, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), cfg: {}, status: {}, chain: Promise.resolve(), ask: false };
     for (const id of PARTS) entry.status[id] = 'off';
     pages.set(wc, entry);
     // A new document: nothing put into the old one is there any more.
@@ -82,6 +132,7 @@ export function attach(wc, instance) {
         entry.ready = false;
         entry.loaded.clear();
         entry.cssKeys.clear();
+        entry.cfg = {};
         for (const id of PARTS) entry.status[id] = 'off';
     });
     wc.on('dom-ready', () => {
@@ -98,6 +149,19 @@ export function status(wc) {
     }
     return { ...entry.status };
 }
+
+// Whether the SillyTavern+ finder (Ctrl+Shift+K) is enabled on this page.
+export function canTogglePlusFind(wc) {
+    const entry = pages.get(wc);
+    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && plusParts.strip);
+}
+
+// Toggles SillyTavern+ Find (Ctrl+Shift+K, Batch 17.1) on the page if active.
+export function togglePlusFind(wc) {
+    if (!canTogglePlusFind(wc)) return Promise.resolve(false);
+    return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.plus; if (!p || typeof p.toggleFind !== 'function') return false; try { return p.toggleFind() !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+export const openPlusFind = togglePlusFind;
 
 // Ask mode on one page: remembered per page and applied again after a reload.
 export function setGuideAsk(wc, on) {
@@ -141,18 +205,33 @@ async function applyPart(entry, id, gen) {
     if (wc.isDestroyed()) return;
     if (!wanted(id)) { await disablePart(entry, id); return; }
     if (!entry.ready) return;
-    // Already in and on: nothing to do (a setting change for another part,
-    // or a second update with the same value).
-    if (entry.status[id] === 'on' && entry.loaded.has(id) && entry.cssKeys.has(id)) return;
+    const cfg = partConfig(id);
+    const cfgKey = cfg === undefined ? '' : JSON.stringify(cfg);
+    // Already in and on: if its config didn't change, nothing to do; if its
+    // config changed (e.g. a SillyTavern+ piece toggled), reconfigure live.
+    if (entry.status[id] === 'on' && entry.loaded.has(id) && entry.cssKeys.has(id)) {
+        if (entry.cfg[id] === cfgKey) return;
+        const res = await callConfigure(wc, id, cfg).catch(e => `not possible: ${errText(e)}`);
+        if (entry.gen !== gen) return;
+        const state = res === 'on' ? 'on' : (typeof res === 'string' && res.startsWith('not possible') ? res : 'on');
+        if (state !== 'on') {
+            entry.status[id] = state;
+            delete entry.cfg[id];
+            await removeCss(entry, id);
+            return;
+        }
+        entry.cfg[id] = cfgKey;
+        return;
+    }
 
     let res;
     if (!entry.loaded.has(id)) {
         const code = readPart(id, 'js');
         if (code == null) { entry.status[id] = 'not possible: the part is missing from this app'; return; }
-        res = await wc.executeJavaScript(wrapEnable(id, code), true).catch(e => `not possible: ${errText(e)}`);
+        res = await wc.executeJavaScript(wrapEnable(id, code, cfg), true).catch(e => `not possible: ${errText(e)}`);
         if (entry.gen !== gen) return;
     } else {
-        res = await callSet(wc, id, true).catch(e => `not possible: ${errText(e)}`);
+        res = await callSet(wc, id, true, cfg).catch(e => `not possible: ${errText(e)}`);
         if (entry.gen !== gen) return;
     }
     const state = res === 'on' ? 'on' : (typeof res === 'string' && res.startsWith('not possible') ? res : 'not possible: the page did not answer');
@@ -160,11 +239,13 @@ async function applyPart(entry, id, gen) {
         // A part that could not start is not marked loaded: the next update
         // runs enable() again (its own setup rolls back).
         entry.status[id] = state;
+        delete entry.cfg[id];
         await removeCss(entry, id);
         return;
     }
     entry.loaded.add(id);
     entry.status[id] = 'on';
+    entry.cfg[id] = cfgKey;
     if (id === 'guide' && entry.ask) await callGuide(wc, 'setAsk', true);
     // CSS only once the page said it can work here.
     if (!entry.cssKeys.has(id)) {
@@ -172,6 +253,7 @@ async function applyPart(entry, id, gen) {
         if (css == null) {
             await callSet(wc, id, false).catch(() => {});
             entry.status[id] = 'not possible: the part is missing from this app';
+            delete entry.cfg[id];
             return;
         }
         try {
@@ -186,6 +268,7 @@ async function applyPart(entry, id, gen) {
         } catch (e) {
             await callSet(wc, id, false).catch(() => {});
             entry.status[id] = `not possible: ${errText(e)}`;
+            delete entry.cfg[id];
             return;
         }
     }
@@ -198,6 +281,7 @@ async function disablePart(entry, id) {
     if (entry.loaded.has(id) && !wc.isDestroyed()) {
         await wc.executeJavaScript(`(() => { const k = window.__stDesktopPageKit; if (!k || !k.parts || !k.parts[${JSON.stringify(id)}]) return 'off'; return k.set(${JSON.stringify(id)}, false); })()`, true).catch(() => {});
     }
+    delete entry.cfg[id];
     entry.status[id] = 'off';
 }
 
@@ -212,29 +296,40 @@ function readPart(id, ext) {
     try { return fs.readFileSync(path.join(PAGE_DIR, `${id}.${ext}`), 'utf8'); } catch { return null; }
 }
 
-function wrapEnable(id, code) {
+function wrapEnable(id, code, cfg) {
     let prelude = '';
-    if (id === 'guide') {
-        // The map of controls is the finder's data: put it in before the
-        // part starts, once per document.
+    if (id === 'guide' || id === 'plus') {
+        // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
         if (map != null) prelude = `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    `;
     }
+    const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
     const kit = window.__stDesktopPageKit || (window.__stDesktopPageKit = {
         parts: {},
-        set(id, on) {
+        set(id, on, cfg) {
             const p = this.parts[id];
             if (!p) return 'not possible: the part did not load';
             try {
                 if (!on) { if (p.disable) p.disable(); return 'off'; }
-                const r = p.enable ? p.enable() : 'not possible: the part cannot start';
+                const r = p.enable ? p.enable(cfg) : 'not possible: the part cannot start';
                 return typeof r === 'string' ? r : 'on';
+            } catch (e) { return 'not possible: ' + (e && e.message || e); }
+        },
+        configure(id, cfg) {
+            const p = this.parts[id];
+            if (!p) return 'not possible: the part did not load';
+            try {
+                if (typeof p.configure === 'function') {
+                    const r = p.configure(cfg);
+                    return typeof r === 'string' ? r : 'on';
+                }
+                return 'on';
             } catch (e) { return 'not possible: ' + (e && e.message || e); }
         },
     });
     ${prelude}${code}
-    return kit.set(${JSON.stringify(id)}, true);
+    return kit.set(${JSON.stringify(id)}, true${cfgArg});
 })()`;
 }
 
@@ -245,6 +340,12 @@ function readGuideMap() {
     return guideMap;
 }
 
-function callSet(wc, id, on) {
-    return wc.executeJavaScript(`(() => { const k = window.__stDesktopPageKit; if (!k || !k.parts || !k.parts[${JSON.stringify(id)}]) return 'not possible: the part did not load'; return k.set(${JSON.stringify(id)}, ${on}); })()`, true);
+function callSet(wc, id, on, cfg) {
+    const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
+    return wc.executeJavaScript(`(() => { const k = window.__stDesktopPageKit; if (!k || !k.parts || !k.parts[${JSON.stringify(id)}]) return 'not possible: the part did not load'; return k.set(${JSON.stringify(id)}, ${on}${cfgArg}); })()`, true);
+}
+
+function callConfigure(wc, id, cfg) {
+    const cfgArg = cfg === undefined ? 'undefined' : JSON.stringify(cfg);
+    return wc.executeJavaScript(`(() => { const k = window.__stDesktopPageKit; if (!k || !k.parts || !k.parts[${JSON.stringify(id)}]) return 'not possible: the part did not load'; return k.configure(${JSON.stringify(id)}, ${cfgArg}); })()`, true);
 }
