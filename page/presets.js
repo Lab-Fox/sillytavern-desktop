@@ -381,10 +381,12 @@
         search.autocomplete = 'off';
         search.spellcheck = false;
         search.setAttribute('aria-label', 'Search presets');
+        search.setAttribute('data-guide', 'ui-preset-search');
         const count = el('span', 'count');
         const closeBtn = el('button', 'close', '✕');
         closeBtn.type = 'button';
         closeBtn.title = 'Close (Esc)';
+        closeBtn.setAttribute('data-guide', 'ui-preset-close');
         top.append(search, count, closeBtn);
 
         const bulk = el('div', 'bulk');
@@ -395,6 +397,10 @@
         const bulkMove = el('button', '', 'Move to folder…');
         const bulkClear = el('button', '', 'Clear');
         for (const b of [bulkStar, bulkUnstar, bulkMove, bulkClear]) b.type = 'button';
+        bulkStar.setAttribute('data-guide', 'ui-preset-star');
+        bulkUnstar.setAttribute('data-guide', 'ui-preset-unstar');
+        bulkMove.setAttribute('data-guide', 'ui-preset-move');
+        bulkClear.setAttribute('data-guide', 'ui-preset-clear');
         bulk.append(bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear);
 
         const main = el('div', 'main');
@@ -417,6 +423,7 @@
         const dSave = el('button', 'd-save', 'Save');
         dSave.type = 'button';
         dSave.title = 'Save changes to this preset';
+        dSave.setAttribute('data-guide', 'ui-preset-save');
         dSave.hidden = true;
         dHead.append(dTitle, dDot, dSave);
         const dFolder = el('div', 'd-folder');
@@ -430,10 +437,12 @@
         dNote.rows = 2;
         dNote.placeholder = 'Add a note for yourself…';
         dNote.setAttribute('aria-label', 'Preset note');
+        dNote.setAttribute('data-guide', 'ui-preset-note');
         dNoteLabel.append(dNote);
         const dActions = el('div', 'd-actions');
         const dUse = el('button', 'd-use', 'Use this preset');
         dUse.type = 'button';
+        dUse.setAttribute('data-guide', 'ui-preset-use');
         dActions.append(dUse);
         dBody.append(dHead, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
         details.append(dEmpty, dBody);
@@ -442,18 +451,22 @@
 
         const foot = el('div', 'foot');
         const kindLabel = el('span', 'kind');
+        kindLabel.setAttribute('data-guide', 'ui-preset-kind');
         const warn = el('span', 'warn');
         warn.hidden = true;
         const spacer = el('span', 'spacer');
         const importBtn = el('button', 'import', 'Import…');
         importBtn.type = 'button';
         importBtn.title = 'Import a preset file with SillyTavern\'s own import';
+        importBtn.setAttribute('data-guide', 'ui-preset-import');
         const undo = el('button', 'undo', 'Undo sort');
         undo.type = 'button';
         undo.hidden = true;
+        undo.setAttribute('data-guide', 'ui-preset-undo');
         const sortBtn = el('button', 'sort', 'Sort for me');
         sortBtn.type = 'button';
         sortBtn.title = 'Group presets by their names: same maker or family together, newest first';
+        sortBtn.setAttribute('data-guide', 'ui-preset-sort');
         foot.append(kindLabel, warn, spacer, importBtn, undo, sortBtn);
 
         panel.append(top, bulk, main, foot);
@@ -697,6 +710,7 @@
         star.tabIndex = -1;
         star.title = meta?.star ? 'Unstar' : 'Star';
         star.dataset.star = name;
+        star.setAttribute('data-guide', 'ui-preset-fav');
         const nm = el('span', 'rname', name);
         row.append(star, nm);
         if (opts.chip) row.append(el('span', 'chip', opts.chip));
@@ -716,6 +730,7 @@
         const b = el('button', 'sec-head');
         b.type = 'button';
         b.dataset.collapse = key;
+        b.setAttribute('data-guide', 'ui-preset-section');
         b.setAttribute('aria-expanded', isCollapsed(key) ? 'false' : 'true');
         b.append(el('span', 'chev', isCollapsed(key) ? '▸' : '▾'), el('span', 'sec-title', title), el('span', 'sec-count', String(count)));
         b.title = isCollapsed(key) ? 'Show' : 'Hide';
@@ -1107,6 +1122,7 @@
             cb.checked = on;
             cb.disabled = !sel;
             cb.dataset.prompt = p.identifier;
+            cb.setAttribute('data-guide', 'ui-preset-prompt');
             cb.title = sel ? 'Include this prompt when generating' : 'Use this preset to change its prompts';
             cb.setAttribute('aria-label', p.name || p.identifier);
             const nm = el('span', 'pname', p.name || p.identifier);

@@ -20,6 +20,12 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('__stDesktopPlus', {
         call: (op, ...args) => ipcRenderer.invoke('plus:store', String(op), args),
     });
+    // Ask mode (Batch 16): end it, or hand a question to the co-pilot panel.
+    contextBridge.exposeInMainWorld('__stDesktopGuide', {
+        off: () => ipcRenderer.send('guide:off'),
+        ask: text => ipcRenderer.invoke('guide:ask', String(text ?? '')),
+        hasCopilot: () => ipcRenderer.invoke('guide:copilot'),
+    });
 }
 
 const scripts = ipcRenderer.sendSync('us:for-url', location.href, process.isMainFrame);

@@ -1105,6 +1105,7 @@
         btn.type = 'button';
         btn.dataset.chip = key;
         btn.title = title;
+        btn.setAttribute('data-guide', 'layout-chip-' + key);
         const i = el('i', icon);
         i.setAttribute('aria-hidden', 'true');
         const text = el('span', 'chip-text');
@@ -1133,6 +1134,7 @@
         const rail = el('div', 'rail');
         rail.setAttribute('role', 'toolbar');
         rail.setAttribute('aria-label', 'SillyTavern panels');
+        rail.setAttribute('data-guide', 'layout-rail');
         const rows = {};
         for (const p of PANELS) {
             const row = el('div', 'row');
@@ -1141,6 +1143,7 @@
             btn.type = 'button';
             btn.title = p.label;
             btn.setAttribute('aria-label', p.label);
+            btn.setAttribute('data-guide', 'layout-open-' + p.key);
             const icon = el('i', 'row-icon ' + p.icon);
             icon.setAttribute('aria-hidden', 'true');
             const name = el('span', 'row-name', p.label);
@@ -1149,6 +1152,7 @@
             pin.type = 'button';
             pin.title = 'Pin on the right';
             pin.setAttribute('aria-label', `Pin ${p.label} on the right`);
+            pin.setAttribute('data-guide', 'layout-pin-' + p.key);
             const pinIcon = el('i', 'fa-solid fa-thumbtack');
             pinIcon.setAttribute('aria-hidden', 'true');
             pin.append(pinIcon);
@@ -1158,6 +1162,7 @@
         }
 
         const quick = el('div', 'quick');
+        quick.setAttribute('data-guide', 'layout-quick-bar');
         const who = el('div', 'quick-who');
         const quickChar = el('span', 'quick-char');
         const quickChat = el('span', 'quick-chat');
@@ -1179,15 +1184,18 @@
 
         const leftHandle = el('div', 'resize-handle left');
         leftHandle.title = 'Drag to resize the open drawer';
+        leftHandle.setAttribute('data-guide', 'layout-resize-left');
         leftHandle.hidden = true;
         const rightHandle = el('div', 'resize-handle right');
         rightHandle.title = 'Drag to resize the pinned drawer';
+        rightHandle.setAttribute('data-guide', 'layout-resize-right');
         rightHandle.hidden = true;
 
         const scrollEnd = el('button', 'scroll-end');
         scrollEnd.type = 'button';
         scrollEnd.title = 'To the end';
         scrollEnd.setAttribute('aria-label', 'Scroll to the end of the chat');
+        scrollEnd.setAttribute('data-guide', 'layout-scroll-end');
         scrollEnd.hidden = true;
         const down = el('i', 'fa-solid fa-arrow-down');
         down.setAttribute('aria-hidden', 'true');

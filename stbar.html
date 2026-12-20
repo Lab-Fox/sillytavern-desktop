@@ -93,6 +93,11 @@
   button.on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
   svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; shape-rendering: crispEdges; }
   .controls { flex-shrink: 0; }
+  /* Ask mode (Batch 16): the cursor shows that a click only explains. */
+  html.stdesk-guide-ask, html.stdesk-guide-ask * { cursor: help !important; }
+  #btnAsk { position: relative; }
+  #btnAsk .ask-q { position: absolute; right: 3px; bottom: 2px; font: 600 11px/1 "Pixelify Sans", "Segoe UI", sans-serif; color: var(--accent); pointer-events: none; }
+  #btnAsk.on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
   /* Chrome extension buttons (their element draws them in its shadow DOM). */
   #crx { flex-shrink: 0; display: flex; align-items: center; -webkit-app-region: no-drag; }
   #crx browser-action-list { --browser-action-hover-bg: var(--tint); }
@@ -111,6 +116,7 @@
     <div class="info" id="info" data-part="tab-info"></div>
     <div id="crx"></div>
     <button id="btnPanel" title="Side panel" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg></button>
+    <button id="btnAsk" title="Ask mode (Shift+F1)" aria-label="Ask mode" aria-pressed="false" data-guide="bar-ask"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span class="ask-q" aria-hidden="true">?</span></button>
     <button id="btnReload" title="Reload (F5)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
     <button id="btnLayer" title="Window layer"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5zM3 13l9 5 9-5"/></svg><span id="layerText" hidden></span></button>
     <button id="btnFull" title="Full screen (F11)"><svg viewBox="0 0 24 24" id="icoFull"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fullText" hidden>Exit full screen</span></button>
@@ -125,6 +131,7 @@
   const VARS = { bg: '--bg', panel: '--panel', border: '--border', accent: '--accent', text: '--text', title: '--title', muted: '--muted', warn: '--warn' };
   const LAYER_TEXT = { top: t('On top'), bottom: t('In background') };
   $('btnReload').onclick = () => bar.action('reload');
+  $('btnAsk').onclick = () => bar.action('guide-ask');
   $('btnPanel').onclick = () => bar.action('side-panel', { at: below($('btnPanel')) });
   // Menus drop down from the button that opened them.
   const below = el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.bottom) }; };
@@ -274,6 +281,8 @@
     $('btnPanel').hidden = !panels.length;
     $('btnPanel').classList.toggle('on', !!s.panelOpen);
     $('btnPanel').title = panels.length === 1 ? panels[0].name : t('Side panel');
+    $('btnAsk').classList.toggle('on', !!s.ask);
+    $('btnAsk').setAttribute('aria-pressed', s.ask ? 'true' : 'false');
     $('fullText').hidden = !s.fullScreen;
     renderCrx(s);
   });
@@ -295,5 +304,6 @@
     if (list.getAttribute('tab') !== String(s.active)) list.setAttribute('tab', String(s.active));
   }
 </script>
+<script src="bar-guide.js"></script>
 </body>
 </html>

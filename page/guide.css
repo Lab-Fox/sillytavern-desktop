@@ -1,0 +1,23 @@
+/* page/guide.css - Ask mode (Batch 16). Only in while the guide part is on,
+   and it changes nothing until Ask is switched on (html.stdesk-guide-ask is
+   added by page/guide.js then). The overlay itself lives in a shadow root. */
+html.stdesk-guide-ask,
+html.stdesk-guide-ask * {
+    cursor: help !important;
+}
+
+#stdesk-guide-live {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: hidden !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+}

@@ -1,0 +1,364 @@
+// Map coverage (Batch 16.2): opens every drawer of a throwaway SillyTavern,
+// expands its groups, and checks guide/map.json against what is really there:
+// every drawer, every group and the main buttons need an entry, and at least
+// 90% of the visible controls of the big drawers. Prints the controls without
+// an entry and the entries without a control: after a SillyTavern update that
+// list is the work. Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.
+import fs from 'fs';
+import path from 'path';
+import { launch, check, finish, sleep, RUNS, CLONE, ROOT, TEST_SETTINGS } from './lib.mjs';
+import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+
+if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
+const NAME = 'mapcoverage';
+const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'guide', 'map.json'), 'utf8'));
+let version = '?';
+try { version = JSON.parse(fs.readFileSync(path.join(CLONE, 'package.json'), 'utf8')).version || '?'; } catch { /* none */ }
+skipWelcome(CLONE);
+
+const DRAWERS = [
+    ['characters', '#right-nav-panel'],
+    ['persona', '#PersonaManagement'],
+    ['connection', '#rm_api_block'],
+    ['presets', '#left-nav-panel'],
+    ['formatting', '#AdvancedFormatting'],
+    ['lorebooks', '#WorldInfo'],
+    ['extensions', '#rm_extensions_block'],
+    ['background', '#Backgrounds'],
+    ['settings', '#user-settings-block'],
+];
+const BIG = new Set(['characters', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings']);
+
+const until = async (fn, ms = 20000, step = 100) => {
+    const end = Date.now() + ms;
+    let r = null;
+    while (Date.now() < end) {
+        r = await Promise.resolve().then(fn).catch(() => null);
+        if (r) return r;
+        await sleep(step);
+    }
+    return r;
+};
+
+let a;
+try {
+    a = await launch({
+        name: NAME,
+        settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } },
+        args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'],
+    });
+    await a.launcher.ev(`await D.startServer(); 'ok'`);
+    const P = await a.page('localhost:8123/', 240);
+    const evA = async e => {
+        const r = await P.send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true, userGesture: true, includeCommandLineAPI: true });
+        if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'page error');
+        return r.result?.result?.value;
+    };
+    await until(() => evA(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager && !document.querySelector('.splash-screen') && !!document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot`), 90000, 250);
+    await sleep(2000);
+    await openTestChat(P, 6);
+    await sleep(1500);
+    await evA(`window.__mapCoverage = ${JSON.stringify({ page: MAP.page })}; 'ok'`);
+
+    const HELPERS = `
+        const MAP = window.__mapCoverage;
+        const byId = new Map(MAP.page.map(e => [e.id, e]));
+        const rules = [];
+        for (const e of MAP.page) for (const sel of (e.sel || [])) {
+            const m = /^#([\\w-]+)$/.exec(sel);
+            rules.push({ e, sel, id: m ? m[1] : null });
+        }
+        const norm = s => String(s || '').replace(/\\s+/g, ' ').trim();
+        const text = el => norm(el.innerText || el.textContent || '').slice(0, 80);
+        const vis = el => {
+            if (!el || !el.isConnected || el.hidden || el.disabled) return false;
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) return false;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return false;
+            if (el.closest('[hidden]')) return false;
+            return true;
+        };
+        const CONTROL = 'button, input:not([type="hidden"]), select, textarea, a[href], [role="button"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .menu_button, .drawer-icon, .inline-drawer-toggle, .checkbox_label, label[for], .swipe_left, .swipe_right, .mes_button, [tabindex]:not([tabindex="-1"])';
+        const roots = () => [document, ...[...document.querySelectorAll('*')].map(e => e.shadowRoot).filter(Boolean)];
+        const labelControl = el => {
+            if (!el || el.nodeType !== 1 || el.tagName !== 'LABEL') return null;
+            let c = null;
+            try { c = el.control || null; } catch { c = null; }
+            if (!c) {
+                const f = el.getAttribute && el.getAttribute('for');
+                if (f) {
+                    const root = el.getRootNode ? el.getRootNode() : document;
+                    try { c = root.getElementById ? root.getElementById(f) : document.getElementById(f); } catch { c = null; }
+                }
+            }
+            if (!c) { try { c = el.querySelector('input, select, textarea, button'); } catch { c = null; } }
+            return c && c !== el && c.nodeType === 1 ? c : null;
+        };
+        const resolveEl = el => {
+            const seen = new Set();
+            const check = node => {
+                if (!node || node.nodeType !== 1 || seen.has(node)) return null;
+                seen.add(node);
+                const gid = node.getAttribute && node.getAttribute('data-guide');
+                if (gid && byId.has(gid)) return byId.get(gid);
+                for (const r of rules) {
+                    if (r.id) { if (node.id === r.id) return r.e; continue; }
+                    try { if (node.matches && node.matches(r.sel)) return r.e; } catch { /* bad sel */ }
+                }
+                return null;
+            };
+            let node = el;
+            while (node && node.nodeType !== 9) {
+                const hit = check(node);
+                if (hit) return hit;
+                if (node.nodeType === 1 && node.tagName === 'LABEL') {
+                    const c = labelControl(node);
+                    if (c) {
+                        const via = check(c);
+                        if (via) return via;
+                        let up = c.parentElement;
+                        for (let d = 0; up && d < 4; d++, up = up.parentElement) {
+                            if (up === node) break;
+                            const h = check(up);
+                            if (h) return h;
+                        }
+                    }
+                }
+                node = node.parentElement || (node.parentNode && node.parentNode.host) || null;
+            }
+            return null;
+        };
+        const describe = el => {
+            const r = el.getBoundingClientRect();
+            let s = el.tagName.toLowerCase();
+            if (el.id) s += '#' + el.id;
+            if (el.classList.length) s += '.' + [...el.classList].slice(0, 3).join('.');
+            const label = el.getAttribute('aria-label') || el.title || el.getAttribute('placeholder') || text(el);
+            return { s: s.slice(0, 120), label: String(label || '').slice(0, 80), at: Math.round(r.x) + ',' + Math.round(r.y) };
+        };
+        window.__seen = new Set();
+        const note = () => {
+            const found = [];
+            const rs = roots();
+            for (const e of MAP.page) {
+                if (window.__seen.has(e.id)) continue;
+                let ok = false;
+                for (const root of rs) {
+                    if (root.querySelector('[data-guide="' + e.id + '"]')) { ok = true; break; }
+                    for (const sel of (e.sel || [])) {
+                        try { if (root.querySelector(sel)) { ok = true; break; } } catch { /* bad selector */ }
+                    }
+                    if (ok) break;
+                }
+                if (ok) { window.__seen.add(e.id); found.push(e.id); }
+            }
+            return found;
+        };
+        window.__cov = { roots, resolveEl, describe, vis, CONTROL, note };
+    `;
+    await evA(`(() => { ${HELPERS} })(); 'ok'`);
+
+    const scanBase = () => evA(`(() => {
+        const { resolveEl, describe, vis, CONTROL } = window.__cov;
+        const out = { mapped: [], unmapped: [] };
+        for (const el of document.querySelectorAll(CONTROL)) {
+            if (!vis(el)) continue;
+            if (el.closest('#stdesk-guide-host, #stdesk-guide-live')) continue;
+            const hit = resolveEl(el);
+            if (hit) out.mapped.push({ id: hit.id, at: describe(el) });
+            else out.unmapped.push(describe(el));
+        }
+        return out;
+    })()`);
+
+    check('map.json has a page entry for about 300+ controls', Array.isArray(MAP.page) && MAP.page.length >= 300, `${MAP.page.length} entries, SillyTavern ${version}`);
+    await evA(`window.__cov.note()`);
+    const base = await scanBase();
+    check('the page chrome starts with entries for the visible main controls',
+        base.unmapped.length <= 2 && base.mapped.length >= 4,
+        `${base.mapped.length} mapped, ${base.unmapped.length} without an entry: ${base.unmapped.map(x => x.s).slice(0, 8).join(', ')}`);
+
+    const report = {};
+    let totalBig = 0, totalBigMapped = 0, groupsAll = 0, groupsMapped = 0;
+    const unmappedAll = [], groupsMissing = [];
+    for (const [key, sel] of DRAWERS) {
+        const r = await evA(`(async () => {
+            const { roots, resolveEl, describe, vis, CONTROL, note } = window.__cov;
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const box = document.querySelector(${JSON.stringify(sel)});
+            if (!box) return { error: 'missing' };
+            const drawerOf = () => { let d = box; while (d && !d.classList.contains('drawer')) d = d.parentElement; return d; };
+            const toggleOf = () => {
+                if (box.classList.contains('openDrawer')) return true;
+                const d = drawerOf();
+                const t = d ? d.querySelector(':scope > .drawer-toggle, .drawer-toggle') : box.previousElementSibling;
+                const ic = t?.querySelector?.('.drawer-icon') || t;
+                if (ic) ic.click();
+                return box.classList.contains('openDrawer');
+            };
+            toggleOf();
+            for (let i = 0; i < 50 && !box.classList.contains('openDrawer'); i++) await wait(100);
+            await wait(800);
+            let expanded = 0;
+            for (let k = 0; k < 8; k++) {
+                let changed = 0;
+                for (const d of box.querySelectorAll('.inline-drawer')) {
+                    const c = d.querySelector(':scope > .inline-drawer-content');
+                    const t = d.querySelector(':scope > .inline-drawer-toggle, :scope > .inline-drawer-header');
+                    if (c && t && vis(t) && getComputedStyle(c).display === 'none') { t.click(); changed++; expanded++; }
+                }
+                await wait(200);
+                if (!changed) break;
+            }
+            await wait(900);
+            const controls = [...box.querySelectorAll(CONTROL)].filter(vis).filter(el => !el.closest('[data-stdesk-part]'));
+            const mapped = [], unmapped = [];
+            for (const el of controls) {
+                const hit = resolveEl(el);
+                if (hit) mapped.push({ id: hit.id, at: describe(el) });
+                else unmapped.push(describe(el));
+            }
+            const groups = [...box.querySelectorAll('.inline-drawer')].map(d => d.querySelector(':scope > .inline-drawer-toggle, :scope > .inline-drawer-header')).filter(g => g && vis(g));
+            const gMapped = [], gMissing = [];
+            for (const g of groups) {
+                const hit = resolveEl(g);
+                if (hit) gMapped.push(hit.id);
+                else gMissing.push({ header: (g.innerText || g.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80), drawer: dName(g), at: describe(g) });
+            }
+            function dName(g) { const d = g.closest('.inline-drawer'); return d ? (d.id || '') : ''; }
+            const newly = note();
+            // close again
+            const d = drawerOf();
+            const t = d ? d.querySelector(':scope > .drawer-toggle, .drawer-toggle') : box.previousElementSibling;
+            const ic = t?.querySelector?.('.drawer-icon') || t;
+            if (box.classList.contains('openDrawer') && ic) ic.click();
+            await wait(200);
+            return {
+                opened: box.classList.contains('openDrawer'), total: controls.length, mapped: mapped.length, unmapped, groups: groups.length, groupsMapped: gMapped.length, gMissing, expanded, newly,
+            };
+        })()`);
+        if (r.error) {
+            report[key] = { error: r.error };
+            check(`drawer ${key} opens and is in the map`, false, `missing ${sel}`);
+            continue;
+        }
+        const pct = r.total ? Math.round((r.mapped / r.total) * 1000) / 10 : 0;
+        report[key] = { ...r, pct };
+        groupsAll += r.groups; groupsMapped += r.groupsMapped;
+        for (const g of r.gMissing) groupsMissing.push(`${key}: ${g.header || g.at.s}`);
+        for (const u of r.unmapped) unmappedAll.push(`${key}: ${u.s} ${u.label ? '(' + u.label + ')' : ''}`);
+        if (BIG.has(key)) { totalBig += r.total; totalBigMapped += r.mapped; }
+        console.log(`  ${key.padEnd(11)} ${String(r.mapped).padStart(3)}/${String(r.total).padEnd(3)} = ${pct}%  groups ${r.groupsMapped}/${r.groups}  expanded ${r.expanded}`);
+        if (BIG.has(key)) check(`${key}: at least 90% of visible controls have an entry`, r.total > 0 && r.mapped / r.total >= 0.9, `${r.mapped}/${r.total} = ${pct}%`);
+        else check(`${key}: opens and has entries for its controls`, r.total > 0 && r.mapped >= 1, `${r.mapped}/${r.total} = ${pct}%`);
+        if (r.unmapped.length) console.log(`    without entry: ${r.unmapped.map(x => x.s + (x.label ? ' "' + x.label + '"' : '')).slice(0, 12).join(' | ')}${r.unmapped.length > 12 ? ' ... (' + r.unmapped.length + ')' : ''}`);
+        if (r.gMissing.length) console.log(`    groups without entry: ${r.gMissing.map(x => x.header || x.at.s).join(' | ')}`);
+    }
+
+    check('every drawer has entries for its controls', Object.entries(report).every(([, r]) => !r.error && r.mapped > 0), JSON.stringify(Object.fromEntries(Object.entries(report).map(([k, r]) => [k, r.error || r.pct]))));
+    check('every group (inline drawer header) has an entry', groupsAll > 0 && groupsMapped === groupsAll, `${groupsMapped}/${groupsAll}${groupsMissing.length ? ' missing: ' + groupsMissing.slice(0, 10).join(' | ') : ''}`);
+    check('at least 90% of all visible controls in the big drawers have an entry', totalBig > 0 && totalBigMapped / totalBig >= 0.9, `${totalBigMapped}/${totalBig} = ${Math.round((totalBigMapped / totalBig) * 1000) / 10}%`);
+
+    // Own page controls (SillyTavern+ layout, quick bar and preset picker): open
+    // the picker so its controls exist, then check every visible one has a map entry.
+    const own = await evA(`(async () => {
+        const { resolveEl, describe, vis, CONTROL, note } = window.__cov;
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
+        const chip = lay?.querySelector('[data-guide="layout-chip-preset"]');
+        if (chip) chip.click();
+        for (let i = 0; i < 50; i++) { if (document.querySelector('[data-stdesk-part="presets"]')?.shadowRoot) break; await wait(100); }
+        await wait(500);
+        const out = { found: [], unmapped: [], total: 0, mapped: 0, picker: !!document.querySelector('[data-stdesk-part="presets"]')?.shadowRoot };
+        for (const h of document.querySelectorAll('[data-stdesk-part]')) {
+            const r = h.shadowRoot;
+            if (!r) continue;
+            for (const el of r.querySelectorAll(CONTROL)) {
+                if (!vis(el)) continue;
+                out.total++;
+                const hit = resolveEl(el);
+                if (hit) { out.mapped++; out.found.push(hit.id); }
+                else out.unmapped.push(describe(el));
+            }
+        }
+        window.__ownNew = note();
+        return out;
+    })()`);
+    const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;
+    check('SillyTavern+ controls (rail, quick bar, preset picker) all have an entry', own.picker && own.total > 0 && own.unmapped.length === 0, `${own.mapped}/${own.total} = ${ownPct}%${own.unmapped.length ? ' missing: ' + own.unmapped.map(x => x.s + ' "' + x.label + '"').slice(0, 8).join(' | ') : ''}`);
+    await evA(`(() => { const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot; const chip = lay?.querySelector('[data-guide="layout-chip-preset"]'); if (chip) chip.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok'; })()`);
+    await sleep(300);
+
+    // Main buttons: SillyTavern's top drawer icons, the send form, options menu, message buttons.
+    const main = await evA(`(async () => {
+        const { resolveEl, describe, vis, CONTROL, note } = window.__cov;
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const classify = (els, scope, requireVis = true) => {
+            const out = [];
+            const seen = new Set();
+            for (const el of els) {
+                if (!el || seen.has(el)) continue;
+                seen.add(el);
+                if (requireVis && !vis(el)) continue;
+                const hit = resolveEl(el);
+                out.push(hit ? { ok: true, id: hit.id } : { ok: false, at: describe(el), text: (el.innerText || el.title || '').trim().slice(0, 40) });
+            }
+            return { scope, total: out.length, mapped: out.filter(x => x.ok).length, missing: out.filter(x => !x.ok) };
+        };
+        const out = {};
+        out.topIcons = classify([...document.querySelectorAll('#top-settings-holder .drawer-icon')], 'top icons', false);
+        out.sendForm = classify([...document.querySelectorAll('#send_form')].flatMap(f => [...f.querySelectorAll(CONTROL)]), 'send form');
+        const ob = document.querySelector('#options_button');
+        if (ob) ob.click();
+        for (let i = 0; i < 40; i++) { const m = document.querySelector('#options'); if (m && getComputedStyle(m).display !== 'none' && m.getBoundingClientRect().width > 2) break; await wait(100); }
+        out.options = classify([...document.querySelectorAll('#options .options-content > a, #options .options-content button')], 'options menu');
+        if (ob) ob.click();
+        await wait(400);
+        const last = document.querySelector('#chat > .mes:last-child');
+        out.message = classify(last ? [...last.querySelectorAll(CONTROL)] : [], 'last message');
+        const tpl = document.querySelector('#message_template');
+        out.messageTemplate = classify(tpl ? [...tpl.querySelectorAll('.mes_buttons .mes_button, .mes_edit_buttons > div, .swipe_left, .swipe_right, .mes_reasoning_actions .mes_button, .mes_reasoning_actions .menu_button')] : [], 'message template', false);
+        out.newly = note();
+        return out;
+    })()`);
+    for (const k of ['topIcons', 'sendForm', 'options', 'message', 'messageTemplate']) {
+        const m = main[k];
+        check(`main buttons: ${m.scope} have entries`, m.total > 0 && m.missing.length === 0, `${m.mapped}/${m.total}${m.missing.length ? ' missing: ' + m.missing.map(x => x.at.s + ' "' + x.text + '"').slice(0, 8).join(' | ') : ''}`);
+    }
+
+    // Bar map: every bar selector finds its control in the top bar.
+    const bar = await a.page('stbar.html');
+    const barCheck = await bar.ev(`(() => {
+        const out = { total: 0, missing: [] };
+        for (const e of ${JSON.stringify(MAP.bar || [])}) {
+            out.total++;
+            const ok = (e.sel || []).some(sel => { try { return !!document.querySelector(sel); } catch { return false; } });
+            if (!ok) out.missing.push(e.id);
+        }
+        return out;
+    })()`);
+    check('bar entries all find their controls in the top bar', barCheck.total > 0 && barCheck.missing.length === 0, `${barCheck.total - barCheck.missing.length}/${barCheck.total}${barCheck.missing.length ? ' missing: ' + barCheck.missing.slice(0, 10).join(', ') : ''}`);
+
+    // Entries with no control anywhere in this capture (SillyTavern changed or a selector is stale).
+    const seenIds = new Set(await evA(`[...window.__seen]`));
+    const stale = MAP.page.filter(e => !seenIds.has(e.id)).map(e => e.id);
+    const out = {
+        version,
+        seen: seenIds.size, total: MAP.page.length,
+        drawers: report,
+        groups: { all: groupsAll, mapped: groupsMapped, missing: groupsMissing },
+        totals: { big: totalBig, bigMapped: totalBigMapped, pct: totalBig ? Math.round((totalBigMapped / totalBig) * 1000) / 10 : 0 },
+        own, main: Object.fromEntries(Object.entries(main).filter(([k]) => k !== 'newly')),
+        unmappedAll, stale,
+    };
+    fs.mkdirSync(RUNS, { recursive: true });
+    fs.writeFileSync(path.join(RUNS, 'mapcoverage-report.json'), JSON.stringify(out, null, 1));
+    console.log(`  entries without a control in this capture: ${stale.length ? stale.join(', ') : '(none)'}`);
+    console.log(`  controls without an entry in the drawers: ${unmappedAll.length ? unmappedAll.length + ' (full list in mapcoverage-report.json)' : '(none)'}`);
+    check('every page entry still finds a control somewhere in SillyTavern', stale.length === 0, stale.length ? stale.slice(0, 30).join(', ') : `${seenIds.size}/${MAP.page.length}`);
+    check('no visible control in a drawer is left without an entry', unmappedAll.length === 0, unmappedAll.length ? unmappedAll.slice(0, 12).join(' | ') : '0');
+} finally {
+    try { if (a) await a.quit(); } catch { /* gone */ }
+}
+finish();

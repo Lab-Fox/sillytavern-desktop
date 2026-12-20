@@ -21,7 +21,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   smooth   performance modes (Batch 12)
 //   presets  SillyTavern+ preset library (Batch 14)
 //   layout   SillyTavern+ layout: icon strip, quick bar, menus (Batch 15)
-export const PARTS = ['smooth', 'presets', 'layout'];
+//   guide    the ask mode: click a control to have it explained (Batch 16)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide'];
 
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
@@ -38,6 +39,7 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 // off off, custom follows its own switch (on unless it says false).
 // SillyTavern+ (presets and layout) is a switch of its own.
 export function wanted(id, setting) {
+    if (id === 'guide') return true; // always there; nothing to do until Ask is on
     if (id === 'smooth') {
         const p = setting && typeof setting === 'object' ? setting : perf;
         const mode = p.mode || 'auto';
@@ -71,7 +73,7 @@ export function update(settings) {
 
 export function attach(wc, instance) {
     if (!wc || wc.isDestroyed?.() || instance?.anyWeb || pages.has(wc)) return;
-    const entry = { wc, instance, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), status: {}, chain: Promise.resolve() };
+    const entry = { wc, instance, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), status: {}, chain: Promise.resolve(), ask: false };
     for (const id of PARTS) entry.status[id] = 'off';
     pages.set(wc, entry);
     // A new document: nothing put into the old one is there any more.
@@ -95,6 +97,30 @@ export function status(wc) {
         return Object.fromEntries(PARTS.map(id => [id, 'not possible: not a SillyTavern page']));
     }
     return { ...entry.status };
+}
+
+// Ask mode on one page: remembered per page and applied again after a reload.
+export function setGuideAsk(wc, on) {
+    const entry = pages.get(wc);
+    if (!entry || wc?.isDestroyed?.()) return Promise.resolve(false);
+    entry.ask = !!on;
+    return queue(entry, async () => {
+        if (wc.isDestroyed() || entry.status.guide !== 'on') return false;
+        return callGuide(wc, 'setAsk', entry.ask);
+    });
+}
+
+// The bar asks the active page to draw the explanation bubble under a bar
+// control; false means there is no guide on this page.
+export function guideShowFromBar(wc, payload) {
+    const entry = pages.get(wc);
+    if (!entry || wc?.isDestroyed?.() || entry.status.guide !== 'on') return Promise.resolve(false);
+    return callGuide(wc, 'showFromBar', payload);
+}
+
+function callGuide(wc, method, value) {
+    const arg = value === undefined ? '' : JSON.stringify(value);
+    return wc.executeJavaScript(`(() => { const g = window.__stDesktopPageKit && window.__stDesktopPageKit.guide; if (!g || typeof g.${method} !== 'function') return false; try { return g.${method}(${arg}) !== false; } catch (e) { return false; } })()`, true).catch(() => false);
 }
 
 function queue(entry, job) {
@@ -138,6 +164,8 @@ async function applyPart(entry, id, gen) {
         return;
     }
     entry.loaded.add(id);
+    entry.status[id] = 'on';
+    if (id === 'guide' && entry.ask) await callGuide(wc, 'setAsk', true);
     // CSS only once the page said it can work here.
     if (!entry.cssKeys.has(id)) {
         const css = readPart(id, 'css');
@@ -185,6 +213,13 @@ function readPart(id, ext) {
 }
 
 function wrapEnable(id, code) {
+    let prelude = '';
+    if (id === 'guide') {
+        // The map of controls is the finder's data: put it in before the
+        // part starts, once per document.
+        const map = readGuideMap();
+        if (map != null) prelude = `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    `;
+    }
     return `(() => {
     const kit = window.__stDesktopPageKit || (window.__stDesktopPageKit = {
         parts: {},
@@ -198,9 +233,16 @@ function wrapEnable(id, code) {
             } catch (e) { return 'not possible: ' + (e && e.message || e); }
         },
     });
-    ${code}
+    ${prelude}${code}
     return kit.set(${JSON.stringify(id)}, true);
 })()`;
+}
+
+let guideMap = null;
+function readGuideMap() {
+    if (guideMap !== null) return guideMap;
+    try { guideMap = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'guide', 'map.json'), 'utf8'); } catch { guideMap = null; }
+    return guideMap;
 }
 
 function callSet(wc, id, on) {

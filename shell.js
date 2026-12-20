@@ -2,10 +2,11 @@
 // Windows' native min/max/close drawn over its right end) and the pages in
 // views below it, one per tab. In full screen the page fills the window and
 // the bar slides in over it when the mouse touches the top edge.
-import { BaseWindow, WebContentsView, Menu, ipcMain, screen } from 'electron';
+import { BaseWindow, WebContentsView, Menu, ipcMain, screen, dialog, shell as electronShell } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as layer from './winlayer.js';
+import * as pagekit from './pagekit.js';
 import { t } from './i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -86,6 +87,7 @@ export class StWindow {
         this.tabs = [];     // { view, id, instance, title, favicon, loading }
         this.active = null; // the shown tab
         this.side = null;   // an add-on's side panel: { view, width, id } (sidepanel.js)
+        this.ask = false;   // Ask mode: click a control to have it explained (Batch 16)
 
         const win = this.win = new BaseWindow({
             width: opts.width, height: opts.height, minWidth: 640, minHeight: 420,
@@ -127,7 +129,7 @@ export class StWindow {
             }
         });
 
-        this.bar.webContents.on('did-finish-load', () => { this.sentCss = this.sentOptions = null; this.push(); });
+        this.bar.webContents.on('did-finish-load', () => { this.sentCss = this.sentOptions = null; this.sendGuideMap(); this.push(); });
         this.bar.webContents.loadFile(path.join(__dirname, 'stbar.html'));
         if (opts.tab) this.takeTab(opts.tab);
         else this.newTab(opts.instance);
@@ -156,6 +158,15 @@ export class StWindow {
         if (this.bar.webContents.isDestroyed()) return;
         this.bar.webContents.reload();
     }
+    // The bar's own Ask mode map (Batch 16). It explains the top bar's
+    // controls; the page has the rest of the map.
+    sendGuideMap() {
+        if (this.bar.webContents.isDestroyed()) return;
+        try {
+            const bar = this.opts.guideMap?.();
+            if (Array.isArray(bar)) this.bar.webContents.send('bar:guide-map', { bar });
+        } catch { /* no map: Ask mode still explains the page */ }
+    }
     // After a server restart every SillyTavern tab is a dead page.
     // which(instance): the tabs to reload (default all).
     reloadAll(which = () => true) { this.tabs.filter(t => which(t.instance)).forEach(reloadTab); }
@@ -171,6 +182,16 @@ export class StWindow {
         this.win.setTitleBarOverlay(overlay(colors));
         this.opts.colors = colors;
         this.push();
+    }
+    // Ask mode: the active page and the top bar explain controls instead of
+    // pressing them. A reload keeps the wish (pagekit.js remembers it).
+    setAsk(on) {
+        on = !!on;
+        const changed = this.ask !== on;
+        this.ask = on;
+        const wc = this.active?.view.webContents;
+        if (wc && !wc.isDestroyed()) pagekit.setGuideAsk(wc, on).catch(() => {});
+        if (changed) this.push();
     }
 
     // ---------- tabs ----------
@@ -299,9 +320,14 @@ export class StWindow {
     }
     activate(tab) {
         if (!tab) return;
+        const prev = this.active;
+        if (prev && prev !== tab && this.ask && !prev.view.webContents.isDestroyed()) {
+            pagekit.setGuideAsk(prev.view.webContents, false).catch(() => {});
+        }
         this.active?.view.setVisible(false);
         this.active = tab;
         tab.view.setVisible(true);
+        if (this.ask && !tab.view.webContents.isDestroyed()) pagekit.setGuideAsk(tab.view.webContents, true).catch(() => {});
         this.win.setTitle(windowTitle(tab));
         tab.view.webContents.focus();
         this.opts.tabHook?.('activated', tab, this);
@@ -414,6 +440,7 @@ export class StWindow {
             tabsEnabled: this.opts.tabsEnabled(),
             fullScreen: this.fullScreen,
             layer: this.layer,
+            ask: this.ask,
             colors: this.opts.colors,
             font: this.opts.font?.(),
             motion: this.opts.motion?.() ?? true,
@@ -445,6 +472,21 @@ export class StWindow {
         if (input.type !== 'keyDown') return;
         const key = input.key.toLowerCase();
         const handled = () => { e.preventDefault(); return true; };
+        // Ask mode (Batch 16): Escape or Shift+F1 leaves it; other keys go to
+        // the page's guide, and no app shortcut runs meanwhile.
+        if (this.ask) {
+            if (input.key === 'Escape' || (input.key === 'F1' && input.shift)) {
+                e.preventDefault();
+                this.setAsk(false);
+                return;
+            }
+            return;
+        }
+        if (input.key === 'F1' && input.shift) {
+            e.preventDefault();
+            this.setAsk(true);
+            return;
+        }
         if (input.key === 'F11') return handled() && this.toggleFullScreen();
         if (input.key === 'F5' || (input.control && key === 'r' && !input.alt)) return handled() && this.reload();
         if (!input.control || input.alt) return;
@@ -485,6 +527,47 @@ function overlay(c) {
     return { color: c.panel, symbolColor: c.text, height: BAR_H };
 }
 
+// Ask mode in a page that has no guide part (a status page or a web tab):
+// a native box with the same words, instead of a bubble that cannot be drawn.
+function guideFallbackLines(payload) {
+    const f = payload.fallback || {};
+    const name = String(payload.name || payload.entry?.name || f.tooltip || f.label || t('Not in the map yet')).slice(0, 120);
+    const rows = [];
+    if (payload.text) rows.push(String(payload.text).slice(0, 1200));
+    else rows.push(t('This control is not in the map yet.'));
+    if (f.tooltip) rows.push(`${t('Tooltip')}: ${f.tooltip}`);
+    if (f.label && f.label !== name) rows.push(`${t('Label')}: ${f.label}`);
+    if (f.heading) rows.push(`${t('Under')}: ${f.heading}`);
+    if (f.extension) rows.push(`${t('Extension')}: ${f.extension}`);
+    return { name, text: rows.filter(Boolean).join('\n') };
+}
+function showGuideFallback(w, payload) {
+    if (!w || w.isDestroyed() || !payload || typeof payload !== 'object' || w.guideDialog) return;
+    const { name, text } = guideFallbackLines(payload);
+    const doc = typeof payload.doc === 'string' && payload.doc.startsWith('https://docs.sillytavern.app/')
+        ? payload.doc : 'https://docs.sillytavern.app/';
+    const more = payload.doc ? t('More in the documentation') : t('Search the documentation');
+    w.guideDialog = true;
+    dialog.showMessageBox(w.win, {
+        type: 'info', title: name, message: name, detail: text,
+        buttons: [t('OK'), more], defaultId: 0, cancelId: 0, noLink: true,
+    }).then(r => {
+        if (r.response === 1) { try { electronShell.openExternal(doc); } catch { /* no browser */ } }
+    }).catch(() => {}).finally(() => { w.guideDialog = false; });
+}
+function guideShow(w, payload) {
+    if (!w || w.isDestroyed() || !payload || typeof payload !== 'object') return;
+    const wc = w.active?.view.webContents;
+    if (!wc || wc.isDestroyed()) { showGuideFallback(w, payload); return; }
+    pagekit.guideShowFromBar(wc, payload)
+        .then(ok => { if (!ok && !w.isDestroyed()) showGuideFallback(w, payload); })
+        .catch(() => { if (!w.isDestroyed()) showGuideFallback(w, payload); });
+}
+function guideHide(w) {
+    const wc = w && w.active?.view.webContents;
+    if (wc && !wc.isDestroyed()) pagekit.guideShowFromBar(wc, null).catch(() => {});
+}
+
 ipcMain.on('bar:action', (e, action, data = {}) => {
     const w = byBar.get(e.sender.id);
     if (!w) return;
@@ -502,4 +585,9 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     else if (action === 'tab-move' && tab) w.moveTab(tab, Number(data.index) || 0);
     // Dropped outside the tab strip: onto another window's tabs, or a new window.
     else if (action === 'tab-detach' && tab) w.opts.detach?.(w, tab, { x: Math.round(Number(data.x) || 0), y: Math.round(Number(data.y) || 0) });
+    // Ask mode (Batch 16).
+    else if (action === 'guide-ask') w.setAsk(!w.ask);
+    else if (action === 'guide-off') w.setAsk(false);
+    else if (action === 'guide-show') guideShow(w, data);
+    else if (action === 'guide-hide') guideHide(w);
 });

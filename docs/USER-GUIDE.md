@@ -84,6 +84,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 - **SillyTavern on another computer** (another PC, a home server, a VPS) as a tab, with its login saved encrypted and a warning for unencrypted addresses.
 - **Performance modes** next to **Open SillyTavern**: **Off**, **Auto** (default: smooth long chats), **High** (also keeps SillyTavern ready in the background, so it opens at once) and **Custom** (memory cache and limit, processor cores, priority, graphics card).
 - **SillyTavern+** (off until switched on, on Home or in the SillyTavern window's menu): a tidier preset picker with search, folders, stars, notes, the prompt list and unsaved-change prompt, opened from SillyTavern's own preset drop-downs.
+- **Ask mode** (the magnifier-with-question-mark button in the top bar, **Shift+F1**, or **Ask mode** in the window menu): click any control to see what it does and when to change it, without pressing or changing anything. Controls not in the map show their own tooltip and label, the heading they stand under, their extension and a documentation search.
 
 **Keeps your SillyTavern healthy**
 - Safe one-click updates for SillyTavern and all its extensions, and switching between the **release** and **staging** versions.
@@ -256,6 +257,8 @@ The history lives in `st-history.json` in the app's data folder; release notes c
 | Reload | **F5** or **Ctrl+R** |
 
 **Right-click** on a SillyTavern page for a menu like a browser's: on text boxes cut, copy, paste, **paste as plain text** and select all, with spelling suggestions and **Add to dictionary** on an underlined word; on selected text copy and **search the web** (Google, DuckDuckGo or Bing, in Settings); on links **open in a new tab**, open in your browser or copy; on images **open in a new tab**, **save**, **copy** the image or its address. Desktop extensions can add their own entries. (Pages that draw their own right-click menu keep it.)
+
+**Ask mode:** click the magnifier-with-question-mark button in the top bar (or press **Shift+F1**, or tick **Ask mode** in the window menu) to explain controls instead of using them. Hover frames a control and says its name; a click opens a short explanation with **More in the documentation**, and does nothing else. Controls not in the map show their own tooltip and label, the heading they stand under, their extension and **Search the documentation**; extension frames are explained as a whole. **Ask the co-pilot** appears when the co-pilot add-on is on and puts the question in its panel without sending it. **Tab** and **Enter** go through controls and explain them; **Escape** or the button ends Ask mode. It also works on the SillyTavern+ strip and the top bar's own buttons.
 
 Links to other websites open in your normal browser. Pages that SillyTavern or an extension opens (Character Library, for example) become tabs; turn that off in Settings if you prefer separate windows.
 

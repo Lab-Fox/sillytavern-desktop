@@ -35,8 +35,11 @@ const fake = await fakeModel({ port: 20130 });
 const a = await launch({ name: NAME, keep: true, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
 await a.launcher.ev(`await D.startServer(); 'ok'`);
 const P = await a.page('localhost:8123/', 240);
-await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager`), 90000);
-await sleep(3000);
+// (characters are loaded after the settings are: waiting for the splash to
+// clear alone can catch a page that has not finished starting yet, and
+// addProfile's save is then overwritten as SillyTavern loads its settings)
+await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager && SillyTavern.getContext().characters.length > 0 && !document.querySelector('.splash-screen') && document.readyState === 'complete'`), 90000);
+await sleep(1500);
 await addProfile(P, fake.url);
 await addLorebook(P);
 await openTestChat(P); // the open chat gives a new session its context

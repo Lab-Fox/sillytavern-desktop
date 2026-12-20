@@ -1423,6 +1423,18 @@ function openSillyTavernWindow() {
 
 // extra: { tab, x, y } for a tab dragged out of another window; also
 // { hidden, keptReady, onReveal } for the hidden kept-ready window (Batch 13.3).
+// The top bar's entries of the Ask mode map (guide/map.json, Batch 16).
+let guideBarCache = null;
+function guideBarMap() {
+    if (!guideBarCache) {
+        try {
+            const map = JSON.parse(fs.readFileSync(path.join(__dirname, 'guide', 'map.json'), 'utf8'));
+            guideBarCache = Array.isArray(map?.bar) ? map.bar : [];
+        } catch { guideBarCache = []; }
+    }
+    return guideBarCache;
+}
+
 function createStWindow(instance, extra = {}) {
     const hidden = !!extra.hidden;
     let revealed = false;
@@ -1456,6 +1468,7 @@ function createStWindow(instance, extra = {}) {
         chromePartition: wc => crx.partitionForBar(wc),
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
+        guideMap: guideBarMap,
         // Remember size and full screen — saved once on close, not on every resize
         // (not from windows made for a dragged-out tab or never-shown kept-ready pages)
         onClose: ({ width, height, fullScreen }) => {
@@ -1554,6 +1567,7 @@ function stWindowMenu(w) {
         { type: 'separator' },
         { label: t('Full screen'), type: 'checkbox', checked: w.fullScreen, accelerator: 'F11', registerAccelerator: false, click: () => w.toggleFullScreen() },
         { label: t('Reload'), accelerator: 'F5', registerAccelerator: false, click: () => w.reload() },
+        { label: t('Ask mode (click a control to explain it)'), type: 'checkbox', checked: !!w.ask, accelerator: 'Shift+F1', registerAccelerator: false, click: () => w.setAsk(!w.ask) },
         { type: 'separator' },
         { label: t('SillyTavern+'), type: 'checkbox', checked: !!settings.plus, click: () => setPlus(!settings.plus) },
         { type: 'separator' },
@@ -1848,6 +1862,20 @@ ipcMain.handle('ext-undo', (_e, onlyPath) => runTask(t('Undoing extension update
 ipcMain.handle('reload-st', () => { stWins.forEach(w => w.reloadAll(onThisPc)); return stWins.size; });
 // Project pages and scan reports from the catalog: web links only.
 ipcMain.handle('open-url', (_e, url) => { if (/^https:\/\//i.test(String(url))) openExternalSafe(String(url)); });
+// Ask mode (Batch 16): the page's guide asks the co-pilot add-on or ends.
+ipcMain.on('guide:off', e => { windowOf(e.sender)?.setAsk(false); });
+ipcMain.handle('guide:copilot', e => {
+    if (!pageInstances.get(e.sender)) return false;
+    return ext.sidepanels().some(p => p.id === 'copilot');
+});
+ipcMain.handle('guide:ask', (e, text) => {
+    const w = windowOf(e.sender);
+    if (!w || w.isDestroyed() || !pageInstances.get(e.sender)) return false;
+    if (!ext.sidepanels().some(p => p.id === 'copilot')) return false;
+    if (side.isOpen(w) !== 'copilot') side.toggle(w, 'copilot');
+    side.send('copilot', { type: 'ask', text: String(text ?? '').slice(0, 2000) });
+    return true;
+});
 
 // The first install from the app says what extensions are (once, unless asked again).
 async function installNotice() {
@@ -3476,7 +3504,10 @@ if (gotLock) {
         // Quit from elsewhere (tray, --quit, the app updating): add-ons first.
         if (!addonsQuit && ext.hasListeners('quit')) {
             e.preventDefault();
-            quitAddons().finally(() => app.quit());
+            // Electron drops an app.quit() called while this event is still
+            // being handled: let it finish first, also when add-ons' handlers
+            // resolve at once (the co-pilot's does when nothing is being written).
+            quitAddons().finally(() => setTimeout(() => app.quit(), 0));
             return;
         }
         addonsQuit = true;

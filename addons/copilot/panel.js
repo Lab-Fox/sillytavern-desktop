@@ -835,6 +835,16 @@ $('#input').addEventListener('keydown', e => {
 
 // Pushed by the main part: a reply streaming in, or a state change.
 P.onMessage(m => {
+    if (m?.type === 'ask') {
+        // Ask mode (Batch 16): a question from the guide, put in the box but
+        // never sent until the user presses send.
+        const i = $('#input');
+        if (!i) return;
+        i.value = String(m.text ?? '');
+        i.focus();
+        lookForBook();
+        return;
+    }
     if (m?.type === 'state') { profiles = null; refresh(); return; }
     if (m?.type === 'step' || m?.type === 'sessions') { refresh(); return; }
     if (m?.type !== 'turn' || !st) return;
