@@ -537,6 +537,25 @@ try {
             tutPart.close?.();
             await wait(60);
         }
+        // Also exercise SillyTavern+ Hub & Shortcuts (Batch 18C) so ui-plus-hub is verified.
+        const hubPart = window.__stDesktopPageKit?.parts?.plus;
+        if (hubPart && typeof hubPart.openHub === 'function') {
+            hubPart.openHub('hub');
+            await wait(100);
+            const hr = document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot;
+            if (hr) {
+                for (const el of hr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            hubPart.closeHub?.();
+            await wait(60);
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

@@ -1147,31 +1147,45 @@
     }
 
     function modelSelect(ctx) {
-        const source = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || '');
-        const selector = MODEL_SELECTS[source];
-        const direct = selector ? document.querySelector(selector) : null;
-        if (direct && direct.options && direct.options.length > 0) return direct;
+        const api = activeMainApi(ctx);
+        if (api === 'openai') {
+            const source = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || '');
+            const selector = MODEL_SELECTS[source];
+            const direct = selector ? document.querySelector(selector) : null;
+            if (direct && direct.options && direct.options.length > 0) return direct;
+        }
         // Dynamic fallback for Text Completion or newly added SillyTavern sources.
         const block = document.querySelector('#rm_api_block');
         if (block) {
             const selects = block.querySelectorAll('select');
             for (const s of selects) {
+                if (api !== 'openai' && s.closest('#openai_api')) continue;
                 if (!/model/i.test(s.id || s.name || '')) continue;
                 if (!s.options || !s.options.length) continue;
                 const cs = getComputedStyle(s);
                 if (cs.display !== 'none' && cs.visibility !== 'hidden' && s.offsetParent !== null) return s;
             }
         }
-        return direct;
+        return null;
     }
     function modelLabel(ctx) {
-        try {
-            const m = ctx.getChatCompletionModel?.();
-            if (m) return String(m);
-        } catch { /* none */ }
+        const api = activeMainApi(ctx);
+        if (api === 'openai') {
+            try {
+                const m = ctx.getChatCompletionModel?.();
+                if (m) return String(m);
+            } catch { /* none */ }
+        }
         const select = modelSelect(ctx);
         const opt = select?.selectedOptions?.[0];
-        return opt ? (opt.textContent.trim() || opt.value) : 'Model';
+        if (opt && (opt.textContent.trim() || opt.value)) return opt.textContent.trim() || opt.value;
+        if (api === 'textgenerationwebui') {
+            const tg = document.querySelector('#textgen_type')?.selectedOptions?.[0]?.textContent?.trim();
+            return tg || 'Text model';
+        }
+        if (api === 'novel') return 'NovelAI';
+        if (api === 'kobold' || api === 'koboldhorde') return 'Kobold';
+        return 'Model';
     }
     function presetLabel(ctx) {
         const api = activeMainApi(ctx);
@@ -1919,6 +1933,11 @@
             closeMenu();
             kit.parts.plus?.openFind?.();
         });
+        ui.railHub.addEventListener('click', () => {
+            if (!on) return;
+            closeMenu();
+            kit.parts.plus?.openHub?.();
+        });
         ui.railZen.addEventListener('click', () => { if (on) setZenMode(!zenMode); });
         ui.zenExit.addEventListener('click', () => { if (on) setZenMode(false); });
         ui.railCollapse.addEventListener('click', () => { if (on) setRailCollapsed(!railCollapsed); });
@@ -2029,6 +2048,15 @@
             rows[p.key] = row;
         }
         const railFoot = el('div', 'rail-foot');
+        const railHub = el('button', 'rail-util rail-hub');
+        railHub.type = 'button';
+        railHub.title = 'SillyTavern+ Hub & Shortcuts (Ctrl+/)';
+        railHub.setAttribute('aria-label', 'SillyTavern+ Hub and Shortcuts (Ctrl+/)');
+        railHub.setAttribute('data-guide', 'layout-hub');
+        const hubIcon = el('i', 'row-icon fa-solid fa-circle-question');
+        hubIcon.setAttribute('aria-hidden', 'true');
+        railHub.append(hubIcon, el('span', 'row-name', 'Hub & Keys'));
+
         const railZen = el('button', 'rail-util rail-zen');
         railZen.type = 'button';
         railZen.title = 'Zen reading mode (Alt+Z)';
@@ -2046,7 +2074,7 @@
         const colIcon = el('i', 'row-icon fa-solid fa-angles-left');
         colIcon.setAttribute('aria-hidden', 'true');
         railCollapse.append(colIcon, el('span', 'row-name', 'Collapse'));
-        railFoot.append(railZen, railCollapse);
+        railFoot.append(railHub, railZen, railCollapse);
         rail.append(railFoot);
 
         const quick = el('div', 'quick');
@@ -2160,7 +2188,7 @@
         document.body.appendChild(host);
 
         ui = {
-            rail, railFind, railZen, railCollapse, zenExit,
+            rail, railFind, railHub, railZen, railCollapse, zenExit,
             quick, quickChar, quickChat, modeSeg, modeBtns, chipsWrap, chips, ctxFill, quickMore, rows, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,

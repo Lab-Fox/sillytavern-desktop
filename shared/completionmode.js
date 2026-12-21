@@ -63,3 +63,14 @@ export function isActionAllowedInMode(actionId, mode) {
     }
     return true;
 }
+
+const TEXT_ONLY_CMD_RE = /^(?:instruct(?:-(?:on|off|state|type))?|context|sysprompt(?:-(?:on|off|state))?)$/i;
+
+export function isSlashCommandAllowed(cmdName, mode) {
+    const m = cleanCompletionMode(mode);
+    if (m === 'all') return true;
+    const name = String(cmdName || '').replace(/^\/+/, '').trim();
+    if (!name) return true;
+    if (m === 'chat' && TEXT_ONLY_CMD_RE.test(name)) return false;
+    return true;
+}

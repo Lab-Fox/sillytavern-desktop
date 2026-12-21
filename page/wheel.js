@@ -458,6 +458,22 @@
             background: rgba(225, 138, 36, 0.22);
             font-weight: 600;
         }
+        .wheel-toast {
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: #1f232c;
+            border: 1px solid #e18a24;
+            color: #eef1f7;
+            font-size: 12.5px;
+            font-weight: 600;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+            pointer-events: none;
+            z-index: 6;
+        }
 
         @media (prefers-reduced-motion: reduce) {
             .wheel-wrap, .wedge, .slice-lbl { transition: none !important; }
@@ -692,12 +708,22 @@
             return;
         }
         if (act === 'presetPicker') {
-            const sel = document.querySelector('#settings_preset_openai');
+            const api = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+            const sel = api === 'textgenerationwebui' ? document.querySelector('#settings_preset_textgenerationwebui')
+                : api === 'novel' ? document.querySelector('#settings_preset_novel')
+                : (api === 'kobold' || api === 'koboldhorde') ? document.querySelector('#settings_preset')
+                : document.querySelector('#settings_preset_openai');
             if (sel && kit.parts.presets?.isOn?.()) kit.parts.presets.openFor(sel, null);
             else openDrawerSafe('#left-nav-panel');
             return;
         }
         if (act === 'promptStudio') {
+            const curMode = kit.parts.layout?.getCompletionMode?.() || 'all';
+            if (curMode === 'text') {
+                openDrawerSafe('#left-nav-panel');
+                showWheelToast('Prompt Studio is for Chat Completion — switch to Chat or All to open it.');
+                return;
+            }
             if (typeof kit.parts.nodestudio?.open === 'function') { kit.parts.nodestudio.open(); return; }
             if (typeof kit.parts.promptstudio?.open === 'function') { kit.parts.promptstudio.open(); return; }
             openDrawerSafe('#left-nav-panel');
@@ -1153,11 +1179,15 @@
         });
         wcDialog.addEventListener('mousedown', e => e.stopPropagation());
 
-        root.append(style, wheelWrap, wcBackdrop);
+        const toast = el('div', 'wheel-toast');
+        toast.hidden = true;
+        toast.setAttribute('role', 'status');
+
+        root.append(style, wheelWrap, wcBackdrop, toast);
         document.body.appendChild(host);
 
         ui = {
-            wheelWrap, wheelBody, wheelGear,
+            wheelWrap, wheelBody, wheelGear, toast,
             wcBackdrop, wcDialog, wcPreviewInner, wcSegBtns,
             wcHold, wcHoldVal, wcDead, wcDeadVal, wcInputs, wcSlices,
             btnReset, btnCancel, btnSave,
@@ -1165,7 +1195,17 @@
         built = true;
     }
 
+    let toastTimer = null;
+    function showWheelToast(msg) {
+        if (!ui?.toast) return;
+        ui.toast.textContent = String(msg || '');
+        ui.toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { if (ui?.toast) ui.toast.hidden = true; }, 3200);
+    }
+
     function turnOff() {
+        clearTimeout(toastTimer);
         on = false;
         closeWheel();
         closeCustomizer();

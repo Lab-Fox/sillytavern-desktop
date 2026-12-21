@@ -637,6 +637,7 @@
         if (nsSt && nsSt.open) return true;
         const tutSt = kit.parts.tutorial?.getState?.();
         if (tutSt && tutSt.open) return true;
+        if (kit.parts.plus?.isHubOpen?.()) return true;
         return false;
     }
 
@@ -843,19 +844,23 @@
 
     // ---- Quick Settings HUD & Built-in Slide-Over Renderers ----
     function activeModelSelect(ctx) {
-        const src = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || '');
-        const directSel = MODEL_SELECTS[src];
-        const direct = directSel ? document.querySelector(directSel) : null;
-        if (direct && direct.options && direct.options.length > 0) return direct;
+        const api = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+        if (api === 'openai') {
+            const src = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || '');
+            const directSel = MODEL_SELECTS[src];
+            const direct = directSel ? document.querySelector(directSel) : null;
+            if (direct && direct.options && direct.options.length > 0) return direct;
+        }
         const block = document.querySelector('#rm_api_block');
         if (block) {
             for (const s of block.querySelectorAll('select')) {
+                if (api !== 'openai' && s.closest('#openai_api')) continue;
                 if (!/model/i.test(s.id || s.name || '') || !s.options?.length) continue;
                 const cs = getComputedStyle(s);
                 if (cs.display !== 'none' && cs.visibility !== 'hidden' && s.offsetParent !== null) return s;
             }
         }
-        return direct;
+        return null;
     }
 
     function readQuickSummary() {
@@ -866,13 +871,21 @@
         const profSel = document.querySelector('#connection_profiles');
         const profId = cm?.selectedProfile || profSel?.value || '';
         const profName = cm?.profiles?.find(p => p.id === profId)?.name || 'Connection';
-        let model = 'Model';
-        try { model = String(ctx?.getChatCompletionModel?.() || ''); } catch { model = ''; }
+        const curApi = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+        let model = '';
+        if (curApi === 'openai') {
+            try { model = String(ctx?.getChatCompletionModel?.() || ''); } catch { model = ''; }
+        }
         if (!model) {
             const ms = activeModelSelect(ctx);
-            model = ms?.selectedOptions?.[0]?.textContent?.trim() || ms?.value || 'Model';
+            model = ms?.selectedOptions?.[0]?.textContent?.trim() || ms?.value || '';
         }
-        const curApi = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+        if (!model) {
+            if (curApi === 'textgenerationwebui') model = document.querySelector('#textgen_type')?.selectedOptions?.[0]?.textContent?.trim() || 'Text model';
+            else if (curApi === 'novel') model = 'NovelAI';
+            else if (curApi === 'kobold' || curApi === 'koboldhorde') model = 'Kobold';
+            else model = 'Model';
+        }
         const presetKind = curApi === 'koboldhorde' ? 'kobold' : curApi;
         let preset = 'Preset';
         try { preset = String(ctx?.getPresetManager?.(presetKind)?.getSelectedPresetName?.() || ''); } catch { preset = ''; }
@@ -1068,6 +1081,7 @@
                 if (kit.parts.layout?.setCompletionMode) await kit.parts.layout.setCompletionMode(m);
                 else try { await window.__stDesktopCompletion?.setMode?.(m); } catch { /* ignore */ }
                 renderQuickHud();
+                setTimeout(() => { if (on && activeTarget === 'quickhud') renderQuickHud(); }, 90);
             });
             modeSeg.append(mb);
         }
@@ -1087,6 +1101,10 @@
             const res = await callStore('setBasic', !isBasic);
             if (res && typeof res.basic === 'boolean') partState.basic = res.basic;
             renderQuickHud();
+        });
+        addAct('fa-solid fa-circle-question', 'Hub & Shortcuts', false, () => {
+            hideEdge(true);
+            kit.parts.plus?.openHub?.();
         });
         addAct('fa-solid fa-sliders', 'Customize edges…', false, () => {
             hideEdge(true);

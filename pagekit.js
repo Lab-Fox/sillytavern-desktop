@@ -483,7 +483,7 @@ function readCompletionModeBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'completionmode.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode };\n})();`;
+        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
     } catch { completionModeBundle = null; }
     return completionModeBundle;
 }

@@ -13,6 +13,7 @@ import {
     isPresetKindAllowed,
     isMapEntryAllowed,
     isActionAllowedInMode,
+    isSlashCommandAllowed,
 } from '../../shared/completionmode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -77,9 +78,17 @@ test('isMapEntryAllowed classifies real guide/map.json entries cleanly', () => {
     assert.ok(chatHidden >= 10, `expected >=10 TC entries hidden in chat mode, got ${chatHidden}`);
     assert.ok(textHidden >= 10, `expected >=10 CC entries hidden in text mode, got ${textHidden}`);
 
-    // Actions gated in text mode
+    // Actions & slash commands gated per mode
     assert.equal(isActionAllowedInMode('stplus:node-studio', 'chat'), true);
     assert.equal(isActionAllowedInMode('stplus:node-studio', 'text'), false);
     assert.equal(isActionAllowedInMode('stplus:prompt-selector', 'text'), false);
     assert.equal(isActionAllowedInMode('stplus:node-studio', 'all'), true);
+
+    assert.equal(isSlashCommandAllowed('instruct', 'chat'), false);
+    assert.equal(isSlashCommandAllowed('/instruct-on', 'chat'), false);
+    assert.equal(isSlashCommandAllowed('sysprompt', 'chat'), false);
+    assert.equal(isSlashCommandAllowed('context', 'chat'), false);
+    assert.equal(isSlashCommandAllowed('echo', 'chat'), true);
+    assert.equal(isSlashCommandAllowed('instruct', 'text'), true);
+    assert.equal(isSlashCommandAllowed('instruct', 'all'), true);
 });

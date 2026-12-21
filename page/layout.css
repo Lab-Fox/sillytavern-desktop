@@ -252,6 +252,11 @@ body.stdesk-mode-chat #rm_api_block #textgenerationwebui_api {
     display: none !important;
 }
 
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-mode-chat #AdvancedFormatting > .flex-container.spaceEvenly {
+    flex-direction: column;
+    gap: 10px;
+}
+
 body.stdesk-mode-text #left-nav-panel #openai_api-presets,
 body.stdesk-mode-text #left-nav-panel #openai_settings,
 body.stdesk-mode-text #left-nav-panel #completion_prompt_manager,

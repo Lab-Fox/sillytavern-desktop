@@ -64,6 +64,12 @@
         }
         .bubble .link:hover, .bubble .link:focus-visible { color: #ffc078; }
         .bubble .link:focus-visible { outline: 1px solid #f0a04b; outline-offset: 2px; border-radius: 2px; }
+        :host(.light) .note { background: rgba(248, 246, 242, 0.97); color: #1a1e26; border-color: #c97312; }
+        :host(.light) .bubble { background: #f8f6f2; color: #1a1e26; border-color: #c97312; box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.16), 0 10px 28px rgba(0, 0, 0, 0.22); }
+        :host(.light) .bubble .title { color: #11151c; }
+        :host(.light) .bubble .text { color: #1e2430; }
+        :host(.light) .bubble .link { color: #b46006; }
+        :host(.light) .bubble .link:hover { color: #8a4703; }
     `;
 
     let running = false;
@@ -434,6 +440,13 @@
             full = 'Not in the map yet. ' + rows.slice(1).join('. ');
         }
         state.bubble.append(title, text, links);
+        try {
+            const raw = getComputedStyle(document.body).getPropertyValue('--SmartThemeBlurTintColor').trim()
+                || getComputedStyle(document.body).backgroundColor || '';
+            const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
+            const lum = m ? (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255 : 0;
+            state.host?.classList?.toggle('light', lum > 0.62);
+        } catch { /* dark default */ }
         state.bubble.hidden = false;
         positionBubble();
         addCopilotLink(info, token);

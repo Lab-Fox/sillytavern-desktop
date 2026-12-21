@@ -310,6 +310,34 @@
             transform: rotate(45deg);
         }
         .ask-hint-txt { font-size: 12.5px; color: #eef1f7; }
+
+        /* Light-theme adaptation (Batch 18C) */
+        :host(.light) { color: #1a1e26; }
+        :host(.light) .welcome-card,
+        :host(.light) .tour-card,
+        :host(.light) .ask-hint {
+            background: #f8f6f2;
+            color: #1a1e26;
+            border-color: #c97312;
+            box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.16), 0 14px 36px rgba(0, 0, 0, 0.22);
+        }
+        :host(.light) .ask-arrow { background: #f8f6f2; border-color: #c97312; }
+        :host(.light) .w-title,
+        :host(.light) .tour-title,
+        :host(.light) .choice-name,
+        :host(.light) .plus-lbl { color: #11151c; }
+        :host(.light) .w-sub,
+        :host(.light) .choice-desc,
+        :host(.light) .plus-desc,
+        :host(.light) .tour-note,
+        :host(.light) .btn.link { color: #464e5e; }
+        :host(.light) .tour-body,
+        :host(.light) .ask-hint-txt { color: #1e2430; }
+        :host(.light) .choice,
+        :host(.light) .btn,
+        :host(.light) .w-close { border-color: rgba(20, 24, 34, 0.2); background: rgba(20, 24, 34, 0.04); }
+        :host(.light) .choice-tag { background: rgba(201, 115, 18, 0.16); color: #9a5204; }
+        :host(.light) .tour-step { color: #b46006; }
     `;
 
     // ---- State ----
@@ -428,12 +456,24 @@
         }
     }
 
+    function detectLightTheme() {
+        try {
+            const raw = getComputedStyle(document.body).getPropertyValue('--SmartThemeBlurTintColor').trim()
+                || getComputedStyle(document.body).backgroundColor || '';
+            const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
+            if (!m) return false;
+            const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+            return lum > 0.62;
+        } catch { return false; }
+    }
+
     // ---- Lazy Shadow DOM Host ----
     function ensureHost() {
-        if (host) return;
+        if (host) { host.classList.toggle('light', detectLightTheme()); return; }
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART_NAME);
         host.setAttribute('data-stdesk-no-wheel', '1');
+        host.classList.toggle('light', detectLightTheme());
         root = host.attachShadow({ mode: 'open' });
 
         const st = el('style');

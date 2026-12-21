@@ -262,6 +262,10 @@
         input, textarea, select { font: inherit; color: inherit; background: rgba(127, 127, 127, .14); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 6px; }
         input[type="checkbox"] { accent-color: var(--SmartThemeQuoteColor, #7aa2f7); }
         .top { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; border-bottom: 1px solid rgba(127, 127, 127, .28); }
+        .kind-tabs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 5px 10px; border-bottom: 1px solid rgba(127, 127, 127, .24); background: rgba(127, 127, 127, .08); }
+        .kind-tab { height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--SmartThemeBorderColor, #555); font-size: 12px; font-weight: 600; opacity: .78; }
+        .kind-tab:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); }
+        .kind-tab.active { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
         .search { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 9px; }
         .close { font-size: 15px; padding: 3px 8px; }
         .bulk { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid rgba(127, 127, 127, .28); background: rgba(127, 127, 127, .12); flex-wrap: wrap; }
@@ -412,6 +416,11 @@
         closeBtn.setAttribute('data-guide', 'ui-preset-close');
         top.append(search, count, closeBtn);
 
+        const kindTabs = el('div', 'kind-tabs');
+        kindTabs.hidden = true;
+        kindTabs.setAttribute('role', 'tablist');
+        kindTabs.setAttribute('aria-label', 'Preset kind');
+
         const bulk = el('div', 'bulk');
         bulk.hidden = true;
         const bulkText = el('span', 'bulk-text');
@@ -500,7 +509,7 @@
         sortBtn.setAttribute('data-guide', 'ui-preset-sort');
         foot.append(kindLabel, warn, spacer, importBtn, undo, sortBtn);
 
-        panel.append(top, bulk, main, foot);
+        panel.append(top, kindTabs, bulk, main, foot);
         overlay.append(panel);
 
         const menu = el('div', 'menu');
@@ -525,7 +534,7 @@
         root.append(style, overlay, menu, modal, ghost);
 
         Object.assign(elRefs, {
-            overlay, panel, top, search, count, closeBtn, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
+            overlay, panel, top, search, count, closeBtn, kindTabs, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
             main, list, details, dEmpty, dBody, dHead, dTitle, dDot, dSave, dFolder, dUsage, dStats, dPrompts,
             dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, foot, kindLabel, warn, importBtn, undo, sortBtn,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
@@ -2329,8 +2338,50 @@
     let followCurrent = true;
     let refreshTimer = null;
     let posRaf = 0;
+    const KIND_SHORT = {
+        openai: 'Chat',
+        textgenerationwebui: 'Text',
+        kobold: 'Kobold',
+        novel: 'NovelAI',
+        context: 'Context',
+        instruct: 'Instruct',
+        sysprompt: 'System',
+        reasoning: 'Reasoning',
+    };
+
+    function renderKindTabs() {
+        if (!built || !ui.kindTabs) return;
+        const CM = window.__stDesktopCompletionMode;
+        const mode = kit.parts.layout?.getCompletionMode?.() || 'all';
+        const byKind = new Map();
+        for (const s of document.querySelectorAll(SELECTOR)) {
+            const k = normalizeKind(s.dataset.presetManagerFor);
+            if (!KIND_LABEL[k] || byKind.has(k)) continue;
+            if (k !== kind && CM && !CM.isPresetKindAllowed(k, mode)) continue;
+            byKind.set(k, s);
+        }
+        if (byKind.size < 2) {
+            ui.kindTabs.hidden = true;
+            ui.kindTabs.replaceChildren();
+            return;
+        }
+        ui.kindTabs.hidden = false;
+        ui.kindTabs.replaceChildren();
+        for (const [k, s] of byKind.entries()) {
+            const b = el('button', 'kind-tab' + (k === kind ? ' active' : ''), KIND_SHORT[k] || k);
+            b.type = 'button';
+            b.setAttribute('role', 'tab');
+            b.dataset.kind = k;
+            b.setAttribute('aria-selected', String(k === kind));
+            b.setAttribute('data-guide', 'ui-preset-kind');
+            b.addEventListener('click', () => { if (k !== kind) openFor(s, anchorEl); });
+            ui.kindTabs.append(b);
+        }
+    }
+
     function renderFooter() {
         if (!built) return;
+        renderKindTabs();
         ui.kindLabel.textContent = KIND_LABEL[kind] || 'Presets';
         ui.count.textContent = names.length ? `${names.length} preset${names.length === 1 ? '' : 's'}` : '';
         ui.undo.hidden = !lib?.orderUndo;

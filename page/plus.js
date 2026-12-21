@@ -1115,6 +1115,7 @@
             const seenCmd = new Set();
             for (const cmd of Object.values(cmds)) {
                 if (!cmd || !cmd.name || seenCmd.has(cmd.name)) continue;
+                if (CM && typeof CM.isSlashCommandAllowed === 'function' && !CM.isSlashCommandAllowed(cmd.name, mode)) continue;
                 seenCmd.add(cmd.name);
                 const aliases = Array.isArray(cmd.aliases) ? cmd.aliases.filter(Boolean) : [];
                 const help = stripHtml(cmd.helpString || '').slice(0, 140);
@@ -1228,6 +1229,26 @@
                 text: 'Show both Chat Completion and Text Completion controls in every drawer and picker.',
                 boost: 20,
                 runAction: setModeAction('all'),
+            },
+            {
+                kind: 'setting',
+                id: 'stplus:hub',
+                title: 'SillyTavern+ Hub (quick controls)',
+                sub: 'SillyTavern+ · Completion focus, customizers, tutorial & shortcuts',
+                words: 'hub settings workspace controls preferences customizer center',
+                text: 'Open the SillyTavern+ Hub to switch completion focus, toggle Basic/Zen mode, or jump to any customizer.',
+                boost: 26,
+                runAction: () => openHub('hub'),
+            },
+            {
+                kind: 'setting',
+                id: 'stplus:shortcuts',
+                title: 'Keyboard shortcuts & gestures (Ctrl+/)',
+                sub: 'SillyTavern+ · Reference for every shortcut and mouse gesture',
+                words: 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl',
+                text: 'View all SillyTavern Desktop and SillyTavern+ keyboard shortcuts and mouse gestures in one place.',
+                boost: 26,
+                runAction: () => openHub('shortcuts'),
             }
         );
 
@@ -2371,6 +2392,237 @@
         } catch { /* ignore transient fetch failure */ }
     }
 
+    // ---- SillyTavern+ Hub & Shortcuts Cheat Sheet (Batch 18C, zero startup DOM) ----
+    let hubHost = null;
+    let hubRoot = null;
+    let hubOpen = false;
+    let hubTab = 'hub';
+
+    const HUB_CSS = `
+        :host {
+            all: initial;
+            position: fixed;
+            inset: 0;
+            z-index: 5110;
+            pointer-events: none;
+            font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
+            font-size: 13.5px;
+            line-height: 1.4;
+            color: var(--SmartThemeBodyColor, #eef1f7);
+        }
+        [hidden] { display: none !important; }
+        * { box-sizing: border-box; }
+        button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+        .hub-bd {
+            position: fixed; inset: 0; pointer-events: auto;
+            background: rgba(10, 12, 16, 0.56);
+            backdrop-filter: blur(2px);
+            display: flex; align-items: center; justify-content: center; padding: 16px;
+        }
+        .hub-dlg {
+            width: min(620px, 95vw);
+            max-height: min(86vh, 640px);
+            display: flex; flex-direction: column;
+            border-radius: 12px;
+            border: 1.5px solid var(--SmartThemeBorderColor, #444);
+            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 33, 0.98)) 96%, #000);
+            box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65);
+            overflow: hidden;
+        }
+        .hub-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 11px 14px;
+            border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
+        }
+        .hub-tabs { display: inline-flex; gap: 4px; background: rgba(0, 0, 0, 0.18); padding: 3px; border-radius: 9px; }
+        .hub-tab {
+            height: 28px; padding: 0 12px; border-radius: 7px; font-weight: 600; font-size: 13px; opacity: 0.78;
+        }
+        .hub-tab:hover { opacity: 1; }
+        .hub-tab.active { opacity: 1; background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
+        .hub-close {
+            width: 28px; height: 28px; border-radius: 7px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            display: inline-flex; align-items: center; justify-content: center; font-size: 15px; opacity: 0.8;
+        }
+        .hub-close:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); }
+        .hub-body { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .hub-sec { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.72; }
+        .hub-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 9px 11px; border-radius: 9px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            background: rgba(255, 255, 255, 0.04);
+        }
+        .hub-row-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .hub-row-l b { font-size: 13.5px; }
+        .hub-row-l span { font-size: 12px; opacity: 0.72; }
+        .hub-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--SmartThemeBorderColor, #444); background: rgba(0, 0, 0, 0.16); }
+        .hub-seg button { height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; opacity: 0.75; }
+        .hub-seg button.active { opacity: 1; background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
+        .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
+        .hub-card {
+            display: flex; flex-direction: column; gap: 3px; text-align: left;
+            padding: 10px 11px; border-radius: 9px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            background: rgba(255, 255, 255, 0.04);
+        }
+        .hub-card:hover { border-color: var(--SmartThemeQuoteColor, #e18a24); background: rgba(255, 255, 255, 0.09); }
+        .hub-card b { font-size: 13px; }
+        .hub-card span { font-size: 11.5px; opacity: 0.72; }
+        .keys-list { display: flex; flex-direction: column; gap: 6px; }
+        .key-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 7px 10px; border-radius: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(127, 127, 127, 0.22);
+        }
+        .key-desc { font-size: 12.5px; }
+        .key-kbd {
+            flex: 0 0 auto; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; font-weight: 700;
+            padding: 2px 8px; border-radius: 6px;
+            border: 1px solid var(--SmartThemeBorderColor, #555);
+            background: rgba(0, 0, 0, 0.28);
+            color: var(--SmartThemeQuoteColor, #f0a04b);
+            white-space: nowrap;
+        }
+    `;
+
+    const SHORTCUTS_LIST = [
+        ['Ctrl + Shift + K', 'Find anything (settings, presets, characters, chats, commands)'],
+        ['Ctrl + F / Ctrl + H', 'Chat Search & Replace (or Prompt IDE Find when editor is focused)'],
+        ['Alt + Z', 'Toggle Zen reading mode (full-screen chat)'],
+        ['Shift + F1', 'Toggle Ask mode (click any control to explain it)'],
+        ['Ctrl + /', 'Open this Shortcuts & Gestures reference'],
+        ['Hold Right-Click', 'Open customizable Radial Pie Wheel (quick right-click keeps normal menu)'],
+        ['Aim at Left / Right / Top edge', 'Intuitive UI — slide in Presets, Characters, or Quick Settings HUD'],
+        ['Ctrl + Click / Shift + Click', 'Multi-select & multi-drag prompts in Prompt Manager Pro'],
+        ['Shift + A  (Node Studio)', 'Quick-add a new prompt node'],
+        ['M  (Node Studio)', 'Mute / unmute selected prompt node'],
+        ['Ctrl + J  (Node Studio)', 'Group selected nodes into a collapsible Frame'],
+        ['Alt + Drag  (Node Studio)', 'Slice / disconnect macro wires'],
+        ['Alt + ↑ / ↓  (Node Studio)', 'Move selected prompt up or down in order'],
+    ];
+
+    function closeHub() {
+        hubOpen = false;
+        if (hubHost) { try { hubHost.remove(); } catch { /* gone */ } }
+        hubHost = null;
+        hubRoot = null;
+    }
+
+    function renderHub() {
+        if (!hubOpen || !hubRoot) return;
+        const body = hubRoot.querySelector('.hub-body');
+        if (!body) return;
+        for (const t of hubRoot.querySelectorAll('.hub-tab')) {
+            const act = t.dataset.tab === hubTab;
+            t.classList.toggle('active', act);
+            t.setAttribute('aria-selected', String(act));
+        }
+        body.replaceChildren();
+
+        if (hubTab === 'shortcuts') {
+            body.append(el('div', 'hub-sec', 'Keyboard shortcuts & mouse gestures'));
+            const list = el('div', 'keys-list');
+            for (const [kbd, desc] of SHORTCUTS_LIST) {
+                const r = el('div', 'key-row');
+                r.append(el('span', 'key-desc', desc), el('span', 'key-kbd', kbd));
+                list.append(r);
+            }
+            body.append(list);
+            return;
+        }
+
+        // Hub tab
+        const curMode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all';
+        const modeRow = el('div', 'hub-row');
+        const modeL = el('div', 'hub-row-l');
+        modeL.append(el('b', '', 'Completion focus'), el('span', '', 'Hide Text Completion UI in Chat mode, or hide Chat UI in Text mode.'));
+        const seg = el('div', 'hub-seg');
+        for (const [m, lbl] of [['chat', 'Chat'], ['text', 'Text'], ['all', 'All']]) {
+            const b = el('button', m === curMode ? 'active' : '', lbl);
+            b.type = 'button';
+            b.dataset.mode = m;
+            b.setAttribute('data-guide', 'ui-plus-hub');
+            b.addEventListener('click', async () => {
+                if (kit.parts.layout?.setCompletionMode) await kit.parts.layout.setCompletionMode(m);
+                else try { await window.__stDesktopCompletion?.setMode?.(m); } catch { /* ignore */ }
+                renderHub();
+            });
+            seg.append(b);
+        }
+        modeRow.append(modeL, seg);
+        body.append(el('div', 'hub-sec', 'Workspace focus'), modeRow);
+
+        body.append(el('div', 'hub-sec', 'Quick tools & customizers'));
+        const grid = el('div', 'hub-grid');
+        const addCard = (title, desc, onClick) => {
+            const b = el('button', 'hub-card');
+            b.type = 'button';
+            b.setAttribute('data-guide', 'ui-plus-hub');
+            b.append(el('b', '', title), el('span', '', desc));
+            b.addEventListener('click', () => { closeHub(); onClick(); });
+            grid.append(b);
+        };
+        if (kit.parts.intuitive?.isOn?.()) addCard('Intuitive UI edges…', 'Configure Left / Right / Top hover panels & delays', () => kit.parts.intuitive.openCustomizer());
+        if (kit.parts.wheel?.isOn?.()) addCard('Radial pie wheel…', 'Edit Hold-RMB slices, delay & actions', () => kit.parts.wheel.openCustomizer());
+        if (kit.parts.chatfind?.isOn?.()) addCard('Chat Search & Slop', 'Find/replace words & edit AI Slop Watchlist', () => kit.parts.chatfind.open({ replace: true }));
+        if (curMode !== 'text' && kit.parts.nodestudio?.isOn?.()) addCard('Prompt Node Studio', 'Open Blender-style visual prompt & macro graph', () => kit.parts.nodestudio.open());
+        if (kit.parts.layout) {
+            const isZen = document.body.classList.contains('stdesk-plus-zen');
+            addCard(isZen ? 'Exit Zen mode' : 'Zen reading mode', 'Full-screen distraction-free chat (Alt+Z)', () => kit.parts.layout.setZen(!isZen));
+        }
+        addCard('Interactive tutorial', 'Reopen the welcome question or guided walkthrough', () => kit.parts.tutorial?.open?.({ restart: true }));
+        body.append(grid);
+    }
+
+    function openHub(initialTab = 'hub') {
+        if (!on) return false;
+        hubTab = initialTab === 'shortcuts' ? 'shortcuts' : 'hub';
+        if (!hubHost) {
+            hubHost = document.createElement('div');
+            hubHost.setAttribute(HOST_ATTR, 'plus-hub');
+            hubHost.setAttribute('data-stdesk-no-wheel', '1');
+            hubRoot = hubHost.attachShadow({ mode: 'open' });
+            const st = el('style');
+            st.textContent = HUB_CSS;
+            const bd = el('div', 'hub-bd');
+            const dlg = el('div', 'hub-dlg');
+            dlg.setAttribute('role', 'dialog');
+            dlg.setAttribute('aria-modal', 'true');
+            dlg.setAttribute('aria-label', 'SillyTavern+ Hub and Shortcuts');
+            const head = el('div', 'hub-head');
+            const tabs = el('div', 'hub-tabs');
+            tabs.setAttribute('role', 'tablist');
+            for (const [id, lbl] of [['hub', 'SillyTavern+ Hub'], ['shortcuts', 'Shortcuts & Gestures']]) {
+                const tb = el('button', 'hub-tab', lbl);
+                tb.type = 'button';
+                tb.setAttribute('role', 'tab');
+                tb.dataset.tab = id;
+                tb.setAttribute('data-guide', 'ui-plus-hub');
+                tb.addEventListener('click', () => { hubTab = id; renderHub(); });
+                tabs.append(tb);
+            }
+            const xBtn = el('button', 'hub-close', '×');
+            xBtn.type = 'button';
+            xBtn.title = 'Close (Esc)';
+            xBtn.setAttribute('data-guide', 'ui-plus-hub');
+            xBtn.addEventListener('click', closeHub);
+            head.append(tabs, xBtn);
+            const body = el('div', 'hub-body');
+            dlg.append(head, body);
+            bd.append(dlg);
+            bd.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target === bd) closeHub(); });
+            dlg.addEventListener('mousedown', e => e.stopPropagation());
+            hubRoot.append(st, bd);
+            document.body.append(hubHost);
+        }
+        hubOpen = true;
+        renderHub();
+        return true;
+    }
+
     // ---- Events & lifecycle ----
     function onWinKeyDown(e) {
         if (!on) return;
@@ -2380,6 +2632,23 @@
             e.preventDefault();
             e.stopPropagation();
             toggleFind();
+            return;
+        }
+        if (!e.repeat && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'Slash' || e.key === '/')) {
+            const ae = document.activeElement;
+            const inText = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.closest?.('.cm-content'));
+            if (!inText) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (hubOpen && hubTab === 'shortcuts') closeHub();
+                else openHub('shortcuts');
+                return;
+            }
+        }
+        if (hubOpen && e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeHub();
             return;
         }
         if (findOpen && e.key === 'Escape') {
@@ -2496,6 +2765,7 @@
         for (const d of DRAWERS) clearBasicInDrawer(d.sel);
         unmountChatsHost();
         unmountFindHost();
+        closeHub();
         findChatCache = { key: '', items: [] };
         findRecentCache = [];
         for (const [type, fn, opts] of docListeners.splice(0)) document.removeEventListener(type, fn, opts);
@@ -2546,6 +2816,15 @@
         },
         closeFind() {
             closeFind();
+        },
+        openHub(tab) {
+            return openHub(tab);
+        },
+        closeHub() {
+            closeHub();
+        },
+        isHubOpen() {
+            return hubOpen;
         },
         refreshChats() {
             return refreshChats();
