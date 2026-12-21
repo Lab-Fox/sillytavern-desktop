@@ -1627,7 +1627,7 @@ function plusPartsMenu() {
         item('intuitive', 'Intuitive UI (edge reveal)'),
         item('wheel', 'Radial pie wheel (hold right-click)'),
         item('chatSearch', 'Chat search & replace (Ctrl+F)'),
-        item('promptPro', 'Prompt Manager Pro'),
+        item('promptPro', 'Prompt Manager Pro, IDE & Node Studio'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),

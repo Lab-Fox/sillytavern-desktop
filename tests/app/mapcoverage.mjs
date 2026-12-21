@@ -509,6 +509,10 @@ try {
             }
             scanRec(nsRoot);
             note();
+            nsPart.openContextHealth?.();
+            await wait(100);
+            scanRec(nsRoot);
+            note();
             const rmFrm = nsRoot?.querySelector('.frame-hdr .frame-btn[title*="Ungroup"]');
             if (rmFrm) { rmFrm.click(); await wait(60); }
             nsPart.close?.();
