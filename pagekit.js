@@ -26,9 +26,10 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
 //   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
 //   chatfind  SillyTavern+ Chat Search & Replace (Batch 17D)
-//   promptmgr SillyTavern+ Prompt Manager Pro (Batch 17E)
-//   ide       SillyTavern+ Universal Prompt & Macro IDE (Batch 17F)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide'];
+//   promptmgr  SillyTavern+ Prompt Manager Pro (Batch 17E)
+//   ide        SillyTavern+ Universal Prompt & Macro IDE (Batch 17F)
+//   nodestudio SillyTavern+ Advanced Prompt Studio — Visual Node Graph (Batch 17G)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -95,7 +96,7 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide' || id === 'nodestudio') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
@@ -103,7 +104,7 @@ export function wanted(id, setting) {
         if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
-        if (id === 'promptmgr' || id === 'ide') return parts.promptPro;
+        if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio') return parts.promptPro;
         return parts.strip || parts.basic;
     }
     return false;
@@ -116,6 +117,7 @@ function partConfig(id, entry) {
     if (id === 'wheel') return { basic: plusParts.basic };
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly };
+    if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly };
     return undefined;
 }
 
@@ -353,6 +355,10 @@ function wrapEnable(id, code, cfg) {
         const tr = readTextReplaceBundle();
         const il = readIdeLangBundle();
         prelude = `${tr ? `if (!window.__stDesktopTextReplace) { ${tr} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
+    } else if (id === 'nodestudio') {
+        const pg = readPromptGraphBundle();
+        const il = readIdeLangBundle();
+        prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
@@ -422,6 +428,17 @@ function readIdeLangBundle() {
         ideLangBundle = `window.__stDesktopIdeLang = (() => {\n${stripped}\nreturn { extractMacros, scrapeVariables, analyzePromptText, safeDryRunPreview, computeFoldRange };\n})();`;
     } catch { ideLangBundle = null; }
     return ideLangBundle;
+}
+
+let promptGraphBundle = null;
+function readPromptGraphBundle() {
+    if (promptGraphBundle !== null) return promptGraphBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptgraph.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack };\n})();`;
+    } catch { promptGraphBundle = null; }
+    return promptGraphBundle;
 }
 
 let cm6VendorCache = null;

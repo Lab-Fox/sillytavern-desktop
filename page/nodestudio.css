@@ -1,0 +1,7 @@
+/* page/nodestudio.css — SillyTavern+ Advanced Prompt Studio light-DOM hooks (Batch 17G).
+   All Studio UI lives inside its shadow root [data-stdesk-part="nodestudio"] (z-index: 5096).
+   Removed completely when Prompt Manager Pro / Node Studio is disabled. */
+
+body.stdesk-nodestudio-open {
+    overflow: hidden !important;
+}

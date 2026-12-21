@@ -698,6 +698,7 @@
             return;
         }
         if (act === 'promptStudio') {
+            if (typeof kit.parts.nodestudio?.open === 'function') { kit.parts.nodestudio.open(); return; }
             if (typeof kit.parts.promptstudio?.open === 'function') { kit.parts.promptstudio.open(); return; }
             openDrawerSafe('#left-nav-panel');
             setTimeout(() => {

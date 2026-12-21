@@ -608,6 +608,8 @@
         if (pmSt && (pmSt.selectorOpen || pmSt.migrateOpen)) return true;
         const ideSt = kit.parts.ide?.getState?.();
         if (ideSt && ideSt.modalOpen) return true;
+        const nsSt = kit.parts.nodestudio?.getState?.();
+        if (nsSt && nsSt.open) return true;
         return false;
     }
 

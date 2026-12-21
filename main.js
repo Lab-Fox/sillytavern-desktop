@@ -43,6 +43,7 @@ import * as plusintuitive from './plusintuitive.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
+import * as plusstudio from './plusstudio.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -283,6 +284,7 @@ plusintuitive.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
 pluschatfind.init({ userData: USER_DATA, logLine });
 pluspromptmgr.init({ userData: USER_DATA, logLine });
+plusstudio.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -2805,6 +2807,22 @@ ipcMain.handle('plus:ide', async (e, op) => {
         }
     }
     return { error: 'unknown operation' };
+});
+// SillyTavern+ Advanced Prompt Studio (plusstudio.js, Batch 17G): visual node layout persistence.
+const STUDIO_OPS = new Set(['loadStudio', 'saveStudio', 'resetStudio']);
+ipcMain.handle('plus:studio', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Advanced Prompt Studio is off' };
+    if (typeof op !== 'string' || !STUDIO_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        return plusstudio[op](...list);
+    } catch (err) {
+        logLine(`ERROR: prompt studio: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
 });
 ipcMain.handle('perf-set', async (_e, choice) => {
     settings.performance = perfmode.cleanChoice(choice);

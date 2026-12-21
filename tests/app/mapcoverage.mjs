@@ -478,6 +478,42 @@ try {
                 await wait(80);
             }
         }
+        // Also exercise Advanced Prompt Studio (17G) with an open Inspector and Frame so all ui-plus-studio-* entries are verified.
+        const nsPart = window.__stDesktopPageKit?.parts?.nodestudio;
+        if (nsPart && typeof nsPart.open === 'function') {
+            await nsPart.open();
+            await wait(220);
+            const firstPromptId = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot?.querySelector('.node.kind-system, .node.kind-marker')?.dataset?.nodeId;
+            if (firstPromptId) {
+                await nsPart.openInspector?.(firstPromptId);
+                await wait(160);
+            }
+            const nsRoot = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot;
+            const scanRec = r => {
+                if (!r) return;
+                for (const el of r.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+                for (const sub of r.querySelectorAll('*')) if (sub.shadowRoot) scanRec(sub.shadowRoot);
+            };
+            // Temporarily create a frame to verify ui-plus-studio-frame controls too, then ungroup.
+            if (firstPromptId) {
+                nsRoot?.querySelector('.node[data-node-id="' + CSS.escape(firstPromptId) + '"]')?.click();
+                await wait(60);
+                nsPart.createFrameFromSelection?.('CovFrame');
+                await wait(100);
+            }
+            scanRec(nsRoot);
+            note();
+            const rmFrm = nsRoot?.querySelector('.frame-hdr .frame-btn[title*="Ungroup"]');
+            if (rmFrm) { rmFrm.click(); await wait(60); }
+            nsPart.close?.();
+            await wait(80);
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

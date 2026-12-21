@@ -42,6 +42,7 @@
       "pluswheel.js",
       "pluschatfind.js",
       "pluspromptmgr.js",
+      "plusstudio.js",
       "shared/**",
       "perfmode.js",
       "nozip.js",

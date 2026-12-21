@@ -1163,6 +1163,18 @@
                 runAction: () => kit.parts.chatfind?.open?.({ replace: true }),
             });
         }
+        if (kit.parts.nodestudio?.isOn?.()) {
+            items.push({
+                kind: 'setting',
+                id: 'stplus:node-studio',
+                title: 'Advanced Prompt Studio (Node Graph)',
+                sub: 'SillyTavern+ · Blender-style visual prompt & macro graph',
+                words: 'advanced prompt studio node graph blender macro wires sockets frames visual editor',
+                text: 'Open the full-window Blender-style visual Prompt Studio to inspect and wire prompts, macro variables, and frames.',
+                boost: 28,
+                runAction: () => kit.parts.nodestudio?.open?.(),
+            });
+        }
         if (kit.parts.promptmgr?.isOn?.()) {
             items.push({
                 kind: 'setting',

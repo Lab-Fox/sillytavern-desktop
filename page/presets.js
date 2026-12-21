@@ -470,7 +470,11 @@
         dCompare.type = 'button';
         dCompare.title = 'Compare this preset with another preset';
         dCompare.setAttribute('data-guide', 'ui-preset-compare');
-        dActions.append(dUse, dCompare);
+        const dStudio = el('button', 'd-use d-compare', 'Node Studio');
+        dStudio.type = 'button';
+        dStudio.title = 'Open active preset in Advanced Prompt Studio (Visual Node Graph)';
+        dStudio.setAttribute('data-guide', 'ui-preset-studio');
+        dActions.append(dUse, dCompare, dStudio);
         dBody.append(dHead, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
         details.append(dEmpty, dBody);
 
@@ -523,7 +527,7 @@
         Object.assign(elRefs, {
             overlay, panel, top, search, count, closeBtn, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
             main, list, details, dEmpty, dBody, dHead, dTitle, dDot, dSave, dFolder, dUsage, dStats, dPrompts,
-            dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, foot, kindLabel, warn, importBtn, undo, sortBtn,
+            dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, foot, kindLabel, warn, importBtn, undo, sortBtn,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
         });
         ui = elRefs;
@@ -1108,6 +1112,8 @@
         ui.dCompare.hidden = kind !== 'openai';
         ui.dCompare.disabled = names.length < 2;
         ui.dCompare.dataset.name = name;
+        ui.dStudio.hidden = kind !== 'openai' || !kit.parts.nodestudio?.isOn?.();
+        ui.dStudio.dataset.name = name;
         ui.dSave.title = sel ? `Save changes to “${name}”` : '';
     }
     function renderStats(settings, name) {
@@ -2270,6 +2276,15 @@
         ui.dCompare.addEventListener('click', () => {
             const name = ui.dCompare.dataset.name;
             if (name) openCompareDialog(name).catch(err => notify(cleanErr(err)));
+        });
+        ui.dStudio.addEventListener('click', async () => {
+            const name = ui.dStudio.dataset.name;
+            if (name && name !== currentName) {
+                try { await activate(name); } catch { return; }
+            } else {
+                close();
+            }
+            setTimeout(() => kit.parts.nodestudio?.open?.(), 120);
         });
         ui.dSave.addEventListener('click', () => {
             if (ui.dSave.dataset.name) saveCurrentPreset().catch(err => notify(cleanErr(err)));
