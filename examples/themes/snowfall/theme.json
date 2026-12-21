@@ -3,19 +3,24 @@
   "apiVersion": 1,
   "name": "Snowfall",
   "author": "Fox",
-  "version": "1.0",
-  "description": "Quiet snow behind the app, a little heavier while SillyTavern runs. Has a live scene.",
+  "version": "2.0",
+  "description": "A quiet 16-bit winter night by a glowing cabin with live falling snow behind the app.",
   "colors": {
-    "bg": "#0f1a26",
-    "panel": "#182838",
-    "border": "#34506a",
+    "bg": "#0e1926",
+    "panel": "#172738",
+    "border": "#365470",
     "accent": "#8fd3ff",
-    "text": "#dcebf5",
+    "text": "#e2f0fa",
     "title": "#ffffff",
-    "muted": "#a4bccd",
-    "onAccent": "#0b1620"
+    "muted": "#a8c2d4",
+    "onAccent": "#0b1620",
+    "good": "#8de0b8",
+    "warn": "#f5d073",
+    "bad": "#ff8f85"
   },
-  "logo": "st",
+  "logo": "assets/logo.png",
+  "wallpaper": "assets/winter-night.png",
+  "wallpaperPixelated": true,
   "layers": [
     {
       "id": "snow",
@@ -48,6 +53,16 @@
       "type": "toggle",
       "label": "Square flakes",
       "default": true
+    },
+    {
+      "id": "dim",
+      "type": "slider",
+      "label": "See the night through panels",
+      "min": 0,
+      "max": 50,
+      "step": 5,
+      "unit": "%",
+      "default": 18
     }
   ]
 }

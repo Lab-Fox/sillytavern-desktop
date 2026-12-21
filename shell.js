@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as layer from './winlayer.js';
 import * as pagekit from './pagekit.js';
+import { renderSplashHtml } from './themeicon.js';
 import { t } from './i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -88,6 +89,7 @@ export class StWindow {
         this.active = null; // the shown tab
         this.side = null;   // an add-on's side panel: { view, width, id } (sidepanel.js)
         this.ask = false;   // Ask mode: click a control to have it explained (Batch 16)
+        this.appLogo = opts.appLogo?.() || '';
 
         const win = this.win = new BaseWindow({
             width: opts.width, height: opts.height, minWidth: 640, minHeight: 420,
@@ -183,6 +185,13 @@ export class StWindow {
         this.opts.colors = colors;
         this.push();
     }
+    setIcon(nativeImg, logoDataUrl) {
+        if (nativeImg && !this.win.isDestroyed()) {
+            try { this.win.setIcon(nativeImg); } catch { /* ignore */ }
+        }
+        if (typeof logoDataUrl === 'string') this.appLogo = logoDataUrl;
+        this.push();
+    }
     // Ask mode: the active page and the top bar explain controls instead of
     // pressing them. A reload keeps the wish (pagekit.js remembers it).
     setAsk(on) {
@@ -203,10 +212,11 @@ export class StWindow {
         const tab = this.addTab(view, true, instance);
         const wc = view.webContents;
         if (!instance.server) { wc.loadURL(instance.url); return tab; }
-        wc.loadURL(statusPage(this.opts.colors, t('Starting {what}…', { what: instance.tip })));
+        const splashOpts = () => ({ logo: this.appLogo || this.opts.appLogo?.() || '', motion: this.opts.motion?.() ?? true });
+        wc.loadURL(statusPage(this.opts.colors, t('Starting {what}…', { what: instance.tip }), splashOpts()));
         instance.server.ready.then(ok => {
             if (wc.isDestroyed()) return;
-            wc.loadURL(ok ? instance.url : statusPage(this.opts.colors, t('{what} could not start. The launcher\'s Console says why.', { what: instance.tip })));
+            wc.loadURL(ok ? instance.url : statusPage(this.opts.colors, t('{what} could not start. The launcher\'s Console says why.', { what: instance.tip }), { ...splashOpts(), isError: true }));
         });
         return tab;
     }
@@ -443,6 +453,7 @@ export class StWindow {
             ask: this.ask,
             chatSearch: Boolean(this.opts.chatSearchEnabled?.() && this.active && !this.active.instance?.anyWeb),
             colors: this.opts.colors,
+            appLogo: this.appLogo || this.opts.appLogo?.() || '',
             font: this.opts.font?.(),
             motion: this.opts.motion?.() ?? true,
             controlsWidth: this.fullScreen ? 0 : CONTROLS_W,
@@ -539,10 +550,17 @@ function reloadTab(tab) {
 
 const windowTitle = tab => (tab.instance.readOnly ? `[Read-only] ${tab.title}` : tab.title);
 
-// A themed one-line page for tabs whose server isn't up yet.
-function statusPage(c, text) {
-    const esc = String(text).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
-    return 'data:text/html;charset=utf-8,' + encodeURIComponent(`<title>${esc}</title><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:${c.bg};color:${c.text};font:16px system-ui,sans-serif">${esc}</body>`);
+// A themed retro-pixel splash card for tabs whose server isn't up yet.
+function statusPage(c, text, opts = {}) {
+    const html = renderSplashHtml({
+        colors: c,
+        logoDataUrl: opts.logo || '',
+        title: 'SillyTavern Desktop',
+        text,
+        motion: opts.motion !== false,
+        isError: !!opts.isError,
+    });
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
 }
 
 function overlay(c) {
@@ -594,7 +612,8 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     const w = byBar.get(e.sender.id);
     if (!w) return;
     const tab = w.tabById(data.id);
-    if (action === 'menu') w.popupMenu(undefined, data.at);
+    if (action === 'focus-launcher') w.opts.focusLauncher?.();
+    else if (action === 'menu') w.popupMenu(undefined, data.at);
     else if (action === 'layer-menu') w.popupMenu(w.opts.menu(w).filter(i => i.layerItem), data.at);
     else if (action === 'reload') w.reload();
     else if (action === 'fullscreen') w.toggleFullScreen();

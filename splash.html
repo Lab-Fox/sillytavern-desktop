@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; script-src 'none'">
+<title>SillyTavern Desktop</title>
+<style>
+  @font-face { font-family: "Departure Mono"; src: url("fonts/departure-mono-400.woff2") format("woff2"); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #1c1d21; color: #d9d7d0; font: 15px/1.45 "Departure Mono", "Segoe UI", monospace; -webkit-font-smoothing: none; }
+  body { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .sp-card { position: relative; width: min(380px, 100%); padding: 24px 22px 20px; background: #26272d; border: 2px solid #3d3e47; box-shadow: 6px 6px 0 rgba(0,0,0,.48); text-align: center; }
+  .sp-card::before { content: ""; position: absolute; left: -2px; right: -2px; top: -2px; height: 4px; background: #f28c38; }
+  .sp-logo { width: 84px; height: 84px; margin: 0 auto 14px; display: block; image-rendering: pixelated; border: 2px solid #3d3e47; background: #1a1310; box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
+  .sp-title { color: #f5ebe0; font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  .sp-msg { color: #ab9a8d; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="sp-card">
+    <img class="sp-logo" src="assets/fox-logo.png" alt="">
+    <div class="sp-title">SillyTavern Desktop</div>
+    <div class="sp-msg">Starting…</div>
+  </div>
+</body>
+</html>

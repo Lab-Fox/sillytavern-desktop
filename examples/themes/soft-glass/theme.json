@@ -3,19 +3,22 @@
   "apiVersion": 1,
   "name": "Soft Glass",
   "author": "Fox",
-  "version": "1.0",
-  "description": "Rounded and calm, with frosted panels over soft light.",
+  "version": "2.0",
+  "description": "Rounded frosted-glass panels floating over a starlit twilight conservatory.",
   "colors": {
     "bg": "#15172a",
-    "panel": "#23264a",
+    "panel": "#222548",
     "border": "#4a4f85",
     "accent": "#8ea2ff",
-    "text": "#e4e6f7",
+    "text": "#e6e8fa",
     "title": "#ffffff",
-    "muted": "#b6bae0",
-    "onAccent": "#10122a"
+    "muted": "#b8bce2",
+    "onAccent": "#10122a",
+    "good": "#8be0be",
+    "warn": "#f4d17a",
+    "bad": "#ff8f9c"
   },
-  "logo": "st",
+  "logo": "assets/logo.png",
   "wallpaper": "assets/wall.png",
   "options": [
     {

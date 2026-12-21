@@ -1,0 +1,42 @@
+{
+  "format": 2,
+  "apiVersion": 1,
+  "name": "Midnight Study",
+  "author": "Fox",
+  "version": "1.0",
+  "description": "A quiet 16-bit scholar's study lit by an emerald brass lamp on a rainy night.",
+  "colors": {
+    "bg": "#101716",
+    "panel": "#192422",
+    "border": "#36504a",
+    "accent": "#d9a441",
+    "text": "#e6ebe8",
+    "title": "#f8f4e8",
+    "muted": "#a5bbb5",
+    "onAccent": "#141008",
+    "good": "#68d39f",
+    "warn": "#f0c966",
+    "bad": "#f08575"
+  },
+  "logo": "assets/logo.png",
+  "wallpaper": "assets/study.png",
+  "wallpaperPixelated": true,
+  "options": [
+    {
+      "id": "emerald",
+      "type": "toggle",
+      "label": "Emerald lamp highlights",
+      "default": true
+    },
+    {
+      "id": "dim",
+      "type": "slider",
+      "label": "See the study through panels",
+      "min": 0,
+      "max": 55,
+      "step": 5,
+      "unit": "%",
+      "default": 16
+    }
+  ]
+}

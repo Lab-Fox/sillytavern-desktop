@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld('desktop', {
     themeOptionsSet: (values, id) => invoke('theme-options-set', values, id),
     exportTheme: id => invoke('export-theme', id),
     stLogo: () => invoke('st-logo'),
+    builtinLogos: () => invoke('builtin-logos'),
     // places, links, misc
     openPlace: key => invoke('open-place', key),
     openLink: key => invoke('open-link', key),

@@ -791,6 +791,7 @@
 {"id":"gen-qr-action","sel":[".qr--action"],"name":"Quick Reply action","text":"One of the small actions on a quick reply: open its options, move it, copy it, cut it or export it. Hover to see which action this is.","basic":false,"words":["quick reply action options move copy cut export"],"doc":"https://docs.sillytavern.app/usage/st-script/"}
 ],
 "bar": [
+{"id":"bar-logo","sel":["#barLogo"],"name":"SillyTavern Desktop","text":"Shows the active theme's icon and brings the SillyTavern Desktop launcher window to the front.","basic":true,"words":["logo icon theme launcher home mascot"]},
 {"id":"bar-search","sel":["#btnSearch"],"name":"Search chat","text":"Opens Chat Search & Replace (Ctrl+F, or Ctrl+H for Replace) to find words fast and replace recurring AI slop words across the open chat with one-click Undo.","basic":true,"words":["search find replace chat ctrl f slop words"]},
 {"id":"bar-ask","sel":["#btnAsk"],"name":"Ask mode","text":"Turns on Ask mode: click any control in the window to see what it does, without pressing it. Click again or press Escape to leave Ask mode.","basic":true,"words":["ask help guide explain what is this button tutorial"]},
 {"id":"bar-tab","sel":[".tab"],"name":"Tab","text":"One open page: your SillyTavern, a second SillyTavern, another port or a read-only copy. Click to switch, drag to reorder, middle-click or Ctrl+W to close.","basic":true,"words":["tab window switch close"]},

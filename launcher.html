@@ -66,8 +66,8 @@
     --switch-radius: var(--radius);
     --border-w: var(--px);
     --divider: var(--px) dashed var(--border);
-    --shadow-card: calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--shadow);
-    --shadow-btn: var(--px) var(--px) 0 var(--shadow);
+    --shadow-card: inset 0 var(--px) 0 color-mix(in srgb, var(--title) 9%, transparent), calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--shadow);
+    --shadow-btn: inset 0 var(--px) 0 color-mix(in srgb, var(--title) 10%, transparent), var(--px) var(--px) 0 var(--shadow);
     --btn-press: translate(var(--px), var(--px));
     --nav-active-mark: inset calc(var(--px) * 2) 0 0 var(--accent);
     --transition: none;
@@ -119,7 +119,7 @@
     border-right: var(--px) solid var(--border); display: flex; flex-direction: column; padding: 18px 12px; overflow-y: auto;
   }
   .brand { display: flex; align-items: center; gap: 12px; padding: 2px 6px 20px; }
-  .brand img.logo { width: 44px; height: 44px; }
+  .brand img.logo { width: 44px; height: 44px; border: var(--px) solid var(--border); background: var(--bg); box-shadow: var(--px) var(--px) 0 var(--shadow); }
   .brand b { display: block; font-size: 17px; font-weight: 700; color: var(--title); line-height: 1.15; }
   .brand span { font-size: 13px; color: var(--muted); }
   nav { display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; }
@@ -157,7 +157,7 @@
     background: var(--panel); padding: 4px 12px; font-size: 14px; color: var(--muted);
   }
   .dot { width: 10px; height: 10px; background: var(--faint); }
-  .dot.on { background: var(--good); animation: blink 1.6s steps(2) infinite; }
+  .dot.on { background: var(--good); box-shadow: 0 0 0 var(--px) color-mix(in srgb, var(--good) 28%, transparent); animation: blink 1.6s steps(2) infinite; }
   @keyframes blink { 50% { opacity: .55; } }
   .busy {
     display: none; align-items: center; gap: 10px; padding: 8px 26px;
@@ -195,7 +195,7 @@
   .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--title); }
   .btn:active:not(:disabled) { transform: var(--btn-press); box-shadow: none; }
   .btn:disabled { opacity: .45; cursor: default; }
-  .btn.primary { background: var(--btn-primary-bg); border-color: var(--accent2); color: var(--on-accent); font-weight: 700; }
+  .btn.primary { background: var(--btn-primary-bg); border-color: var(--accent2); color: var(--on-accent); font-weight: 700; box-shadow: inset 0 var(--px) 0 color-mix(in srgb, #fff 26%, transparent), var(--shadow-btn); }
   .btn.primary:hover:not(:disabled) { background: var(--accent2); color: var(--on-accent); }
   .btn.ghost { background: transparent; box-shadow: none; }
   .btn.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
@@ -212,8 +212,9 @@
   .hero {
     display: flex; align-items: center; gap: 22px; padding: 22px;
     background: var(--hero-bg);
+    border-top-color: color-mix(in srgb, var(--accent) 80%, var(--border));
   }
-  .hero img.logo { width: 88px; height: 88px; border: var(--px) solid var(--border); box-shadow: var(--shadow-card); }
+  .hero img.logo { width: 90px; height: 90px; border: var(--px) solid color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--bg); box-shadow: var(--shadow-card); }
   .hero h3 { font-size: 24px; color: var(--title); font-weight: 700; line-height: 1.2; }
   .hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .hero h3 .tip { margin-left: 4px; }
@@ -392,7 +393,7 @@
   .theme-card:hover { border-color: var(--accent2); }
   .theme-card.on { border-color: var(--accent); box-shadow: 0 0 0 var(--px) var(--accent), var(--shadow-card); }
   .theme-card .top { display: flex; align-items: center; gap: 10px; }
-  .theme-card img.logo { width: 32px; height: 32px; }
+  .theme-card img.logo { width: 36px; height: 36px; border: var(--px) solid var(--border); background: var(--bg); }
   .theme-card b { color: var(--title); font-weight: 600; }
   .swatches { display: flex; height: 14px; border: var(--px) solid var(--shadow); }
   .swatches i { flex: 1; }
@@ -3715,14 +3716,16 @@
   const ST_SVG = svgUrl('<rect width="16" height="16" fill="#2a2b30"/><rect x="1" y="1" width="14" height="14" fill="none" stroke="#c0453e"/><path fill="#f0eee8" d="M4 4h4v1H4zM3 5h1v2H3zM4 7h3v1H4zM7 8h1v2H7zM3 10h4v1H3zM9 4h5v1H9zM11 5h1v6h-1z"/>', '0 0 16 16');
   const logoCache = new Map();
 
-  function pixelate(src, size = 32) {
-    if (logoCache.has(src)) return logoCache.get(src);
+  function pixelate(src, size = 64) {
+    const key = `${size}:${src}`;
+    if (logoCache.has(key)) return logoCache.get(key);
     const p = new Promise(resolve => {
       const img = new Image();
       img.onload = () => {
         const c = document.createElement('canvas');
         c.width = c.height = size;
         const g = c.getContext('2d');
+        g.imageSmoothingEnabled = true;
         g.imageSmoothingQuality = 'high';
         const s = Math.min(size / img.width, size / img.height);
         const w = img.width * s, h = img.height * s;
@@ -3732,17 +3735,24 @@
       img.onerror = () => resolve(src);
       img.src = src;
     });
-    logoCache.set(src, p);
+    logoCache.set(key, p);
     return p;
   }
+  let builtinLogosP = null;
+  const getBuiltinLogos = () => (builtinLogosP ||= D.builtinLogos().catch(() => ({ fox: '', stFallback: '' })));
   let stLogoSrc = null;
   async function logoSrc(logo) {
-    if (logo === 'fox') return pixelate(FOX_SVG);
-    if (logo === 'st') {
-      stLogoSrc = stLogoSrc || await D.stLogo() || ST_SVG;
-      return pixelate(stLogoSrc);
+    if (logo === 'fox') {
+      const b = await getBuiltinLogos();
+      return b.fox || pixelate(FOX_SVG, 64);
     }
-    return pixelate(logo);
+    if (logo === 'st') {
+      stLogoSrc = stLogoSrc || await D.stLogo();
+      if (stLogoSrc) return pixelate(stLogoSrc, 64);
+      const b = await getBuiltinLogos();
+      return b.stFallback || pixelate(ST_SVG, 64);
+    }
+    return pixelate(logo, 96);
   }
   // Readable text on the accent color: dark on light accents, light on dark.
   function textOn(hex) {
@@ -4019,7 +4029,7 @@
     $('themeCssErrors').textContent = themeState.cssErrors.join('\n');
     $('themeCssErrors').hidden = !themeState.cssErrors.length;
     renderThemeList();
-    $('btnThemeExamples').hidden = ['pkg:tavern-night', 'pkg:soft-glass', 'pkg:snowfall'].every(id => themeState.themes.some(t => t.id === id));
+    $('btnThemeExamples').hidden = ['pkg:tavern-night', 'pkg:soft-glass', 'pkg:snowfall', 'pkg:midnight-study'].every(id => themeState.themes.some(t => t.id === id));
     renderThemeOptions();
     refreshLayers();
   }

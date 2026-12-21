@@ -45,6 +45,8 @@
     background: var(--bar-bg); border-bottom: var(--border-w) solid var(--border);
     -webkit-app-region: drag;
   }
+  #barLogo { flex-shrink: 0; width: 28px; min-width: 28px; height: 28px; padding: 0; margin-right: 2px; }
+  #barLogo img { width: 24px; height: 24px; image-rendering: pixelated; display: block; }
   /* Tab strip; the empty space around the tabs drags the window. */
   /* Clips its own overflow: with many tabs in a narrow window they never
      draw over the buttons beside them. */
@@ -112,6 +114,7 @@
 </head>
 <body>
   <div class="bar" id="bar" data-part="topbar">
+    <button id="barLogo" title="SillyTavern Desktop — Show launcher" aria-label="SillyTavern Desktop" data-guide="bar-logo" hidden><img id="barLogoImg" alt=""></button>
     <div class="tabs" id="tabs" data-part="tab-strip"><button id="btnNewTab" title="New tab (Ctrl+T)" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="btnNewMenu" title="New SillyTavern: another tab, a read-only copy, another port or another install"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button></div>
     <div class="info" id="info" data-part="tab-info"></div>
     <div id="crx"></div>
@@ -131,6 +134,7 @@
   const $ = id => document.getElementById(id);
   const VARS = { bg: '--bg', panel: '--panel', border: '--border', accent: '--accent', text: '--text', title: '--title', muted: '--muted', warn: '--warn' };
   const LAYER_TEXT = { top: t('On top'), bottom: t('In background') };
+  $('barLogo').onclick = () => bar.action('focus-launcher');
   $('btnReload').onclick = () => bar.action('reload');
   $('btnSearch').onclick = () => bar.action('chat-search');
   $('btnAsk').onclick = () => bar.action('guide-ask');
@@ -270,6 +274,13 @@
     for (const [k, v] of Object.entries(VARS)) if (s.colors[k]) document.documentElement.style.setProperty(v, s.colors[k]);
     if (s.font) document.body.style.fontFamily = s.font;
     document.documentElement.dataset.motion = s.motion ? 'on' : 'off';
+    const logoBtn = $('barLogo'), logoImg = $('barLogoImg');
+    if (s.appLogo) {
+      if (logoImg.getAttribute('src') !== s.appLogo) logoImg.src = s.appLogo;
+      logoBtn.hidden = false;
+    } else {
+      logoBtn.hidden = true;
+    }
     renderTabs(s);
     $('info').textContent = s.info;
     $('info').title = s.tabs.find(t => t.id === s.active)?.tip || '';

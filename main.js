@@ -1,7 +1,7 @@
 // SillyTavern Desktop — main process
 // Wraps the SillyTavern server as a hidden child process and
 // renders it in a dedicated Chromium window. No cmd, ever.
-import { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog, clipboard, session, screen, safeStorage } from 'electron';
+import { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog, clipboard, session, screen, safeStorage } from 'electron';
 import { spawn, execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -12,6 +12,7 @@ import { setupUserscripts } from './userscripts.js';
 import * as mx from './maintenance.js';
 import * as setup from './setup.js';
 import * as themes from './themes.js';
+import * as themeicon from './themeicon.js';
 import * as themepkg from './themepackage.js';
 import * as studio from './themestudio.js';
 import { check as checkTheme } from './themecheck.js';
@@ -231,6 +232,7 @@ const serverState = { child: null, running: false, attached: false, startedAt: 0
 function broadcast(channel, ...args) {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, ...args);
     if (channel === 'server-started' || channel === 'server-stopped') { ext.emit(channel); updateTray(); }
+    if (channel === 'profiles') applyThemeIcons();
 }
 
 // The server prints in bursts of hundreds of lines at startup. Lines are
@@ -923,7 +925,7 @@ function createLauncherWindow() {
         resizable: true,
         backgroundColor: themes.get(activeThemeId()).colors.bg,
         title: 'SillyTavern Desktop',
-        icon: path.join(__dirname, 'icon.ico'),
+        icon: currentThemeIcon().img || path.join(__dirname, 'icon.ico'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -1058,7 +1060,7 @@ function updateTray() {
 
 function syncTray() {
     if (settings.closeToTray && !tray) {
-        tray = new Tray(path.join(__dirname, 'icon.ico'));
+        tray = new Tray(currentThemeIcon().img || path.join(__dirname, 'icon.ico'));
         tray.on('click', showLauncher);
         tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(trayMenu())));
         updateTray();
@@ -1142,7 +1144,7 @@ function lockToServer(wc, host, instance) {
             openExternalSafe(url);
             return { action: 'deny' };
         }
-        const allow = { action: 'allow', overrideBrowserWindowOptions: { icon: path.join(__dirname, 'icon.ico'), autoHideMenuBar: true, webPreferences: instance.webPreferences } };
+        const allow = { action: 'allow', overrideBrowserWindowOptions: { icon: currentThemeIcon().img || path.join(__dirname, 'icon.ico'), autoHideMenuBar: true, webPreferences: instance.webPreferences } };
         // Real popups (window.open with a size) stay windows, as in a browser.
         // The window the tab is in now (tabs can be dragged to other windows).
         const owner = host && (windowOf(wc) || host);
@@ -1478,7 +1480,9 @@ function createStWindow(instance, extra = {}) {
         themeCss: () => themeCss.bar,
         themeOptions: () => activeOptions().state,
         motion: () => settings.themeAnimations === 'on',
-        icon: path.join(__dirname, 'icon.ico'),
+        icon: currentThemeIcon().img || path.join(__dirname, 'icon.ico'),
+        appLogo: () => currentThemeIcon().dataUrl,
+        focusLauncher: showLauncher,
         setupPage: lockToServer,
         tabsEnabled: () => settings.tabs,
         menu: stWindowMenu,
@@ -3388,11 +3392,30 @@ ipcMain.handle('move-st', async () => {
 // the saved choice stays as it is. Picking a theme ends it.
 let safeTheme = false;
 const activeThemeId = () => (safeTheme ? themes.BUILTIN[0].id : settings.theme);
+function currentThemeIcon() {
+    const theme = themes.get(activeThemeId());
+    const resolved = themeicon.resolveThemeIconData(theme, {
+        appDir: __dirname,
+        stDir: stRoot(),
+        packagesDir: themes.packagesDir(),
+    });
+    const img = themeicon.toNativeImage(nativeImage, resolved, path.join(__dirname, 'icon.ico'));
+    return { resolved, img, dataUrl: resolved.dataUrl || '' };
+}
+function applyThemeIcons() {
+    const { img, dataUrl } = currentThemeIcon();
+    if (img) {
+        if (launcherWin && !launcherWin.isDestroyed()) { try { launcherWin.setIcon(img); } catch { /* ignore */ } }
+        if (tray && !tray.isDestroyed?.()) { try { tray.setImage(img); } catch { /* ignore */ } }
+    }
+    stWins.forEach(w => { if (!w.isDestroyed()) w.setIcon(img, dataUrl); });
+}
 function setTheme(id) {
     safeTheme = false;
     settings.theme = themes.get(id).id;
     saveSettings(settings);
     stWins.forEach(w => w.setColors(themes.get(settings.theme).colors));
+    applyThemeIcons();
     watchActiveTheme();
     return refreshThemeCss().then(() => broadcast('theme'));
 }
@@ -3411,7 +3434,7 @@ function watchActiveTheme() {
     try {
         themeWatcher = fs.watch(themepkg.folderOf(id), { recursive: true }, () => {
             clearTimeout(themeWatchTimer);
-            themeWatchTimer = setTimeout(() => refreshThemeCss().then(() => broadcast('theme')), 250);
+            themeWatchTimer = setTimeout(() => { applyThemeIcons(); refreshThemeCss().then(() => broadcast('theme')); }, 250);
         });
         // The folder itself going away, when the theme is deleted or saved over.
         themeWatcher.on('error', stopWatchingTheme);
@@ -3623,6 +3646,16 @@ ipcMain.handle('st-logo', () => {
         try { return `data:image/png;base64,${fs.readFileSync(path.join(stRoot(), rel)).toString('base64')}`; } catch { /* try next */ }
     }
     return null;
+});
+let builtinLogosCache = null;
+ipcMain.handle('builtin-logos', () => {
+    if (!builtinLogosCache) {
+        builtinLogosCache = {
+            fox: themeicon.resolveThemeIconData({ id: 'fox', logo: 'fox' }, { appDir: __dirname }).dataUrl || '',
+            stFallback: themeicon.resolveThemeIconData({ id: 'sillytavern', logo: 'st' }, { appDir: __dirname, stDir: '' }).dataUrl || '',
+        };
+    }
+    return builtinLogosCache;
 });
 
 // Called once on launch: keep a valid saved folder, adopt a single install

@@ -1,9 +1,9 @@
-/* Pixel look, on top of the room. */
+/* Cozy 16-bit pixel tavern panels over the warm hearth room. */
 :root {
   --see: calc(100% - var(--opt-dim));
   --app-bg: transparent;
   --sidebar-bg: color-mix(in srgb, var(--surface) 88%, transparent);
-  --header-bg: color-mix(in srgb, var(--surface) 92%, transparent);
+  --header-bg: color-mix(in srgb, var(--surface) 91%, transparent);
   --card-bg: color-mix(in srgb, var(--panel) var(--see), transparent);
   --hero-bg: color-mix(in srgb, var(--panel) var(--see), transparent);
   --dock-bg: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -11,4 +11,4 @@
 }
 [data-part="power-button"] { color: var(--title); }
 html[data-server="running"] [data-part="server-status"] { border-color: var(--good); }
-html[data-time="night"] [data-layer="fox-asleep"] { filter: brightness(.85); }
+html[data-time="night"] [data-layer="fox-asleep"] { filter: brightness(.9); }
