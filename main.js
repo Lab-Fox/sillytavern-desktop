@@ -2740,7 +2740,7 @@ ipcMain.handle('perf-info', () => perfInfo());
 
 // SillyTavern+ preset library (pluspresets.js, Batch 14): page code reaches
 // this through st-preload.js; the folder comes from the page, never the request.
-const PLUS_OPS = new Set(['load', 'sync', 'meta', 'used', 'rename', 'deleted', 'addFolder', 'updateFolder', 'deleteFolder', 'move', 'applySort', 'undoSort', 'suggestSort']);
+const PLUS_OPS = new Set(['load', 'sync', 'meta', 'used', 'rename', 'deleted', 'addFolder', 'updateFolder', 'deleteFolder', 'move', 'applySort', 'undoSort', 'suggestSort', 'setIcon', 'clearIcon', 'getIcons', 'getIcon']);
 ipcMain.handle('plus:store', (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
     if (settings.plusParts && settings.plusParts.picker === false) return { error: 'Preset library is off' };

@@ -364,7 +364,11 @@ function wrapEnable(id, code, cfg) {
         const map = readGuideMap();
         const cm = id === 'plus' ? readCompletionModeBundle() : null;
         prelude = `${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}`;
-    } else if (id === 'layout' || id === 'intuitive' || id === 'presets' || id === 'wheel') {
+    } else if (id === 'presets') {
+        const cm = readCompletionModeBundle();
+        const pc = readPresetCardBundle();
+        prelude = `${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
+    } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
     } else if (id === 'chatfind') {
@@ -486,6 +490,17 @@ function readCompletionModeBundle() {
         completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
     } catch { completionModeBundle = null; }
     return completionModeBundle;
+}
+
+let presetCardBundle = null;
+function readPresetCardBundle() {
+    if (presetCardBundle !== null) return presetCardBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetcard.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        presetCardBundle = `window.__stDesktopPresetCard = (() => {\n${stripped}\nreturn { PNG_KEYWORD, EXT_KEY, SCHEMA_VERSION, OPENAI_PROMPT_KEYS, SENSITIVE_FIELDS, crc32, isPngBytes, utf8ToBase64, base64ToUtf8, dataUrlToBytes, bytesToDataUrl, encodePresetPng, decodePresetPng, stripDesktopExtras, splitOpenAiPreset, detectPresetKind, buildExportPackage, inspectImportPackage, mergePresetForImport };\n})();`;
+    } catch { presetCardBundle = null; }
+    return presetCardBundle;
 }
 
 let cm6VendorCache = null;

@@ -56,6 +56,9 @@
     let detailsName = null;
     let navNames = [];             // visible rows for keyboard, in order, unique
     let rowsByName = new Map();    // name -> [row el]
+    let iconsByKind = new Map();   // kind -> Map(name -> dataUrl)
+    let iconsLoaded = new Set();   // kinds whose icons were fetched from store
+    let iconLoadJobs = new Map();  // kind -> Promise
     let bridgeBroken = false;
 
     // Dirty tracking
@@ -302,13 +305,24 @@
         .row.drop-after { box-shadow: inset 0 -2px 0 var(--SmartThemeQuoteColor, #7aa2f7); }
         .star { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 13px; color: var(--SmartThemeEmColor, #b9b9c0); border: 0; }
         .star.on { color: var(--SmartThemeQuoteColor, #e5c07b); }
+        .row-ico { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 4px; object-fit: cover; border: 1px solid rgba(127, 127, 127, .35); background: rgba(0, 0, 0, .2); }
         .rname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .chip { flex: 0 0 auto; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78em; opacity: .72; border: 1px solid rgba(127, 127, 127, .45); border-radius: 9px; padding: 0 6px; }
         .dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeEmColor, #e5c07b); }
         .empty { padding: 14px 10px; opacity: .75; }
         .sec-empty { padding: 4px 10px 6px 24px; opacity: .6; font-size: .9em; }
         .d-empty { opacity: .65; padding: 6px 2px; }
-        .d-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+        .d-hero { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 6px; }
+        .d-ico-slot { position: relative; flex: 0 0 54px; width: 54px; height: 54px; border-radius: 8px; border: 1px dashed rgba(127, 127, 127, .48); background: rgba(127, 127, 127, .12); display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; padding: 0; }
+        .d-ico-slot.has-ico { border-style: solid; border-color: var(--SmartThemeBorderColor, #555); background: rgba(0, 0, 0, .25); }
+        .d-ico-slot.drag-over { border-color: var(--SmartThemeQuoteColor, #7aa2f7); box-shadow: 0 0 0 2px rgba(122, 162, 247, .35); }
+        .d-ico-slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .d-ico-placeholder { font-size: 11px; opacity: .65; text-align: center; line-height: 1.15; padding: 3px; }
+        .d-hero-meta { flex: 1 1 auto; min-width: 0; }
+        .d-ico-btns { display: flex; align-items: center; gap: 5px; margin-top: 3px; flex-wrap: wrap; }
+        .d-ico-btn { font-size: .78em; padding: 1px 6px; border-color: rgba(127, 127, 127, .42); opacity: .88; }
+        .d-ico-btn:hover { opacity: 1; }
+        .d-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
         .d-title { font-weight: 700; word-break: break-word; flex: 1 1 auto; min-width: 0; }
         .d-save { border-color: var(--SmartThemeBorderColor, #555); padding: 1px 8px; flex: 0 0 auto; }
         .d-folder { display: flex; align-items: center; gap: 5px; font-size: .88em; opacity: .85; margin-bottom: 4px; }
@@ -326,8 +340,35 @@
         .d-note-label { display: block; font-size: .82em; opacity: .7; margin: 6px 0 3px; }
         .d-note { width: 100%; resize: vertical; min-height: 36px; padding: 4px 6px; display: block; }
         .d-preview { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 127, .12); font-size: .82em; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; opacity: .88; }
-        .d-actions { margin-top: 8px; display: flex; gap: 6px; }
+        .d-actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
         .d-use { border-color: var(--SmartThemeBorderColor, #555); padding: 3px 10px; }
+        .cmp-ico { width: 18px; height: 18px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; vertical-align: middle; margin-right: 5px; }
+        .drop-veil { position: absolute; inset: 0; z-index: 50; background: rgba(18, 22, 32, .86); border: 2px dashed var(--SmartThemeQuoteColor, #7aa2f7); border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; pointer-events: none; font-weight: 700; font-size: 1.05em; }
+        .drop-veil small { font-weight: 400; opacity: .8; font-size: .84em; }
+        .pkg-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; border-radius: 8px; background: rgba(127, 127, 127, .12); border: 1px solid rgba(127, 127, 127, .25); }
+        .pkg-thumb { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid var(--SmartThemeBorderColor, #555); background: rgba(0, 0, 0, .25); }
+        .pkg-meta { flex: 1 1 auto; min-width: 0; }
+        .pkg-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pkg-sub { font-size: .84em; opacity: .75; margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .pkg-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: .82em; border: 1px solid rgba(127, 127, 127, .45); }
+        .pkg-pill.new { color: #7ee787; border-color: #7ee787; }
+        .pkg-pill.upd { color: #f0b232; border-color: #f0b232; }
+        .pkg-pill.warn { color: #ff8f8f; border-color: #ff8f8f; }
+        .pkg-fmt-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+        .pkg-fmt { text-align: left; padding: 7px 9px; border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 8px; background: rgba(127, 127, 127, .08); }
+        .pkg-fmt.active { border-color: var(--SmartThemeQuoteColor, #7aa2f7); background: rgba(122, 162, 247, .2); }
+        .pkg-fmt b { display: block; font-size: .92em; }
+        .pkg-fmt span { display: block; font-size: .78em; opacity: .76; margin-top: 2px; }
+        .pkg-checks { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
+        .pkg-chk { display: flex; align-items: center; gap: 8px; padding: 4px 7px; border-radius: 6px; background: rgba(127, 127, 127, .08); cursor: pointer; }
+        .pkg-chk.dis { opacity: .48; cursor: default; }
+        .pkg-chk .chk-hint { margin-left: auto; font-size: .82em; opacity: .7; }
+        .pkg-note { font-size: .82em; opacity: .76; margin-top: 6px; line-height: 1.4; }
+        .pkg-raw-link { font-size: .82em; opacity: .78; text-decoration: underline; padding: 2px 4px; margin-right: auto; }
+        .imp-drop { border: 2px dashed rgba(127, 127, 127, .5); border-radius: 10px; padding: 22px 14px; text-align: center; background: rgba(127, 127, 127, .08); cursor: pointer; }
+        .imp-drop.drag-over { border-color: var(--SmartThemeQuoteColor, #7aa2f7); background: rgba(122, 162, 247, .18); }
+        .imp-drop b { display: block; margin-bottom: 4px; }
+        .imp-drop span { display: block; font-size: .84em; opacity: .76; }
         .menu { position: fixed; z-index: 30010; pointer-events: auto; min-width: 190px; max-width: 300px; max-height: min(70vh, 440px); overflow-y: auto; padding: 4px; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .98)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: .95em; }
         .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .menu-item .mi-note { margin-left: auto; opacity: .55; font-size: .82em; }
@@ -447,6 +488,18 @@
         const dEmpty = el('div', 'd-empty', 'Hover or pick a preset to see its details here.');
         const dBody = el('div', 'd-body');
         dBody.hidden = true;
+        const dHero = el('div', 'd-hero');
+        const dIcoSlot = el('button', 'd-ico-slot');
+        dIcoSlot.type = 'button';
+        dIcoSlot.title = 'Click or drop an image to set preset icon';
+        dIcoSlot.setAttribute('aria-label', 'Set preset icon picture');
+        dIcoSlot.setAttribute('data-guide', 'ui-preset-icon');
+        const dIcoImg = el('img');
+        dIcoImg.alt = '';
+        dIcoImg.hidden = true;
+        const dIcoPh = el('span', 'd-ico-placeholder', 'Add\nicon');
+        dIcoSlot.append(dIcoImg, dIcoPh);
+        const dHeroMeta = el('div', 'd-hero-meta');
         const dHead = el('div', 'd-head');
         const dTitle = el('div', 'd-title');
         const dDot = el('span', 'dot');
@@ -458,6 +511,19 @@
         dSave.setAttribute('data-guide', 'ui-preset-save');
         dSave.hidden = true;
         dHead.append(dTitle, dDot, dSave);
+        const dIcoBtns = el('div', 'd-ico-btns');
+        const dSetIco = el('button', 'd-ico-btn', 'Set icon…');
+        dSetIco.type = 'button';
+        dSetIco.title = 'Pick a picture icon for this preset';
+        dSetIco.setAttribute('data-guide', 'ui-preset-icon');
+        const dClearIco = el('button', 'd-ico-btn', 'Clear icon');
+        dClearIco.type = 'button';
+        dClearIco.title = 'Remove this preset\'s picture icon';
+        dClearIco.setAttribute('data-guide', 'ui-preset-icon');
+        dClearIco.hidden = true;
+        dIcoBtns.append(dSetIco, dClearIco);
+        dHeroMeta.append(dHead, dIcoBtns);
+        dHero.append(dIcoSlot, dHeroMeta);
         const dFolder = el('div', 'd-folder');
         const dUsage = el('div', 'd-usage');
         const dStats = el('div', 'd-stats');
@@ -483,8 +549,12 @@
         dStudio.type = 'button';
         dStudio.title = 'Open active preset in Advanced Prompt Studio (Visual Node Graph)';
         dStudio.setAttribute('data-guide', 'ui-preset-studio');
-        dActions.append(dUse, dCompare, dStudio);
-        dBody.append(dHead, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
+        const dExport = el('button', 'd-use d-compare', 'Export…');
+        dExport.type = 'button';
+        dExport.title = 'Export as .json preset or .png Preset Card with checkboxes';
+        dExport.setAttribute('data-guide', 'ui-preset-export');
+        dActions.append(dUse, dCompare, dStudio, dExport);
+        dBody.append(dHero, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
         details.append(dEmpty, dBody);
 
         main.append(list, details);
@@ -497,7 +567,7 @@
         const spacer = el('span', 'spacer');
         const importBtn = el('button', 'import', 'Import…');
         importBtn.type = 'button';
-        importBtn.title = 'Import a preset file with SillyTavern\'s own import';
+        importBtn.title = 'Import a .json preset or .png Preset Card (with selective checkboxes)';
         importBtn.setAttribute('data-guide', 'ui-preset-import');
         const undo = el('button', 'undo', 'Undo sort');
         undo.type = 'button';
@@ -509,7 +579,21 @@
         sortBtn.setAttribute('data-guide', 'ui-preset-sort');
         foot.append(kindLabel, warn, spacer, importBtn, undo, sortBtn);
 
-        panel.append(top, kindTabs, bulk, main, foot);
+        const dropVeil = el('div', 'drop-veil');
+        dropVeil.hidden = true;
+        dropVeil.append(el('div', '', 'Drop preset file to import'), el('small', '', 'Supports standard .json presets and visual .png Preset Cards'));
+
+        const iconInput = el('input');
+        iconInput.type = 'file';
+        iconInput.accept = 'image/png,image/jpeg,image/webp,image/gif';
+        iconInput.hidden = true;
+
+        const importInput = el('input');
+        importInput.type = 'file';
+        importInput.accept = '.json,.png,.settings,application/json,image/png';
+        importInput.hidden = true;
+
+        panel.append(top, kindTabs, bulk, main, foot, dropVeil);
         overlay.append(panel);
 
         const menu = el('div', 'menu');
@@ -531,12 +615,13 @@
         const ghost = el('div', 'ghost');
         ghost.hidden = true;
 
-        root.append(style, overlay, menu, modal, ghost);
+        root.append(style, overlay, menu, modal, ghost, iconInput, importInput);
 
         Object.assign(elRefs, {
             overlay, panel, top, search, count, closeBtn, kindTabs, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
-            main, list, details, dEmpty, dBody, dHead, dTitle, dDot, dSave, dFolder, dUsage, dStats, dPrompts,
-            dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, foot, kindLabel, warn, importBtn, undo, sortBtn,
+            main, list, details, dEmpty, dBody, dHero, dIcoSlot, dIcoImg, dIcoPh, dSetIco, dClearIco, dHead, dTitle, dDot, dSave,
+            dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, dExport,
+            foot, kindLabel, warn, importBtn, undo, sortBtn, dropVeil, iconInput, importInput,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
         });
         ui = elRefs;
@@ -754,7 +839,16 @@
         star.dataset.star = name;
         star.setAttribute('data-guide', 'ui-preset-fav');
         const nm = el('span', 'rname', name);
-        row.append(star, nm);
+        const icoUrl = getIconUrl(kind, name);
+        if (icoUrl) {
+            const img = el('img', 'row-ico');
+            img.src = icoUrl;
+            img.alt = '';
+            img.loading = 'lazy';
+            row.append(star, img, nm);
+        } else {
+            row.append(star, nm);
+        }
         if (opts.chip) row.append(el('span', 'chip', opts.chip));
         const dot = el('span', 'dot');
         dot.hidden = true;
@@ -1086,6 +1180,20 @@
         const sel = name === cur;
         const meta = metaOf(name);
         ui.dTitle.textContent = name;
+        const icoUrl = getIconUrl(kind, name);
+        ui.dIcoSlot.classList.toggle('has-ico', !!icoUrl);
+        ui.dIcoSlot.dataset.name = name;
+        ui.dSetIco.dataset.name = name;
+        ui.dClearIco.dataset.name = name;
+        ui.dClearIco.hidden = !icoUrl;
+        if (icoUrl) {
+            if (ui.dIcoImg.src !== icoUrl) ui.dIcoImg.src = icoUrl;
+            ui.dIcoImg.hidden = false;
+            ui.dIcoPh.hidden = true;
+        } else {
+            ui.dIcoImg.hidden = true;
+            ui.dIcoPh.hidden = false;
+        }
         const dirty = sel && isDirty();
         ui.dDot.hidden = !dirty;
         ui.dSave.hidden = !dirty;
@@ -1123,6 +1231,7 @@
         ui.dCompare.dataset.name = name;
         ui.dStudio.hidden = kind !== 'openai' || !kit.parts.nodestudio?.isOn?.();
         ui.dStudio.dataset.name = name;
+        ui.dExport.dataset.name = name;
         ui.dSave.title = sel ? `Save changes to “${name}”` : '';
     }
     function renderStats(settings, name) {
@@ -1524,6 +1633,7 @@
             await settlePicker(k);
             const r = await storeOp('rename', k, oldName, newName);
             takeLib(r, k);
+            moveCachedIcon(k, oldName, newName);
         });
         resetBaselineFor(k, 0);
         if (open) scheduleRefresh(10);
@@ -1595,7 +1705,184 @@
         if (open && kind === k) scheduleRefresh(10);
         notify(`Created “${made}”`);
     }
-    async function exportPreset(name) {
+    // ---- Preset picture icons & Portable Preset Cards (.png / .json, Batch 18E) ----
+    function iconMapOf(k) {
+        const key = normalizeKind(k);
+        let m = iconsByKind.get(key);
+        if (!m) { m = new Map(); iconsByKind.set(key, m); }
+        return m;
+    }
+    function notifyIconChanged(k, name, dataUrl) {
+        try { window.dispatchEvent(new CustomEvent('stdesk:preset-icon-changed', { detail: { kind: normalizeKind(k), name, dataUrl: dataUrl || null } })); } catch { /* ignore */ }
+    }
+    function moveCachedIcon(k, oldName, newName) {
+        const m = iconsByKind.get(normalizeKind(k));
+        if (!m || !m.has(oldName)) return;
+        const url = m.get(oldName);
+        m.delete(oldName);
+        m.set(newName, url);
+        notifyIconChanged(k, newName, url);
+    }
+    async function ensureIconsLoaded(k) {
+        const key = normalizeKind(k);
+        if (!key || !KIND_LABEL[key]) return iconMapOf(key);
+        if (iconsLoaded.has(key)) return iconMapOf(key);
+        if (iconLoadJobs.has(key)) return iconLoadJobs.get(key);
+        const job = storeOp('getIcons', key).then(r => {
+            iconsLoaded.add(key);
+            iconLoadJobs.delete(key);
+            const m = iconMapOf(key);
+            m.clear();
+            if (r && r.icons && typeof r.icons === 'object') {
+                for (const [n, url] of Object.entries(r.icons)) if (typeof url === 'string' && url) m.set(n, url);
+            }
+            if (m.size) {
+                notifyIconChanged(key, '', null);
+                if (open && built && kind === key) { renderList(); refreshRowStates(); showDetails(detailsName || activeName); }
+            }
+            return m;
+        }).catch(() => { iconLoadJobs.delete(key); return iconMapOf(key); });
+        iconLoadJobs.set(key, job);
+        return job;
+    }
+    function getIconUrl(k, name) {
+        const key = normalizeKind(k || kind);
+        if (!key || !name) return null;
+        if (!iconsLoaded.has(key) && on) ensureIconsLoaded(key);
+        return iconsByKind.get(key)?.get(name) || null;
+    }
+
+    async function resizeImageToPngDataUrl(fileOrBlob, maxDim = 384) {
+        const url = URL.createObjectURL(fileOrBlob);
+        try {
+            const img = await new Promise((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => resolve(im);
+                im.onerror = () => reject(new Error('Could not decode image file.'));
+                im.src = url;
+            });
+            const sw = img.naturalWidth || img.width || 1;
+            const sh = img.naturalHeight || img.height || 1;
+            const side = Math.min(sw, sh);
+            const sx = Math.floor((sw - side) / 2);
+            const sy = Math.floor((sh - side) / 2);
+            const renderAt = dim => {
+                const outDim = Math.max(32, Math.min(dim, side));
+                const c = document.createElement('canvas');
+                c.width = outDim;
+                c.height = outDim;
+                const g = c.getContext('2d');
+                g.imageSmoothingEnabled = true;
+                g.imageSmoothingQuality = 'high';
+                g.drawImage(img, sx, sy, side, side, 0, 0, outDim, outDim);
+                return c.toDataURL('image/png');
+            };
+            let dataUrl = renderAt(maxDim);
+            // Keep well under the 512 KB icon store cap even for dense photos.
+            if (dataUrl.length > 620000) dataUrl = renderAt(256);
+            if (dataUrl.length > 620000) dataUrl = renderAt(192);
+            return dataUrl;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    function generateFallbackCardPngDataUrl(name, k, accent = '#e18a24') {
+        const size = 384;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const grad = g.createLinearGradient(0, 0, size, size);
+        grad.addColorStop(0, '#1e2430');
+        grad.addColorStop(1, '#12151d');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        // Subtle geometric accent ring & border
+        g.strokeStyle = accent;
+        g.globalAlpha = 0.22;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(size / 2, size * 0.42, 92, 0, Math.PI * 2);
+        g.stroke();
+        g.globalAlpha = 0.7;
+        g.lineWidth = 4;
+        g.strokeRect(12, 12, size - 24, size - 24);
+        g.globalAlpha = 1;
+        // Monogram badge
+        const letters = String(name || 'P').trim().split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'P';
+        g.fillStyle = accent;
+        g.font = '700 86px "Segoe UI", system-ui, sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(letters, size / 2, size * 0.42);
+        // Preset name & kind footer
+        const shortName = String(name || 'Preset').slice(0, 24);
+        g.fillStyle = '#eef2f9';
+        g.font = '600 22px "Segoe UI", system-ui, sans-serif';
+        g.fillText(shortName, size / 2, size * 0.76);
+        g.fillStyle = 'rgba(220, 228, 242, 0.65)';
+        g.font = '600 14px "Segoe UI", system-ui, sans-serif';
+        g.fillText((KIND_SHORT[k] || k || 'Preset').toUpperCase() + ' PRESET CARD', size / 2, size * 0.86);
+        return c.toDataURL('image/png');
+    }
+
+    async function setPresetIconFromDataUrl(name, dataUrl, k = kind) {
+        const key = normalizeKind(k);
+        if (!key || !name || !dataUrl) return false;
+        const r = await storeOp('setIcon', key, name, dataUrl);
+        if (!r || r.error) { notify(r?.error || 'Could not save preset icon.'); return false; }
+        takeLib(r, key);
+        iconMapOf(key).set(name, r.dataUrl || dataUrl);
+        iconsLoaded.add(key);
+        notifyIconChanged(key, name, r.dataUrl || dataUrl);
+        if (open && built && kind === key) {
+            renderList();
+            refreshRowStates();
+            if (detailsName === name) showDetails(name);
+        }
+        return true;
+    }
+
+    async function setPresetIconFromFile(name, file, k = kind) {
+        if (!file || !name) return false;
+        try {
+            const dataUrl = await resizeImageToPngDataUrl(file);
+            const ok = await setPresetIconFromDataUrl(name, dataUrl, k);
+            if (ok) notify(`Updated icon for “${name}”`);
+            return ok;
+        } catch (e) {
+            notify(`Could not read icon image: ${cleanErr(e)}`);
+            return false;
+        }
+    }
+
+    async function clearPresetIcon(name, k = kind) {
+        const key = normalizeKind(k);
+        if (!key || !name) return false;
+        const r = await storeOp('clearIcon', key, name);
+        if (!r || r.error) { notify(r?.error || 'Could not remove preset icon.'); return false; }
+        takeLib(r, key);
+        iconMapOf(key).delete(name);
+        notifyIconChanged(key, name, null);
+        if (open && built && kind === key) {
+            renderList();
+            refreshRowStates();
+            if (detailsName === name) showDetails(name);
+        }
+        notify(`Removed icon for “${name}”`);
+        return true;
+    }
+
+    let pendingIconTarget = null;
+    function pickIconFileFor(name) {
+        if (!built || !name) return;
+        pendingIconTarget = { name, kind };
+        ui.iconInput.value = '';
+        ui.iconInput.click();
+    }
+
+    async function rawExportPreset(name) {
         const k = kind;
         const p = pm(k);
         if (!p) return;
@@ -1623,7 +1910,8 @@
         a.click();
         URL.revokeObjectURL(a.href);
     }
-    async function importPreset() {
+
+    async function rawImportPreset() {
         const k = kind;
         closePicker();
         await tick();
@@ -1631,6 +1919,596 @@
         if (!btn) btn = document.querySelector(`[data-preset-manager-import="${k}"]`);
         if (btn) btn.click();
         else notify('SillyTavern has no import button for this preset kind.');
+    }
+
+    async function loadPresetExtrasForExport(name, k) {
+        await ensureIconsLoaded(k);
+        const iconDataUrl = getIconUrl(k, name);
+        const m = metaOf(name);
+        const folder = m?.folder ? folderById(m.folder) : null;
+        const meta = (m && (m.note || m.star || folder)) ? {
+            note: m.note || '',
+            star: !!m.star,
+            folderName: folder?.name || '',
+            folderColor: folder?.color || '',
+        } : null;
+        let sections = null;
+        let studio = null;
+        if (k === 'openai') {
+            try {
+                const pmRes = await window.__stDesktopPlus?.promptmgr?.('loadGroups', name);
+                if (Array.isArray(pmRes?.state?.sections) && pmRes.state.sections.length) sections = pmRes.state.sections;
+            } catch { /* optional */ }
+            try {
+                const stRes = await window.__stDesktopPlus?.studio?.('loadStudio', name);
+                const st = stRes?.state;
+                if (st && (Object.keys(st.positions || {}).length || (st.frames || []).length || (st.reroutes || []).length)) studio = st;
+            } catch { /* optional */ }
+        }
+        return { iconDataUrl, meta, folderColor: folder?.color || '#e18a24', sections, studio };
+    }
+
+    async function buildExportArtifact(name, k, opts = {}) {
+        const PC = window.__stDesktopPresetCard;
+        if (!PC) throw new Error('Preset card codec unavailable.');
+        const p = pm(k);
+        if (!p) throw new Error('SillyTavern preset manager not found.');
+        const sel = p.getSelectedPresetName() === name;
+        const presetData = settingsFor(name, sel);
+        if (!presetData) throw new Error('Preset data not found.');
+        const extras = await loadPresetExtrasForExport(name, k);
+        const format = opts.format === 'png' ? 'png' : 'json';
+        const coverDataUrl = opts.coverDataUrl || extras.iconDataUrl || null;
+        const pkg = PC.buildExportPackage({
+            name,
+            kind: k,
+            presetData,
+            iconDataUrl: coverDataUrl,
+            meta: extras.meta,
+            sections: extras.sections,
+            studio: extras.studio,
+            include: opts.include || {},
+            format,
+        });
+        const baseFile = sanitizeName(name).slice(0, 120) || 'preset';
+        if (format === 'png') {
+            const imgDataUrl = coverDataUrl || generateFallbackCardPngDataUrl(name, k, extras.folderColor);
+            const parsed = PC.dataUrlToBytes(imgDataUrl);
+            if (!parsed || !PC.isPngBytes(parsed.bytes)) throw new Error('Cover image could not be encoded as PNG.');
+            const pngBytes = PC.encodePresetPng(parsed.bytes, pkg.data);
+            return { format: 'png', filename: `${baseFile}.png`, bytes: pngBytes, pkg };
+        }
+        const jsonText = JSON.stringify(pkg.data, null, 4);
+        return { format: 'json', filename: `${baseFile}.json`, jsonText, pkg };
+    }
+
+    function triggerBlobDownload(blob, filename) {
+        const a = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function exportPreset(name) {
+        const PC = window.__stDesktopPresetCard;
+        if (!PC) { return rawExportPreset(name); }
+        const k = kind;
+        const p = pm(k);
+        if (!p) return;
+        const sel = p.getSelectedPresetName() === name;
+        if (k === 'openai') { try { await ensureOpenAI(); } catch { /* ok */ } }
+        const presetData = settingsFor(name, sel);
+        if (!presetData) { notify('Preset not found.'); return; }
+        const extras = await loadPresetExtrasForExport(name, k);
+        const promptCount = k === 'openai' ? promptLists(presetData).prompts.length : 0;
+
+        let chosenFormat = extras.iconDataUrl ? 'png' : 'json';
+        let customCoverUrl = extras.iconDataUrl || null;
+        const fallbackUrl = generateFallbackCardPngDataUrl(name, k, extras.folderColor);
+
+        const wrap = el('div', 'pkg-wrap');
+        const head = el('div', 'pkg-head');
+        const thumb = el('img', 'pkg-thumb');
+        thumb.alt = '';
+        thumb.src = customCoverUrl || fallbackUrl;
+        const metaBox = el('div', 'pkg-meta');
+        metaBox.append(el('div', 'pkg-title', name));
+        const sub = el('div', 'pkg-sub');
+        sub.append(el('span', 'pkg-pill', KIND_SHORT[k] || k));
+        const pickCoverBtn = el('button', 'd-ico-btn', customCoverUrl ? 'Change cover…' : 'Pick cover…');
+        pickCoverBtn.type = 'button';
+        pickCoverBtn.setAttribute('data-guide', 'ui-preset-icon');
+        sub.append(pickCoverBtn);
+        metaBox.append(sub);
+        head.append(thumb, metaBox);
+
+        const coverInp = el('input');
+        coverInp.type = 'file';
+        coverInp.accept = 'image/png,image/jpeg,image/webp,image/gif';
+        coverInp.hidden = true;
+        pickCoverBtn.addEventListener('click', () => { coverInp.value = ''; coverInp.click(); });
+        coverInp.addEventListener('change', async () => {
+            const f = coverInp.files?.[0];
+            if (!f) return;
+            try {
+                customCoverUrl = await resizeImageToPngDataUrl(f);
+                thumb.src = customCoverUrl;
+                chkIcon.cb.disabled = false;
+                chkIcon.row.classList.remove('dis');
+                chkIcon.cb.checked = true;
+                chkIcon.hint.textContent = 'Custom picture';
+                pickCoverBtn.textContent = 'Change cover…';
+                syncNote();
+            } catch (e) { ui.dlgErr.textContent = cleanErr(e); }
+        });
+
+        const fmtRow = el('div', 'pkg-fmt-row');
+        const mkFmt = (fmt, title, desc) => {
+            const b = el('button', 'pkg-fmt');
+            b.type = 'button';
+            b.dataset.fmt = fmt;
+            b.setAttribute('data-guide', 'ui-preset-export');
+            b.append(el('b', '', title), el('span', '', desc));
+            return b;
+        };
+        const btnPng = mkFmt('png', '.png Preset Card', 'Picture card with embedded JSON');
+        const btnJson = mkFmt('json', '.json Standard Preset', 'Works in regular SillyTavern too');
+        fmtRow.append(btnPng, btnJson);
+
+        const checksBox = el('div', 'pkg-checks');
+        const mkChk = (key, label, hint, { checked = true, disabled = false } = {}) => {
+            const row = el('label', 'pkg-chk' + (disabled ? ' dis' : ''));
+            const cb = el('input');
+            cb.type = 'checkbox';
+            cb.dataset.expKey = key;
+            cb.checked = checked && !disabled;
+            cb.disabled = disabled;
+            cb.setAttribute('data-guide', 'ui-preset-export');
+            const lbl = el('span', '', label);
+            const h = el('span', 'chk-hint', hint || '');
+            row.append(cb, lbl, h);
+            checksBox.append(row);
+            return { row, cb, hint: h };
+        };
+
+        const chkSettings = mkChk('settings', k === 'openai' ? 'Sampler & generation settings' : 'Preset settings', '', { checked: true });
+        const chkPrompts = k === 'openai'
+            ? mkChk('prompts', 'Prompt list & order', `${promptCount} prompts`, { checked: true, disabled: promptCount === 0 })
+            : null;
+        const chkIcon = mkChk('icon', 'Icon picture', customCoverUrl ? 'Custom picture' : (chosenFormat === 'png' ? 'Auto monogram cover' : 'None set'), {
+            checked: !!customCoverUrl || chosenFormat === 'png',
+            disabled: !customCoverUrl && chosenFormat === 'json',
+        });
+        const metaParts = [];
+        if (extras.meta?.star) metaParts.push('Starred');
+        if (extras.meta?.folderName) metaParts.push(`Folder “${extras.meta.folderName}”`);
+        if (extras.meta?.note) metaParts.push('Note');
+        const chkMeta = mkChk('meta', 'Note, star & folder', metaParts.length ? metaParts.join(' · ') : 'None', {
+            checked: metaParts.length > 0,
+            disabled: metaParts.length === 0,
+        });
+        const chkSections = k === 'openai'
+            ? mkChk('sections', 'Prompt Manager Pro sections', extras.sections ? `${extras.sections.length} section${extras.sections.length === 1 ? '' : 's'}` : 'None', {
+                checked: !!extras.sections,
+                disabled: !extras.sections,
+            })
+            : null;
+        const chkStudio = k === 'openai'
+            ? mkChk('studio', 'Node Studio layout & frames', extras.studio ? `${Object.keys(extras.studio.positions || {}).length} nodes` : 'None', {
+                checked: !!extras.studio,
+                disabled: !extras.studio,
+            })
+            : null;
+        const presentSensitive = (PC.SENSITIVE_FIELDS || []).filter(sf => Boolean(presetData && presetData[sf]));
+        const chkSensitive = presentSensitive.length
+            ? mkChk('sensitive', 'Proxy / custom endpoint fields', 'Stripped by default for safety', { checked: false })
+            : null;
+
+        const noteEl = el('div', 'pkg-note');
+        const readInclude = () => ({
+            settings: !!chkSettings.cb.checked,
+            prompts: chkPrompts ? !!chkPrompts.cb.checked : false,
+            icon: !!chkIcon.cb.checked,
+            meta: !!chkMeta.cb.checked,
+            sections: chkSections ? !!chkSections.cb.checked : false,
+            studio: chkStudio ? !!chkStudio.cb.checked : false,
+            sensitive: chkSensitive ? !!chkSensitive.cb.checked : false,
+        });
+        const syncFormatUi = () => {
+            btnPng.classList.toggle('active', chosenFormat === 'png');
+            btnJson.classList.toggle('active', chosenFormat === 'json');
+            if (chosenFormat === 'png') {
+                chkIcon.cb.disabled = false;
+                chkIcon.row.classList.remove('dis');
+                chkIcon.hint.textContent = customCoverUrl ? 'Card image (custom)' : 'Auto monogram cover';
+            } else {
+                const hasCustom = !!customCoverUrl;
+                chkIcon.cb.disabled = !hasCustom;
+                chkIcon.row.classList.toggle('dis', !hasCustom);
+                if (!hasCustom) chkIcon.cb.checked = false;
+                chkIcon.hint.textContent = hasCustom ? 'Embedded in JSON' : 'None set';
+            }
+            const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
+            if (pri) pri.textContent = chosenFormat === 'png' ? 'Export .png Card' : 'Export .json';
+            syncNote();
+        };
+        const syncNote = () => {
+            const inc = readInclude();
+            const anyExtras = inc.icon || inc.meta || inc.sections || inc.studio;
+            if (chosenFormat === 'png') {
+                noteEl.textContent = 'Saves a standard PNG image with your preset JSON embedded in a stpreset chunk (same method as Character Cards). Drop it back onto SillyTavern+ to import.';
+            } else if (anyExtras) {
+                noteEl.textContent = '100% compatible with regular SillyTavern: SillyTavern imports all settings & prompts normally and safely ignores the inert SillyTavern+ extras field.';
+            } else {
+                noteEl.textContent = 'Pure vanilla SillyTavern JSON with zero extra fields.';
+            }
+        };
+        btnPng.addEventListener('click', () => { chosenFormat = 'png'; if (!chkIcon.cb.checked) chkIcon.cb.checked = true; syncFormatUi(); });
+        btnJson.addEventListener('click', () => { chosenFormat = 'json'; syncFormatUi(); });
+        checksBox.addEventListener('change', syncNote);
+
+        wrap.append(head, fmtRow, checksBox, noteEl, coverInp);
+
+        const rawLink = el('button', 'pkg-raw-link', 'Raw ST export');
+        rawLink.type = 'button';
+        rawLink.title = 'Trigger SillyTavern\'s built-in export button directly';
+        rawLink.setAttribute('data-guide', 'ui-preset-export');
+        rawLink.addEventListener('click', () => closeDialog('raw'));
+
+        const res = await showDialog({
+            title: 'Export preset',
+            body: wrap,
+            onOpen: () => {
+                ui.dlgButtons.prepend(rawLink);
+                syncFormatUi();
+            },
+            buttons: [
+                {
+                    label: chosenFormat === 'png' ? 'Export .png Card' : 'Export .json',
+                    value: 'export',
+                    primary: true,
+                    validate: () => {
+                        const inc = readInclude();
+                        if (!inc.settings && !inc.prompts && !inc.icon && !inc.meta && !inc.sections && !inc.studio) {
+                            return 'Select at least one item to export.';
+                        }
+                        return null;
+                    },
+                },
+                { label: 'Cancel', value: CANCEL, cancel: true },
+            ],
+        });
+        if (res === 'raw') { await rawExportPreset(name); return; }
+        if (res !== 'export') return;
+
+        try {
+            const art = await buildExportArtifact(name, k, {
+                format: chosenFormat,
+                include: readInclude(),
+                coverDataUrl: customCoverUrl,
+            });
+            if (art.format === 'png') {
+                triggerBlobDownload(new Blob([art.bytes], { type: 'image/png' }), art.filename);
+            } else {
+                const u = await getUtils();
+                if (typeof u?.download === 'function') u.download(art.jsonText, art.filename, 'application/json');
+                else triggerBlobDownload(new Blob([art.jsonText], { type: 'application/json' }), art.filename);
+            }
+            notify(`Exported “${art.filename}”`);
+        } catch (e) {
+            notify(`Export failed: ${cleanErr(e)}`);
+        }
+    }
+
+    async function parseImportFile(file) {
+        const PC = window.__stDesktopPresetCard;
+        if (!PC) return { ok: false, error: 'Preset card codec unavailable.' };
+        const filename = String(file?.name || 'preset.json');
+        const buf = new Uint8Array(await file.arrayBuffer());
+        if (PC.isPngBytes(buf) || /\.png$/i.test(filename)) {
+            const dec = PC.decodePresetPng(buf);
+            if (!dec.ok) {
+                const hint = !dec.hasChunk ? ' (Tip: to use a regular image as a preset icon, click Set icon… in Details.)' : '';
+                return { ok: false, error: (dec.error || 'Invalid PNG preset card.') + hint };
+            }
+            let imageDataUrl = null;
+            try {
+                imageDataUrl = await resizeImageToPngDataUrl(new Blob([buf], { type: 'image/png' }));
+            } catch {
+                imageDataUrl = PC.bytesToDataUrl(buf, 'image/png');
+            }
+            return PC.inspectImportPackage(dec.data, { filename, sourceFormat: 'png', imageDataUrl });
+        }
+        try {
+            const text = new TextDecoder('utf-8').decode(buf);
+            const obj = JSON.parse(text);
+            return PC.inspectImportPackage(obj, { filename, sourceFormat: 'json' });
+        } catch {
+            return { ok: false, error: 'File is not a valid .json preset or .png Preset Card.' };
+        }
+    }
+
+    async function applyImportPackage(info, { targetName, targetKind = kind, include = {} }) {
+        const PC = window.__stDesktopPresetCard;
+        const k = normalizeKind(targetKind);
+        const p = pm(k);
+        if (!PC || !p) throw new Error('SillyTavern preset manager not found.');
+        const cleanName = sanitizeName(targetName);
+        if (!cleanName) throw new Error('Please enter a preset name.');
+
+        const appliedParts = [];
+        const existingNames = readNames(document.querySelector(`select[data-preset-manager-for="${k}"]`) || selectEl);
+        const exists = existingNames.includes(cleanName);
+        const existingPreset = exists ? p.getCompletionPresetByName?.(cleanName) : null;
+
+        const wantSettings = !!include.settings && info.hasSettings;
+        const wantPrompts = k === 'openai' && !!include.prompts && info.hasPrompts;
+
+        if (wantSettings || wantPrompts) {
+            const merged = PC.mergePresetForImport({
+                existingPreset,
+                incomingClean: info.cleanPreset,
+                kind: k,
+                include: { settings: wantSettings, prompts: wantPrompts },
+            });
+            if (merged && typeof merged === 'object') {
+                if (k !== 'openai') merged.name = cleanName;
+                await internal(async () => {
+                    await p.savePreset(cleanName, merged);
+                    if (k === 'openai') await waitOpenAIApplied();
+                    await settlePicker(k);
+                });
+                if (wantSettings) appliedParts.push('settings');
+                if (wantPrompts) appliedParts.push('prompts');
+            }
+        }
+
+        if (include.icon && info.hasIcon && info.iconDataUrl) {
+            let iconUrl = info.iconDataUrl;
+            try {
+                const parsed = PC.dataUrlToBytes(iconUrl);
+                if (parsed && parsed.bytes.length > 480 * 1024) {
+                    iconUrl = await resizeImageToPngDataUrl(new Blob([parsed.bytes], { type: parsed.mime }));
+                }
+            } catch { /* use as-is */ }
+            const ok = await setPresetIconFromDataUrl(cleanName, iconUrl, k);
+            if (ok) appliedParts.push('icon');
+        }
+
+        if (include.meta && info.hasMeta && info.meta) {
+            let folderId = null;
+            if (info.meta.folderName) {
+                const curLib = libs.get(k) || lib;
+                const match = (curLib?.folders || []).find(f => f.name.toLowerCase() === info.meta.folderName.toLowerCase());
+                if (match) folderId = match.id;
+                else {
+                    const fr = await storeOp('addFolder', k, { name: info.meta.folderName, color: info.meta.folderColor || undefined, parent: null });
+                    if (fr?.id) { takeLib(fr, k); folderId = fr.id; }
+                }
+            }
+            const patch = {};
+            if (info.meta.note) patch.note = info.meta.note;
+            if (info.meta.star) patch.star = true;
+            if (folderId) patch.folder = folderId;
+            if (Object.keys(patch).length) {
+                const mr = await storeOp('meta', k, cleanName, patch);
+                takeLib(mr, k);
+                appliedParts.push('note/folder');
+            }
+        }
+
+        if (k === 'openai' && include.sections && info.hasSections && info.sections) {
+            try {
+                await window.__stDesktopPlus?.promptmgr?.('saveGroups', cleanName, { compact: false, showCheckboxes: false, sections: info.sections });
+                try { await kit.parts.promptmgr?.sync?.(); } catch { /* ignore */ }
+                appliedParts.push('sections');
+            } catch { /* optional */ }
+        }
+
+        if (k === 'openai' && include.studio && info.hasStudio && info.studio) {
+            try {
+                await window.__stDesktopPlus?.studio?.('saveStudio', cleanName, info.studio);
+                appliedParts.push('studio layout');
+            } catch { /* optional */ }
+        }
+
+        resetBaselineFor(k, 0);
+        if (open && kind === k) {
+            if (selectEl?.isConnected) names = readNames(selectEl);
+            if (names.includes(cleanName)) activeName = cleanName;
+            render();
+        }
+        return { name: cleanName, appliedParts };
+    }
+
+    async function openImportDialog(preloadedFile = null) {
+        const PC = window.__stDesktopPresetCard;
+        if (!PC) { return rawImportPreset(); }
+        const k = kind;
+
+        const wrap = el('div', 'pkg-wrap');
+        const stage = el('div');
+        wrap.append(stage);
+
+        let inspected = null;
+        let nameInp = null;
+        let checks = {};
+
+        const renderInspectView = info => {
+            inspected = info;
+            ui.dlgErr.textContent = '';
+            stage.replaceChildren();
+
+            const head = el('div', 'pkg-head');
+            const thumb = el('img', 'pkg-thumb');
+            thumb.alt = '';
+            thumb.src = info.iconDataUrl || generateFallbackCardPngDataUrl(info.name, info.detectedKind || k);
+            const metaBox = el('div', 'pkg-meta');
+            const nLabel = el('label', 'prompt-label', 'Import as preset name');
+            nLabel.style.marginBottom = '3px';
+            nLabel.style.fontSize = '.82em';
+            nameInp = el('input', 'prompt-input');
+            nameInp.type = 'text';
+            nameInp.value = sanitizeName(info.name) || 'Imported Preset';
+            nameInp.setAttribute('data-guide', 'ui-preset-import');
+            const sub = el('div', 'pkg-sub');
+            const statusPill = el('span', 'pkg-pill');
+            const kindPill = el('span', 'pkg-pill', info.detectedKind ? (KIND_SHORT[info.detectedKind] || info.detectedKind) : 'Unknown kind');
+            const syncStatus = () => {
+                const nm = sanitizeName(nameInp.value);
+                const exists = !!nm && names.includes(nm);
+                statusPill.textContent = exists ? 'Updates existing preset' : 'New preset';
+                statusPill.className = 'pkg-pill ' + (exists ? 'upd' : 'new');
+            };
+            nameInp.addEventListener('input', syncStatus);
+            syncStatus();
+            sub.append(statusPill, kindPill);
+            if (info.detectedKind && info.detectedKind !== k) {
+                const warnPill = el('span', 'pkg-pill warn', `Looks like ${KIND_SHORT[info.detectedKind] || info.detectedKind}`);
+                sub.append(warnPill);
+            }
+            metaBox.append(nLabel, nameInp, sub);
+            head.append(thumb, metaBox);
+            stage.append(head);
+
+            const checksBox = el('div', 'pkg-checks');
+            checks = {};
+            const addChk = (key, label, hint, available, defaultChecked = true) => {
+                if (!available) return;
+                const row = el('label', 'pkg-chk');
+                const cb = el('input');
+                cb.type = 'checkbox';
+                cb.dataset.impKey = key;
+                cb.checked = defaultChecked;
+                cb.setAttribute('data-guide', 'ui-preset-import');
+                row.append(cb, el('span', '', label), el('span', 'chk-hint', hint || ''));
+                checksBox.append(row);
+                checks[key] = cb;
+            };
+            addChk('settings', k === 'openai' ? 'Sampler & generation settings' : 'Preset settings', info.samplerKeyCount ? `${info.samplerKeyCount} fields` : '', info.hasSettings, true);
+            addChk('prompts', 'Prompt list & order', `${info.promptCount} prompts`, k === 'openai' && info.hasPrompts, true);
+            addChk('icon', 'Icon picture', info.sourceFormat === 'png' ? 'From card image' : 'Embedded in JSON', info.hasIcon, true);
+            const mBits = [];
+            if (info.meta?.star) mBits.push('Starred');
+            if (info.meta?.folderName) mBits.push(`Folder “${info.meta.folderName}”`);
+            if (info.meta?.note) mBits.push('Note');
+            addChk('meta', 'Note, star & folder', mBits.join(' · '), info.hasMeta, true);
+            addChk('sections', 'Prompt Manager Pro sections', `${info.sectionCount} section${info.sectionCount === 1 ? '' : 's'}`, k === 'openai' && info.hasSections, true);
+            addChk('studio', 'Node Studio layout & frames', `${info.studioNodeCount} nodes`, k === 'openai' && info.hasStudio, true);
+            stage.append(checksBox);
+
+            const note = el('div', 'pkg-note', 'SillyTavern+ strips its own metadata before saving through SillyTavern so your preset .json stays 100% clean.');
+            stage.append(note);
+
+            const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
+            if (pri) pri.disabled = false;
+        };
+
+        const loadFile = async file => {
+            if (!file) return;
+            const parsed = await parseImportFile(file);
+            if (!parsed.ok) {
+                ui.dlgErr.textContent = parsed.error || 'Could not read preset file.';
+                return;
+            }
+            renderInspectView(parsed);
+        };
+
+        const renderDropStep = () => {
+            inspected = null;
+            stage.replaceChildren();
+            const drop = el('div', 'imp-drop');
+            drop.setAttribute('data-guide', 'ui-preset-import');
+            drop.append(
+                el('b', '', 'Choose or drop a .json preset or .png Preset Card'),
+                el('span', '', 'Preview contents and pick exactly what to import with checkboxes.'),
+            );
+            drop.addEventListener('click', () => { ui.importInput.value = ''; ui.importInput.click(); });
+            drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag-over'); });
+            drop.addEventListener('dragleave', () => drop.classList.remove('drag-over'));
+            drop.addEventListener('drop', e => {
+                e.preventDefault();
+                drop.classList.remove('drag-over');
+                const f = e.dataTransfer?.files?.[0];
+                if (f) loadFile(f);
+            });
+            stage.append(drop);
+        };
+
+        const onFilePicked = () => {
+            const f = ui.importInput.files?.[0];
+            if (f) loadFile(f);
+        };
+        ui.importInput.addEventListener('change', onFilePicked);
+
+        const rawLink = el('button', 'pkg-raw-link', 'Raw ST import');
+        rawLink.type = 'button';
+        rawLink.title = 'Open SillyTavern\'s built-in file importer directly';
+        rawLink.setAttribute('data-guide', 'ui-preset-import');
+        rawLink.addEventListener('click', () => closeDialog('raw'));
+
+        if (preloadedFile) {
+            const parsed = await parseImportFile(preloadedFile);
+            if (!parsed.ok) {
+                ui.importInput.removeEventListener('change', onFilePicked);
+                notify(parsed.error || 'Could not read preset file.');
+                return;
+            }
+            renderInspectView(parsed);
+        } else {
+            renderDropStep();
+        }
+
+        const res = await showDialog({
+            title: 'Import preset',
+            body: wrap,
+            onOpen: () => {
+                ui.dlgButtons.prepend(rawLink);
+                const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
+                if (pri && !inspected) pri.disabled = true;
+            },
+            buttons: [
+                {
+                    label: 'Import',
+                    value: 'import',
+                    primary: true,
+                    validate: () => {
+                        if (!inspected) return 'Choose a .json or .png file first.';
+                        const nm = sanitizeName(nameInp?.value || '');
+                        if (!nm) return 'Please enter a preset name.';
+                        const any = Object.values(checks).some(cb => cb && cb.checked);
+                        if (!any) return 'Select at least one item to import.';
+                        const exists = names.includes(nm);
+                        const wantBody = (checks.settings?.checked) || (checks.prompts?.checked);
+                        if (!exists && !wantBody) return 'Preset does not exist yet — also tick settings or prompts, or enter an existing preset name.';
+                        return null;
+                    },
+                },
+                { label: 'Cancel', value: CANCEL, cancel: true },
+            ],
+        });
+        ui.importInput.removeEventListener('change', onFilePicked);
+        if (res === 'raw') { await rawImportPreset(); return; }
+        if (res !== 'import' || !inspected) return;
+
+        try {
+            const include = {};
+            for (const [key, cb] of Object.entries(checks)) include[key] = !!cb.checked;
+            const out = await applyImportPackage(inspected, {
+                targetName: nameInp?.value || inspected.name,
+                targetKind: k,
+                include,
+            });
+            notify(`Imported “${out.name}” (${out.appliedParts.join(', ') || 'done'})`);
+        } catch (e) {
+            notify(`Import failed: ${cleanErr(e)}`);
+        }
+    }
+
+    async function importPreset() {
+        await openImportDialog(null);
     }
     async function deletePresetsFlow(targets) {
         const k = kind;
@@ -1814,7 +2692,15 @@
 
         const wrap = el('div', 'cmp-wrap');
         const head = el('div', 'cmp-head');
-        const aLbl = el('span', 'cmp-a', `A: ${presetA}`);
+        const aLbl = el('span', 'cmp-a');
+        const aIco = getIconUrl(kind, presetA);
+        if (aIco) {
+            const im = el('img', 'cmp-ico');
+            im.src = aIco;
+            im.alt = '';
+            aLbl.append(im);
+        }
+        aLbl.append(document.createTextNode(`A: ${presetA}`));
         aLbl.title = presetA;
         const vs = el('span', 'cmp-vs', 'vs');
         const sel = el('select', 'cmp-select');
@@ -2195,6 +3081,10 @@
                     run: () => openCompareDialog(name, name !== cur && cur ? cur : undefined).catch(e => notify(cleanErr(e))),
                 });
             }
+            items.push({ label: 'Set icon…', run: () => pickIconFileFor(name) });
+            if (getIconUrl(kind, name)) {
+                items.push({ label: 'Clear icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
+            }
             items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
             items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
             items.push({ label: 'Export…', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
@@ -2297,6 +3187,68 @@
         });
         ui.dSave.addEventListener('click', () => {
             if (ui.dSave.dataset.name) saveCurrentPreset().catch(err => notify(cleanErr(err)));
+        });
+        ui.dExport.addEventListener('click', () => {
+            const name = ui.dExport.dataset.name;
+            if (name) exportPreset(name).catch(err => notify(cleanErr(err)));
+        });
+        ui.dIcoSlot.addEventListener('click', () => {
+            const name = ui.dIcoSlot.dataset.name;
+            if (name) pickIconFileFor(name);
+        });
+        ui.dSetIco.addEventListener('click', () => {
+            const name = ui.dSetIco.dataset.name;
+            if (name) pickIconFileFor(name);
+        });
+        ui.dClearIco.addEventListener('click', () => {
+            const name = ui.dClearIco.dataset.name;
+            if (name) clearPresetIcon(name).catch(err => notify(cleanErr(err)));
+        });
+        ui.dIcoSlot.addEventListener('dragover', e => {
+            if (!e.dataTransfer?.types?.includes('Files')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            ui.dIcoSlot.classList.add('drag-over');
+        });
+        ui.dIcoSlot.addEventListener('dragleave', () => ui.dIcoSlot.classList.remove('drag-over'));
+        ui.dIcoSlot.addEventListener('drop', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            ui.dIcoSlot.classList.remove('drag-over');
+            const f = e.dataTransfer?.files?.[0];
+            const name = ui.dIcoSlot.dataset.name;
+            if (f && name) setPresetIconFromFile(name, f).catch(err => notify(cleanErr(err)));
+        });
+        ui.iconInput.addEventListener('change', () => {
+            const f = ui.iconInput.files?.[0];
+            const target = pendingIconTarget;
+            pendingIconTarget = null;
+            if (f && target) setPresetIconFromFile(target.name, f, target.kind).catch(err => notify(cleanErr(err)));
+        });
+        let panelDragDepth = 0;
+        const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+        ui.panel.addEventListener('dragenter', e => {
+            if (!isFileDrag(e) || dialogState) return;
+            e.preventDefault();
+            panelDragDepth++;
+            ui.dropVeil.hidden = false;
+        });
+        ui.panel.addEventListener('dragover', e => {
+            if (!isFileDrag(e) || dialogState) return;
+            e.preventDefault();
+        });
+        ui.panel.addEventListener('dragleave', e => {
+            if (!isFileDrag(e)) return;
+            panelDragDepth = Math.max(0, panelDragDepth - 1);
+            if (panelDragDepth === 0) ui.dropVeil.hidden = true;
+        });
+        ui.panel.addEventListener('drop', e => {
+            if (!isFileDrag(e) || dialogState) return;
+            e.preventDefault();
+            panelDragDepth = 0;
+            ui.dropVeil.hidden = true;
+            const f = e.dataTransfer?.files?.[0];
+            if (f) openImportDialog(f).catch(err => notify(cleanErr(err)));
         });
         ui.bulkStar.addEventListener('click', () => setStar([...selection], true).catch(err => notify(cleanErr(err))));
         ui.bulkUnstar.addEventListener('click', () => setStar([...selection], false).catch(err => notify(cleanErr(err))));
@@ -2460,6 +3412,7 @@
         open = true;
         ui.overlay.hidden = false;
         positionPanel(anchorEl || sel);
+        ensureIconsLoaded(k);
         render();
         try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ }
         const r = await storeOp('sync', k, names);
@@ -2704,6 +3657,7 @@
                 if (!r?.lib) return;
                 const slice = kindSlice(r.lib, k);
                 libs.set(k, slice);
+                moveCachedIcon(k, oldName, newName);
                 if (open && kind === k) { lib = slice; scheduleRefresh(10); }
             }).catch(() => {});
             resetBaselineFor(k, 40);
@@ -2797,6 +3751,9 @@
         selection = new Set();
         lib = emptyLib();
         libs = new Map();
+        iconsByKind = new Map();
+        iconsLoaded = new Set();
+        iconLoadJobs = new Map();
         collapsed = new Map();
         collapsedReady = new Set();
         tokenCache = new Map();
@@ -2823,6 +3780,7 @@
                 // The layout part opens the picker from its own chips; the
                 // host has to exist even if the picker was never opened.
                 ensureBuilt();
+                setTimeout(() => { if (on) ensureIconsLoaded('openai'); }, 150);
                 return 'on';
             } catch (e) {
                 turnOff();
@@ -2839,6 +3797,31 @@
         // the chip instead of the native select.
         openFor(sel, anchor = null) {
             return openFor(sel, anchor);
+        },
+        // Used by page/layout.js Quick Bar & page/nodestudio.js header to show preset icon thumbnails.
+        getIconUrl(k, name) {
+            return getIconUrl(k, name);
+        },
+        async setIconFromDataUrl(k, name, dataUrl) {
+            return setPresetIconFromDataUrl(name, dataUrl, k);
+        },
+        async clearIcon(k, name) {
+            return clearPresetIcon(name, k);
+        },
+        openExportDialog(name) {
+            return exportPreset(name);
+        },
+        openImportDialog(file = null) {
+            return openImportDialog(file);
+        },
+        exportPresetPackage(name, k, opts = {}) {
+            return buildExportArtifact(name, k || kind || 'openai', opts);
+        },
+        parseImportFile(file) {
+            return parseImportFile(file);
+        },
+        applyImportPackage(info, opts = {}) {
+            return applyImportPackage(info, opts);
         },
         // Used by page/plus.js Find so preset switches honour the unsaved-
         // changes prompt and record usage without double-firing change events.

@@ -902,7 +902,7 @@
         const wiSel = document.querySelector('#world_info');
         const loreCount = wiSel ? wiSel.selectedOptions.length : 0;
         const ctxChipText = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-context"] .chip-text')?.textContent?.trim() || 'Context';
-        return { charName, chatId, profName, model, preset, persona, loreCount, ctxChipText };
+        return { charName, chatId, profName, model, preset, presetKind, persona, loreCount, ctxChipText };
     }
 
     function hudPickEntries(kind) {
@@ -1029,7 +1029,7 @@
             hudPickFilter = '';
             renderQuickHud();
         });
-        addChip('fa-solid fa-sliders', sum.preset, false, () => {
+        const presetBtn = addChip('fa-solid fa-sliders', sum.preset, false, () => {
             const api = String(getCtx()?.mainApi || document.querySelector('#main_api')?.value || 'openai');
             const sel = api === 'textgenerationwebui' ? document.querySelector('#settings_preset_textgenerationwebui')
                 : api === 'novel' ? document.querySelector('#settings_preset_novel')
@@ -1039,6 +1039,16 @@
             if (sel && kit.parts.presets?.isOn?.()) kit.parts.presets.openFor(sel, null);
             else revealTargetOnEdge('left', 'presets');
         });
+        const pIco = kit.parts.presets?.getIconUrl?.(sum.presetKind, sum.preset);
+        if (pIco && presetBtn) {
+            const fa = presetBtn.querySelector('i');
+            if (fa) fa.hidden = true;
+            const img = el('img');
+            img.src = pIco;
+            img.alt = '';
+            img.style.cssText = 'width:15px;height:15px;border-radius:3px;object-fit:cover;flex:0 0 auto;';
+            presetBtn.prepend(img);
+        }
         addChip('fa-solid fa-face-smile', sum.persona, hudPickKind === 'persona', () => {
             hudPickKind = hudPickKind === 'persona' ? '' : 'persona';
             hudPickFilter = '';

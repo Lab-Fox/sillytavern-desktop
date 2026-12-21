@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import * as pc from '../../shared/presetcard.js';
+import * as pluspresets from '../../pluspresets.js';
+
+// Minimal valid 1x1 transparent PNG (67 bytes).
+const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const TINY_PNG_BYTES = new Uint8Array(Buffer.from(TINY_PNG_B64, 'base64'));
+const TINY_PNG_DATAURL = `data:image/png;base64,${TINY_PNG_B64}`;
+
+test('PNG tEXt preset card round-trip with Unicode, emoji, and overwrite deduplication', () => {
+    assert.equal(pc.isPngBytes(TINY_PNG_BYTES), true);
+    assert.equal(pc.isPngBytes(new Uint8Array([1, 2, 3, 4])), false);
+    const plain = pc.decodePresetPng(TINY_PNG_BYTES);
+    assert.equal(plain.ok, false);
+    assert.equal(plain.hasChunk, false);
+
+    const payload = {
+        temperature: 0.9,
+        openai_max_context: 16384,
+        prompts: [{ identifier: 'main', name: 'Main ✨ 日本語', content: 'Hello {{char}} — “quoted”' }],
+        extensions: {
+            [pc.EXT_KEY]: { v: 1, kind: 'openai', name: 'Fox RP Card', iconFromImage: true },
+        },
+    };
+    const encoded = pc.encodePresetPng(TINY_PNG_BYTES, payload);
+    assert.equal(pc.isPngBytes(encoded), true);
+    assert.ok(encoded.length > TINY_PNG_BYTES.length);
+
+    const decoded = pc.decodePresetPng(encoded);
+    assert.equal(decoded.ok, true);
+    assert.equal(decoded.hasChunk, true);
+    assert.deepEqual(decoded.data, payload);
+
+    // Re-encoding replaces the old stpreset chunk cleanly instead of duplicating it.
+    const encoded2 = pc.encodePresetPng(encoded, { temperature: 0.7 });
+    const decoded2 = pc.decodePresetPng(encoded2);
+    assert.equal(decoded2.ok, true);
+    assert.deepEqual(decoded2.data, { temperature: 0.7 });
+    assert.ok(encoded2.length < encoded.length);
+});
+
+test('buildExportPackage & stripDesktopExtras keep pure vanilla JSON and selective checkboxes accurate', () => {
+    const sample = {
+        temperature: 1.0,
+        top_p: 0.95,
+        openai_max_context: 8192,
+        reverse_proxy: 'https://secret.example/v1',
+        proxy_password: 'secret-password',
+        prompts: [{ identifier: 'main', name: 'Main', content: 'System' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }] }],
+    };
+
+    // Pure vanilla export (no extras ticked) adds zero extensions key and strips sensitive proxy fields by default.
+    const vanilla = pc.buildExportPackage({
+        name: 'Pure',
+        kind: 'openai',
+        presetData: sample,
+        iconDataUrl: TINY_PNG_DATAURL,
+        meta: { note: 'Secret', star: true, folderName: 'RP' },
+        include: { settings: true, prompts: true, icon: false, meta: false, sections: false, studio: false },
+        format: 'json',
+    });
+    assert.equal(vanilla.hasExtras, false);
+    assert.equal(vanilla.isVanillaCompatible, true);
+    assert.equal('extensions' in vanilla.data, false);
+    assert.equal('reverse_proxy' in vanilla.data, false);
+    assert.equal('proxy_password' in vanilla.data, false);
+    assert.equal(vanilla.data.temperature, 1.0);
+    assert.equal(vanilla.data.prompts.length, 1);
+
+    // Full JSON export with extras embeds inert extensions.st_desktop_preset and strips cleanly on import.
+    const full = pc.buildExportPackage({
+        name: 'Rich RP',
+        kind: 'openai',
+        presetData: sample,
+        iconDataUrl: TINY_PNG_DATAURL,
+        meta: { note: 'Great for dialogue', star: true, folderName: 'Favorites', folderColor: '#61afef' },
+        sections: [{ id: 's1', name: 'Core', color: '#2a84c2', collapsed: false, promptIds: ['main'] }],
+        studio: { positions: { main: { x: 100, y: 120 } }, frames: [], reroutes: [] },
+        include: { settings: true, prompts: true, icon: true, meta: true, sections: true, studio: true },
+        format: 'json',
+    });
+    assert.equal(full.hasExtras, true);
+    assert.equal(full.data.temperature, 1.0);
+    assert.equal(full.data.prompts.length, 1);
+    assert.equal(full.data.extensions[pc.EXT_KEY].icon, TINY_PNG_DATAURL);
+
+    const inspected = pc.inspectImportPackage(full.data, { filename: 'Rich RP.json', sourceFormat: 'json' });
+    assert.equal(inspected.ok, true);
+    assert.equal(inspected.name, 'Rich RP');
+    assert.equal(inspected.detectedKind, 'openai');
+    assert.equal(inspected.hasSettings, true);
+    assert.equal(inspected.hasPrompts, true);
+    assert.equal(inspected.promptCount, 1);
+    assert.equal(inspected.hasIcon, true);
+    assert.equal(inspected.iconDataUrl, TINY_PNG_DATAURL);
+    assert.equal(inspected.hasMeta, true);
+    assert.equal(inspected.hasSections, true);
+    assert.equal(inspected.sectionCount, 1);
+    assert.equal(inspected.hasStudio, true);
+    assert.equal(inspected.studioNodeCount, 1);
+    assert.equal('extensions' in inspected.cleanPreset, false);
+
+    // PNG export uses iconFromImage instead of duplicating base64 bytes inside the text chunk.
+    const pngPkg = pc.buildExportPackage({
+        name: 'Card',
+        kind: 'openai',
+        presetData: sample,
+        iconDataUrl: TINY_PNG_DATAURL,
+        include: { settings: true, prompts: true, icon: true, meta: false, sections: false, studio: false },
+        format: 'png',
+    });
+    assert.equal(pngPkg.data.extensions[pc.EXT_KEY].iconFromImage, true);
+    assert.equal('icon' in pngPkg.data.extensions[pc.EXT_KEY], false);
+
+    const pngInspected = pc.inspectImportPackage(pngPkg.data, {
+        filename: 'Card.png',
+        sourceFormat: 'png',
+        imageDataUrl: TINY_PNG_DATAURL,
+    });
+    assert.equal(pngInspected.ok, true);
+    assert.equal(pngInspected.hasIcon, true);
+    assert.equal(pngInspected.iconDataUrl, TINY_PNG_DATAURL);
+});
+
+test('mergePresetForImport supports selective settings-only, prompts-only, and extras-only imports', () => {
+    const existing = {
+        temperature: 0.5,
+        top_p: 0.8,
+        prompts: [{ identifier: 'old', name: 'Old', content: 'Old body' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'old', enabled: true }] }],
+    };
+    const incoming = {
+        temperature: 1.2,
+        top_p: 0.95,
+        prompts: [{ identifier: 'new', name: 'New', content: 'New body' }],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'new', enabled: true }] }],
+    };
+
+    const settingsOnly = pc.mergePresetForImport({ existingPreset: existing, incomingClean: incoming, kind: 'openai', include: { settings: true, prompts: false } });
+    assert.equal(settingsOnly.temperature, 1.2);
+    assert.equal(settingsOnly.prompts[0].identifier, 'old');
+
+    const promptsOnly = pc.mergePresetForImport({ existingPreset: existing, incomingClean: incoming, kind: 'openai', include: { settings: false, prompts: true } });
+    assert.equal(promptsOnly.temperature, 0.5);
+    assert.equal(promptsOnly.prompts[0].identifier, 'new');
+
+    const extrasOnly = pc.mergePresetForImport({ existingPreset: existing, incomingClean: incoming, kind: 'openai', include: { settings: false, prompts: false } });
+    assert.equal(extrasOnly, null);
+});
+
+test('pluspresets icon store saves, deduplicates, follows rename, and cleans up orphaned files', () => {
+    const base = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'stdesk-icons-'));
+    try {
+        pluspresets.init({ userData: base });
+        const folder = 'S:\\fake-st';
+
+        // Rejects invalid/non-image payloads
+        assert.ok(pluspresets.setIcon(folder, 'openai', 'A', 'data:text/plain;base64,aGVsbG8=').error);
+        assert.ok(pluspresets.setIcon(folder, 'openai', 'A', 'data:image/png;base64,aGVsbG8=').error);
+
+        const r1 = pluspresets.setIcon(folder, 'openai', 'Preset A', TINY_PNG_DATAURL);
+        assert.ok(!r1.error);
+        assert.ok(r1.icon && r1.icon.endsWith('.png'));
+        const iconPath = path.join(pluspresets.iconsDir(), r1.icon);
+        assert.equal(fs.existsSync(iconPath), true);
+
+        // Deduplicates identical icon on second preset
+        const r2 = pluspresets.setIcon(folder, 'openai', 'Preset B', TINY_PNG_DATAURL);
+        assert.equal(r2.icon, r1.icon);
+
+        // getIcons & getIcon return data URLs
+        const all = pluspresets.getIcons(folder, 'openai');
+        assert.equal(all.icons['Preset A'], TINY_PNG_DATAURL);
+        assert.equal(all.icons['Preset B'], TINY_PNG_DATAURL);
+        assert.equal(pluspresets.getIcon(folder, 'openai', 'Preset A').dataUrl, TINY_PNG_DATAURL);
+
+        // Rename preserves icon
+        pluspresets.rename(folder, 'openai', 'Preset A', 'Preset A Renamed');
+        assert.equal(pluspresets.getIcon(folder, 'openai', 'Preset A Renamed').dataUrl, TINY_PNG_DATAURL);
+        assert.equal(pluspresets.getIcon(folder, 'openai', 'Preset A').dataUrl, null);
+
+        // Clearing one still keeps shared file while Preset B uses it
+        pluspresets.clearIcon(folder, 'openai', 'Preset A Renamed');
+        assert.equal(fs.existsSync(iconPath), true);
+
+        // Clearing last user deletes orphaned file from disk
+        pluspresets.clearIcon(folder, 'openai', 'Preset B');
+        assert.equal(fs.existsSync(iconPath), false);
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
+});

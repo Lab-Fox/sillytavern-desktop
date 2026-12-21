@@ -14,6 +14,7 @@
 // still there. After 30 days it is pruned.
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 
 export const KINDS = ['openai', 'textgenerationwebui', 'kobold', 'novel', 'context', 'instruct', 'sysprompt', 'reasoning'];
 export const VANISHED_MS = 30 * 24 * 60 * 60 * 1000;
@@ -22,6 +23,8 @@ const MAX_NAME = 1000;
 const MAX_NOTE = 2000;
 const MAX_FOLDER_NAME = 60;
 const MAX_ITEMS = 5000;
+const MAX_ICON_BYTES = 512 * 1024;
+const SAFE_ICON_FILE = /^[a-f0-9]{16}\.(png|webp|jpg)$/;
 
 let file = null;
 let store = { version: 1, libraries: {} };
@@ -92,6 +95,7 @@ function sanitizeMeta(raw) {
         folder: typeof m.folder === 'string' && m.folder ? m.folder : null,
         star: m.star === true,
         note: typeof m.note === 'string' ? m.note.slice(0, MAX_NOTE) : '',
+        icon: typeof m.icon === 'string' && SAFE_ICON_FILE.test(m.icon) ? m.icon : null,
         lastUsed: Number.isFinite(Number(m.lastUsed)) && Number(m.lastUsed) >= 0 ? Math.floor(Number(m.lastUsed)) : 0,
         count: Number.isFinite(Number(m.count)) && Number(m.count) >= 0 ? Math.floor(Number(m.count)) : 0,
         missingSince: Number.isFinite(Number(m.missingSince)) && Number(m.missingSince) > 0 ? Math.floor(Number(m.missingSince)) : 0,
@@ -148,7 +152,7 @@ function sanitizeLib(raw) {
             const m = sanitizeMeta(meta);
             if (m.folder && !byId.has(m.folder)) m.folder = null;
             // No folder: only keep entries that carry something worth keeping.
-            if (!m.folder && !m.star && !m.note && !m.lastUsed && !m.count && !m.missingSince) continue;
+            if (!m.folder && !m.star && !m.note && !m.icon && !m.lastUsed && !m.count && !m.missingSince) continue;
             kind.presets[name] = m;
             n++;
         }
@@ -192,10 +196,12 @@ const metaOf = (kind, name, create = false) => {
 // Drops entries that vanished more than 30 days ago.
 function pruneLib(lib, now) {
     let changed = false;
+    const droppedIcons = [];
     for (const kind of Object.values(lib.kinds)) {
         const gone = new Set();
         for (const [name, m] of Object.entries(kind.presets)) {
             if (m.missingSince && now - m.missingSince > VANISHED_MS) {
+                if (m.icon) droppedIcons.push(m.icon);
                 delete kind.presets[name];
                 gone.add(name);
                 changed = true;
@@ -206,6 +212,7 @@ function pruneLib(lib, now) {
             if (kind.orderUndo?.order) kind.orderUndo.order = kind.orderUndo.order.filter(n => !gone.has(n));
         }
     }
+    for (const ic of droppedIcons) removeIconIfOrphaned(ic);
     return changed;
 }
 
@@ -235,7 +242,7 @@ export function sync(folder, apiId, names, now = clock()) {
     for (const [name, m] of Object.entries(kind.presets)) {
         if (live.has(name)) {
             if (m.missingSince) { m.missingSince = 0; changed = true; }
-        } else if (!m.missingSince && (m.folder || m.star || m.note || m.lastUsed || m.count)) {
+        } else if (!m.missingSince && (m.folder || m.star || m.note || m.icon || m.lastUsed || m.count)) {
             m.missingSince = now;
             changed = true;
         }
@@ -263,7 +270,7 @@ export function meta(folder, apiId, name, patch = {}) {
         const id = typeof patch.folder === 'string' && patch.folder ? patch.folder : null;
         m.folder = id;
     }
-    if (!m.folder && !m.star && !m.note && !m.lastUsed && !m.count && !m.missingSince) delete kind.presets[key];
+    if (!m.folder && !m.star && !m.note && !m.icon && !m.lastUsed && !m.count && !m.missingSince) delete kind.presets[key];
     writeStore();
     return { lib: clone(lib) };
 }
@@ -524,4 +531,158 @@ export function orderedNames(order, names) {
     const rank = new Map(order.map((n, i) => [n, i]));
     return list.map((n, i) => ({ n, i, r: rank.has(n) ? rank.get(n) : Number.MAX_SAFE_INTEGER }))
         .sort((a, b) => (a.r - b.r) || (a.i - b.i)).map(x => x.n);
+}
+
+// ---- Preset picture icons (Batch 18E: stored under <userData>/plus/preset-icons/) ----
+
+export function iconsDir() {
+    return file ? path.join(path.dirname(file), 'preset-icons') : null;
+}
+
+function extMime(filename) {
+    if (filename.endsWith('.webp')) return 'image/webp';
+    if (filename.endsWith('.jpg')) return 'image/jpeg';
+    return 'image/png';
+}
+
+function isIconReferenced(filename) {
+    if (!filename) return false;
+    for (const lib of Object.values(store.libraries)) {
+        for (const k of Object.values(lib.kinds || {})) {
+            for (const m of Object.values(k.presets || {})) {
+                if (m && m.icon === filename) return true;
+            }
+        }
+    }
+    return false;
+}
+
+function removeIconIfOrphaned(filename) {
+    if (!filename || !SAFE_ICON_FILE.test(filename) || isIconReferenced(filename)) return;
+    const dir = iconsDir();
+    if (!dir) return;
+    try { fs.unlinkSync(path.join(dir, filename)); } catch { /* already gone */ }
+}
+
+function decodeIconDataUrl(dataUrl) {
+    const m = /^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || '').trim());
+    if (!m) return { error: 'icon must be a PNG, WebP or JPEG data URL' };
+    const fmt = m[1].toLowerCase();
+    const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+    if (!buf.length) return { error: 'icon image is empty' };
+    if (buf.length > MAX_ICON_BYTES) return { error: 'icon image is too large (max 512 KB)' };
+    // Verify image magic header so arbitrary non-image payloads cannot be written.
+    const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    if ((fmt === 'png' && !isPng) || (fmt === 'webp' && !isWebp) || (fmt === 'jpeg' && !isJpg)) {
+        return { error: 'icon bytes do not match image format' };
+    }
+    const ext = fmt === 'jpeg' ? 'jpg' : fmt;
+    const mime = `image/${fmt}`;
+    return { buf, ext, mime, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+}
+
+function readIconDataUrl(filename) {
+    const dir = iconsDir();
+    if (!dir || !SAFE_ICON_FILE.test(filename)) return null;
+    try {
+        const buf = fs.readFileSync(path.join(dir, filename));
+        if (!buf.length || buf.length > MAX_ICON_BYTES) return null;
+        return `data:${extMime(filename)};base64,${buf.toString('base64')}`;
+    } catch {
+        return null;
+    }
+}
+
+export function setIcon(folder, apiId, name, dataUrl) {
+    const dir = iconsDir();
+    if (!dir) return { error: 'icon store not initialised' };
+    const lib = libOf(folderKey(folder), true);
+    const kind = kindOf(lib, apiId, true);
+    if (!kind) return { error: 'unknown preset kind' };
+    const key = cleanInputName(name);
+    if (!key) return { error: 'name missing' };
+    const parsed = decodeIconDataUrl(dataUrl);
+    if (parsed.error) return { error: parsed.error };
+    const m = metaOf(kind, key, true);
+    if (!m) return { error: 'name not allowed' };
+    const hash = crypto.createHash('sha256').update(parsed.buf).digest('hex').slice(0, 16);
+    const filename = `${hash}.${parsed.ext}`;
+    const prev = m.icon;
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        const dest = path.join(dir, filename);
+        if (!fs.existsSync(dest)) {
+            const tmp = `${dest}.tmp`;
+            fs.writeFileSync(tmp, parsed.buf);
+            fs.renameSync(tmp, dest);
+        }
+    } catch (e) {
+        logLine(`ERROR: could not save preset icon: ${errText(e)}`);
+        return { error: 'could not save icon' };
+    }
+    m.icon = filename;
+    m.missingSince = 0;
+    writeStore();
+    if (prev && prev !== filename) removeIconIfOrphaned(prev);
+    return { lib: clone(lib), icon: filename, dataUrl: parsed.dataUrl };
+}
+
+export function clearIcon(folder, apiId, name) {
+    const lib = libOf(folderKey(folder), true);
+    const kind = kindOf(lib, apiId, true);
+    if (!kind) return { error: 'unknown preset kind' };
+    const key = cleanInputName(name);
+    if (!key) return { error: 'name missing' };
+    const m = kind.presets[key];
+    if (!m || !m.icon) return { lib: clone(lib) };
+    const prev = m.icon;
+    m.icon = null;
+    if (!m.folder && !m.star && !m.note && !m.icon && !m.lastUsed && !m.count && !m.missingSince) delete kind.presets[key];
+    writeStore();
+    removeIconIfOrphaned(prev);
+    return { lib: clone(lib) };
+}
+
+export function getIcons(folder, apiId) {
+    const lib = libOf(folderKey(folder));
+    if (!lib) return apiId ? { icons: {} } : { iconsByKind: {} };
+    if (apiId) {
+        const kind = kindOf(lib, apiId);
+        const icons = {};
+        if (kind) {
+            const cache = new Map();
+            for (const [name, m] of Object.entries(kind.presets)) {
+                if (!m?.icon) continue;
+                let url = cache.get(m.icon);
+                if (url === undefined) { url = readIconDataUrl(m.icon); cache.set(m.icon, url); }
+                if (url) icons[name] = url;
+            }
+        }
+        return { icons };
+    }
+    const iconsByKind = {};
+    const cache = new Map();
+    for (const [k, kind] of Object.entries(lib.kinds)) {
+        const icons = {};
+        for (const [name, m] of Object.entries(kind.presets || {})) {
+            if (!m?.icon) continue;
+            let url = cache.get(m.icon);
+            if (url === undefined) { url = readIconDataUrl(m.icon); cache.set(m.icon, url); }
+            if (url) icons[name] = url;
+        }
+        if (Object.keys(icons).length) iconsByKind[k] = icons;
+    }
+    return { iconsByKind };
+}
+
+export function getIcon(folder, apiId, name) {
+    const lib = libOf(folderKey(folder));
+    if (!lib) return { dataUrl: null };
+    const kind = kindOf(lib, apiId);
+    const key = cleanInputName(name);
+    const m = kind && key ? kind.presets[key] : null;
+    if (!m?.icon) return { dataUrl: null };
+    return { dataUrl: readIconDataUrl(m.icon) };
 }

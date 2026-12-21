@@ -105,6 +105,13 @@
             background: #f59e0b;
             flex: 0 0 auto;
         }
+        .preset-ico {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            object-fit: cover;
+            flex: 0 0 auto;
+        }
         .sep {
             width: 1px;
             height: 16px;
@@ -1153,6 +1160,15 @@
     function updateToolbarState() {
         if (!ui || !graph) return;
         ui.presetName.textContent = activePresetName || 'Preset';
+        if (ui.presetIco) {
+            const icoUrl = kit.parts.presets?.getIconUrl?.('openai', activePresetName) || '';
+            if (icoUrl) {
+                if (ui.presetIco.src !== icoUrl) ui.presetIco.src = icoUrl;
+                ui.presetIco.hidden = false;
+            } else {
+                ui.presetIco.hidden = true;
+            }
+        }
         ui.dirtyDot.hidden = !dirty;
         ui.saveBtn.disabled = readOnly;
         ui.undoBtn.disabled = undoStack.length === 0;
@@ -2621,10 +2637,13 @@
         const topbar = el('div', 'topbar');
         const brand = el('span', 'brand', '◆ Prompt Studio');
         const presetPill = el('span', 'preset-pill');
+        const presetIco = el('img', 'preset-ico');
+        presetIco.alt = '';
+        presetIco.hidden = true;
         const dirtyDot = el('span', 'dirty-dot');
         dirtyDot.hidden = true;
         const presetName = el('span', '', 'Preset');
-        presetPill.append(dirtyDot, presetName);
+        presetPill.append(presetIco, dirtyDot, presetName);
 
         const mkBtn = (txt, tip, fn, cls = '') => {
             const b = el('button', 'tbtn' + (cls ? ` ${cls}` : ''), txt);
@@ -3026,7 +3045,7 @@
         });
 
         ui = {
-            studio, presetName, dirtyDot, saveBtn, frameBtn, layFlowBtn, layVarsBtn, layCtxBtn,
+            studio, presetIco, presetName, dirtyDot, saveBtn, frameBtn, layFlowBtn, layVarsBtn, layCtxBtn,
             hideUnusedBtn, searchInp, undoBtn, redoBtn, statsEl, warnEl,
             canvasWrap, world, framesLayer, wiresSvg, nodesLayer, bubblesSvg, reroutesLayer,
             zoomLbl, miniCanvas, miniMeta: null,

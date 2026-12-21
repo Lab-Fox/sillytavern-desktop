@@ -738,18 +738,22 @@ try {
         return 'ok';
     })()`);
 
-    // The current preset exports through SillyTavern's own export button.
+    // The current preset's Export dialog includes Raw ST export (going through SillyTavern's own export button).
     await P.ev(`(() => { const t = window.__t; t.ctxRow('Writer v2.0'); t.menuClick('Export…'); return 'ok'; })()`);
+    await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
+    await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const curExport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'export' && x.kind === 'openai') || null`), 4000);
     const curExportUi = await P.ev(`({ open: window.__t.overlay(), blobs: window.__plusBlobs.length })`);
     check('Export on the current preset uses SillyTavern\'s export button and closes the picker',
         !!curExport && curExportUi.open === false && curExportUi.blobs === 0,
         JSON.stringify({ curExport, curExportUi }));
 
-    // Import goes through SillyTavern's own import button.
+    // Import dialog includes Raw ST import (going through SillyTavern's own import button).
     await P.ev(`window.__t.open(), 'ok'`);
     await sleep(250);
     await P.ev(`window.__t.q('.import').click(); 'ok'`);
+    await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
+    await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const curImport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'import' && x.kind === 'openai') || null`), 4000);
     const curImportUi = await P.ev(`({ open: window.__t.overlay(), blobs: window.__plusBlobs.length })`);
     check('Import uses SillyTavern\'s own import button and closes the picker',
@@ -760,6 +764,8 @@ try {
     await P.ev(`window.__t.open(), 'ok'`);
     await sleep(250);
     await P.ev(`(() => { const t = window.__t; t.ctxRow('Test preset 011'); t.menuClick('Export…'); return 'ok'; })()`);
+    await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
+    await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const otherBlob = await until(() => P.ev(`window.__plusBlobs[0] || null`), 5000);
     const otherExportUi = await P.ev(`window.__t.overlay()`);
     let blobSame = false, blobFile = '';
@@ -965,9 +971,13 @@ try {
     await sleep(250);
     const tgCur = await P.ev(`window.__t.selName('#settings_preset_textgenerationwebui')`);
     await P.ev(`(() => { const t = window.__t; t.ctxRow(${JSON.stringify(tgCur)}); t.menuClick('Export…'); return 'ok'; })()`);
+    await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
+    await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const tgExport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'export' && x.kind === 'textgenerationwebui') || null`), 4000);
     const tgExportUi = await P.ev(`({ open: window.__t.overlay(), blobs: window.__plusBlobs.length })`);
     await P.ev(`window.__t.q('.import').click(); 'ok'`);
+    await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
+    await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const tgImport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'import' && x.kind === 'textgenerationwebui') || null`), 4000);
     const tgImportUi = await P.ev(`({ open: window.__t.overlay(), blobs: window.__plusBlobs.length })`);
     check('Text completion presets export and import through SillyTavern\'s buttons',

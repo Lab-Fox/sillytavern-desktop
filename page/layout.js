@@ -275,6 +275,7 @@
         .quick.minimal .quick-char { font-size: 13px; }
         .quick.minimal .quick-chat { display: none; }
         .quick.minimal .chip { height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 11px; }
+        .quick.minimal .chip .chip-ico { width: 14px; height: 14px; border-radius: 3px; }
         .quick.minimal .mode-seg { height: 22px; }
         .quick.minimal .mode-seg-btn { height: 18px; padding: 0 6px; font-size: 11px; }
         .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
@@ -307,6 +308,7 @@
         .chip.chip-overflowed { display: none !important; }
         .chip:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
         .chip i { width: 13px; font-size: 11px; opacity: 0.8; flex: 0 0 auto; }
+        .chip .chip-ico { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; }
         .chip .chip-text { overflow: hidden; text-overflow: ellipsis; }
         .chip-context { padding-bottom: 1px; }
         .ctx-meter {
@@ -974,6 +976,29 @@
         const t = String(text == null ? '' : text);
         if (c.text.textContent !== t) c.text.textContent = t;
     }
+    function updatePresetChipIcon(ctx, presetName) {
+        const c = ui?.chips?.preset;
+        if (!c || !c.btn) return;
+        const api = activeMainApi(ctx);
+        const kind = api === 'koboldhorde' ? 'kobold' : api;
+        const url = kit.parts.presets?.getIconUrl?.(kind, presetName) || null;
+        const fa = c.btn.querySelector('i');
+        let img = c.btn.querySelector('img.chip-ico');
+        if (url) {
+            if (!img) {
+                img = document.createElement('img');
+                img.className = 'chip-ico';
+                img.alt = '';
+                c.btn.insertBefore(img, c.text);
+            }
+            if (img.src !== url) img.src = url;
+            img.hidden = false;
+            if (fa) fa.hidden = true;
+        } else {
+            if (img) img.hidden = true;
+            if (fa) fa.hidden = false;
+        }
+    }
     function setQuickText(el, text) {
         if (!el) return;
         const t = String(text == null ? '' : text);
@@ -1398,7 +1423,9 @@
 
         setChip('connection', connectionLabel(ctx));
         setChip('model', modelLabel(ctx));
-        setChip('preset', presetLabel(ctx));
+        const activePreset = presetLabel(ctx);
+        setChip('preset', activePreset);
+        updatePresetChipIcon(ctx, activePreset);
         setChip('persona', personaLabel(ctx));
         if (!personasMod) loadPersonas();
         setChip('lorebooks', `Lorebooks (${loreState().count})`);
@@ -2027,6 +2054,7 @@
         }
         addWin('resize', onResize);
         addWin('keydown', onDocKeyDown, true);
+        addWin('stdesk:preset-icon-changed', () => { if (on) refresh(); });
     }
 
     // ---- host ----
