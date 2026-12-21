@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "author": "Lab-Fox",
     "description": "An assistant in a side panel of the SillyTavern window that makes and fixes chat completion presets, character cards, personas, lorebooks and chat messages through your own AI connection. Every change waits for your click and can be undone.",
-    "minAppVersion": "1.8.1",
+    "minAppVersion": "1.9.0",
     "main": "main.cjs",
     "sidepanel": "panel.html",
     "uses": [
