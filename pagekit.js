@@ -26,7 +26,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
 //   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
 //   chatfind  SillyTavern+ Chat Search & Replace (Batch 17D)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind'];
+//   promptmgr SillyTavern+ Prompt Manager Pro (Batch 17E)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -37,6 +38,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     intuitive: true,
     wheel: true,
     chatSearch: true,
+    promptPro: true,
 });
 
 export function cleanPlusParts(raw) {
@@ -50,6 +52,7 @@ export function cleanPlusParts(raw) {
         intuitive: p.intuitive !== false,
         wheel: p.wheel !== false,
         chatSearch: p.chatSearch !== false,
+        promptPro: p.promptPro !== false,
     };
 }
 
@@ -91,7 +94,7 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
@@ -99,6 +102,7 @@ export function wanted(id, setting) {
         if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
+        if (id === 'promptmgr') return parts.promptPro;
         return parts.strip || parts.basic;
     }
     return false;
@@ -110,6 +114,7 @@ function partConfig(id, entry) {
     if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic };
     if (id === 'wheel') return { basic: plusParts.basic };
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
+    if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly };
     return undefined;
 }
 
@@ -340,6 +345,9 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
+    } else if (id === 'promptmgr') {
+        const po = readPromptOpsBundle();
+        if (po != null) prelude = `if (!window.__stDesktopPromptOps) { ${po} }\n    `;
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
@@ -387,6 +395,17 @@ function readTextReplaceBundle() {
         textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat };\n})();`;
     } catch { textReplaceBundle = null; }
     return textReplaceBundle;
+}
+
+let promptOpsBundle = null;
+function readPromptOpsBundle() {
+    if (promptOpsBundle !== null) return promptOpsBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptops.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
+        promptOpsBundle = `window.__stDesktopPromptOps = (() => {\n${stripped}\nreturn { hasMacros, classifyPromptCategory, isDividerPrompt, detectAutoSections, reorderMultiMove, movePromptsToLandmark, getPresetOrderList, migratePromptsToPreset, detectCollisions };\n})();`;
+    } catch { promptOpsBundle = null; }
+    return promptOpsBundle;
 }
 
 function callSet(wc, id, on, cfg) {

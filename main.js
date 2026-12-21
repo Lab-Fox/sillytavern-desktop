@@ -42,6 +42,7 @@ import * as pluspresets from './pluspresets.js';
 import * as plusintuitive from './plusintuitive.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
+import * as pluspromptmgr from './pluspromptmgr.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -281,6 +282,7 @@ pluspresets.init({ userData: USER_DATA, logLine });
 plusintuitive.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
 pluschatfind.init({ userData: USER_DATA, logLine });
+pluspromptmgr.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -1623,6 +1625,7 @@ function plusPartsMenu() {
         item('intuitive', 'Intuitive UI (edge reveal)'),
         item('wheel', 'Radial pie wheel (hold right-click)'),
         item('chatSearch', 'Chat search & replace (Ctrl+F)'),
+        item('promptPro', 'Prompt Manager Pro'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
@@ -2747,6 +2750,39 @@ ipcMain.handle('plus:chatfind', async (e, op, args) => {
         return pluschatfind[op](...list);
     } catch (err) {
         logLine(`ERROR: chat search: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
+// SillyTavern+ Prompt Manager Pro (pluspromptmgr.js, Batch 17E): virtual sections & migration backups.
+const PROMPTMGR_OPS = new Set(['loadGroups', 'saveGroups', 'backupPreset', 'finishPresetBackup', 'restorePresetBackup']);
+ipcMain.handle('plus:promptmgr', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Prompt Manager Pro is off' };
+    if (typeof op !== 'string' || !PROMPTMGR_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        if (op === 'backupPreset') {
+            if (inst.readOnly) return { error: 'Read-only tab: preset migration is disabled.', readOnly: true };
+            const folder = inst.kind === 'main' ? stRoot()
+                : inst.kind === 'remote' ? '' : (inst.dir || '');
+            const payload = list[0] && typeof list[0] === 'object' ? list[0] : {};
+            return await pluspromptmgr.backupPreset({
+                folder,
+                presetName: payload.presetName,
+                userHandle: payload.userHandle,
+                meta: payload.meta,
+            });
+        }
+        if (op === 'finishPresetBackup') return await pluspromptmgr.finishPresetBackup(list[0]);
+        if (op === 'restorePresetBackup') {
+            if (inst.readOnly) return { error: 'Read-only tab: undo is disabled.', readOnly: true };
+            return await pluspromptmgr.restorePresetBackup(list[0], list[1]);
+        }
+        return pluspromptmgr[op](...list);
+    } catch (err) {
+        logLine(`ERROR: prompt manager pro: ${err && err.message || err}`);
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });

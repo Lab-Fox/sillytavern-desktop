@@ -401,6 +401,53 @@ try {
             note();
             cfPart.close?.();
         }
+        // Also exercise Prompt Manager Pro (17E) toolbar, selector, bulk bar, context menu, migrate & group modals.
+        const pmPart = window.__stDesktopPageKit?.parts?.promptmgr;
+        if (pmPart && typeof pmPart.openSelector === 'function') {
+            const scanShadow = r => {
+                if (!r) return;
+                for (const el of r.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            };
+            const layBtn = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-open-presets"]');
+            const leftPanel = document.querySelector('#left-nav-panel');
+            const wasOpen = leftPanel?.classList.contains('openDrawer');
+            if (!wasOpen && layBtn) { layBtn.click(); await wait(200); }
+            await pmPart.sync?.();
+            await wait(150);
+            scanShadow(document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot);
+            note();
+            const firstId = document.querySelector('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]')?.dataset?.pmIdentifier;
+            const pmr = document.querySelector('[data-stdesk-part="promptmgr"]')?.shadowRoot;
+            await pmPart.openSelector();
+            await wait(140);
+            scanShadow(pmr);
+            note();
+            pmPart.closeSelector();
+            if (firstId) {
+                await pmPart.openContextMenu?.(firstId, 400, 300);
+                await wait(100);
+                scanShadow(pmr);
+                note();
+                pmPart.closeContextMenu?.();
+                await pmPart.openMigrateDialog?.([firstId]);
+                await wait(140);
+                scanShadow(pmr);
+                note();
+                pmPart.closeMigrateDialog?.();
+                pmPart.openGroupDialog?.([firstId]);
+                await wait(100);
+                scanShadow(pmr);
+                note();
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            }
+            if (!wasOpen && layBtn) { layBtn.click(); await wait(160); }
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

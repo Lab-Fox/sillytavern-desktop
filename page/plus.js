@@ -1163,6 +1163,21 @@
                 runAction: () => kit.parts.chatfind?.open?.({ replace: true }),
             });
         }
+        if (kit.parts.promptmgr?.isOn?.()) {
+            items.push({
+                kind: 'setting',
+                id: 'stplus:prompt-selector',
+                title: 'Browse & search prompts (Prompt Manager Pro)',
+                sub: 'SillyTavern+ · Search, attach, multi-select & migrate prompts',
+                words: 'prompt manager selector search migrate multi select sections',
+                text: 'Open the searchable Prompt Selector popup for the active Chat Completion preset.',
+                boost: 24,
+                runAction: () => {
+                    kit.parts.layout?.openDrawer?.('#left-nav-panel');
+                    setTimeout(() => kit.parts.promptmgr?.openSelector?.(), 150);
+                },
+            });
+        }
 
         return items.map(prepareFindItem);
     }

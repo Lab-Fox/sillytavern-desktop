@@ -32,6 +32,7 @@
       "plusintuitive.js",
       "pluswheel.js",
       "pluschatfind.js",
+      "pluspromptmgr.js",
       "shared/**",
       "perfmode.js",
       "nozip.js",

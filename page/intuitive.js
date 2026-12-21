@@ -604,6 +604,8 @@
         if (inspBd && !inspBd.hidden) return true;
         const wheelSt = kit.parts.wheel?.getState?.();
         if (wheelSt && (wheelSt.wheelOpen || wheelSt.customizerOpen)) return true;
+        const pmSt = kit.parts.promptmgr?.getState?.();
+        if (pmSt && (pmSt.selectorOpen || pmSt.migrateOpen)) return true;
         return false;
     }
 

@@ -16,12 +16,13 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('SillyTavernDesktop', {
         invoke: (id, channel, ...args) => ipcRenderer.invoke('ext:page-invoke', String(id), String(channel), args),
     });
-    // SillyTavern+ preset library (Batch 14), Intuitive UI (17B), Radial Wheel (17C) & Chat Find (17D): main checks settings and page.
+    // SillyTavern+ preset library (Batch 14), Intuitive UI (17B), Radial Wheel (17C), Chat Find (17D) & Prompt Manager Pro (17E).
     contextBridge.exposeInMainWorld('__stDesktopPlus', {
         call: (op, ...args) => ipcRenderer.invoke('plus:store', String(op), args),
         intuitive: (op, ...args) => ipcRenderer.invoke('plus:intuitive', String(op), args),
         wheel: (op, ...args) => ipcRenderer.invoke('plus:wheel', String(op), args),
         chatfind: (op, ...args) => ipcRenderer.invoke('plus:chatfind', String(op), args),
+        promptmgr: (op, ...args) => ipcRenderer.invoke('plus:promptmgr', String(op), args),
     });
     // Ask mode (Batch 16): end it, or hand a question to the co-pilot panel.
     contextBridge.exposeInMainWorld('__stDesktopGuide', {
