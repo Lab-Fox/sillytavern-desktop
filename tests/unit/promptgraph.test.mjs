@@ -14,6 +14,8 @@ import {
     evalBezierMidpoint,
     segmentHitsBezier,
     compileDryRunStack,
+    diffPromptSnapshots,
+    exportGraphSvg,
 } from '../../shared/promptgraph.js';
 import { safeDryRunPreview } from '../../shared/ide-lang.js';
 import * as plusstudio from '../../plusstudio.js';
@@ -230,4 +232,46 @@ test('plusstudio persists layout metadata atomically under userData/plus/prompt-
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('diffPromptSnapshots detects added, removed, reordered, toggled and edited nodes, and exportGraphSvg generates valid vector SVG', () => {
+    const base = {
+        prompts: [
+            { identifier: 'a', name: 'Main', role: 'system', content: 'Rule one' },
+            { identifier: 'b', name: 'Style', role: 'system', content: 'Short style' },
+            { identifier: 'c', name: 'Old', role: 'system', content: 'Remove me' },
+        ],
+        order: [
+            { identifier: 'a', enabled: true },
+            { identifier: 'b', enabled: true },
+            { identifier: 'c', enabled: true },
+        ],
+    };
+    const current = {
+        prompts: [
+            { identifier: 'a', name: 'Main', role: 'system', content: 'Rule one updated!' },
+            { identifier: 'b', name: 'Style', role: 'system', content: 'Short style' },
+            { identifier: 'd', name: 'Added', role: 'user', content: 'Brand new {{setvar::x::1}}' },
+        ],
+        order: [
+            { identifier: 'b', enabled: false },
+            { identifier: 'a', enabled: true },
+            { identifier: 'd', enabled: true },
+        ],
+    };
+    const d = diffPromptSnapshots(base, current);
+    assert.equal(d.added.length, 1);
+    assert.equal(d.removed.length, 1);
+    assert.equal(d.reordered.length, 2);
+    assert.equal(d.toggled.length, 1);
+    assert.equal(d.edited.length, 1);
+    assert.equal(d.totalChanges, 4);
+
+    const g = buildPromptGraph({ prompts: current.prompts, order: current.order });
+    const pos = computeAutoLayout(g);
+    const svg = exportGraphSvg({ graph: g, positions: pos, frames: [{ name: 'Core', color: '#2a84c2', nodeIds: ['a', 'b'] }], presetName: 'Test <Preset>' });
+    assert.ok(svg.startsWith('<svg '));
+    assert.ok(svg.includes('</svg>'));
+    assert.ok(svg.includes('Test &lt;Preset&gt;'));
+    assert.ok(svg.includes('Core'));
 });

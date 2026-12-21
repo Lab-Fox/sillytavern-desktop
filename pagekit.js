@@ -428,7 +428,7 @@ function readTextReplaceBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'textreplace.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
-        textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat };\n})();`;
+        textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat, scanWatchlist };\n})();`;
     } catch { textReplaceBundle = null; }
     return textReplaceBundle;
 }
@@ -461,7 +461,7 @@ function readPromptGraphBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptgraph.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack };\n})();`;
+        promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack, diffPromptSnapshots, exportGraphSvg };\n})();`;
     } catch { promptGraphBundle = null; }
     return promptGraphBundle;
 }

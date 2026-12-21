@@ -840,3 +840,189 @@ export function compileDryRunStack({ graph, upToNodeId = null, env = {}, preview
         globalVars: globalSim,
     };
 }
+
+// Pure diff between two prompt-preset snapshots ({ prompts, order }) (Batch 18D.1).
+export function diffPromptSnapshots(base, current) {
+    const bPrompts = new Map((base?.prompts || []).filter(p => p && p.identifier).map(p => [String(p.identifier), p]));
+    const cPrompts = new Map((current?.prompts || []).filter(p => p && p.identifier).map(p => [String(p.identifier), p]));
+    const bOrd = new Map();
+    const cOrd = new Map();
+    (base?.order || []).forEach((o, i) => {
+        if (o && o.identifier) bOrd.set(String(o.identifier), { idx: i + 1, enabled: o.enabled !== false });
+    });
+    (current?.order || []).forEach((o, i) => {
+        if (o && o.identifier) cOrd.set(String(o.identifier), { idx: i + 1, enabled: o.enabled !== false });
+    });
+
+    const added = [];
+    const removed = [];
+    const reordered = [];
+    const toggled = [];
+    const edited = [];
+    const byId = {};
+
+    const allIds = new Set([...bOrd.keys(), ...cOrd.keys()]);
+    for (const id of allIds) {
+        const bo = bOrd.get(id);
+        const co = cOrd.get(id);
+        const bp = bPrompts.get(id);
+        const cp = cPrompts.get(id);
+        const name = String(cp?.name || bp?.name || id);
+        if (!bo && co) {
+            const rec = { id, name, kind: 'added', toOrder: co.idx, enabled: co.enabled };
+            added.push(rec);
+            byId[id] = rec;
+            continue;
+        }
+        if (bo && !co) {
+            const rec = { id, name, kind: 'removed', fromOrder: bo.idx };
+            removed.push(rec);
+            byId[id] = rec;
+            continue;
+        }
+        const tags = [];
+        if (bo.idx !== co.idx) {
+            tags.push('reordered');
+            reordered.push({ id, name, fromOrder: bo.idx, toOrder: co.idx });
+        }
+        if (bo.enabled !== co.enabled) {
+            tags.push('toggled');
+            toggled.push({ id, name, fromEnabled: bo.enabled, toEnabled: co.enabled });
+        }
+        const bText = String(bp?.content || '');
+        const cText = String(cp?.content || '');
+        const bMeta = `${bp?.name || ''}|${bp?.role || ''}|${bp?.injection_position ?? 0}|${bp?.injection_depth ?? 4}`;
+        const cMeta = `${cp?.name || ''}|${cp?.role || ''}|${cp?.injection_position ?? 0}|${cp?.injection_depth ?? 4}`;
+        if (bText !== cText || bMeta !== cMeta) {
+            tags.push('edited');
+            edited.push({ id, name, deltaChars: cText.length - bText.length });
+        }
+        if (tags.length) {
+            byId[id] = { id, name, kind: tags[0], tags, fromOrder: bo.idx, toOrder: co.idx, fromEnabled: bo.enabled, toEnabled: co.enabled };
+        }
+    }
+
+    const totalChanges = Object.keys(byId).length;
+    return { added, removed, reordered, toggled, edited, totalChanges, byId };
+}
+
+function escXml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+// Standalone vector SVG architecture diagram exporter for Prompt Studio (Batch 18D.1).
+export function exportGraphSvg({ graph, positions = {}, frames = [], presetName = 'Preset' } = {}) {
+    const nodes = graph?.nodes || [];
+    const edges = graph?.edges || [];
+    const NODE_W = 248;
+    const NODE_H = 110;
+    const PAD = 48;
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const rectOf = id => {
+        const p = positions[id] || { x: 0, y: 0 };
+        return { x: Number(p.x) || 0, y: Number(p.y) || 0, w: NODE_W, h: NODE_H };
+    };
+    for (const n of nodes) {
+        const r = rectOf(n.id);
+        minX = Math.min(minX, r.x);
+        minY = Math.min(minY, r.y);
+        maxX = Math.max(maxX, r.x + r.w);
+        maxY = Math.max(maxY, r.y + r.h);
+    }
+    if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 800; maxY = 480; }
+    const headerH = 44;
+    const vbX = Math.floor(minX - PAD);
+    const vbY = Math.floor(minY - PAD - headerH);
+    const vbW = Math.max(640, Math.ceil(maxX - minX + PAD * 2));
+    const vbH = Math.max(360, Math.ceil(maxY - minY + PAD * 2 + headerH));
+
+    const headerColor = n => {
+        if (n.kind === 'source') return '#155e75';
+        if (n.kind === 'sink') return '#166534';
+        if (n.nodeKind === 'marker') return '#0f766e';
+        if (n.nodeKind === 'depth') return '#7e22ce';
+        if (n.nodeKind === 'user') return '#1d4ed8';
+        if (n.nodeKind === 'assistant') return '#9d174d';
+        return '#b45309';
+    };
+    const edgeColor = e => {
+        if (e.readBeforeWrite) return '#ef4444';
+        if (e.type === 'local') return '#f59e0b';
+        if (e.type === 'global') return '#c084fc';
+        if (e.type === 'context') return '#22d3ee';
+        if (e.type === 'outlet') return '#f472b6';
+        return '#2dd4bf';
+    };
+
+    const parts = [];
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${Math.min(2400, vbW)}" height="${Math.min(1600, vbH)}" font-family="Segoe UI, system-ui, sans-serif">`);
+    parts.push(`<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="#151821"/>`);
+    // Title banner
+    parts.push(`<text x="${vbX + 20}" y="${vbY + 28}" fill="#eef1f7" font-size="16" font-weight="700">SillyTavern+ Prompt Studio — ${escXml(presetName)}</text>`);
+    parts.push(`<text x="${vbX + vbW - 20}" y="${vbY + 28}" fill="#94a3b8" font-size="12" text-anchor="end">${nodes.length} nodes · ${edges.length} wires</text>`);
+
+    // Frames
+    for (const f of frames || []) {
+        const ids = Array.isArray(f.nodeIds) ? f.nodeIds.filter(id => positions[id]) : [];
+        if (!ids.length) continue;
+        let fx1 = Infinity, fy1 = Infinity, fx2 = -Infinity, fy2 = -Infinity;
+        for (const id of ids) {
+            const r = rectOf(id);
+            fx1 = Math.min(fx1, r.x - 18); fy1 = Math.min(fy1, r.y - 34);
+            fx2 = Math.max(fx2, r.x + r.w + 18); fy2 = Math.max(fy2, r.y + r.h + 18);
+        }
+        const col = f.color || '#64748b';
+        parts.push(`<rect x="${fx1}" y="${fy1}" width="${fx2 - fx1}" height="${fy2 - fy1}" rx="12" fill="${escXml(col)}" fill-opacity="0.12" stroke="${escXml(col)}" stroke-opacity="0.6" stroke-width="1.5"/>`);
+        parts.push(`<text x="${fx1 + 12}" y="${fy1 + 20}" fill="#e2e8f0" font-size="12" font-weight="700">${escXml(f.name || 'Frame')}</text>`);
+    }
+
+    // Wires & flow bubbles
+    for (const e of edges) {
+        const a = rectOf(e.fromNode);
+        const b = rectOf(e.toNode);
+        const x1 = a.x + a.w, y1 = a.y + (e.type === 'flow' ? 28 : 66);
+        const x2 = b.x, y2 = b.y + (e.type === 'flow' ? 28 : 66);
+        const d = computeBezierPath(x1, y1, x2, y2);
+        const col = edgeColor(e);
+        const dash = e.readBeforeWrite ? ' stroke-dasharray="6 4"' : (e.muted ? ' stroke-dasharray="3 4"' : '');
+        const op = e.muted ? '0.35' : '0.88';
+        parts.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${e.type === 'flow' ? 2.4 : 1.8}" stroke-opacity="${op}"${dash}/>`);
+        if (e.type === 'flow' && Number.isFinite(e.stepNumber)) {
+            const mid = evalBezierMidpoint(x1, y1, x2, y2);
+            parts.push(`<circle cx="${mid.x.toFixed(1)}" cy="${mid.y.toFixed(1)}" r="10" fill="#151821" stroke="${col}" stroke-width="1.8"/>`);
+            parts.push(`<text x="${mid.x.toFixed(1)}" y="${(mid.y + 4).toFixed(1)}" fill="#e2e8f0" font-size="10" font-weight="700" text-anchor="middle">${e.stepNumber}</text>`);
+        }
+    }
+
+    // Nodes
+    for (const n of nodes) {
+        const r = rectOf(n.id);
+        const op = n.enabled === false ? '0.45' : '1';
+        parts.push(`<g opacity="${op}">`);
+        parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="9" fill="#1f2430" stroke="#394154" stroke-width="1.5"/>`);
+        parts.push(`<path d="M ${r.x} ${r.y + 9} Q ${r.x} ${r.y} ${r.x + 9} ${r.y} L ${r.x + r.w - 9} ${r.y} Q ${r.x + r.w} ${r.y} ${r.x + r.w} ${r.y + 9} L ${r.x + r.w} ${r.y + 28} L ${r.x} ${r.y + 28} Z" fill="${headerColor(n)}"/>`);
+        let tx = r.x + 10;
+        if (Number.isFinite(n.orderNum)) {
+            parts.push(`<circle cx="${r.x + 16}" cy="${r.y + 14}" r="9" fill="#14161c"/>`);
+            parts.push(`<text x="${r.x + 16}" y="${r.y + 18}" fill="#f8fafc" font-size="10" font-weight="700" text-anchor="middle">${n.orderNum}</text>`);
+            tx = r.x + 30;
+        }
+        const title = String(n.name || n.id).slice(0, 26);
+        parts.push(`<text x="${tx}" y="${r.y + 18}" fill="#ffffff" font-size="12" font-weight="700">${escXml(title)}</text>`);
+        const meta = n.kind === 'prompt'
+            ? `${n.nodeKind || 'system'} · ~${n.tokensEst || 0} tok${n.enabled === false ? ' · muted' : ''}`
+            : (n.kind === 'source' ? 'Context source' : 'Compiled prompt output');
+        parts.push(`<text x="${r.x + 10}" y="${r.y + 48}" fill="#94a3b8" font-size="11">${escXml(meta)}</text>`);
+        const snip = String(n.snippet || '').replace(/\s+/g, ' ').slice(0, 38);
+        if (snip) parts.push(`<text x="${r.x + 10}" y="${r.y + 70}" fill="#cbd5e1" font-size="11">${escXml(snip)}</text>`);
+        parts.push(`</g>`);
+    }
+
+    parts.push(`</svg>`);
+    return parts.join('\n');
+}

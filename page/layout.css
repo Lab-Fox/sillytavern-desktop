@@ -53,24 +53,28 @@ body.stdesk-plus-layout.stdesk-plus-strip #sheld {
 }
 
 body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick #sheld {
-    top: 40px;
-    height: calc(100vh - 40px);
-    height: calc(100dvh - 40px);
+    top: var(--stdesk-quick-h, 40px);
+    height: calc(100vh - var(--stdesk-quick-h, 40px));
+    height: calc(100dvh - var(--stdesk-quick-h, 40px));
+}
+
+body.stdesk-plus-layout.stdesk-quick-minimal {
+    --stdesk-quick-h: 30px;
 }
 
 /* Quick bar on without the strip: sit cleanly below SillyTavern's top bar,
    and offset open drawers so the quick bar never overlaps their top header. */
 body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #sheld {
-    top: calc(var(--topBarBlockSize, 45px) + 40px) !important;
-    height: calc(100vh - var(--topBarBlockSize, 45px) - 40px) !important;
-    height: calc(100dvh - var(--topBarBlockSize, 45px) - 40px) !important;
+    top: calc(var(--topBarBlockSize, 45px) + var(--stdesk-quick-h, 40px)) !important;
+    height: calc(100vh - var(--topBarBlockSize, 45px) - var(--stdesk-quick-h, 40px)) !important;
+    height: calc(100dvh - var(--topBarBlockSize, 45px) - var(--stdesk-quick-h, 40px)) !important;
     max-height: none !important;
 }
 
 body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #top-settings-holder > .drawer > .drawer-content {
-    top: calc(var(--topBarBlockSize, 45px) + 40px) !important;
-    max-height: calc(100vh - var(--topBarBlockSize, 45px) - 48px) !important;
-    max-height: calc(100dvh - var(--topBarBlockSize, 45px) - 48px) !important;
+    top: calc(var(--topBarBlockSize, 45px) + var(--stdesk-quick-h, 40px)) !important;
+    max-height: calc(100vh - var(--topBarBlockSize, 45px) - var(--stdesk-quick-h, 40px) - 8px) !important;
+    max-height: calc(100dvh - var(--topBarBlockSize, 45px) - var(--stdesk-quick-h, 40px) - 8px) !important;
 }
 
 body.stdesk-plus-layout #chat {
@@ -101,10 +105,10 @@ body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .draw
 }
 
 body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick #top-settings-holder > .drawer > .drawer-content {
-    top: 40px !important;
-    height: calc(100vh - 48px);
-    height: calc(100dvh - 48px);
-    max-height: calc(100dvh - 48px);
+    top: var(--stdesk-quick-h, 40px) !important;
+    height: calc(100vh - var(--stdesk-quick-h, 40px) - 8px);
+    height: calc(100dvh - var(--stdesk-quick-h, 40px) - 8px);
+    max-height: calc(100dvh - var(--stdesk-quick-h, 40px) - 8px);
 }
 
 /* The one drawer pinned on the right (--stdesk-layout-right). */

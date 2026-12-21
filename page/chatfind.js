@@ -305,6 +305,34 @@
             opacity: 0.55;
         }
         .slop-del:hover { opacity: 1; background: rgba(239, 68, 68, 0.28); color: #fca5a5; }
+        .slop-scan-box {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            max-height: 150px;
+            overflow-y: auto;
+            padding: 6px 8px;
+            border-radius: 7px;
+            border: 1px solid rgba(225, 138, 36, 0.35);
+            background: rgba(225, 138, 36, 0.08);
+        }
+        .slop-scan-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #fcd34d;
+        }
+        .slop-scan-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+        }
+        .slop-scan-word { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .slop-scan-cnt { font-size: 11px; opacity: 0.78; white-space: nowrap; }
 
         /* Truncated & Toast Strips */
         .notice {
@@ -1052,6 +1080,72 @@
         }
     }
 
+    function runWatchlistBatchScan() {
+        if (!ui || !ui.slopScanBox) return null;
+        const chat = getCtx()?.chat;
+        if (!Array.isArray(chat) || !chat.length) {
+            ui.slopScanBox.hidden = false;
+            ui.slopScanBox.replaceChildren(el('div', 'slop-scan-head', 'No open chat messages to scan.'));
+            return { rows: [], totalHits: 0, matchedWords: 0 };
+        }
+        const TR = window.__stDesktopTextReplace;
+        if (!TR || typeof TR.scanWatchlist !== 'function') return null;
+        const res = TR.scanWatchlist(chat, slopItems, { speaker, swipeScope, includeHidden });
+        ui.slopScanBox.hidden = false;
+        ui.slopScanBox.replaceChildren();
+        const hdr = el('div', 'slop-scan-head');
+        hdr.append(
+            el('span', '', res.totalHits ? `Watchlist scan: ${res.totalHits} hits across ${res.matchedWords} word${res.matchedWords === 1 ? '' : 's'}` : 'Watchlist scan: clean — 0 slop hits in this chat!'),
+        );
+        const closeScan = el('button', 'mini-btn', '×');
+        closeScan.type = 'button';
+        closeScan.setAttribute('data-guide', 'ui-plus-chatfind-scope');
+        closeScan.addEventListener('click', () => { ui.slopScanBox.hidden = true; });
+        hdr.append(closeScan);
+        ui.slopScanBox.append(hdr);
+        for (const r of res.rows) {
+            const row = el('div', 'slop-scan-row');
+            row.append(
+                el('span', 'slop-scan-word', r.item.label || r.item.find),
+                el('span', 'slop-scan-cnt', `${r.totalMatches} in ${r.messageCount}m`)
+            );
+            const jumpBtn = el('button', 'mini-btn', 'Focus');
+            jumpBtn.type = 'button';
+            jumpBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
+            jumpBtn.addEventListener('click', () => {
+                ui.findInp.value = r.item.find || '';
+                ui.repInp.value = r.item.replace || '';
+                useRegex = !!r.item.regex;
+                wholeWord = !!r.item.wholeWord;
+                matchCase = !!r.item.matchCase;
+                setReplaceExpanded(true);
+                syncOptionBtns();
+                runScan({ keepPosition: false, scroll: true });
+            });
+            row.append(jumpBtn);
+            if (r.item.replace) {
+                const fixBtn = el('button', 'mini-btn', `→ ${r.item.replace.slice(0, 14)}`);
+                fixBtn.type = 'button';
+                fixBtn.title = `Replace all "${r.item.find}" with "${r.item.replace}" (Undo supported)`;
+                fixBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
+                fixBtn.addEventListener('click', async () => {
+                    ui.findInp.value = r.item.find || '';
+                    ui.repInp.value = r.item.replace || '';
+                    useRegex = !!r.item.regex;
+                    wholeWord = !!r.item.wholeWord;
+                    matchCase = !!r.item.matchCase;
+                    syncOptionBtns();
+                    runScan({ keepPosition: false, scroll: false });
+                    await doReplaceAll();
+                    runWatchlistBatchScan();
+                });
+                row.append(fixBtn);
+            }
+            ui.slopScanBox.append(row);
+        }
+        return res;
+    }
+
     async function addCurrentToSlop() {
         const find = ui.findInp.value.trim();
         if (!find) return;
@@ -1286,6 +1380,11 @@
         const slopHead = el('div', 'slop-head');
         slopHead.append(el('span', 'scope-lbl', 'Slop watchlist'));
         const slopActs = el('div', 'slop-acts');
+        const scanAllSlopBtn = el('button', 'mini-btn', 'Scan all');
+        scanAllSlopBtn.type = 'button';
+        scanAllSlopBtn.title = 'Scan the entire open chat against every word in your Slop Watchlist';
+        scanAllSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
+        scanAllSlopBtn.addEventListener('click', () => { runWatchlistBatchScan(); });
         const addSlopBtn = el('button', 'mini-btn', '+ Save current');
         addSlopBtn.type = 'button';
         addSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
@@ -1294,11 +1393,13 @@
         resetSlopBtn.type = 'button';
         resetSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         resetSlopBtn.addEventListener('click', () => { resetSlopDefaults(); });
-        slopActs.append(addSlopBtn, resetSlopBtn);
+        slopActs.append(scanAllSlopBtn, addSlopBtn, resetSlopBtn);
         slopHead.append(slopActs);
 
         const slopList = el('div', 'slop-list');
-        scopeBox.append(rSpeaker, slopHead, slopList);
+        const slopScanBox = el('div', 'slop-scan-box');
+        slopScanBox.hidden = true;
+        scopeBox.append(rSpeaker, slopHead, slopList, slopScanBox);
 
         // Truncated message banner
         const truncStrip = el('div', 'notice');
@@ -1364,7 +1465,7 @@
             bar, chevBtn, findWrap, findInp, optCase, optWord, optRegex, status,
             prevBtn, nextBtn, scopeBtn, closeBtn,
             repRow, repInp, optPreserve, repOneBtn, repAllBtn,
-            scopeBox, speakerBtns, swipeBtns, hiddenChk, slopList,
+            scopeBox, speakerBtns, swipeBtns, hiddenChk, slopList, slopScanBox,
             truncStrip, truncText, truncBtn,
             noticeStrip, noticeText, undoBtn,
         };
@@ -1525,6 +1626,7 @@
         toggle,
         setReplaceExpanded,
         setScopeExpanded,
+        scanWatchlist: () => runWatchlistBatchScan(),
         getState: () => ({
             on,
             open: openState,

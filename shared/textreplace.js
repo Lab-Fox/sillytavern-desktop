@@ -257,3 +257,32 @@ export function scanChat(chat, compiled, { speaker = 'all', swipeScope = 'active
         capped,
     };
 }
+
+// Batch-scans the open chat against every item in the AI Slop Watchlist (Batch 18D.2).
+// Pure read-only: returns rows ranked by hit count descending.
+export function scanWatchlist(chat, items, scope = {}) {
+    const rows = [];
+    let totalHits = 0;
+    for (const item of Array.isArray(items) ? items : []) {
+        if (!item || !item.find) continue;
+        const comp = compileQuery({
+            query: item.find,
+            matchCase: !!item.matchCase,
+            wholeWord: !!item.wholeWord,
+            regex: !!item.regex,
+        });
+        if (!comp.ok) continue;
+        const res = scanChat(chat, comp, scope);
+        if (res.totalMatches > 0) {
+            rows.push({
+                item,
+                totalMatches: res.totalMatches,
+                messageCount: res.messageCount,
+                capped: res.capped,
+            });
+            totalHits += res.totalMatches;
+        }
+    }
+    rows.sort((a, b) => b.totalMatches - a.totalMatches || String(a.item.find).localeCompare(String(b.item.find)));
+    return { rows, totalHits, matchedWords: rows.length };
+}

@@ -12,6 +12,7 @@ import {
     revertText,
     fingerprint,
     scanChat,
+    scanWatchlist,
 } from '../../shared/textreplace.js';
 import * as pluschatfind from '../../pluschatfind.js';
 
@@ -101,6 +102,14 @@ test('scanChat respects speaker, hidden messages, and active vs all swipes', () 
     assert.equal(allSwipes.totalMatches, 3);
     assert.equal(allSwipes.matches.some(m => m.msgIndex === 0 && m.swipeIndex === 1 && !m.isActiveSwipe), true);
     assert.notEqual(fingerprint('hello'), fingerprint('world'));
+
+    const wRes = scanWatchlist(chat, [
+        { id: '1', find: 'ozone', replace: 'rain', wholeWord: true },
+        { id: '2', find: 'nonexistent', replace: 'x', wholeWord: true },
+    ], { speaker: 'all', swipeScope: 'active', includeHidden: false });
+    assert.equal(wRes.matchedWords, 1);
+    assert.equal(wRes.totalHits, 2);
+    assert.equal(wRes.rows[0].item.find, 'ozone');
 });
 
 test('pluschatfind persists slop watchlist and records durable chat .jsonl backups via changes.js', async () => {

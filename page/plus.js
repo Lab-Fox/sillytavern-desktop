@@ -2460,6 +2460,17 @@
         .hub-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--SmartThemeBorderColor, #444); background: rgba(0, 0, 0, 0.16); }
         .hub-seg button { height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; opacity: 0.75; }
         .hub-seg button.active { opacity: 1; background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
+        .hub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .hub-chip-btn {
+            height: 26px; padding: 0 10px; border-radius: 999px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            font-size: 12px; font-weight: 600; opacity: 0.55;
+        }
+        .hub-chip-btn.on {
+            opacity: 1;
+            border-color: var(--SmartThemeQuoteColor, #e18a24);
+            background: rgba(225, 138, 36, 0.16);
+        }
         .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
         .hub-card {
             display: flex; flex-direction: column; gap: 3px; text-align: left;
@@ -2554,6 +2565,48 @@
         }
         modeRow.append(modeL, seg);
         body.append(el('div', 'hub-sec', 'Workspace focus'), modeRow);
+
+        if (kit.parts.layout?.getQuickPrefs) {
+            const qp = kit.parts.layout.getQuickPrefs();
+            const hiddenSet = new Set(qp.hiddenChips || []);
+            const minRow = el('div', 'hub-row');
+            const minL = el('div', 'hub-row-l');
+            minL.append(el('b', '', 'Minimal Quick Bar header'), el('span', '', 'Ultra-slim 30 px translucent header (Tavo / Lumiverse style).'));
+            const minSeg = el('div', 'hub-seg');
+            for (const [val, lbl] of [[false, 'Standard'], [true, 'Minimal']]) {
+                const mb = el('button', (qp.minimal === val) ? 'active' : '', lbl);
+                mb.type = 'button';
+                mb.setAttribute('data-guide', 'ui-plus-hub');
+                mb.addEventListener('click', () => { kit.parts.layout.setQuickPrefs({ minimal: val }); renderHub(); });
+                minSeg.append(mb);
+            }
+            minRow.append(minL, minSeg);
+
+            const chipWrap = el('div', 'hub-chips');
+            for (const [k, lbl] of [
+                ['mode', 'Chat/Text pill'],
+                ['connection', 'Connection'],
+                ['model', 'Model'],
+                ['preset', 'Preset'],
+                ['persona', 'Persona'],
+                ['lorebooks', 'Lorebooks'],
+                ['context', 'Context meter'],
+            ]) {
+                const onChip = !hiddenSet.has(k);
+                const cb = el('button', 'hub-chip-btn' + (onChip ? ' on' : ''), `${onChip ? '✓ ' : ''}${lbl}`);
+                cb.type = 'button';
+                cb.dataset.qchip = k;
+                cb.setAttribute('data-guide', 'ui-plus-hub');
+                cb.addEventListener('click', () => {
+                    const next = new Set(kit.parts.layout.getQuickPrefs().hiddenChips || []);
+                    if (next.has(k)) next.delete(k); else next.add(k);
+                    kit.parts.layout.setQuickPrefs({ hiddenChips: [...next] });
+                    renderHub();
+                });
+                chipWrap.append(cb);
+            }
+            body.append(el('div', 'hub-sec', 'Quick Bar header & visible chips'), minRow, chipWrap);
+        }
 
         body.append(el('div', 'hub-sec', 'Quick tools & customizers'));
         const grid = el('div', 'hub-grid');

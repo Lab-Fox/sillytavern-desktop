@@ -868,6 +868,7 @@
     // Undo / Redo stack of { prompts, order, studioState } snapshots
     let undoStack = [];
     let redoStack = [];
+    let baselineSnapshot = null;
     const MAX_UNDO = 40;
 
     // Cached node DOM elements for fast pan/drag wire redraws
@@ -2147,6 +2148,7 @@
                 document.querySelector('#update_oai_preset')?.click();
             }
             dirty = false;
+            baselineSnapshot = await captureCurrentSnapshot();
             updateToolbarState();
             showToast(`Saved preset "${activePresetName}"`);
         } catch (err) {
@@ -2256,6 +2258,144 @@
     }
 
     // ---- Dry-Run Stack Preview (Read-Only, Zero API Calls) ----
+    async function captureCurrentSnapshot() {
+        const pm = await getPM();
+        const prompts = JSON.parse(JSON.stringify(pm?.serviceSettings?.prompts || []));
+        const order = getOrderArr(pm).map(o => ({ identifier: o.identifier, enabled: o.enabled !== false }));
+        return { prompts, order, presetName: activePresetName, at: Date.now() };
+    }
+
+    async function getDiffFromBaseline() {
+        if (!PG || typeof PG.diffPromptSnapshots !== 'function') return null;
+        const cur = await captureCurrentSnapshot();
+        const base = baselineSnapshot || cur;
+        return PG.diffPromptSnapshots(base, cur);
+    }
+
+    async function pinSnapshot() {
+        baselineSnapshot = await captureCurrentSnapshot();
+        showToast('Pinned current graph as diff snapshot');
+        return true;
+    }
+
+    async function openDiffPanel() {
+        if (!ui || !graph || !PG) return;
+        const diff = await getDiffFromBaseline();
+        if (!diff) return;
+        ui.dryTitle.textContent = `Snapshot Diff · ${diff.totalChanges} change${diff.totalChanges === 1 ? '' : 's'}`;
+        ui.dryBody.replaceChildren();
+
+        const bar = el('div', 'dry-step-hdr');
+        const pinBtn = el('button', 'tbtn primary', 'Pin current as baseline');
+        pinBtn.type = 'button';
+        pinBtn.setAttribute('data-guide', 'ui-plus-studio-tool');
+        pinBtn.addEventListener('click', async () => { await pinSnapshot(); await openDiffPanel(); });
+        bar.append(el('span', '', `Comparing against ${baselineSnapshot ? 'pinned/opened snapshot' : 'current'}`), pinBtn);
+        ui.dryBody.append(bar);
+
+        if (!diff.totalChanges) {
+            ui.dryBody.append(el('div', 'dry-step', 'No changes since the baseline snapshot. Edit, reorder, mute, add or remove a prompt to see a live visual diff.'));
+        } else {
+            const addRow = (badge, color, name, detail, nodeId) => {
+                const card = el('div', 'dry-step');
+                const hdr = el('div', 'dry-step-hdr');
+                const pill = el('span', '', badge);
+                pill.style.cssText = `padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:${color};color:#111;`;
+                hdr.append(pill, el('strong', '', name), el('span', '', detail));
+                card.append(hdr);
+                if (nodeId && nodeElMap.has(nodeId)) {
+                    card.style.cursor = 'pointer';
+                    card.addEventListener('click', () => { panToNode(nodeId); openInspector(nodeId); });
+                }
+                ui.dryBody.append(card);
+            };
+            for (const x of diff.added) addRow('ADDED', '#4ade80', x.name, `at #${x.toOrder}`, x.id);
+            for (const x of diff.removed) addRow('REMOVED', '#f87171', x.name, `was #${x.fromOrder}`, null);
+            for (const x of diff.reordered) addRow('MOVED', '#38bdf8', x.name, `#${x.fromOrder} → #${x.toOrder}`, x.id);
+            for (const x of diff.toggled) addRow(x.toEnabled ? 'ENABLED' : 'MUTED', '#facc15', x.name, x.toEnabled ? 'Off → On' : 'On → Muted', x.id);
+            for (const x of diff.edited) addRow('EDITED', '#c084fc', x.name, `${x.deltaChars >= 0 ? '+' : ''}${x.deltaChars} chars`, x.id);
+        }
+        ui.dryPanel.hidden = false;
+    }
+
+    function exportSvgString() {
+        if (!PG || typeof PG.exportGraphSvg !== 'function' || !graph) return '';
+        return PG.exportGraphSvg({
+            graph,
+            positions: studioState.positions,
+            frames: studioState.frames,
+            presetName: activePresetName || 'Preset',
+        });
+    }
+
+    function triggerDownloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+
+    async function downloadPngDiagram() {
+        const svgStr = exportSvgString();
+        if (!svgStr) return false;
+        const safe = (activePresetName || 'preset').replace(/[^a-z0-9._-]+/gi, '_');
+        const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+        try {
+            const img = new Image();
+            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+            const canvas = document.createElement('canvas');
+            const scale = 2;
+            canvas.width = Math.min(4096, Math.max(640, img.naturalWidth * scale));
+            canvas.height = Math.min(4096, Math.max(360, img.naturalHeight * scale));
+            const ctx2 = canvas.getContext('2d');
+            ctx2.fillStyle = '#151821';
+            ctx2.fillRect(0, 0, canvas.width, canvas.height);
+            ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+            if (pngBlob) {
+                triggerDownloadBlob(pngBlob, `${safe}-prompt-graph.png`);
+                showToast(`Exported ${safe}-prompt-graph.png`);
+                return true;
+            }
+            return false;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    function openExportPanel() {
+        if (!ui || !graph) return;
+        const safe = (activePresetName || 'preset').replace(/[^a-z0-9._-]+/gi, '_');
+        ui.dryTitle.textContent = 'Export Prompt Architecture Diagram';
+        ui.dryBody.replaceChildren();
+        const box = el('div', 'dry-step');
+        box.append(el('div', 'dry-step-hdr', `Export "${activePresetName || 'Preset'}" (${graph.nodes.length} nodes, ${graph.edges.length} wires) as a clean shareable diagram.`));
+        const row = el('div', 'dry-step-hdr');
+        row.style.marginTop = '10px';
+        const svgBtn = el('button', 'tbtn primary', 'Download SVG (Vector)');
+        svgBtn.type = 'button';
+        svgBtn.setAttribute('data-guide', 'ui-plus-studio-tool');
+        svgBtn.addEventListener('click', () => {
+            const svgStr = exportSvgString();
+            if (!svgStr) return;
+            triggerDownloadBlob(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }), `${safe}-prompt-graph.svg`);
+            showToast(`Exported ${safe}-prompt-graph.svg`);
+        });
+        const pngBtn = el('button', 'tbtn', 'Download PNG (2× HiDPI)');
+        pngBtn.type = 'button';
+        pngBtn.setAttribute('data-guide', 'ui-plus-studio-tool');
+        pngBtn.addEventListener('click', () => { downloadPngDiagram(); });
+        row.append(svgBtn, pngBtn);
+        box.append(row);
+        ui.dryBody.append(box);
+        ui.dryPanel.hidden = false;
+    }
+
     function openDryRunPreview(upToNodeId = null) {
         if (!ui || !graph || !PG) return;
         const env = getLiveEnvVars();
@@ -2539,8 +2679,16 @@
         });
 
         const dryBtn = mkBtn('Dry-Run', 'Read-only compiled prompt stack preview (0 API calls)', () => {
-            if (!ui.dryPanel.hidden) ui.dryPanel.hidden = true;
+            if (!ui.dryPanel.hidden && /Dry-Run/i.test(ui.dryTitle.textContent || '')) ui.dryPanel.hidden = true;
             else openDryRunPreview(inspectedId);
+        });
+        const diffBtn = mkBtn('Diff', 'Compare current graph against baseline snapshot', () => {
+            if (!ui.dryPanel.hidden && /Snapshot Diff/i.test(ui.dryTitle.textContent || '')) ui.dryPanel.hidden = true;
+            else openDiffPanel();
+        });
+        const exportBtn = mkBtn('Export', 'Export node graph diagram as SVG or PNG', () => {
+            if (!ui.dryPanel.hidden && /Export/i.test(ui.dryTitle.textContent || '')) ui.dryPanel.hidden = true;
+            else openExportPanel();
         });
         const undoBtn = mkBtn('↶', 'Undo (Ctrl+Z)', doUndo);
         const redoBtn = mkBtn('↷', 'Redo (Ctrl+Y)', doRedo);
@@ -2556,7 +2704,7 @@
             brand, presetPill, saveBtn, el('span', 'sep'),
             addBtn, arrBtn, frameBtn, el('span', 'sep'),
             layFlowBtn, layVarsBtn, layCtxBtn, hideUnusedBtn, el('span', 'sep'),
-            searchInp, dryBtn, undoBtn, redoBtn,
+            searchInp, dryBtn, diffBtn, exportBtn, undoBtn, redoBtn,
             el('span', 'spacer'), statsEl, warnEl, closeBtn
         );
 
@@ -3024,6 +3172,7 @@
         attachKeyHandlers();
 
         await rebuildGraphAndRender({ keepViewport: hadPositions, autoArrange: !hadPositions });
+        baselineSnapshot = await captureCurrentSnapshot();
         return true;
     }
 
@@ -3080,6 +3229,11 @@
         closeInspector,
         openDryRunPreview,
         openContextHealth,
+        openDiffPanel,
+        openExportPanel,
+        pinSnapshot,
+        getDiff: getDiffFromBaseline,
+        exportSvg: exportSvgString,
         addNewPromptNode,
         createFrameFromSelection,
         toggleMuteNodes,

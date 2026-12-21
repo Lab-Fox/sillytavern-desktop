@@ -28,6 +28,8 @@
     const DOCK_KEY = 'stdesk-layout.dockWidth';
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
     const COLLAPSE_KEY = 'stdesk-layout.railCollapsed';
+    const QUICK_PREFS_KEY = 'stdesk-layout.quickPrefs';
+    const ALL_QUICK_CHIPS = ['mode', 'connection', 'model', 'preset', 'persona', 'lorebooks', 'context'];
     const MIN_W = 240;
     const MAX_W = 560;
     const DEFAULT_W = 300;
@@ -263,6 +265,18 @@
             left: 0;
             right: 0;
         }
+        .quick.minimal {
+            height: 30px;
+            padding: 0 8px;
+            gap: 6px;
+            background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor) 78%, transparent);
+            backdrop-filter: blur(8px);
+        }
+        .quick.minimal .quick-char { font-size: 13px; }
+        .quick.minimal .quick-chat { display: none; }
+        .quick.minimal .chip { height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 11px; }
+        .quick.minimal .mode-seg { height: 22px; }
+        .quick.minimal .mode-seg-btn { height: 18px; padding: 0 6px; font-size: 11px; }
         .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
         .quick-char { font-weight: 600; color: var(--SmartThemeBodyColor); white-space: nowrap; }
         .quick-chat {
@@ -561,6 +575,7 @@
     let allowCustomCss = false;
     let railCollapsed = false;
     let zenMode = false;
+    let quickPrefs = { minimal: false, hiddenChips: [] };
     let completionMode = 'all';
     let lastTextApi = 'textgenerationwebui';
     let modeApplyingApi = false;
@@ -1015,6 +1030,44 @@
         if (v >= 10000) return `${(v / 1000).toFixed(1)}k`;
         if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
         return String(Math.round(v));
+    }
+
+    function readQuickPrefs() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(QUICK_PREFS_KEY) || 'null');
+            const minimal = raw?.minimal === true;
+            const hiddenChips = Array.isArray(raw?.hiddenChips)
+                ? raw.hiddenChips.filter(k => ALL_QUICK_CHIPS.includes(k))
+                : [];
+            return { minimal, hiddenChips };
+        } catch {
+            return { minimal: false, hiddenChips: [] };
+        }
+    }
+
+    function applyQuickPrefs() {
+        const hiddenSet = new Set(quickPrefs.hiddenChips || []);
+        document.body.classList.toggle('stdesk-quick-minimal', Boolean(quickPrefs.minimal));
+        if (ui) {
+            ui.quick.classList.toggle('minimal', Boolean(quickPrefs.minimal));
+            if (ui.modeSeg) ui.modeSeg.hidden = hiddenSet.has('mode');
+            for (const [k, c] of Object.entries(ui.chips)) {
+                c.btn.hidden = hiddenSet.has(k);
+            }
+        }
+        scheduleQuickLayout();
+    }
+
+    function setQuickPrefs(patch) {
+        if (patch && typeof patch === 'object') {
+            if (typeof patch.minimal === 'boolean') quickPrefs.minimal = patch.minimal;
+            if (Array.isArray(patch.hiddenChips)) {
+                quickPrefs.hiddenChips = [...new Set(patch.hiddenChips.filter(k => ALL_QUICK_CHIPS.includes(k)))];
+            }
+            try { localStorage.setItem(QUICK_PREFS_KEY, JSON.stringify(quickPrefs)); } catch { /* ignore */ }
+        }
+        applyQuickPrefs();
+        return { minimal: quickPrefs.minimal, hiddenChips: [...quickPrefs.hiddenChips] };
     }
 
     function activeMainApi(ctx) {
@@ -2292,7 +2345,7 @@
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS, 'stdesk-mode-chat', 'stdesk-mode-text');
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
         syncMainApiOptions('all');
         completionMode = 'all';
         document.body.style.removeProperty('--stdesk-layout-dock');
@@ -2324,9 +2377,11 @@
                 dockWidth = readWidth(DOCK_KEY);
                 rightWidth = readWidth(RIGHT_KEY);
                 railCollapsed = readCollapsed();
+                quickPrefs = readQuickPrefs();
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
                 setRailCollapsed(railCollapsed);
+                applyQuickPrefs();
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
                 const wc = window.SillyTavern?.getContext?.();
@@ -2397,6 +2452,12 @@
         },
         getCompletionMode() {
             return completionMode;
+        },
+        getQuickPrefs() {
+            return { minimal: quickPrefs.minimal, hiddenChips: [...quickPrefs.hiddenChips] };
+        },
+        setQuickPrefs(patch) {
+            return setQuickPrefs(patch);
         },
     };
 })();
