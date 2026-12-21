@@ -25,7 +25,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   plus      SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
 //   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
 //   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel'];
+//   chatfind  SillyTavern+ Chat Search & Replace (Batch 17D)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -35,6 +36,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     allowCustomCss: false,
     intuitive: true,
     wheel: true,
+    chatSearch: true,
 });
 
 export function cleanPlusParts(raw) {
@@ -47,6 +49,7 @@ export function cleanPlusParts(raw) {
         allowCustomCss: p.allowCustomCss === true,
         intuitive: p.intuitive !== false,
         wheel: p.wheel !== false,
+        chatSearch: p.chatSearch !== false,
     };
 }
 
@@ -88,23 +91,25 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
         if (id === 'layout') return parts.strip || parts.quickBar;
         if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
+        if (id === 'chatfind') return parts.chatSearch;
         return parts.strip || parts.basic;
     }
     return false;
 }
 
-function partConfig(id) {
+function partConfig(id, entry) {
     if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss };
     if (id === 'plus') return { ...plusParts };
     if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic };
     if (id === 'wheel') return { basic: plusParts.basic };
+    if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
     return undefined;
 }
 
@@ -175,6 +180,24 @@ export function togglePlusFind(wc) {
 }
 export const openPlusFind = togglePlusFind;
 
+// Whether SillyTavern+ Chat Search & Replace (Ctrl+F / Ctrl+H, Batch 17D) is active.
+export function canToggleChatFind(wc) {
+    const entry = pages.get(wc);
+    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.chatfind === 'on' && plusParts.chatSearch);
+}
+
+export function openChatFind(wc, opts = {}) {
+    if (!canToggleChatFind(wc)) return Promise.resolve(false);
+    const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
+    return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.open !== 'function') return false; try { return p.open(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+
+export function toggleChatFind(wc, opts = {}) {
+    if (!canToggleChatFind(wc)) return Promise.resolve(false);
+    const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
+    return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.toggle !== 'function') return false; try { return p.toggle(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+
 // Ask mode on one page: remembered per page and applied again after a reload.
 export function setGuideAsk(wc, on) {
     const entry = pages.get(wc);
@@ -217,7 +240,7 @@ async function applyPart(entry, id, gen) {
     if (wc.isDestroyed()) return;
     if (!wanted(id)) { await disablePart(entry, id); return; }
     if (!entry.ready) return;
-    const cfg = partConfig(id);
+    const cfg = partConfig(id, entry);
     const cfgKey = cfg === undefined ? '' : JSON.stringify(cfg);
     // Already in and on: if its config didn't change, nothing to do; if its
     // config changed (e.g. a SillyTavern+ piece toggled), reconfigure live.
@@ -314,6 +337,9 @@ function wrapEnable(id, code, cfg) {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
         if (map != null) prelude = `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    `;
+    } else if (id === 'chatfind') {
+        const tr = readTextReplaceBundle();
+        if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
@@ -350,6 +376,17 @@ function readGuideMap() {
     if (guideMap !== null) return guideMap;
     try { guideMap = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'guide', 'map.json'), 'utf8'); } catch { guideMap = null; }
     return guideMap;
+}
+
+let textReplaceBundle = null;
+function readTextReplaceBundle() {
+    if (textReplaceBundle !== null) return textReplaceBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'textreplace.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
+        textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat };\n})();`;
+    } catch { textReplaceBundle = null; }
+    return textReplaceBundle;
 }
 
 function callSet(wc, id, on, cfg) {

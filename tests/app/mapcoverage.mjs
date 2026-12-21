@@ -382,6 +382,25 @@ try {
             note();
             wheelPart.closeCustomizer?.();
         }
+        // Also open Chat Search & Replace with Replace and Scope expanded so all 17D controls are verified.
+        const cfPart = window.__stDesktopPageKit?.parts?.chatfind;
+        if (cfPart && typeof cfPart.open === 'function') {
+            cfPart.open({ replace: true });
+            cfPart.setScopeExpanded?.(true);
+            await wait(160);
+            const cfr = document.querySelector('[data-stdesk-part="chatfind"]')?.shadowRoot;
+            if (cfr) {
+                for (const el of cfr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            cfPart.close?.();
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

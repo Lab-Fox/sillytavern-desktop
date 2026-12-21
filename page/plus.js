@@ -1151,6 +1151,18 @@
                 runAction: () => kit.parts.wheel?.openCustomizer?.(),
             });
         }
+        if (kit.parts.chatfind?.isOn?.()) {
+            items.push({
+                kind: 'setting',
+                id: 'stplus:chat-find',
+                title: 'Search & replace in chat (Ctrl+F)',
+                sub: 'SillyTavern+ · Find words & replace AI slop with Undo',
+                words: 'search find replace chat ctrl f ctrl h slop words regex undo',
+                text: 'Open the Chat Search & Replace bar to find words fast and replace recurring slop words in one click.',
+                boost: 26,
+                runAction: () => kit.parts.chatfind?.open?.({ replace: true }),
+            });
+        }
 
         return items.map(prepareFindItem);
     }

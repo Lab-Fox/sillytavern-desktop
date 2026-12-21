@@ -1,0 +1,12 @@
+/* page/chatfind.css — SillyTavern+ Chat Search & Replace highlights (Batch 17D).
+   Zero DOM mutation inside SillyTavern messages: uses CSS Custom Highlight API. */
+
+::highlight(stdesk-chat-find) {
+    background-color: rgba(234, 179, 8, 0.34);
+    color: inherit;
+}
+
+::highlight(stdesk-chat-find-active) {
+    background-color: rgba(249, 115, 22, 0.72);
+    color: #ffffff;
+}

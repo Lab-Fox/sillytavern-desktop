@@ -451,15 +451,15 @@ try {
         btn.click();
         const pop = document.querySelector('#plusPop');
         const open = pop.classList.contains('show');
-        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartBasic', 'plusPartCustomCss'];
+        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartBasic', 'plusPartCustomCss'];
         const vals = Object.fromEntries(ids.map(id => [id, document.querySelector('#' + id)?.checked]));
         btn.click();
         return { open, closed: !pop.classList.contains('show'), vals };
     })()`);
-    check('17.4 Home has "SillyTavern+ …" popover with strip, quick bar, picker, Intuitive UI, Wheel, Basic and custom-CSS switches',
+    check('17.4 Home has "SillyTavern+ …" popover with strip, quick bar, picker, Intuitive UI, Wheel, Chat search, Basic and custom-CSS switches',
         homePop.open && homePop.closed && homePop.vals.plusPartStrip === true && homePop.vals.plusPartQuick === true
         && homePop.vals.plusPartPicker === true && homePop.vals.plusPartIntuitive === true && homePop.vals.plusPartWheel === true
-        && homePop.vals.plusPartBasic === false && homePop.vals.plusPartCustomCss === false,
+        && homePop.vals.plusPartChatSearch === true && homePop.vals.plusPartBasic === false && homePop.vals.plusPartCustomCss === false,
         JSON.stringify(homePop));
 
     // Window menu has "SillyTavern+ …" submenu with the 4 checkboxes.
@@ -478,13 +478,14 @@ try {
         const sub = t.find(x => x && x.label === 'SillyTavern+ …' && Array.isArray(x.submenu));
         return sub ? sub.submenu.filter(x => x.type === 'checkbox').map(x => ({ label: x.label, checked: x.checked })) : null;
     })()`);
-    check('17.4 SillyTavern window menu has "SillyTavern+ …" submenu with the 7 pieces',
-        Array.isArray(winMenuSub) && winMenuSub.length === 7
+    check('17.4 SillyTavern window menu has "SillyTavern+ …" submenu with the 8 pieces',
+        Array.isArray(winMenuSub) && winMenuSub.length === 8
         && winMenuSub.some(x => x.label === 'Panel strip' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Quick bar' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Preset library' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Intuitive UI (edge reveal)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Radial pie wheel (hold right-click)' && x.checked === true)
+        && winMenuSub.some(x => x.label === 'Chat search & replace (Ctrl+F)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Basic settings only' && x.checked === false)
         && winMenuSub.some(x => x.label === 'Allow layout with custom CSS' && x.checked === false),
         JSON.stringify(winMenuSub));

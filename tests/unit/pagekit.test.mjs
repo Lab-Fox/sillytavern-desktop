@@ -127,39 +127,45 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('layout', basicOnly), false);
     assert.equal(pagekit.wanted('presets', basicOnly), false);
     // All pieces off: nothing wanted even with master plus on.
-    const allPiecesOff = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, basic: false } };
+    const allPiecesOff = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: false } };
     assert.equal(pagekit.wanted('plus', allPiecesOff), false);
     assert.equal(pagekit.wanted('layout', allPiecesOff), false);
     assert.equal(pagekit.wanted('presets', allPiecesOff), false);
     assert.equal(pagekit.wanted('intuitive', allPiecesOff), false);
     assert.equal(pagekit.wanted('wheel', allPiecesOff), false);
-    // Intuitive-only & wheel-only.
-    const intuitiveOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: true, wheel: false, basic: false } };
+    assert.equal(pagekit.wanted('chatfind', allPiecesOff), false);
+    // Intuitive-only, wheel-only & chatfind-only.
+    const intuitiveOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: true, wheel: false, chatSearch: false, basic: false } };
     assert.equal(pagekit.wanted('intuitive', intuitiveOnly), true);
     assert.equal(pagekit.wanted('wheel', intuitiveOnly), false);
+    assert.equal(pagekit.wanted('chatfind', intuitiveOnly), false);
     assert.equal(pagekit.wanted('layout', intuitiveOnly), false);
-    const wheelOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: true, basic: false } };
+    const wheelOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: true, chatSearch: false, basic: false } };
     assert.equal(pagekit.wanted('wheel', wheelOnly), true);
     assert.equal(pagekit.wanted('intuitive', wheelOnly), false);
+    const chatFindOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: true, basic: false } };
+    assert.equal(pagekit.wanted('chatfind', chatFindOnly), true);
+    assert.equal(pagekit.wanted('wheel', chatFindOnly), false);
     // Master off overrides all pieces.
-    assert.equal(pagekit.wanted('presets', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, basic: true } }), false);
-    assert.equal(pagekit.wanted('layout', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, basic: true } }), false);
-    assert.equal(pagekit.wanted('plus', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, basic: true } }), false);
-    assert.equal(pagekit.wanted('intuitive', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, basic: true } }), false);
-    assert.equal(pagekit.wanted('wheel', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('presets', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('layout', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('plus', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('intuitive', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('wheel', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
+    assert.equal(pagekit.wanted('chatfind', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, basic: true } }), false);
     // cleanPlusParts defaults.
-    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false, allowCustomCss: false, intuitive: true, wheel: true });
-    assert.deepEqual(pagekit.cleanPlusParts({ strip: false, basic: true, allowCustomCss: true, intuitive: false, wheel: false }), { strip: false, quickBar: true, picker: true, basic: true, allowCustomCss: true, intuitive: false, wheel: false });
+    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false, allowCustomCss: false, intuitive: true, wheel: true, chatSearch: true });
+    assert.deepEqual(pagekit.cleanPlusParts({ strip: false, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false }), { strip: false, quickBar: true, picker: true, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false });
 });
 
 test('a SillyTavern page gets the smooth part when on; message-count class only from 60 shown', async () => {
     const page = makePage({ messages: 10 });
     const wc = makeWc(page);
     pagekit.attach(wc, { kind: 'main' });
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'off', plus: 'off', intuitive: 'off', wheel: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'off', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off' });
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off' });
     assert.equal(wc.css.length, 2); // smooth and guide
     assert.match(wc.css[0], /body\.stdesk-smooth-many #chat > \.mes\s*\{[^}]*content-visibility:\s*auto/);
     assert.match(wc.css[0], /contain-intrinsic-size:\s*auto 600px/);
@@ -180,13 +186,13 @@ test('turning the setting off takes the part out without reload; on puts it back
     await pagekit.update(set(AUTO));
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     assert.equal(page.observers[0].on, false);
     assert.deepEqual(wc.removed, [1]);
     const before = wc.scripts.length;
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     assert.equal(wc.scripts.length, before + 1); // only a set(true) call, the script stays loaded
     dispose(wc);
@@ -256,7 +262,7 @@ test('off from the start: nothing is put into the page, no script runs', async (
     pagekit.attach(wc, { kind: 'main' });
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off' });
     assert.equal(wc.css.length, 1); // the guide stylesheet only
     assert.equal(wc.scripts.length, 1);
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
@@ -485,14 +491,14 @@ test('togglePlusFind calls the page plus part only when strip is active', async 
         },
     };
     // Basic-only: plus is on, but strip is off -> Find must NOT trigger.
-    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, basic: true } });
+    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: true } });
     assert.equal(pagekit.status(wc).plus, 'on');
     assert.equal(pagekit.canTogglePlusFind(wc), false);
     assert.equal(await pagekit.togglePlusFind(wc), false);
     assert.equal(toggled, 0);
     // Turning strip on live reconfigures plus without re-inserting its CSS and enables Find.
     const cssCount = wc.css.length;
-    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: true, quickBar: false, picker: false, intuitive: false, wheel: false, basic: true } });
+    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: true, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: true } });
     assert.equal(cfgs.some(([op, c]) => op === 'cfg' && c && c.strip === true && c.basic === true), true);
     assert.equal(pagekit.canTogglePlusFind(wc), true);
     assert.equal(await pagekit.togglePlusFind(wc), true);
@@ -500,7 +506,7 @@ test('togglePlusFind calls the page plus part only when strip is active', async 
     assert.equal(toggled, 2);
     // Turning only basic off reconfigures plus without adding CSS.
     const cssAfterStrip = wc.css.length;
-    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: true, quickBar: false, picker: false, intuitive: false, wheel: false, basic: false } });
+    await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: true, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: false } });
     assert.equal(wc.css.length, cssAfterStrip);
     assert.ok(cssAfterStrip >= cssCount);
     await pagekit.update({ performance: OFF, plus: false });

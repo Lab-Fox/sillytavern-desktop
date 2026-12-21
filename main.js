@@ -41,6 +41,7 @@ import * as pagekit from './pagekit.js';
 import * as pluspresets from './pluspresets.js';
 import * as plusintuitive from './plusintuitive.js';
 import * as pluswheel from './pluswheel.js';
+import * as pluschatfind from './pluschatfind.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -279,6 +280,7 @@ pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
 plusintuitive.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
+pluschatfind.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -1482,6 +1484,7 @@ function createStWindow(instance, extra = {}) {
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
         guideMap: guideBarMap,
+        chatSearchEnabled: () => !!(settings.plus && settings.plusParts?.chatSearch !== false),
         // Remember size and full screen — saved once on close, not on every resize
         // (not from windows made for a dragged-out tab or never-shown kept-ready pages)
         onClose: ({ width, height, fullScreen }) => {
@@ -1619,6 +1622,7 @@ function plusPartsMenu() {
         item('picker', 'Preset library'),
         item('intuitive', 'Intuitive UI (edge reveal)'),
         item('wheel', 'Radial pie wheel (hold right-click)'),
+        item('chatSearch', 'Chat search & replace (Ctrl+F)'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
@@ -2714,6 +2718,35 @@ ipcMain.handle('plus:wheel', async (e, op, args) => {
         return pluswheel[op](...list);
     } catch (err) {
         logLine(`ERROR: radial wheel: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
+// SillyTavern+ Chat Search & Replace (pluschatfind.js, Batch 17D): slop watchlist & pre-write chat backups.
+const CHATFIND_OPS = new Set(['loadSlop', 'saveSlop', 'resetSlop', 'backupBegin', 'backupFinish']);
+ipcMain.handle('plus:chatfind', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.chatSearch === false) return { error: 'Chat search is off' };
+    if (typeof op !== 'string' || !CHATFIND_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        if (op === 'backupBegin') {
+            if (inst.readOnly) return { error: 'Read-only tab: replace is disabled.', readOnly: true };
+            const folder = inst.kind === 'main' ? stRoot()
+                : inst.kind === 'remote' ? '' : (inst.dir || '');
+            const payload = list[0] && typeof list[0] === 'object' ? list[0] : {};
+            return await pluschatfind.backupBegin({
+                folder,
+                chatRel: payload.chatRel,
+                userHandle: payload.userHandle,
+                meta: payload.meta,
+            });
+        }
+        if (op === 'backupFinish') return await pluschatfind.backupFinish(list[0]);
+        return pluschatfind[op](...list);
+    } catch (err) {
+        logLine(`ERROR: chat search: ${err && err.message || err}`);
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });

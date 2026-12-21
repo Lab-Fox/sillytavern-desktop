@@ -441,6 +441,7 @@ export class StWindow {
             fullScreen: this.fullScreen,
             layer: this.layer,
             ask: this.ask,
+            chatSearch: Boolean(this.opts.chatSearchEnabled?.() && this.active && !this.active.instance?.anyWeb),
             colors: this.opts.colors,
             font: this.opts.font?.(),
             motion: this.opts.motion?.() ?? true,
@@ -498,6 +499,16 @@ export class StWindow {
                 e.preventDefault();
                 wc.focus();
                 pagekit.togglePlusFind(wc).catch(() => {});
+                return;
+            }
+        }
+        // SillyTavern+ Chat Search & Replace (Batch 17D): Ctrl+F and Ctrl+H.
+        if (!input.isAutoRepeat && !input.shift && (input.code === 'KeyF' || key === 'f' || input.code === 'KeyH' || key === 'h') && this.active) {
+            const wc = this.active.view.webContents;
+            if (!wc.isDestroyed() && pagekit.canToggleChatFind(wc)) {
+                e.preventDefault();
+                wc.focus();
+                pagekit.openChatFind(wc, { replace: input.code === 'KeyH' || key === 'h', fromShortcut: true }).catch(() => {});
                 return;
             }
         }
@@ -596,7 +607,14 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     else if (action === 'tab-move' && tab) w.moveTab(tab, Number(data.index) || 0);
     // Dropped outside the tab strip: onto another window's tabs, or a new window.
     else if (action === 'tab-detach' && tab) w.opts.detach?.(w, tab, { x: Math.round(Number(data.x) || 0), y: Math.round(Number(data.y) || 0) });
-    // Ask mode (Batch 16).
+    // Ask mode (Batch 16) & Chat Search (Batch 17D).
+    else if (action === 'chat-search') {
+        const wc = w.active?.view.webContents;
+        if (wc && !wc.isDestroyed() && pagekit.canToggleChatFind(wc)) {
+            wc.focus();
+            pagekit.toggleChatFind(wc, { replace: false }).catch(() => {});
+        }
+    }
     else if (action === 'guide-ask') w.setAsk(!w.ask);
     else if (action === 'guide-off') w.setAsk(false);
     else if (action === 'guide-show') guideShow(w, data);
