@@ -125,7 +125,7 @@ try {
         return {
             open: window.__stDesktopPageKit.parts.plus.isHubOpen(),
             cards: hr.querySelectorAll('.hub-card').length,
-            modeBtns: hr.querySelectorAll('.hub-seg button').length,
+            modeBtns: hr.querySelector('.hub-seg')?.querySelectorAll('button').length || 0,
         };
     })()`), 4000);
     check('Hub opens from rail footer with completion focus and quick tool cards',

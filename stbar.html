@@ -80,12 +80,14 @@
   .tab button svg { width: 12px; height: 12px; }
   /* Pinned to the right end of the strip, so they stay reachable with many tabs. */
   #btnNewTab, #btnNewMenu { margin: 0 0 3px 2px; flex-shrink: 0; position: sticky; background: var(--bar-bg); }
-  #btnNewTab { right: 24px; }
+  #btnNewTab { right: 26px; }
   #btnNewMenu { right: 0; }
   /* Narrow window: the active tab's details make room for the tabs (each tab's chip still shows the port). */
   @media (max-width: 860px) { .info { display: none; } }
+  @media (max-width: 780px) { #layerText { display: none; } }
   #btnNewMenu { min-width: 22px; padding: 0 3px; margin-left: 0; }
   @keyframes blink { 50% { opacity: 0; } }
+  .bar > button { flex-shrink: 0; white-space: nowrap; }
   button {
     -webkit-app-region: no-drag; height: 26px; min-width: 30px; padding: 0 7px;
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -182,19 +184,34 @@
     el.onpointermove = moveDrag;
     el.onpointerup = el.onpointercancel = endDrag;
   }
+  function cancelDrag() {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    if (d.el) d.el.onpointermove = d.el.onpointerup = d.el.onpointercancel = null;
+    if (d.moved) {
+      $('tabs').classList.remove('sorting');
+      d.el.classList.remove('dragging', 'out');
+      d.all?.forEach(t => { t.style.transform = ''; });
+      bar.action('tab-drag-end');
+    }
+  }
   function moveDrag(e) {
     const d = drag;
     if (!d) return;
+    if (!d.el.isConnected) { cancelDrag(); return; }
     const dx = e.clientX - d.x0;
     if (!d.moved) {
       if (Math.abs(dx) < 6 && e.clientY >= -4 && e.clientY <= innerHeight + 4) return;
-      d.moved = true;
       d.all = [...tabEls.values()].filter(t => t.isConnected).sort((a, b) => a.offsetLeft - b.offsetLeft);
       d.from = d.all.indexOf(d.el);
+      if (d.from < 0) { cancelDrag(); return; }
+      d.moved = true;
       d.rects = d.all.map(t => ({ left: t.offsetLeft, width: t.offsetWidth }));
       d.step = d.rects[d.from].width + 2; // + the strip's gap
       $('tabs').classList.add('sorting');
       d.el.classList.add('dragging');
+      bar.action('tab-drag-start');
     }
     const r = d.rects[d.from];
     // Stay within the strip while sorting.
@@ -215,12 +232,14 @@
   }
   function endDrag(e) {
     const d = drag;
+    if (!d) return;
     drag = null;
     d.el.onpointermove = d.el.onpointerup = d.el.onpointercancel = null;
     if (!d.moved) return;
     $('tabs').classList.remove('sorting');
     d.el.classList.remove('dragging', 'out');
     d.all.forEach(t => { t.style.transform = ''; });
+    bar.action('tab-drag-end');
     if (e.type === 'pointercancel') return;
     if (d.out) { bar.action('tab-detach', { id: d.id, x: e.screenX, y: e.screenY }); return; }
     if (d.index === d.from) return;
@@ -233,6 +252,7 @@
   function renderTabs(s) {
     const box = $('tabs');
     const ids = new Set(s.tabs.map(t => t.id));
+    if (drag && !ids.has(drag.id)) cancelDrag();
     for (const [id, el] of tabEls) if (!ids.has(id)) { el.remove(); tabEls.delete(id); }
     s.tabs.forEach((t, i) => {
       const el = tabEl(t.id);

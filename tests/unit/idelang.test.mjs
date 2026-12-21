@@ -80,3 +80,10 @@ test('computeFoldRange folds XML blocks, multiline {{if}}, and Markdown headings
     assert.deepEqual(computeFoldRange(lines[6], 7, get, lines.length), { endLine: 8 });
     assert.equal(extractMacros('{{a}} and {{b}}').length, 2);
 });
+
+test('analyzePromptText accepts {{elseif}} inside {{if}} and flags orphan {{elseif}}', () => {
+    const ok = '{{if 1}}a{{elseif 2}}b{{else}}c{{/if}}';
+    assert.deepEqual(analyzePromptText(ok), []);
+    const orphan = '{{elseif 2}}oops';
+    assert.equal(analyzePromptText(orphan).some(d => d.severity === 'error' && /elseif/i.test(d.message)), true);
+});

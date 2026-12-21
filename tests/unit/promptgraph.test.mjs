@@ -275,3 +275,28 @@ test('diffPromptSnapshots detects added, removed, reordered, toggled and edited 
     assert.ok(svg.includes('Test &lt;Preset&gt;'));
     assert.ok(svg.includes('Core'));
 });
+
+test('nested macros inside {{setvar}} extract outer var and inner context; SVG uses uniform scale and no Sink order circle', () => {
+    const prompts = [
+        { identifier: 'a', name: 'Nested', role: 'system', content: '{{setvar::summary::Hello {{char}}}}' },
+        { identifier: 'b', name: 'Reader', role: 'user', content: '{{getvar::summary}}' },
+    ];
+    const order = [
+        { identifier: 'a', enabled: true },
+        { identifier: 'b', enabled: true },
+    ];
+    const r = analyzePromptMacros(prompts[0].content);
+    assert.ok(r.outputs.some(o => o.kind === 'local' && o.name === 'summary'));
+    assert.ok(r.inputs.some(i => i.kind === 'context' && i.name === 'char'));
+
+    const g = buildPromptGraph({ prompts, order });
+    assert.ok(g.edges.some(e => e.type === 'local' && e.fromNode === 'a' && e.toNode === 'b' && e.varName === 'summary'));
+
+    const svg = exportGraphSvg({ graph: g, positions: computeAutoLayout(g), presetName: 'Nested' });
+    const vb = svg.match(/viewBox="-?\d+ -?\d+ (\d+) (\d+)" width="(\d+)" height="(\d+)"/);
+    assert.ok(vb);
+    const [, vbW, vbH, outW, outH] = vb.map(Number);
+    assert.ok(Math.abs((vbW / vbH) - (outW / outH)) < 0.02);
+    // Only the 2 prompt nodes should get header order circles (Sink must not get one)
+    assert.equal((svg.match(/<circle cx="[^"]+" cy="[^"]+" r="9" fill="#14161c"\/>/g) || []).length, 2);
+});

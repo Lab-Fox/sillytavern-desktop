@@ -76,7 +76,8 @@
         electronhub: '#model_electronhub_select',
         chutes: '#model_chutes_select',
         nanogpt: '#model_nanogpt_select',
-        azure_openai: '#model_azure_openai_select',
+        azure_openai: '#azure_openai_model',
+        workers_ai: '#model_workers_ai_select',
         minimax: '#model_minimax_select',
     };
 
@@ -355,8 +356,9 @@
         .hud-mode-btn:hover { opacity: 1; }
         .hud-mode-btn.active {
             opacity: 1;
-            background: var(--SmartThemeQuoteColor, #e18a24);
-            color: #14161c;
+            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
         }
         .hud-chip i { font-size: 11.5px; opacity: 0.85; flex: 0 0 auto; }
         .hud-chip span { overflow: hidden; text-overflow: ellipsis; }
@@ -522,8 +524,14 @@
             padding: 0 8px;
             border: 1px solid var(--SmartThemeBorderColor, #555);
             border-radius: 6px;
-            background: rgba(0, 0, 0, 0.28);
+            background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 92%, var(--SmartThemeBodyColor, #e8ebf0) 8%);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+            color-scheme: dark light;
             outline: none;
+        }
+        .cust-select option, .cust-select optgroup {
+            background-color: var(--SmartThemeBlurTintColor, #1e2128);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
         }
         .cust-select:focus { border-color: var(--SmartThemeQuoteColor, #e18a24); }
         .cust-range-wrap { display: flex; align-items: center; gap: 8px; }
@@ -686,9 +694,18 @@
             if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
             return n.isContentEditable === true;
         };
+        const deepActive = () => {
+            let cur = document.activeElement;
+            while (cur && cur.shadowRoot && cur.shadowRoot.activeElement) cur = cur.shadowRoot.activeElement;
+            return cur;
+        };
         if (activeDrawer) {
             const ae = document.activeElement;
-            if (ae && activeDrawer.contains(ae) && isEdit(ae)) return true;
+            if (ae && activeDrawer.contains(ae)) {
+                if (isEdit(ae)) return true;
+                const deep = deepActive();
+                if (deep && isEdit(deep)) return true;
+            }
         }
         if (root) {
             const sae = root.activeElement;
@@ -1319,6 +1336,7 @@
         if (!on || !built) return false;
         hideEdge(true);
         customizerOpen = true;
+        if (host) host.style.zIndex = '5106';
         populateCustomizer();
         ui.custBackdrop.hidden = false;
         return true;
@@ -1327,6 +1345,7 @@
     function closeCustomizer() {
         customizerOpen = false;
         if (ui) ui.custBackdrop.hidden = true;
+        if (host) host.style.zIndex = '';
     }
 
     async function saveCustomizer() {
@@ -1372,13 +1391,21 @@
         const y = e.clientY;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const edge = hitEdge(x, y, vw, vh, cfg);
+        let edge = hitEdge(x, y, vw, vh, cfg);
+        // When persistent left rail / top quick bar are shown (outside auto-hide or Zen),
+        // tighten left/top trigger to the outer 4px screen edge so hovering rail icons or quick chips never fires by accident.
+        if (edge && !cfg.autoHideChrome && !document.body.classList.contains('stdesk-plus-zen')) {
+            if (edge === 'left' && document.body.classList.contains('stdesk-plus-strip') && x > 4) edge = null;
+            else if (edge === 'top' && document.body.classList.contains('stdesk-plus-quick') && y > 4) edge = null;
+        }
 
         if (activeEdge) {
             if (activePinned) return;
             const inActive = edge === activeEdge || isPointerInActivePanel(x, y);
             if (inActive) {
                 if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = 0; }
+                if (dwellTimer) { clearTimeout(dwellTimer); dwellTimer = 0; }
+                setApproaching(null);
                 return;
             }
             if (edge && edge !== activeEdge) {
@@ -1394,6 +1421,7 @@
                 return;
             }
             setApproaching(null);
+            if (dwellTimer) { clearTimeout(dwellTimer); dwellTimer = 0; }
             if (isEditableFocusedInActive()) {
                 if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = 0; }
                 return;
@@ -1431,15 +1459,21 @@
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
         if (path.includes(host)) return;
         if (activeDrawer && (activeDrawer === e.target || activeDrawer.contains(e.target))) return;
-        if (!activePinned) hideEdge(false);
+        if (!activePinned) {
+            hideEdge(false);
+        } else if (activeDrawer) {
+            const d = activeDrawer;
+            setTimeout(() => {
+                if (on && activePinned && activeDrawer === d && d.classList.contains('stdesk-int-peek')) {
+                    d.classList.remove('closedDrawer');
+                    d.classList.add('openDrawer');
+                }
+            }, 0);
+        }
     }
 
-    function onWinKeyDown(e) {
-        if (!on) return;
-        if (e.key === 'Escape') {
-            if (customizerOpen) { e.preventDefault(); e.stopPropagation(); closeCustomizer(); return; }
-            if (activeEdge) { e.preventDefault(); e.stopPropagation(); hideEdge(false); }
-        }
+    function onWinKeyDown() {
+        // Escape handled centrally by kit.esc priority stack.
     }
 
     function onWinBlur() {
@@ -1611,6 +1645,8 @@
 
         custDialog.append(custHead, custBody, custFoot);
         custBackdrop.append(custDialog);
+        custBackdrop.setAttribute('data-stdesk-no-wheel', '1');
+        slidePanel.setAttribute('data-stdesk-no-wheel', '1');
         custBackdrop.addEventListener('mousedown', e => {
             e.stopPropagation();
             if (e.target === custBackdrop) closeCustomizer();
@@ -1638,6 +1674,8 @@
 
     function turnOff() {
         on = false;
+        kit.esc?.unregister('intuitive-customizer');
+        kit.esc?.unregister('intuitive-edge');
         hideEdge(true);
         closeCustomizer();
         document.body.classList.remove(BODY_CLASS, CLEAN_CLASS, 'stdesk-int-peeking');
@@ -1675,6 +1713,23 @@
                 addWin('keydown', onWinKeyDown, true);
                 addWin('blur', onWinBlur);
                 addDoc('mousedown', onDocMouseDown, true);
+                kit.esc?.register('intuitive-customizer', 80, () => {
+                    if (on && customizerOpen) { closeCustomizer(); return true; }
+                    return false;
+                });
+                kit.esc?.register('intuitive-edge', 55, () => {
+                    if (!on || !activeEdge) return false;
+                    // If focused in a shadow filter input with text, clear the filter first instead of closing the drawer.
+                    let ae = document.activeElement;
+                    while (ae && ae.shadowRoot && ae.shadowRoot.activeElement) ae = ae.shadowRoot.activeElement;
+                    if (ae && ae.tagName === 'INPUT' && ae.value && activeDrawer?.contains(document.activeElement)) {
+                        ae.value = '';
+                        ae.dispatchEvent(new Event('input', { bubbles: true }));
+                        return true;
+                    }
+                    hideEdge(false);
+                    return true;
+                });
                 syncHints();
                 callStore('load').then(res => {
                     if (!on) return;

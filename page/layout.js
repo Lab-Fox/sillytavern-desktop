@@ -87,6 +87,7 @@
 
     const ST_EVENTS = [
         'CHAT_CHANGED', 'CHAT_RENAMED', 'CHAT_CREATED',
+        'MESSAGE_RECEIVED', 'MESSAGE_SENT', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED',
         'PERSONA_CHANGED', 'PERSONA_UPDATED',
         'CONNECTION_PROFILE_LOADED', 'CONNECTION_PROFILE_UPDATED',
         'CHATCOMPLETION_MODEL_CHANGED', 'CHATCOMPLETION_SOURCE_CHANGED', 'MAIN_API_CHANGED',
@@ -279,7 +280,14 @@
         .quick.minimal .mode-seg { height: 22px; }
         .quick.minimal .mode-seg-btn { height: 18px; padding: 0 6px; font-size: 11px; }
         .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
-        .quick-char { font-weight: 600; color: var(--SmartThemeBodyColor); white-space: nowrap; }
+        .quick-char {
+            font-weight: 600;
+            color: var(--SmartThemeBodyColor);
+            white-space: nowrap;
+            max-width: clamp(80px, 22%, 180px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         .quick-chat {
             color: var(--SmartThemeBodyColor);
             opacity: 0.7;
@@ -318,7 +326,7 @@
             bottom: 1px;
             height: 2px;
             border-radius: 2px;
-            background: rgba(255, 255, 255, 0.14);
+            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 18%, transparent);
             overflow: hidden;
             pointer-events: none;
         }
@@ -348,7 +356,7 @@
             gap: 1px;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 13px;
-            background: rgba(0, 0, 0, 0.14);
+            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent);
         }
         .mode-seg-btn {
             height: 20px;
@@ -364,8 +372,9 @@
         .mode-seg-btn:hover { opacity: 1; }
         .mode-seg-btn.active {
             opacity: 1;
-            background-color: var(--SmartThemeQuoteColor);
-            color: #14161c;
+            background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
+            color: var(--SmartThemeBodyColor);
+            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
         }
 
         .menu {
@@ -395,7 +404,7 @@
             padding: 5px 8px;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 6px;
-            background: rgba(0, 0, 0, 0.2);
+            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent);
             color: var(--SmartThemeBodyColor);
             font: inherit;
             font-size: 12.5px;
@@ -419,7 +428,7 @@
         }
         .menu-item::before { content: ''; width: 12px; flex: 0 0 auto; }
         .menu-item.active::before { content: '\\2713'; color: var(--SmartThemeQuoteColor); }
-        .menu-item:hover, .menu-item.kb-active { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); background: rgba(255, 255, 255, 0.05); }
+        .menu-item:hover, .menu-item.kb-active { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
         .menu-item.active { color: var(--SmartThemeQuoteColor); font-weight: 600; }
         .menu-empty { padding: 8px; opacity: 0.7; font-size: 12.5px; }
 
@@ -489,7 +498,7 @@
             font-size: 12.5px;
         }
         .insp-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-        .insp-bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+        .insp-bar { height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); overflow: hidden; }
         .insp-bar-fill { height: 100%; background: #4ec98b; }
         .insp-bar-fill.warn { background: #e1a824; }
         .insp-bar-fill.high { background: #e15241; }
@@ -519,7 +528,7 @@
             font-size: 11px; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--SmartThemeBorderColor); opacity: 0.82; flex: 0 0 auto;
         }
         .insp-jump:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
-        .insp-share { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+        .insp-share { height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); overflow: hidden; }
         .insp-share > span { display: block; height: 100%; background: var(--SmartThemeQuoteColor, #e18a24); }
         .insp-snippet {
             font-size: 11.5px; opacity: 0.72; white-space: pre-wrap; max-height: 76px; overflow-y: auto;
@@ -538,7 +547,7 @@
 
         .resize-handle {
             position: absolute;
-            top: 40px;
+            top: var(--stdesk-quick-h, 40px);
             bottom: 0;
             width: 9px;
             cursor: ew-resize;
@@ -691,10 +700,41 @@
     }
 
     // ---- dock / pin state on <body> ----
+    let autoHideChrome = false;
+    let cancelActiveDrag = null;
+    function clampDrawerWidths() {
+        const vw = window.innerWidth || 1280;
+        const stripW = (!showStrip || zenMode || autoHideChrome) ? 0 : (railCollapsed ? 48 : 148);
+        const minChat = 280;
+        const budget = Math.max(MIN_W, vw - stripW - minChat);
+        if (leftKey && pinnedKey) {
+            if (dockWidth + rightWidth > budget) {
+                const half = Math.max(MIN_W, Math.floor(budget / 2));
+                dockWidth = Math.min(dockWidth, Math.max(MIN_W, budget - Math.min(rightWidth, half)));
+                rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget - dockWidth));
+            }
+        } else if (leftKey) {
+            dockWidth = Math.min(dockWidth, Math.max(MIN_W, budget));
+        } else if (pinnedKey) {
+            rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget));
+        }
+        if (leftKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
+        if (pinnedKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
+    }
+    function syncChromeVisibility() {
+        if (!ui) return;
+        const hidden = zenMode || autoHideChrome;
+        ui.rail.hidden = hidden || !showStrip;
+        ui.quick.hidden = hidden || !showQuick;
+        ui.leftHandle.hidden = hidden || !leftKey || !showStrip;
+        ui.rightHandle.hidden = hidden || !pinnedKey || !showStrip;
+        ui.zenExit.hidden = !zenMode;
+    }
     function applyDock() {
         if (!on || !showStrip) return;
+        clampDrawerWidths();
         document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
-        if (ui) ui.leftHandle.hidden = zenMode;
+        syncChromeVisibility();
         scheduleQuickLayout();
     }
     function clearDock() {
@@ -704,8 +744,9 @@
     }
     function applyRight() {
         if (!on || !showStrip) return;
+        clampDrawerWidths();
         document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
-        if (ui) ui.rightHandle.hidden = zenMode;
+        syncChromeVisibility();
         scheduleQuickLayout();
     }
     function clearRight() {
@@ -729,20 +770,15 @@
             const nm = ui.railCollapse.querySelector('.row-name');
             if (nm) nm.textContent = railCollapsed ? 'Expand' : 'Collapse';
         }
+        clampDrawerWidths();
         scheduleQuickLayout();
     }
     function setZenMode(next) {
         zenMode = Boolean(next);
         document.body.classList.toggle(ZEN_CLASS, Boolean(on && zenMode));
-        if (ui) {
-            ui.rail.hidden = zenMode || !showStrip;
-            ui.quick.hidden = zenMode || !showQuick;
-            ui.leftHandle.hidden = zenMode || !leftKey || !showStrip;
-            ui.rightHandle.hidden = zenMode || !pinnedKey || !showStrip;
-            ui.zenExit.hidden = !zenMode;
-            if (zenMode) closeMenu();
-        }
-        if (!zenMode) scheduleQuickLayout();
+        syncChromeVisibility();
+        if (zenMode) closeMenu();
+        if (!zenMode && !autoHideChrome) scheduleQuickLayout();
     }
     function updatePinButtons() {
         if (!ui) return;
@@ -761,6 +797,9 @@
         const drawer = drawerElOf(panel);
         const toggle = toggleOf(panel);
         if (!drawer || !toggle) return;
+        if (drawer.classList.contains('stdesk-int-peek')) {
+            try { kit.parts.intuitive?.hideEdge?.(true); } catch { /* ok */ }
+        }
         const wasOpen = drawer.classList.contains('openDrawer');
         internal(() => toggle.click());
         if (wasOpen) {
@@ -924,17 +963,14 @@
             leftKey = openLeft.key;
             if (!document.body.style.getPropertyValue('--stdesk-layout-dock') || Math.round(parseFloat(document.body.style.getPropertyValue('--stdesk-layout-dock'))) !== Math.round(dockWidth)) {
                 applyDock();
-            } else if (ui) {
-                ui.leftHandle.hidden = zenMode;
+            } else {
+                syncChromeVisibility();
             }
         } else {
             leftKey = null;
             clearDock();
         }
-        if (ui) {
-            ui.leftHandle.hidden = zenMode || leftKey == null;
-            ui.rightHandle.hidden = zenMode || pinnedKey == null;
-        }
+        syncChromeVisibility();
     }
 
     // ---- drag ----
@@ -942,13 +978,18 @@
         return e => {
             if (e.button !== 0) return;
             e.preventDefault();
+            if (cancelActiveDrag) cancelActiveDrag();
             const startX = e.clientX;
             const startW = side === 'left' ? dockWidth : rightWidth;
             drag = { side, startX, startW };
             const move = ev => {
                 if (!drag || drag.side !== side) return;
                 const delta = ev.clientX - startX;
-                const w = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, MAX_W));
+                const vw = window.innerWidth || 1280;
+                const stripW = (!showStrip || zenMode || autoHideChrome) ? 0 : (railCollapsed ? 48 : 148);
+                const otherW = side === 'left' ? (pinnedKey ? rightWidth : 0) : (leftKey ? dockWidth : 0);
+                const dynMax = Math.max(MIN_W, Math.min(MAX_W, vw - stripW - otherW - 280));
+                const w = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, dynMax));
                 if (side === 'left') {
                     dockWidth = w;
                     if (leftKey) document.body.style.setProperty('--stdesk-layout-dock', w + 'px');
@@ -961,11 +1002,15 @@
             };
             const up = () => {
                 drag = null;
+                cancelActiveDrag = null;
                 window.removeEventListener('mousemove', move, true);
                 window.removeEventListener('mouseup', up, true);
+                window.removeEventListener('blur', up);
             };
+            cancelActiveDrag = up;
             window.addEventListener('mousemove', move, true);
             window.addEventListener('mouseup', up, true);
+            window.addEventListener('blur', up);
         };
     }
 
@@ -1166,6 +1211,7 @@
     }
 
     async function setCompletionModeFromUi(mode) {
+        closeMenu();
         applyCompletionMode(mode, { syncApi: true });
         try { await window.__stDesktopCompletion?.setMode?.(completionMode); } catch { /* ignore */ }
         return completionMode;
@@ -1397,9 +1443,10 @@
         if (fits()) return;
         ui.quickMore.hidden = false;
         // Hide chips from lowest-priority right side first until chipsWrap fits cleanly.
-        const hideOrder = ['context', 'lorebooks', 'persona', 'connection', 'model'];
+        const hideOrder = ['context', 'lorebooks', 'persona', 'connection', 'model', 'preset'];
         for (const k of hideOrder) {
             if (fits()) break;
+            if (ui.chips[k]?.btn.hidden) continue;
             ui.chips[k]?.btn.classList.add('chip-overflowed');
         }
     }
@@ -1494,7 +1541,7 @@
                 context: 'Context breakdown',
             };
             for (const [key, c] of Object.entries(ui.chips)) {
-                if (!c.btn.classList.contains('chip-overflowed')) continue;
+                if (c.btn.hidden || !c.btn.classList.contains('chip-overflowed')) continue;
                 const valText = c.text.textContent.trim();
                 entries.push({ value: key, text: valText ? `${labels[key] || key}: ${valText}` : (labels[key] || key), active: false });
             }
@@ -1685,6 +1732,7 @@
     function closeInspector() {
         inspectorOpen = false;
         if (ui?.inspectorBackdrop) ui.inspectorBackdrop.hidden = true;
+        if (host) host.style.zIndex = '';
     }
 
     async function renderInspector() {
@@ -1765,8 +1813,7 @@
             jump.setAttribute('data-guide', 'layout-chip-context');
             jump.addEventListener('click', () => {
                 closeInspector();
-                if (showStrip) openPanel('presets');
-                else toggleOf(panelByKey('presets'))?.click();
+                ensurePanelOpen('presets');
                 setTimeout(() => {
                     const target = document.querySelector(`#completion_prompt_manager_list [data-pm-identifier="${CSS.escape(r.p.identifier)}"]`);
                     if (target) {
@@ -1794,10 +1841,20 @@
         ui.inspectorFoot.textContent = `${rows.length} prompt${rows.length === 1 ? '' : 's'} shown · Read-only breakdown (zero API calls)`;
     }
 
+    function ensurePanelOpen(key) {
+        const panel = panelByKey(key);
+        const drawer = drawerElOf(panel);
+        if (!drawer) return;
+        if (drawer.classList.contains('openDrawer') && !drawer.classList.contains('stdesk-int-peek')) return;
+        if (showStrip) openPanel(key);
+        else toggleOf(panel)?.click();
+    }
+
     function openInspector() {
         if (!on || !ui?.inspectorBackdrop) return false;
         closeMenu();
         inspectorOpen = true;
+        if (host) host.style.zIndex = '5105';
         ui.inspectorBackdrop.hidden = false;
         renderInspector();
         return true;
@@ -1818,15 +1875,14 @@
                 return;
             }
             if (select) { openMenu('preset', btn); return; }
-            if (showStrip) openPanel('presets');
+            ensurePanelOpen('presets');
             return;
         }
         if (key === 'connection') {
             const ctx = getCtx();
             if (ctx && !connectionManager(ctx)) {
                 closeMenu();
-                if (showStrip) openPanel('connection');
-                else toggleOf(panelByKey('connection'))?.click();
+                ensurePanelOpen('connection');
                 return;
             }
         }
@@ -1953,6 +2009,10 @@
         // SillyTavern closes open drawers on html mousedown/touchstart; using
         // our own controls must not count as an outside click.
         e.stopPropagation();
+        if (ui && !ui.menu.hidden) {
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+            if (!path.includes(ui.menu) && (!menuChip || !path.includes(menuChip))) closeMenu();
+        }
     }
     function onDocMouseDown() {
         if (!on) return;
@@ -1982,14 +2042,9 @@
             setZenMode(!zenMode);
             return;
         }
-        if (e.key === 'Escape') {
-            if (inspectorOpen) { e.preventDefault(); e.stopPropagation(); closeInspector(); return; }
-            if (ui && !ui.menu.hidden) { closeMenu(); return; }
-            if (zenMode) { setZenMode(false); return; }
-            closeMenu();
-        }
     }
     function onResize() {
+        clampDrawerWidths();
         if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
         updateFormHeight();
         scheduleQuickLayout();
@@ -2052,8 +2107,22 @@
                 docListeners.push(['jq', jq, null]);
             } catch { /* native listener above still works */ }
         }
+        ui.menu.setAttribute('data-stdesk-no-wheel', '1');
+        ui.inspectorBackdrop.setAttribute('data-stdesk-no-wheel', '1');
         addWin('resize', onResize);
         addWin('keydown', onDocKeyDown, true);
+        kit.esc?.register('layout-inspector', 80, () => {
+            if (on && inspectorOpen) { closeInspector(); return true; }
+            return false;
+        });
+        kit.esc?.register('layout-menu', 40, () => {
+            if (on && ui && !ui.menu.hidden) { closeMenu(); return true; }
+            return false;
+        });
+        kit.esc?.register('layout-zen', 10, () => {
+            if (on && zenMode) { setZenMode(false); return true; }
+            return false;
+        });
         addWin('stdesk:preset-icon-changed', () => { if (on) refresh(); });
     }
 
@@ -2289,13 +2358,12 @@
         document.body.classList.toggle(COLLAPSED_CLASS, Boolean(showStrip && railCollapsed));
         document.body.classList.toggle(ZEN_CLASS, Boolean(zenMode));
         if (ui) {
-            ui.rail.hidden = zenMode || !showStrip;
-            ui.quick.hidden = zenMode || !showQuick;
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
             ui.leftHandle.classList.toggle('no-quick', !showQuick);
             ui.rightHandle.classList.toggle('no-quick', !showQuick);
-            ui.zenExit.hidden = !zenMode;
+            syncChromeVisibility();
         }
+        ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }
         if (!showStrip) {
             pendingKey = null;
@@ -2328,6 +2396,11 @@
         showQuick = true;
         allowCustomCss = false;
         zenMode = false;
+        autoHideChrome = false;
+        if (cancelActiveDrag) cancelActiveDrag();
+        kit.esc?.unregister('layout-inspector');
+        kit.esc?.unregister('layout-menu');
+        kit.esc?.unregister('layout-zen');
         closeMenu();
         closeInspector();
         restoreStashedTip();
@@ -2405,6 +2478,7 @@
                 dockWidth = readWidth(DOCK_KEY);
                 rightWidth = readWidth(RIGHT_KEY);
                 railCollapsed = readCollapsed();
+                autoHideChrome = document.body.classList.contains('stdesk-intuitive-clean');
                 quickPrefs = readQuickPrefs();
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
@@ -2452,14 +2526,12 @@
         },
         setAutoHideChrome(hide) {
             if (!on || !ui) return false;
-            const clean = Boolean(hide);
-            document.body.classList.toggle('stdesk-intuitive-clean', clean);
-            ui.rail.hidden = clean || zenMode || !showStrip;
-            ui.quick.hidden = clean || zenMode || !showQuick;
-            ui.leftHandle.hidden = clean || zenMode || !leftKey || !showStrip;
-            ui.rightHandle.hidden = clean || zenMode || !pinnedKey || !showStrip;
-            if (!clean && !zenMode) scheduleQuickLayout();
-            return clean;
+            autoHideChrome = Boolean(hide);
+            document.body.classList.toggle('stdesk-intuitive-clean', autoHideChrome);
+            syncChromeVisibility();
+            clampDrawerWidths();
+            if (!autoHideChrome && !zenMode) scheduleQuickLayout();
+            return autoHideChrome;
         },
         setRailCollapsed(next) {
             if (!on) return false;

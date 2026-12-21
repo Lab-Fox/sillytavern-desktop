@@ -677,7 +677,8 @@
             }
         }
         if (ovUi) {
-            ovUi.bulkBar.hidden = selectedIds.size === 0;
+            const listVisible = Boolean(list && list.isConnected && list.offsetParent !== null);
+            ovUi.bulkBar.hidden = selectedIds.size === 0 || !listVisible;
             ovUi.bulkCnt.textContent = `${selectedIds.size} selected`;
             ovUi.bulkMigrate.disabled = readOnly;
         }
@@ -1015,6 +1016,7 @@
             for (const sec of sections) {
                 const members = sec.promptIds.map(id => rowById.get(id)).filter(Boolean);
                 if (!members.length) continue;
+                if (filtering && !members.some(mLi => !mLi.classList.contains('stdesk-pm-filter-hide'))) continue;
                 const firstRow = members[0];
                 const enabledCnt = sec.promptIds.filter(id => orderMap.get(id)?.enabled).length;
                 const secTokens = sec.promptIds.reduce((sum, id) => sum + (orderMap.get(id)?.enabled ? (Number(tokens[id]) || 0) : 0), 0);
@@ -1075,6 +1077,10 @@
                 barUi.count.textContent = `${visibleCount} / ${rows.length}`;
                 barUi.chkBtn.classList.toggle('on', !!groupState.showCheckboxes);
                 barUi.compactBtn.classList.toggle('on', !!groupState.compact);
+                if (barUi.foldBtn) {
+                    const allFolded = sections.length > 0 && sections.every(s => s.collapsed);
+                    barUi.foldBtn.textContent = allFolded ? 'Expand all' : 'Fold all';
+                }
                 for (const pBtn of barUi.filterBtns) pBtn.classList.toggle('on', pBtn.dataset.mode === filterMode);
 
                 barUi.jumpRow.replaceChildren(el('span', 'jump-lbl', 'Jump:'));
@@ -1109,12 +1115,21 @@
     }
 
     // ---- List Click / ContextMenu / Multi-Drag Bindings ----
+    let boundListOff = null;
+    let cachedPmRef = null;
+    let sortDidUpdate = false;
+    function unbindListEvents() {
+        if (boundListOff) { try { boundListOff(); } catch { /* ignore */ } boundListOff = null; }
+        sortableBoundList = null;
+    }
     function bindListEvents(list) {
         if (sortableBoundList === list) return;
+        unbindListEvents();
         sortableBoundList = list;
+        getPromptData().then(d => { if (d?.pm) cachedPmRef = d.pm; }).catch(() => {});
 
         // Ctrl+Click & Shift+Click multi-select on prompt rows
-        list.addEventListener('click', e => {
+        const onListClick = e => {
             if (!on) return;
             const li = e.target?.closest?.('li.completion_prompt_manager_prompt[data-pm-identifier]');
             if (!li) return;
@@ -1124,10 +1139,11 @@
                 e.stopPropagation();
                 toggleSelectId(li.dataset.pmIdentifier, { shift: e.shiftKey });
             }
-        }, true);
+        };
+        list.addEventListener('click', onListClick, true);
 
         // Right-click Prompt Context Menu (17E.3)
-        list.addEventListener('contextmenu', e => {
+        const onListCtx = e => {
             if (!on) return;
             if (document.documentElement.classList.contains('stdesk-guide-ask')) return;
             const li = e.target?.closest?.('li.completion_prompt_manager_prompt[data-pm-identifier]');
@@ -1136,13 +1152,19 @@
             e.stopPropagation();
             const id = li.dataset.pmIdentifier;
             openContextMenu(id, e.clientX, e.clientY);
-        }, true);
+        };
+        list.addEventListener('contextmenu', onListCtx, true);
+        boundListOff = () => {
+            list.removeEventListener('click', onListClick, true);
+            list.removeEventListener('contextmenu', onListCtx, true);
+        };
 
         // Multi-Drag via jQuery UI Sortable events (17E.2)
         const $ = window.jQuery || window.$;
         if (typeof $ === 'function') {
             $(list).off('.stdeskpm');
             $(list).on('sortstart.stdeskpm', (_ev, ui) => {
+                sortDidUpdate = false;
                 if (!on) return;
                 const itemEl = ui?.item?.[0];
                 const id = itemEl?.dataset?.pmIdentifier;
@@ -1153,9 +1175,16 @@
                 }
                 draggingId = id;
                 dragSelectedSnapshot = [...selectedIds];
-                getPromptData().then(d => {
-                    dragOrderSnapshot = d ? d.order.map(x => ({ ...x })) : [];
-                });
+                if (cachedPmRef?.activeCharacter) {
+                    try {
+                        dragOrderSnapshot = cachedPmRef.getPromptOrderForCharacter(cachedPmRef.activeCharacter).map(x => ({ ...x }));
+                    } catch { dragOrderSnapshot = []; }
+                } else {
+                    getPromptData().then(d => {
+                        if (d?.pm) cachedPmRef = d.pm;
+                        dragOrderSnapshot = d ? d.order.map(x => ({ ...x })) : [];
+                    });
+                }
                 for (const li of list.querySelectorAll('li.completion_prompt_manager_prompt[data-pm-identifier]')) {
                     if (li !== itemEl && selectedIds.has(li.dataset.pmIdentifier)) {
                         li.classList.add('stdesk-pm-drag-mate');
@@ -1165,12 +1194,17 @@
                 badge.setAttribute(OWN_ATTR, '1');
                 itemEl.append(badge);
             });
+            $(list).on('sortupdate.stdeskpm', () => { sortDidUpdate = true; });
 
             $(list).on('sortstop.stdeskpm', async () => {
                 for (const b of list.querySelectorAll(`.stdesk-pm-drag-badge[${OWN_ATTR}]`)) b.remove();
                 for (const li of list.querySelectorAll('.stdesk-pm-drag-mate')) li.classList.remove('stdesk-pm-drag-mate');
-                if (!draggingId || dragSelectedSnapshot.length < 2 || !OPS) {
+                const didUpdate = sortDidUpdate;
+                sortDidUpdate = false;
+                if (!didUpdate || !draggingId || dragSelectedSnapshot.length < 2 || !OPS) {
                     draggingId = null;
+                    dragSelectedSnapshot = [];
+                    dragOrderSnapshot = [];
                     return;
                 }
                 const movedId = draggingId;
@@ -1257,11 +1291,10 @@
             foldBtn.type = 'button';
             foldBtn.title = 'Collapse or expand all virtual sections';
             foldBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
-            let folded = false;
             foldBtn.addEventListener('click', () => {
-                folded = !folded;
-                foldBtn.textContent = folded ? 'Expand all' : 'Fold all';
-                collapseExpandAllSections(folded);
+                const wantFold = foldBtn.textContent !== 'Expand all';
+                foldBtn.textContent = wantFold ? 'Expand all' : 'Fold all';
+                collapseExpandAllSections(wantFold);
             });
 
             const addSecBtn = el('button', 'tbtn', '+ Section');
@@ -1602,7 +1635,9 @@
                 opt.value = tp.identifier;
                 ovUi.migAfterSel.append(opt);
             }
-            if (!migrateAfterId && ordered.length) migrateAfterId = ordered[0].identifier;
+            if (!ordered.some(tp => tp.identifier === migrateAfterId)) {
+                migrateAfterId = ordered[0]?.identifier || '';
+            }
             ovUi.migAfterSel.value = migrateAfterId;
         }
         ovUi.migAfterRow.hidden = migratePos !== 'afterId';
@@ -1628,17 +1663,7 @@
 
         const enabledMap = new Map(migrateSourceIds.map(id => [id, data.orderMap.get(id)?.enabled !== false]));
 
-        // 1. Atomic safety backup of target preset JSON via changes.js BEFORE writing
-        const bak = await callStore('backupPreset', {
-            presetName: migrateTargetName,
-            meta: { count: srcPrompts.length },
-        });
-        if (bak && bak.error) {
-            showToast(bak.error, { warn: true });
-            return false;
-        }
-
-        // 2. Pure migration & direct save WITHOUT switching active preset!
+        // 1. Compute pure migration first so 0-change Skip never creates an orphan backup.
         const res = OPS.migratePromptsToPreset(targetObj, srcPrompts, enabledMap, {
             position: migratePos,
             afterId: migrateAfterId,
@@ -1651,13 +1676,27 @@
             return false;
         }
 
+        // 2. Atomic safety backup of target preset JSON via changes.js BEFORE writing
+        const bak = await callStore('backupPreset', {
+            presetName: migrateTargetName,
+            meta: { count: totalChanged },
+        });
+        if (bak && bak.error) {
+            showToast(bak.error, { warn: true });
+            return false;
+        }
+
         const prevTargetClone = JSON.parse(JSON.stringify(targetObj));
         await pmMgr.savePreset(migrateTargetName, res.preset, { skipUpdate: true });
         // Keep ST's in-memory preset object in sync with disk without switching presets!
         Object.assign(targetObj, JSON.parse(JSON.stringify(res.preset)));
         if (bak?.id) await callStore('finishPresetBackup', bak.id);
 
-        // 3. If Move mode: detach movable prompts from current preset (never deleting built-in system prompts)
+        // 3. If Move mode: snapshot exact source order before detaching movable prompts
+        const sourcePresetName = activePresetName();
+        const prevSourceOrder = migrateMode === 'move'
+            ? JSON.parse(JSON.stringify(data.order || []))
+            : null;
         const movedIds = [];
         if (migrateMode === 'move') {
             for (const p of srcPrompts) {
@@ -1675,6 +1714,8 @@
             prevTargetPreset: prevTargetClone,
             backupId: bak?.id || null,
             rel: bak?.rel || null,
+            sourcePresetName,
+            prevSourceOrder,
             movedIds,
         };
         closeMigrateDialog();
@@ -1702,11 +1743,21 @@
             } catch { /* ignore */ }
         }
         if (u.movedIds.length) {
+            const curName = activePresetName();
+            if (u.sourcePresetName && curName !== u.sourcePresetName) {
+                showToast(`Restored "${u.targetName}", but skipped source restore (switched away from "${u.sourcePresetName}").`, { warn: true });
+                return true;
+            }
             const data = await getPromptData();
             if (data) {
-                for (const id of u.movedIds) {
-                    const p = data.byId.get(id);
-                    if (p) data.pm.appendPrompt(p, data.pm.activeCharacter);
+                if (Array.isArray(u.prevSourceOrder) && u.prevSourceOrder.length && Array.isArray(data.order)) {
+                    data.order.length = 0;
+                    for (const item of u.prevSourceOrder) data.order.push(JSON.parse(JSON.stringify(item)));
+                } else {
+                    for (const id of u.movedIds) {
+                        const p = data.byId.get(id);
+                        if (p) data.pm.appendPrompt(p, data.pm.activeCharacter);
+                    }
                 }
                 await refreshPMRender(data.pm);
             }
@@ -1981,50 +2032,56 @@
             }
         };
 
-        const onKeyDown = e => {
-            if (!on) return;
-            if (e.key === 'Escape') {
-                if (ctxOpen) { e.preventDefault(); e.stopPropagation(); closeContextMenu(); return; }
-                if (ovUi && !ovUi.grpBackdrop.hidden) { e.preventDefault(); e.stopPropagation(); ovUi.grpBackdrop.hidden = true; return; }
-                if (migrateOpen) { e.preventDefault(); e.stopPropagation(); closeMigrateDialog(); return; }
-                if (selectorOpen) { e.preventDefault(); e.stopPropagation(); closeSelector(); return; }
-                if (selectedIds.size > 0) { clearSelection(); }
-            }
-        };
-
         window.addEventListener('mousedown', onMouseDown, true);
-        window.addEventListener('keydown', onKeyDown, true);
+        kit.esc?.register('promptmgr', 75, () => {
+            if (!on) return false;
+            if (ctxOpen) { closeContextMenu(); return true; }
+            if (ovUi && !ovUi.grpBackdrop.hidden) { ovUi.grpBackdrop.hidden = true; return true; }
+            if (migrateOpen) { closeMigrateDialog(); return true; }
+            if (selectorOpen) { closeSelector(); return true; }
+            if (selectedIds.size > 0) { clearSelection(); return true; }
+            return false;
+        });
         winListeners.push(
             () => window.removeEventListener('mousedown', onMouseDown, true),
-            () => window.removeEventListener('keydown', onKeyDown, true),
+            () => kit.esc?.unregister('promptmgr'),
         );
 
-        const ctx = getCtx();
-        if (ctx?.eventSource && ctx?.event_types) {
-            const watch = (ev, fn) => {
-                if (!ev) return;
-                ctx.eventSource.on(ev, fn);
-                stEventOffs.push(() => { try { ctx.eventSource.removeListener?.(ev, fn); } catch { /* ignore */ } });
-            };
-            watch(ctx.event_types.OAI_PRESET_CHANGED_AFTER, () => {
-                clearSelection();
-                lastPresetKey = '';
-                scheduleSync(160);
-            });
-            watch(ctx.event_types.PRESET_CHANGED, () => {
-                clearSelection();
-                lastPresetKey = '';
-                scheduleSync(160);
-            });
-        }
+        let stEvTimer = 0;
+        const bindStEvents = (tries = 60) => {
+            if (!on) return;
+            const ctx = getCtx();
+            if (ctx?.eventSource && ctx?.event_types) {
+                const watch = (ev, fn) => {
+                    if (!ev) return;
+                    ctx.eventSource.on(ev, fn);
+                    stEventOffs.push(() => { try { ctx.eventSource.removeListener?.(ev, fn); } catch { /* ignore */ } });
+                };
+                watch(ctx.event_types.OAI_PRESET_CHANGED_AFTER, () => {
+                    clearSelection();
+                    lastPresetKey = '';
+                    scheduleSync(160);
+                });
+                watch(ctx.event_types.PRESET_CHANGED, () => {
+                    clearSelection();
+                    lastPresetKey = '';
+                    scheduleSync(160);
+                });
+                return;
+            }
+            if (tries > 0) stEvTimer = setTimeout(() => { stEvTimer = 0; bindStEvents(tries - 1); }, 250);
+        };
+        bindStEvents();
+        stEventOffs.push(() => { if (stEvTimer) { clearTimeout(stEvTimer); stEvTimer = 0; } });
 
         listObs = new MutationObserver(() => scheduleSync(80));
         bodyObs = new MutationObserver(() => {
             const list = getListEl();
             if (list && (!barHost || barHost.parentNode !== list.parentNode)) scheduleSync(120);
+            if (selectedIds.size > 0) syncSelectionDom();
         });
         const left = document.querySelector('#left-nav-panel') || document.body;
-        bodyObs.observe(left, { childList: true, subtree: true });
+        bodyObs.observe(left, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
     function unbindGlobal() {
@@ -2075,7 +2132,7 @@
             const $ = window.jQuery || window.$;
             if (typeof $ === 'function') { try { $(list).off('.stdeskpm'); } catch { /* ignore */ } }
         }
-        sortableBoundList = null;
+        unbindListEvents();
         if (barHost && barHost.parentNode) barHost.remove();
         barHost = null; barRoot = null; barUi = null;
         if (ovHost && ovHost.parentNode) ovHost.remove();
@@ -2095,6 +2152,11 @@
         closeContextMenu,
         openGroupDialog,
         sync: syncListDom,
+        reloadGroups: async () => {
+            lastPresetKey = '';
+            await loadPresetGroups(true);
+            await syncListDom();
+        },
         getState: () => ({
             on,
             readOnly,

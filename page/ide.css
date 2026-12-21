@@ -8,9 +8,55 @@ textarea.stdesk-ide-replaced {
 .stdesk-ide-host-inline {
     display: block;
     width: 100%;
-    height: min(320px, 42vh);
-    min-height: 240px;
+    flex: 1 1 auto;
+    height: clamp(360px, 52vh, 700px);
+    min-height: 300px;
     margin-top: 4px;
+    resize: vertical;
+    overflow: hidden;
+}
+
+#completion_prompt_manager_popup:has(.stdesk-ide-host-inline) {
+    width: min(920px, 92vw) !important;
+    max-width: 92vw !important;
+    max-height: calc(100dvh - 48px) !important;
+}
+
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 84px);
+    min-height: 0;
+}
+
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) > h3 {
+    margin: 0 0 6px 0;
+}
+
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) .completion_prompt_manager_popup_entry,
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) .completion_prompt_manager_popup_entry_form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 4px;
+}
+
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) .completion_prompt_manager_popup_entry_form_control {
+    margin-bottom: 2px;
+}
+
+#completion_prompt_manager_popup_edit:has(.stdesk-ide-host-inline) .completion_prompt_manager_popup_entry_form_control .text_muted {
+    font-size: 11px;
+    line-height: 1.25;
+    margin-top: 2px;
+}
+
+#completion_prompt_manager_popup_edit .completion_prompt_manager_popup_entry_form_control:has(.stdesk-ide-host-inline) {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 310px;
 }
 
 .stdesk-ide-host-inline.stdesk-ide-fullscreen {

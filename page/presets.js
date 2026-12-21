@@ -1578,6 +1578,34 @@
         if (k === 'openai') await waitOpenAIApplied();
         await tick();
     }
+    function registerSavedInactivePreset(k, p, name, preset) {
+        try {
+            const list = p.getPresetList?.();
+            if (!list || !Array.isArray(list.presets)) return;
+            const { presets, preset_names } = list;
+            const keyed = typeof p.isKeyedApi === 'function' ? p.isKeyedApi() : Array.isArray(preset_names);
+            const exists = keyed ? preset_names.includes(name) : Object.prototype.hasOwnProperty.call(preset_names, name);
+            if (exists) {
+                const idx = keyed ? preset_names.indexOf(name) : preset_names[name];
+                if (idx >= 0) presets[idx] = preset;
+                return;
+            }
+            presets.push(preset);
+            const value = presets.length - 1;
+            if (keyed) preset_names[value] = name;
+            else preset_names[name] = value;
+            const rawSel = typeof p.select === 'string' ? document.querySelector(p.select) : p.select;
+            const sel = (rawSel && rawSel.tagName === 'SELECT') ? rawSel
+                : (rawSel && rawSel[0] && rawSel[0].tagName === 'SELECT' ? rawSel[0] : selectFor(k));
+            if (sel && sel.tagName === 'SELECT') {
+                const opt = document.createElement('option');
+                opt.value = keyed ? name : String(value);
+                opt.textContent = name;
+                sel.appendChild(opt);
+            }
+        } catch { /* fallback to ST refresh */ }
+    }
+
     async function renamePresetFlow(oldName, inputName) {
         const k = kind;
         const p = pm(k);
@@ -1622,11 +1650,13 @@
                 if (!raw) throw new Error('Preset not found');
                 const body = structuredClone(raw);
                 if (body && typeof body === 'object' && 'name' in body) body.name = newName;
-                await p.savePreset(newName, body);
-                if (k === 'openai') await waitOpenAIApplied();
-                // savePreset() picks the new preset; put the old selection back.
-                await p.selectPreset(prevValue);
-                if (k === 'openai') await waitOpenAIApplied();
+                await p.savePreset(newName, body, { skipUpdate: true });
+                registerSavedInactivePreset(k, p, newName, body);
+                if (p.getSelectedPresetName() !== before) {
+                    if (k === 'openai') await waitOpenAIApplied();
+                    await p.selectPreset(prevValue);
+                    if (k === 'openai') await waitOpenAIApplied();
+                }
                 await p.deletePreset(oldName);
                 await emitEvent('PRESET_RENAMED', { apiId: k, oldName, newName });
             }
@@ -1687,12 +1717,14 @@
         if (k !== 'openai' && body && typeof body === 'object' && 'name' in body) body.name = copyName;
         let made = copyName;
         await internal(async () => {
-            await p.savePreset(copyName, body);
-            if (k === 'openai') await waitOpenAIApplied();
-            made = p.getSelectedPresetName() || copyName;
+            await p.savePreset(copyName, body, wasSelected ? undefined : { skipUpdate: true });
+            if (!wasSelected) registerSavedInactivePreset(k, p, copyName, body);
+            if (wasSelected && k === 'openai') await waitOpenAIApplied();
+            made = wasSelected ? (p.getSelectedPresetName() || copyName) : copyName;
             if (!wasSelected) {
-                // savePreset() picks the copy; keep the preset the user was on.
-                if (p.getSelectedPresetName() === made) {
+                // If this preset manager ignored skipUpdate, put the old preset back.
+                if (p.getSelectedPresetName() !== selected) {
+                    if (k === 'openai') await waitOpenAIApplied();
                     await p.selectPreset(prevValue);
                     if (k === 'openai') await waitOpenAIApplied();
                 }
@@ -1972,8 +2004,13 @@
         });
         const baseFile = sanitizeName(name).slice(0, 120) || 'preset';
         if (format === 'png') {
-            const imgDataUrl = coverDataUrl || generateFallbackCardPngDataUrl(name, k, extras.folderColor);
-            const parsed = PC.dataUrlToBytes(imgDataUrl);
+            const wantIcon = opts.include?.icon !== false;
+            const imgDataUrl = (wantIcon && coverDataUrl) ? coverDataUrl : generateFallbackCardPngDataUrl(name, k, extras.folderColor);
+            let parsed = PC.dataUrlToBytes(imgDataUrl);
+            if (parsed && !PC.isPngBytes(parsed.bytes)) {
+                const pngUrl = await resizeImageToPngDataUrl(new Blob([parsed.bytes], { type: parsed.mime || 'image/png' }));
+                parsed = PC.dataUrlToBytes(pngUrl);
+            }
             if (!parsed || !PC.isPngBytes(parsed.bytes)) throw new Error('Cover image could not be encoded as PNG.');
             const pngBytes = PC.encodePresetPng(parsed.bytes, pkg.data);
             return { format: 'png', filename: `${baseFile}.png`, bytes: pngBytes, pkg };
@@ -2255,9 +2292,12 @@
             });
             if (merged && typeof merged === 'object') {
                 if (k !== 'openai') merged.name = cleanName;
+                const curSelected = p.getSelectedPresetName?.();
+                const isReplacingActive = curSelected === cleanName;
                 await internal(async () => {
-                    await p.savePreset(cleanName, merged);
-                    if (k === 'openai') await waitOpenAIApplied();
+                    await p.savePreset(cleanName, merged, isReplacingActive ? undefined : { skipUpdate: true });
+                    if (!isReplacingActive) registerSavedInactivePreset(k, p, cleanName, merged);
+                    if (isReplacingActive && k === 'openai') await waitOpenAIApplied();
                     await settlePicker(k);
                 });
                 if (wantSettings) appliedParts.push('settings');
@@ -2301,8 +2341,14 @@
 
         if (k === 'openai' && include.sections && info.hasSections && info.sections) {
             try {
-                await window.__stDesktopPlus?.promptmgr?.('saveGroups', cleanName, { compact: false, showCheckboxes: false, sections: info.sections });
-                try { await kit.parts.promptmgr?.sync?.(); } catch { /* ignore */ }
+                const prev = await window.__stDesktopPlus?.promptmgr?.('loadGroups', cleanName).catch(() => null);
+                const base = prev?.state || { compact: false, showCheckboxes: false, sections: [] };
+                await window.__stDesktopPlus?.promptmgr?.('saveGroups', cleanName, {
+                    compact: !!base.compact,
+                    showCheckboxes: !!base.showCheckboxes,
+                    sections: info.sections,
+                });
+                try { await (kit.parts.promptmgr?.reloadGroups?.() || kit.parts.promptmgr?.sync?.()); } catch { /* ignore */ }
                 appliedParts.push('sections');
             } catch { /* optional */ }
         }
@@ -3000,6 +3046,7 @@
     }
     function onListOver(e) {
         if (drag?.active) return;
+        if (root && ui?.dNote && root.activeElement === ui.dNote) return;
         const row = e.target?.closest?.('.row');
         if (!row?.dataset.name) return;
         const name = row.dataset.name;
@@ -3178,11 +3225,11 @@
         });
         ui.dStudio.addEventListener('click', async () => {
             const name = ui.dStudio.dataset.name;
-            if (name && name !== currentName) {
+            const cur = selectedNameOf(kind);
+            if (name && name !== cur) {
                 try { await activate(name); } catch { return; }
-            } else {
-                close();
             }
+            closePicker();
             setTimeout(() => kit.parts.nodestudio?.open?.(), 120);
         });
         ui.dSave.addEventListener('click', () => {
@@ -3204,16 +3251,29 @@
             const name = ui.dClearIco.dataset.name;
             if (name) clearPresetIcon(name).catch(err => notify(cleanErr(err)));
         });
+        let panelDragDepth = 0;
+        const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+        ui.dIcoSlot.addEventListener('dragenter', e => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            panelDragDepth = 0;
+            ui.dropVeil.hidden = true;
+            ui.dIcoSlot.classList.add('drag-over');
+        });
         ui.dIcoSlot.addEventListener('dragover', e => {
             if (!e.dataTransfer?.types?.includes('Files')) return;
             e.preventDefault();
             e.stopPropagation();
+            ui.dropVeil.hidden = true;
             ui.dIcoSlot.classList.add('drag-over');
         });
         ui.dIcoSlot.addEventListener('dragleave', () => ui.dIcoSlot.classList.remove('drag-over'));
         ui.dIcoSlot.addEventListener('drop', e => {
             e.preventDefault();
             e.stopPropagation();
+            panelDragDepth = 0;
+            ui.dropVeil.hidden = true;
             ui.dIcoSlot.classList.remove('drag-over');
             const f = e.dataTransfer?.files?.[0];
             const name = ui.dIcoSlot.dataset.name;
@@ -3225,8 +3285,6 @@
             pendingIconTarget = null;
             if (f && target) setPresetIconFromFile(target.name, f, target.kind).catch(err => notify(cleanErr(err)));
         });
-        let panelDragDepth = 0;
-        const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
         ui.panel.addEventListener('dragenter', e => {
             if (!isFileDrag(e) || dialogState) return;
             e.preventDefault();

@@ -486,7 +486,7 @@ try {
         && winMenuSub.some(x => x.label === 'Intuitive UI (edge reveal)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Radial pie wheel (hold right-click)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Chat search & replace (Ctrl+F)' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Prompt Manager Pro' && x.checked === true)
+        && winMenuSub.some(x => x.label === 'Prompt Manager Pro, IDE & Node Studio' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Basic settings only' && x.checked === false)
         && winMenuSub.some(x => x.label === 'Allow layout with custom CSS' && x.checked === false),
         JSON.stringify(winMenuSub));
@@ -502,7 +502,7 @@ try {
 
     // Picker-only mode: strip=false, quickBar=false, picker=true, basic=false -> layout off, plus off, chats gone, picker STILL opens!
     await evA(`window.__b17NoReload = 'stay'; 'ok'`);
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, basic: false } }); 'ok'`);
     const pickerOnly = await until(async () => {
         const st = await status();
         const p = await evA(`({
@@ -528,7 +528,7 @@ try {
         !!pickerOnly && pickerWorksAlone === true, JSON.stringify({ pickerOnly, pickerWorksAlone }));
 
     // Quick-bar-only mode: strip=false, quickBar=true, picker=false -> quick bar sits below ST top bar, open drawer clears quick bar, rail hidden, preset chip opens fallback menu.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, basic: false } }); 'ok'`);
     const quickOnly = await until(async () => {
         const st = await status();
         const p = await evA(`(() => {

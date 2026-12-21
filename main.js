@@ -521,6 +521,8 @@ async function startServerNow() {
     // Pass the port explicitly so the Settings value is what the server binds to.
     // Performance mode (perfmode.js): cache env var, Node memory limit, priority and cores.
     const pc = await pcFacts();
+    if (startCancelled) { logLine('Server start cancelled.'); return; }
+    if (busyStopsServer) { logLine(`Busy with "${busyTask}" — the server starts again when it has finished.`); return; }
     const profile = currentProfile(pc);
     const perfEnv = perfmode.serverEnv(profile);
     const child = spawn('node', [...perfmode.serverArgs(profile), 'server.js', '--port', String(settings.port)], {
@@ -785,6 +787,9 @@ function keptReadyRevealed(w) {
     if (keptReadyWin === w) keptReadyWin = null;
     keptReadyServer = false; // the user has the window now: the server is theirs
     stopKeptReadyWatch();
+    if (settings.windowFullScreen && !w.isDestroyed()) {
+        try { w.win.setFullScreen(true); } catch { /* gone */ }
+    }
     pushWindowState();
     updateTray();
     // The page works normally again: no mute, no quiet guard.
@@ -936,7 +941,7 @@ function createLauncherWindow() {
     // The only frames in the launcher are a theme's sealed scenes, and CSP doesn't
     // cover WebRTC: without this one could send packets to any address.
     launcherWin.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-    launcherWin.loadFile('launcher.html');
+    launcherWin.loadFile('launcher.html').catch(() => {});
     // In the main process, so it works however broken a theme leaves the page.
     launcherWin.webContents.on('before-input-event', (e, input) => {
         if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || !input.alt || !input.shift || input.key.toLowerCase() !== 't') return;
@@ -948,18 +953,33 @@ function createLauncherWindow() {
     fitLauncherToZoom();
     // With the tray on, closing only hides the launcher.
     launcherWin.on('close', e => {
-        if (!tray || isQuitting) return;
-        e.preventDefault();
-        launcherWin.hide();
-        if (!trayHintShown) {
-            trayHintShown = true;
-            tray.displayBalloon({ iconType: 'info', title: t('SillyTavern Desktop is still running'), content: serverState.running ? t('The server keeps running. Click the tray icon to open the launcher.') : t('Click the tray icon to open the launcher.') });
+        if (isQuitting) return;
+        if (tray) {
+            e.preventDefault();
+            launcherWin.hide();
+            if (!trayHintShown) {
+                trayHintShown = true;
+                tray.displayBalloon({ iconType: 'info', title: t('SillyTavern Desktop is still running'), content: serverState.running ? t('The server keeps running. Click the tray icon to open the launcher.') : t('Click the tray icon to open the launcher.') });
+            }
+            return;
+        }
+        if (!visibleStWindow() && serverState.running && settings.confirmBeforeQuit) {
+            if (confirmQuitDialog(launcherWin) !== 0) {
+                e.preventDefault();
+                return;
+            }
+            isQuitting = true;
         }
     });
     // Windows shutting down or signing out must not be held up by the tray.
     launcherWin.on('query-session-end', () => { isQuitting = true; });
     launcherWin.on('session-end', () => { isQuitting = true; });
-    launcherWin.on('closed', () => { launcherWin = null; });
+    launcherWin.on('closed', () => {
+        launcherWin = null;
+        // Without a tray or any visible SillyTavern window, tear down the hidden
+        // kept-ready window so window-all-closed fires instead of hanging invisibly.
+        if (!tray && !visibleStWindow()) teardownKeptReady(null, { stopSrv: false });
+    });
 }
 
 // ---------- language ----------
@@ -1268,7 +1288,8 @@ let readOnlyInst = null;
 
 function mainInstance() {
     const url = mainUrl();
-    if (!mainInst || mainInst.url !== url) mainInst = { kind: 'main', url, webPreferences: stWebPreferences() };
+    if (!mainInst) mainInst = { kind: 'main', url, webPreferences: stWebPreferences() };
+    else mainInst.url = url;
     const d = instances.describe(stRoot());
     const name = prof.active(settings)?.name;
     return Object.assign(mainInst, {
@@ -1300,6 +1321,8 @@ async function extraInstance(dir, kind) {
     // Another install is named by its profile (if it has one) in the tip and the bar.
     const name = second ? '' : settings.profiles.find(p => prof.sameDir(p.path, dir))?.name || '';
     const pc = await pcFacts();
+    if (startCancelled) { logLine('Server start cancelled.'); return; }
+    if (busyStopsServer) { logLine(`Busy with "${busyTask}" — the server starts again when it has finished.`); return; }
     const profile = currentProfile(pc);
     const srv = instances.startServer(dir, port, second ? 'second server' : name || `SillyTavern ${d.version}`, {
         env: perfmode.serverEnv(profile),
@@ -1512,14 +1535,26 @@ function createStWindow(instance, extra = {}) {
         clearKeptReadyTimer();
         otherWindowShown(instance);
     }
+    w.win.on('close', e => {
+        if (isQuitting || tray || launcherWin || w.hidden) return;
+        if (!serverState.running || !settings.confirmBeforeQuit) return;
+        const otherVisible = [...stWins].some(x => x !== w && !x.isDestroyed() && !x.hidden);
+        if (otherVisible) return;
+        if (confirmQuitDialog(w.win) !== 0) {
+            e.preventDefault();
+            return;
+        }
+        isQuitting = true;
+    });
     w.win.on('minimize', pushWindowState);
     w.win.on('restore', pushWindowState);
     w.win.on('closed', () => {
         side.windowClosed(w);
         stWins.delete(w);
         pushWindowState();
-        // Closing the last visible SillyTavern window: kept ready waits hidden again.
-        if (!w.hidden) scheduleKeptReady();
+        // Closing the last visible SillyTavern window: kept ready waits hidden again
+        // only when the launcher or tray is still around to reopen it.
+        if (!w.hidden && (launcherWin || tray)) scheduleKeptReady();
     });
     pushWindowState();
     return w;
@@ -2594,7 +2629,7 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
 const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
-    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts'];
+    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts', 'completionMode'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
         t('Look, start-up, updates and SillyTavern window options go back to their defaults. Your SillyTavern folders, profiles, phone access, server options and programs stay as they are.'),
@@ -2606,6 +2641,10 @@ ipcMain.handle('settings-reset', async () => {
     }
     saveSettings(settings);
     await pagekit.update(settings);
+    if (!keptReadyDesired()) {
+        if (keptReadyWin || keptReadyServer) teardownKeptReady('Kept ready stopped: settings were reset.');
+        else clearKeptReadyTimer();
+    } else if (!keptReadyBlocked) scheduleKeptReady();
     setTheme(settings.theme);
     stWins.forEach(w => w.setLayer(settings.windowLayer));
     fitLauncherToZoom();
@@ -2726,6 +2765,10 @@ ipcMain.handle('save-settings', async (_e, s) => {
     if ('plusParts' in s) settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...(s.plusParts || {}) });
     if ('completionMode' in s) settings.completionMode = cleanCompletionMode(s.completionMode);
     saveSettings(settings);
+    if ('port' in s || 'https' in s || 'host' in s) {
+        mainInstance();
+        if (readOnlyInst) readOnlyInstance();
+    }
     syncTray();
     if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s || 'completionMode' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
@@ -2799,7 +2842,7 @@ ipcMain.handle('plus:wheel', async (e, op, args) => {
             return { basic: !!settings.plusParts?.basic };
         }
         if (op === 'toggleAsk') {
-            const win = stWins.find(w => w.tabs?.some(tb => tb.view?.webContents === e.sender));
+            const win = windowOf(e.sender);
             if (win && typeof win.setAsk === 'function') {
                 win.setAsk(!win.ask);
                 return { ask: !!win.ask };
@@ -2933,6 +2976,7 @@ function useInstall(dir) {
     logLine(`Using profile "${p.name}": SillyTavern ${instances.describe(dir).version} at ${dir}.`);
     pcCache = null; // the library size may differ on the new folder
     mainInstance(); // tab tips and the bar's info name the new profile
+    applyThemeIcons();
     stWins.forEach(w => w.push());
     refreshInstalls();
     broadcast('refresh');
@@ -3470,6 +3514,7 @@ function activeOptions() {
 // its own way back: a native box, and doing nothing goes back.
 const KEEP_SECONDS = 15;
 let keepPrompt = null;
+let keepBefore = null;
 async function tryTheme(id) {
     const theme = themes.get(id);
     if (theme.hasScene && !settings.themeScenesAsked.includes(themepkg.sceneKey(id))) {
@@ -3477,9 +3522,15 @@ async function tryTheme(id) {
         allowScene(id, await confirm(t('Run this theme\'s live scene?'), t('It\'s a small program that draws behind the app. It runs sealed off: it can\'t reach your files, your chats, the app or the internet, but it can use your processor and battery. You can change this in Theme options.'), t('Run it')));
     }
     const key = theme.hasCss ? themepkg.fingerprint(id) : null;
-    if (!key || settings.themesKept.includes(key)) return setTheme(id);
+    if (!key || settings.themesKept.includes(key)) {
+        keepPrompt?.abort();
+        keepPrompt = null;
+        keepBefore = null;
+        return setTheme(id);
+    }
+    if (!keepPrompt) keepBefore = activeThemeId();
     keepPrompt?.abort();
-    const before = activeThemeId();
+    const before = keepBefore || activeThemeId();
     await setTheme(id);
     const prompt = keepPrompt = new AbortController();
     const timer = setTimeout(() => prompt.abort(), KEEP_SECONDS * 1000);
@@ -3489,7 +3540,7 @@ async function tryTheme(id) {
         detail: t('The app goes back to your last theme in {n} seconds if you do nothing.', { n: KEEP_SECONDS }),
     }).catch(() => ({ response: 1 }));
     clearTimeout(timer);
-    if (keepPrompt === prompt) keepPrompt = null;
+    if (keepPrompt === prompt) { keepPrompt = null; keepBefore = null; }
     if (response === 0 && !prompt.signal.aborted) {
         settings.themesKept = [...settings.themesKept.filter(k => !k.startsWith(`${id}:`)), key].slice(-50);
         saveSettings(settings);
@@ -3814,10 +3865,24 @@ if (gotLock) {
         addonsQuit = true;
         await ext.emitAndWait('quit', 2000);
     };
+    function confirmQuitDialog(parent) {
+        const opts = {
+            type: 'question',
+            buttons: [t('Quit'), t('Cancel')],
+            defaultId: 0,
+            cancelId: 1,
+            message: t('The SillyTavern server is still running.'),
+            detail: t('Quitting stops the server. Unsaved chats in other tabs will be lost.'),
+        };
+        return parent && !parent.isDestroyed() ? dialog.showMessageBoxSync(parent, opts) : dialog.showMessageBoxSync(opts);
+    }
+
     app.on('window-all-closed', () => {
         // User already closed every window — treat that as intent to quit;
         // don't hit them with the confirmation dialog a second time.
         isQuitting = true;
+        clearKeptReadyTimer();
+        stopKeptReadyWatch();
         quitAddons().finally(() => {
             stopServer();
             instances.stopAll();
@@ -3849,13 +3914,7 @@ if (gotLock) {
         if (isQuitting) return;
         if (serverState.running && settings.confirmBeforeQuit) {
             e.preventDefault();
-            const choice = dialog.showMessageBoxSync({
-                type: 'question',
-                buttons: [t('Quit'), t('Cancel')],
-                defaultId: 0,
-                message: t('The SillyTavern server is still running.'),
-                detail: t('Quitting stops the server. Unsaved chats in other tabs will be lost.'),
-            });
+            const choice = confirmQuitDialog();
             if (choice === 0) {
                 isQuitting = true;
                 quitAddons().finally(() => {

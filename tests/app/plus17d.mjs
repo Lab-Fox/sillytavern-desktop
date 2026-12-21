@@ -232,12 +232,15 @@ try {
         inp.value = 'crimson orbs';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         rep.value = 'red eyes';
-        r.querySelector('.mini-btn').click(); // + Save current
+        const miniBtns = [...r.querySelectorAll('.mini-btn')];
+        const saveBtn = miniBtns.find(b => /save/i.test(b.textContent || '')) || miniBtns[1];
+        const resetBtn = miniBtns.find(b => /reset/i.test(b.textContent || '')) || miniBtns[2];
+        saveBtn?.click(); // + Save current
         await new Promise(x => setTimeout(x, 200));
         const afterAdd = r.querySelectorAll('.slop-chip').length;
         const firstLabel = r.querySelector('.slop-pick')?.textContent || '';
         // Click Reset
-        r.querySelectorAll('.mini-btn')[1].click();
+        resetBtn?.click();
         await new Promise(x => setTimeout(x, 200));
         const afterReset = r.querySelectorAll('.slop-chip').length;
         return { beforeCount, afterAdd, firstLabel, afterReset };

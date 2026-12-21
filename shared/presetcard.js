@@ -365,6 +365,8 @@ export function buildExportPackage({
             extras.icon = iconDataUrl;
             hasExtrasPayload = true;
         }
+    } else if (format === 'png') {
+        extras.iconFromImage = false;
     }
     if (inc.meta) {
         const m = cleanExportMeta(meta);
@@ -422,7 +424,7 @@ export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'js
     let iconUrl = null;
     if (typeof extras?.icon === 'string' && /^data:image\/(png|webp|jpeg);base64,/i.test(extras.icon)) {
         iconUrl = extras.icon;
-    } else if (sourceFormat === 'png' && typeof imageDataUrl === 'string' && /^data:image\/(png|webp|jpeg);base64,/i.test(imageDataUrl)) {
+    } else if (sourceFormat === 'png' && extras?.iconFromImage !== false && typeof imageDataUrl === 'string' && /^data:image\/(png|webp|jpeg);base64,/i.test(imageDataUrl)) {
         iconUrl = imageDataUrl;
     }
 

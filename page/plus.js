@@ -1324,7 +1324,7 @@
     }
 
     function openFind() {
-        if (!on || !cfg.strip) return false;
+        if (!on) return false;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
         buildFindHost();
         if (!findUi) return false;
@@ -1347,7 +1347,7 @@
                 key ? fetchOpenCharChats(ctx).catch(() => []) : Promise.resolve([]),
                 fetchRecentChats(ctx).catch(() => []),
             ]).then(([charList, recentList]) => {
-                if (!on || !cfg.strip || tok !== findFetchToken) return;
+                if (!on || tok !== findFetchToken) return;
                 const mappedChar = chatItemsFromList(charList, ctx);
                 const mappedRecent = chatItemsFromList(recentList, ctx);
                 if (key) findChatCache = { key, items: mappedChar };
@@ -1366,7 +1366,7 @@
     }
 
     function toggleFind() {
-        if (!on || !cfg.strip) return false;
+        if (!on) return false;
         if (findOpen) { closeFind(); return true; }
         return openFind();
     }
@@ -2217,7 +2217,7 @@
         }
         const frag = document.createDocumentFragment();
         for (const c of filtered) {
-            const sameEntity = c.group ? String(c.group) === String(curGroup || '') : (!c.avatar || c.avatar === curAvatar);
+            const sameEntity = c.group ? String(c.group) === String(curGroup || '') : (!curGroup && (!c.avatar || c.avatar === curAvatar));
             const isActive = sameEntity && currentChat && c.chat_name === currentChat;
             const renKey = `${secTag}:${pinKeyOf(c)}`;
             const row = el('div', 'item-row');
@@ -2402,7 +2402,11 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0;
+            top: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
             z-index: 5110;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -2439,7 +2443,12 @@
             height: 28px; padding: 0 12px; border-radius: 7px; font-weight: 600; font-size: 13px; opacity: 0.78;
         }
         .hub-tab:hover { opacity: 1; }
-        .hub-tab.active { opacity: 1; background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
+        .hub-tab.active {
+            opacity: 1;
+            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
+            color: var(--SmartThemeBodyColor, #eef1f7);
+            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
+        }
         .hub-close {
             width: 28px; height: 28px; border-radius: 7px;
             border: 1px solid var(--SmartThemeBorderColor, #444);
@@ -2459,7 +2468,12 @@
         .hub-row-l span { font-size: 12px; opacity: 0.72; }
         .hub-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--SmartThemeBorderColor, #444); background: rgba(0, 0, 0, 0.16); }
         .hub-seg button { height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; opacity: 0.75; }
-        .hub-seg button.active { opacity: 1; background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; }
+        .hub-seg button.active {
+            opacity: 1;
+            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
+            color: var(--SmartThemeBodyColor, #eef1f7);
+            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
+        }
         .hub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
         .hub-chip-btn {
             height: 26px; padding: 0 10px; border-radius: 999px;
@@ -2632,6 +2646,7 @@
 
     function openHub(initialTab = 'hub') {
         if (!on) return false;
+        if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
         hubTab = initialTab === 'shortcuts' ? 'shortcuts' : 'hub';
         if (!hubHost) {
             hubHost = document.createElement('div');
@@ -2680,7 +2695,7 @@
     function onWinKeyDown(e) {
         if (!on) return;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return;
-        if (cfg.strip && !e.repeat && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
+        if (!e.repeat && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
             && (e.code === 'KeyK' || String(e.key || '').toLowerCase() === 'k')) {
             e.preventDefault();
             e.stopPropagation();
@@ -2688,7 +2703,8 @@
             return;
         }
         if (!e.repeat && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'Slash' || e.key === '/')) {
-            const ae = document.activeElement;
+            let ae = document.activeElement;
+            while (ae && ae.shadowRoot && ae.shadowRoot.activeElement) ae = ae.shadowRoot.activeElement;
             const inText = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.closest?.('.cm-content'));
             if (!inText) {
                 e.preventDefault();
@@ -2697,17 +2713,6 @@
                 else openHub('shortcuts');
                 return;
             }
-        }
-        if (hubOpen && e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            closeHub();
-            return;
-        }
-        if (findOpen && e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            closeFind();
         }
     }
 
@@ -2789,13 +2794,20 @@
             document.body.classList.toggle('stdesk-mode-chat', mode === 'chat');
             document.body.classList.toggle('stdesk-mode-text', mode === 'text');
         }
+        buildFindHost();
         if (cfg.strip) {
-            buildFindHost();
             mountChatsHost();
         } else {
-            unmountFindHost();
             unmountChatsHost();
         }
+        kit.esc?.register('plus-hub', 90, () => {
+            if (on && hubOpen) { closeHub(); return true; }
+            return false;
+        });
+        kit.esc?.register('plus-find', 85, () => {
+            if (on && findOpen) { closeFind(); return true; }
+            return false;
+        });
         if (!cfg.basic) expandedDrawers.clear();
         applyBasicAll();
         if (findOpen) {
@@ -2806,6 +2818,8 @@
 
     function turnOff() {
         on = false;
+        kit.esc?.unregister('plus-hub');
+        kit.esc?.unregister('plus-find');
         clearFlash();
         if (basicTimer) { clearTimeout(basicTimer); basicTimer = 0; }
         if (drawerClickTimer) { clearTimeout(drawerClickTimer); drawerClickTimer = 0; }

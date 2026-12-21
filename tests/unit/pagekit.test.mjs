@@ -107,7 +107,7 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('plus', { plus: false }), false);
     assert.equal(pagekit.wanted('plus', { plus: true }), true);
     // Picker-only: layout off, presets on, plus off (no finder/Basic needed).
-    const pickerOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: true, basic: false } };
+    const pickerOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, basic: false } };
     assert.equal(pagekit.wanted('presets', pickerOnly), true);
     assert.equal(pagekit.wanted('layout', pickerOnly), false);
     assert.equal(pagekit.wanted('plus', pickerOnly), false);
@@ -117,7 +117,7 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('plus', stripOnly), true);
     assert.equal(pagekit.wanted('presets', stripOnly), false);
     // Quick-bar-only: layout on, plus off, presets off.
-    const quickOnly = { plus: true, plusParts: { strip: false, quickBar: true, picker: false, basic: false } };
+    const quickOnly = { plus: true, plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, basic: false } };
     assert.equal(pagekit.wanted('layout', quickOnly), true);
     assert.equal(pagekit.wanted('plus', quickOnly), false);
     assert.equal(pagekit.wanted('presets', quickOnly), false);

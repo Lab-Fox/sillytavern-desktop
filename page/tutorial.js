@@ -49,7 +49,11 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0;
+            top: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
             z-index: 5120;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -225,6 +229,11 @@
             background: rgba(34, 197, 94, 0.2);
             border: 1px solid rgba(34, 197, 94, 0.55);
             color: #86efac;
+        }
+        :host(.light) .tour-done {
+            background: rgba(22, 163, 74, 0.14);
+            border-color: rgba(22, 163, 74, 0.55);
+            color: #15803d;
         }
         .tour-title {
             margin: 0;
@@ -411,10 +420,8 @@
 
         const searchRoots = () => {
             const out = [document];
-            for (let i = 0; i < out.length; i++) {
-                for (const n of out[i].querySelectorAll('*')) {
-                    if (n.shadowRoot && n.getAttribute(HOST_ATTR) !== PART_NAME) out.push(n.shadowRoot);
-                }
+            for (const n of document.querySelectorAll('[data-stdesk-part]')) {
+                if (n.shadowRoot && n.getAttribute(HOST_ATTR) !== PART_NAME) out.push(n.shadowRoot);
             }
             return out;
         };
@@ -448,6 +455,7 @@
 
     function openDrawerIfNeeded(drawerSel) {
         if (!drawerSel) return;
+        if (kit.parts.layout?.openDrawer?.(drawerSel)) return;
         const panel = document.querySelector(drawerSel);
         if (!panel || panel.classList.contains('openDrawer')) return;
         const toggle = panel.closest('.drawer')?.querySelector('.drawer-toggle');
@@ -457,14 +465,7 @@
     }
 
     function detectLightTheme() {
-        try {
-            const raw = getComputedStyle(document.body).getPropertyValue('--SmartThemeBlurTintColor').trim()
-                || getComputedStyle(document.body).backgroundColor || '';
-            const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
-            if (!m) return false;
-            const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
-            return lum > 0.62;
-        } catch { return false; }
+        return Boolean(kit.isLightTheme?.());
     }
 
     // ---- Lazy Shadow DOM Host ----
@@ -670,7 +671,18 @@
         }
         const target = findTargetForStep(step);
         if (target) {
-            const r = target.getBoundingClientRect();
+            let r = target.getBoundingClientRect();
+            const vw = window.innerWidth || 1024;
+            const vh = window.innerHeight || 768;
+            if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) {
+                try { target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* ignore */ }
+                r = target.getBoundingClientRect();
+            }
+            if (r.bottom < 4 || r.top > vh - 4 || r.right < 4 || r.left > vw - 4) {
+                ui.spotFrame.hidden = true;
+                positionTourCard(null, 'center');
+                return;
+            }
             const pad = 5;
             ui.spotFrame.hidden = false;
             ui.spotFrame.style.left = `${Math.max(2, Math.round(r.left - pad))}px`;
@@ -778,10 +790,15 @@
         setTimeout(updateStepSpotlight, 180);
 
         if (!reposOff) {
-            const onRep = () => updateStepSpotlight();
+            let repRaf = 0;
+            const onRep = () => {
+                if (repRaf) return;
+                repRaf = requestAnimationFrame(() => { repRaf = 0; updateStepSpotlight(); });
+            };
             window.addEventListener('resize', onRep, { passive: true });
             window.addEventListener('scroll', onRep, true);
             reposOff = () => {
+                if (repRaf) { cancelAnimationFrame(repRaf); repRaf = 0; }
                 window.removeEventListener('resize', onRep);
                 window.removeEventListener('scroll', onRep, true);
             };
@@ -819,18 +836,14 @@
 
     function attachKeys() {
         if (keyOff) return;
-        const onKey = e => {
-            if (mode === 'idle') return;
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                if (mode === 'question') chooseTrack('experienced');
-                else if (mode === 'tour') pauseTour();
-                else teardownHost();
-            }
-        };
-        window.addEventListener('keydown', onKey, true);
-        keyOff = () => window.removeEventListener('keydown', onKey, true);
+        kit.esc?.register('tutorial', 100, () => {
+            if (mode === 'idle') return false;
+            if (mode === 'question') chooseTrack('experienced');
+            else if (mode === 'tour') pauseTour();
+            else teardownHost();
+            return true;
+        });
+        keyOff = () => kit.esc?.unregister('tutorial');
     }
 
     // ---- Auto-prompt Scheduler (Waits for ST's own welcome dialog to finish!) ----

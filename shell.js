@@ -82,6 +82,7 @@ export class StWindow {
         this.revealed = false;
         this.hidden = !!opts.hidden; // kept-ready window, not shown yet
         this.menuOpen = false;
+        this.dragging = false; // mid tab-drag: keep full-screen top bar revealed
         // Tracked from the events: isFullScreen() still reports the old
         // state while 'enter-full-screen' is being emitted.
         this.fullScreen = false;
@@ -123,16 +124,18 @@ export class StWindow {
         win.on('closed', () => {
             this.closing = true;
             this.stopHoverPoll();
-            byBar.delete(this.bar.webContents.id);
-            this.bar.webContents.close();
-            for (const t of this.tabs) {
+            if (!this.bar.webContents.isDestroyed()) {
+                byBar.delete(this.bar.webContents.id);
+                this.bar.webContents.close();
+            }
+            for (const t of [...this.tabs]) {
                 byPage.delete(t.id);
                 if (!t.view.webContents.isDestroyed()) t.view.webContents.close();
             }
         });
 
         this.bar.webContents.on('did-finish-load', () => { this.sentCss = this.sentOptions = null; this.sendGuideMap(); this.push(); });
-        this.bar.webContents.loadFile(path.join(__dirname, 'stbar.html'));
+        this.bar.webContents.loadFile(path.join(__dirname, 'stbar.html')).catch(() => {});
         if (opts.tab) this.takeTab(opts.tab);
         else this.newTab(opts.instance);
         layer.apply(win, this.layer);
@@ -211,20 +214,20 @@ export class StWindow {
         const view = new WebContentsView({ webPreferences: instance.webPreferences });
         const tab = this.addTab(view, true, instance);
         const wc = view.webContents;
-        if (!instance.server) { wc.loadURL(instance.url); return tab; }
+        if (!instance.server) { wc.loadURL(instance.url).catch(() => {}); return tab; }
         const splashOpts = () => ({ logo: this.appLogo || this.opts.appLogo?.() || '', motion: this.opts.motion?.() ?? true });
-        wc.loadURL(statusPage(this.opts.colors, t('Starting {what}…', { what: instance.tip }), splashOpts()));
+        wc.loadURL(statusPage(this.opts.colors, t('Starting {what}…', { what: instance.tip }), splashOpts())).catch(() => {});
         instance.server.ready.then(ok => {
             if (wc.isDestroyed()) return;
-            wc.loadURL(ok ? instance.url : statusPage(this.opts.colors, t('{what} could not start. The launcher\'s Console says why.', { what: instance.tip }), { ...splashOpts(), isError: true }));
-        });
+            wc.loadURL(ok ? instance.url : statusPage(this.opts.colors, t('{what} could not start. The launcher\'s Console says why.', { what: instance.tip }), { ...splashOpts(), isError: true })).catch(() => {});
+        }).catch(() => {});
         return tab;
     }
     // A given page of a SillyTavern (right-click → Open link in new tab).
     openUrl(url, instance = this.opts.instance) {
         const view = new WebContentsView({ webPreferences: instance.webPreferences });
         const tab = this.addTab(view, true, instance);
-        view.webContents.loadURL(url);
+        view.webContents.loadURL(url).catch(() => {});
         return tab;
     }
     // A page SillyTavern or an extension opened with window.open. Taking
@@ -280,7 +283,7 @@ export class StWindow {
             if (d.reason === 'clean-exit' || wc.isDestroyed()) return;
             const again = Date.now() - tab.lastCrash < 30000;
             tab.lastCrash = Date.now();
-            if (again) wc.loadURL(statusPage(this.opts.colors, t('This page crashed twice ({reason}). Press F5 to try again.', { reason: d.reason })));
+            if (again) wc.loadURL(statusPage(this.opts.colors, t('This page crashed twice ({reason}). Press F5 to try again.', { reason: d.reason }), { logo: this.appLogo || this.opts.appLogo?.() || '', motion: this.opts.motion?.() ?? true, isError: true })).catch(() => {});
             else wc.reload();
         });
         // Closed by us, by the page (window.close()) or by its opener.
@@ -306,6 +309,9 @@ export class StWindow {
         const i = this.tabs.indexOf(tab);
         if (i < 0) return null;
         this.tabs.splice(i, 1);
+        if (this.ask && !tab.view.webContents.isDestroyed()) {
+            pagekit.setGuideAsk(tab.view.webContents, false).catch(() => {});
+        }
         this.opts.tabHook?.('releasing', tab, this);
         tab.unbind();
         this.win.contentView.removeChildView(tab.view);
@@ -337,7 +343,7 @@ export class StWindow {
         this.active?.view.setVisible(false);
         this.active = tab;
         tab.view.setVisible(true);
-        if (this.ask && !tab.view.webContents.isDestroyed()) pagekit.setGuideAsk(tab.view.webContents, true).catch(() => {});
+        if (!tab.view.webContents.isDestroyed()) pagekit.setGuideAsk(tab.view.webContents, this.ask).catch(() => {});
         this.win.setTitle(windowTitle(tab));
         tab.view.webContents.focus();
         this.opts.tabHook?.('activated', tab, this);
@@ -416,7 +422,7 @@ export class StWindow {
                 return;
             }
             const onBar = inX && p.y >= b.y && p.y < b.y + BAR_H + 8;
-            if (onBar || this.menuOpen) { leftAt = 0; return; }
+            if (onBar || this.menuOpen || this.dragging) { leftAt = 0; return; }
             if (!leftAt) leftAt = Date.now();
             else if (Date.now() - leftAt > 350) { leftAt = 0; this.reveal(false); }
         }, HOVER_POLL_MS);
@@ -544,8 +550,14 @@ export class StWindow {
 // Our status pages are data: URLs; reloading one means trying the real page again.
 function reloadTab(tab) {
     const wc = tab.view.webContents;
-    if (wc.getURL().startsWith('data:')) wc.loadURL(tab.instance.url);
-    else wc.reload();
+    if (wc.isDestroyed()) return;
+    const cur = wc.getURL();
+    const target = tab.instance?.url || '';
+    if (cur.startsWith('data:') || (!tab.instance?.anyWeb && /^https?:/i.test(target) && !sameOrigin(cur, target))) {
+        wc.loadURL(target).catch(() => {});
+    } else {
+        wc.reload();
+    }
 }
 
 const windowTitle = tab => (tab.instance.readOnly ? `[Read-only] ${tab.title}` : tab.title);
@@ -623,6 +635,8 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     else if (action === 'tab-select') w.activate(tab);
     else if (action === 'tab-close') w.closeTab(tab);
     else if (action === 'tab-menu' && tab) w.tabMenu(tab, data.at);
+    else if (action === 'tab-drag-start') w.dragging = true;
+    else if (action === 'tab-drag-end') w.dragging = false;
     else if (action === 'tab-move' && tab) w.moveTab(tab, Number(data.index) || 0);
     // Dropped outside the tab strip: onto another window's tabs, or a new window.
     else if (action === 'tab-detach' && tab) w.opts.detach?.(w, tab, { x: Math.round(Number(data.x) || 0), y: Math.round(Number(data.y) || 0) });

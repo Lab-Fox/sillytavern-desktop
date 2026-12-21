@@ -102,10 +102,24 @@ export function analyzePromptMacros(text) {
         inputs.push({ kind, name: clean, op, ...(extra || {}) });
     };
 
-    const re = /\{\{([^{}]*)\}\}/g;
-    let m;
-    while ((m = re.exec(src)) !== null) {
-        const inner = m[1].trim();
+    // Balanced-brace scanner so nested macros like {{setvar::summary::{{char}}...}} extract both outer and inner macros.
+    const macroInners = [];
+    for (let i = 0; i < src.length - 1; i++) {
+        if (src[i] === '{' && src[i + 1] === '{') {
+            let depth = 1;
+            let j = i + 2;
+            while (j < src.length - 1 && depth > 0) {
+                if (src[j] === '{' && src[j + 1] === '{') { depth++; j += 2; continue; }
+                if (src[j] === '}' && src[j + 1] === '}') { depth--; if (depth === 0) break; j += 2; continue; }
+                j++;
+            }
+            if (depth === 0) {
+                const rawInner = src.slice(i + 2, j).trim();
+                if (rawInner) macroInners.push(rawInner);
+            }
+        }
+    }
+    for (const inner of macroInners) {
         if (!inner || inner.startsWith('//') || inner.startsWith('/*')) continue;
 
         // Experimental local/global shorthand: {{.foo = bar}}, {{.foo += 1}}, {{.foo}}, {{$bar = 1}}, {{$bar}}
@@ -959,8 +973,11 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
         return '#2dd4bf';
     };
 
+    const scale = Math.min(1, 2400 / vbW, 1600 / vbH);
+    const outW = Math.round(vbW * scale);
+    const outH = Math.round(vbH * scale);
     const parts = [];
-    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${Math.min(2400, vbW)}" height="${Math.min(1600, vbH)}" font-family="Segoe UI, system-ui, sans-serif">`);
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${outW}" height="${outH}" font-family="Segoe UI, system-ui, sans-serif">`);
     parts.push(`<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="#151821"/>`);
     // Title banner
     parts.push(`<text x="${vbX + 20}" y="${vbY + 28}" fill="#eef1f7" font-size="16" font-weight="700">SillyTavern+ Prompt Studio — ${escXml(presetName)}</text>`);
@@ -1007,7 +1024,7 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
         parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="9" fill="#1f2430" stroke="#394154" stroke-width="1.5"/>`);
         parts.push(`<path d="M ${r.x} ${r.y + 9} Q ${r.x} ${r.y} ${r.x + 9} ${r.y} L ${r.x + r.w - 9} ${r.y} Q ${r.x + r.w} ${r.y} ${r.x + r.w} ${r.y + 9} L ${r.x + r.w} ${r.y + 28} L ${r.x} ${r.y + 28} Z" fill="${headerColor(n)}"/>`);
         let tx = r.x + 10;
-        if (Number.isFinite(n.orderNum)) {
+        if (n.kind === 'prompt' && Number.isFinite(n.orderNum)) {
             parts.push(`<circle cx="${r.x + 16}" cy="${r.y + 14}" r="9" fill="#14161c"/>`);
             parts.push(`<text x="${r.x + 16}" y="${r.y + 18}" fill="#f8fafc" font-size="10" font-weight="700" text-anchor="middle">${n.orderNum}</text>`);
             tx = r.x + 30;

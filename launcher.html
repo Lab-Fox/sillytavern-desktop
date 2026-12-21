@@ -229,6 +229,9 @@
   #plusPop.show { display: block; }
   #plusPop h3 { font-size: 15px; color: var(--title); margin-bottom: 10px; }
   #plusPop .stack { gap: 10px; }
+  #plusPop .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  #plusPop .set-row .set-ctl { width: 100%; }
+  #plusPop .set-row select { width: 100% !important; }
   #plusPopNote { margin-top: 10px; padding-top: 8px; border-top: var(--divider); font-size: 13px; color: var(--muted); }
   .hero-ver { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 12px; border-top: var(--divider); font-size: 14px; }
   #infoVersion { color: var(--title); }
@@ -1605,12 +1608,14 @@
       <label class="switch"><input type="checkbox" id="plusPartBasic"><div><b>Basic settings only</b><span>Shows usual settings in each drawer with a button for the rest. Changed settings and extensions stay visible.</span></div></label>
       <label class="switch"><input type="checkbox" id="plusPartCustomCss"><div><b>Allow layout with custom CSS</b><span>Keep the panel strip and quick bar active even when SillyTavern's custom CSS is used.</span></div></label>
       <div class="set-row" style="margin-top:4px;padding-top:8px;border-top:var(--divider)">
-        <div class="lbl"><b>Completion focus</b><span>Hide Text Completion UI in Chat mode, or hide Chat Completion UI in Text mode.</span></div>
-        <select id="plusCompletionMode" style="min-width:170px">
-          <option value="all">All (Chat + Text)</option>
-          <option value="chat">Chat Completion only</option>
-          <option value="text">Text Completion only</option>
-        </select>
+        <div class="set-text"><b>Completion focus</b><span class="set-desc">Hide Text Completion UI in Chat mode, or hide Chat Completion UI in Text mode.</span></div>
+        <div class="set-ctl">
+          <select id="plusCompletionMode" style="width:auto;min-width:170px">
+            <option value="all">All (Chat + Text)</option>
+            <option value="chat">Chat Completion only</option>
+            <option value="text">Text Completion only</option>
+          </select>
+        </div>
       </div>
     </div>
     <div id="plusPopNote" hidden>Turn on SillyTavern+ to use these.</div>
@@ -2366,11 +2371,14 @@
   // A panel is the extension's script, run with `panel` (its card body) and
   // `ext` ({ id, invoke(channel, ...args) } to reach its main part).
   window.__dxMount = {};
+  let dxPanelsSeq = 0;
   async function loadDesktopPanels(list) {
+    const seq = ++dxPanelsSeq;
     const box = $('dxPanels');
     box.replaceChildren();
     for (const e of list.filter(x => x.active && x.hasPanel)) {
       const code = await D.extPanel(e.id);
+      if (seq !== dxPanelsSeq) return;
       if (!code) continue;
       const card = document.createElement('div');
       card.className = 'card';
@@ -2548,8 +2556,17 @@
     grip.setPointerCapture(e.pointerId);
     const y0 = e.clientY, h0 = $('dock').offsetHeight;
     const move = ev => $('dock').style.setProperty('--dock-h', `${clampDock(h0 + y0 - ev.clientY)}px`);
+    const finish = ev => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', finish);
+      grip.removeEventListener('pointercancel', finish);
+      grip.removeEventListener('lostpointercapture', finish);
+      if (ev.type === 'pointerup') store('dockH', String($('dock').offsetHeight));
+    };
     grip.addEventListener('pointermove', move);
-    grip.addEventListener('pointerup', () => { grip.removeEventListener('pointermove', move); store('dockH', String($('dock').offsetHeight)); }, { once: true });
+    grip.addEventListener('pointerup', finish);
+    grip.addEventListener('pointercancel', finish);
+    grip.addEventListener('lostpointercapture', finish);
   };
   function initDock() {
     const h = Number(stored('dockH'));
@@ -2615,7 +2632,7 @@
     renderUiFontForm();
     if (!unsaved.lan) fillLanForm();
   }
-  const saveNow = async s => { await D.saveSettings(s); current = { ...current, ...s }; };
+  const saveNow = async s => { current = { ...current, ...s }; await D.saveSettings(s); };
   const PLUS_PARTS_DEF = { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, promptPro: true, basic: false, allowCustomCss: false };
   const cleanPlusParts = p => ({
     strip: p?.strip !== false,
@@ -2644,17 +2661,25 @@
     if (cmSel) cmSel.value = ['all', 'chat', 'text'].includes(current.completionMode) ? current.completionMode : 'all';
     $('plusPopNote').hidden = !!on;
   };
-  const closePlusPop = () => { $('plusPop').classList.remove('show'); $('btnPlusParts').setAttribute('aria-expanded', 'false'); };
-  const positionPlusPop = () => {
-    const pop = $('plusPop'), r = $('btnPlusParts').getBoundingClientRect();
-    pop.style.top = `${Math.round(Math.max(12, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 12)))}px`;
-    pop.style.left = `${Math.round(Math.max(12, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 12)))}px`;
+  const positionPopover = (pop, anchor, { alignRight = false } = {}) => {
+    const r = anchor.getBoundingClientRect();
+    pop.style.maxHeight = `${Math.max(140, innerHeight - 24)}px`;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let top = r.bottom + 6;
+    if (top + ph > innerHeight - 12) top = Math.max(12, innerHeight - ph - 12);
+    const idealLeft = alignRight ? r.right - pw : r.left;
+    const left = Math.max(12, Math.min(idealLeft, innerWidth - pw - 12));
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.left = `${Math.round(left)}px`;
   };
+  const closePlusPop = () => { $('plusPop').classList.remove('show'); $('btnPlusParts').setAttribute('aria-expanded', 'false'); };
+  const positionPlusPop = () => positionPopover($('plusPop'), $('btnPlusParts'), { alignRight: true });
   $('btnPlusParts').onclick = e => {
     e.stopPropagation();
     const pop = $('plusPop');
     if (pop.classList.contains('show')) { closePlusPop(); return; }
     $('perfPop').classList.remove('show');
+    closeLangPop();
     plusSync(current.plus, current.plusParts);
     pop.classList.add('show');
     $('btnPlusParts').setAttribute('aria-expanded', 'true');
@@ -3760,12 +3785,15 @@
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
     return lum > 0.55 ? '#14100e' : '#f7f3ee';
   }
+  let themeLogoSeq = 0;
   async function applyTheme(t) {
+    const seq = ++themeLogoSeq;
     const root = document.documentElement.style;
     const colors = { ...FALLBACK, onAccent: textOn(t.colors.accent), ...t.colors };
     for (const [k, v] of Object.entries(VAR_OF)) if (colors[k]) root.setProperty(v, colors[k]);
     applyLayers(t.layers || []);
     const src = await logoSrc(t.logo);
+    if (seq !== themeLogoSeq) return;
     document.querySelectorAll('img[data-logo]').forEach(i => i.src = src);
   }
 
@@ -3930,6 +3958,8 @@
     refreshLayers();
   }
   const layerShows = def => !(def.hideBelow && innerWidth < def.hideBelow)
+    && !(def.hideBelowHeight && innerHeight < def.hideBelowHeight)
+    && !(def.slot === 'sidebar' && def.anchor === 'bottom' && innerHeight < (def.hideBelowHeight || 700))
     && Object.entries(def.when).every(([k, list]) => list.includes(document.documentElement.getAttribute(`data-${k}`)));
   // The page slot is the part of the window pages use, which moves with the console.
   function placePageSlots() {
@@ -3948,6 +3978,7 @@
   }
   // A frozen picture is a canvas holding its current frame: nothing else stops a GIF.
   async function freezeLayer(l, freeze) {
+    l.wantFrozen = !!freeze;
     const frozen = l.node.tagName === 'CANVAS';
     if (freeze === frozen) return;
     if (!freeze) {
@@ -3960,7 +3991,7 @@
     }
     const img = l.node;
     try { await img.decode(); } catch { return; }
-    if (l.node !== img || !layers.includes(l)) return;
+    if (!l.wantFrozen || l.node !== img || !layers.includes(l)) return;
     const c = document.createElement('canvas');
     c.width = img.naturalWidth || 1;
     c.height = img.naturalHeight || 1;
@@ -4787,13 +4818,13 @@
   document.querySelectorAll('[data-lang-open]').forEach(b => b.onclick = e => {
     e.stopPropagation();
     const pop = $('langPop');
-    if (pop.classList.toggle('show')) {
-      renderLangGrid();
-      const r = b.getBoundingClientRect();
-      pop.style.top = `${Math.round(r.bottom + 6)}px`;
-      pop.style.left = `${Math.round(Math.max(12, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 12)))}px`;
-      pop.querySelector('button.on')?.focus();
-    }
+    if (pop.classList.contains('show')) { closeLangPop(); return; }
+    closePlusPop();
+    $('perfPop').classList.remove('show');
+    renderLangGrid();
+    pop.classList.add('show');
+    positionPopover(pop, b, { alignRight: true });
+    pop.querySelector('button.on')?.focus();
   });
   document.addEventListener('click', e => { if (!e.target.closest('#langPop')) closeLangPop(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLangPop(); });
@@ -4846,19 +4877,25 @@
     try { const info = await D.perfInfo(); renderPerfPop(info); return info; } catch { return null; }
   }
   function positionPerfPop() {
-    const pop = $('perfPop'), r = $('btnPerf').getBoundingClientRect();
-    pop.style.top = `${Math.round(r.bottom + 6)}px`;
-    pop.style.left = `${Math.round(Math.max(12, Math.min(r.left, innerWidth - pop.offsetWidth - 12)))}px`;
+    positionPopover($('perfPop'), $('btnPerf'));
   }
   $('btnPerf').onclick = async e => {
     e.stopPropagation();
     const pop = $('perfPop');
     if (pop.classList.contains('show')) { pop.classList.remove('show'); return; }
     closePlusPop();
+    closeLangPop();
     pop.classList.add('show');
     positionPerfPop();
     await refreshPerf();
+    if (pop.classList.contains('show')) positionPerfPop();
   };
+  window.addEventListener('resize', () => {
+    closePlusPop();
+    closeLangPop();
+    $('perfPop').classList.remove('show');
+    refreshLayers();
+  });
   async function perfSave(choice) {
     const info = await D.perfSet(choice);
     renderPerfPop(info);
@@ -4882,7 +4919,23 @@
     if (e.key !== 'Escape') return;
     if ($('plusPop').classList.contains('show')) closePlusPop();
     else if ($('perfPop').classList.contains('show')) $('perfPop').classList.remove('show');
-    else if ($('perfModal').classList.contains('show')) $('perfModal').classList.remove('show');
+    else if ($('langPop').classList.contains('show')) closeLangPop();
+    else {
+      const openModals = [...document.querySelectorAll('.modal.show')];
+      const top = openModals.at(-1);
+      if (top) {
+        if (top.id === 'dlModal' && typeof dl !== 'undefined' && dl?.running) return;
+        top.classList.remove('show');
+      }
+    }
+  });
+  document.querySelectorAll('.modal').forEach(m => {
+    if (m.id === 'perfModal') return;
+    m.addEventListener('click', e => {
+      if (e.target !== m) return;
+      if (m.id === 'dlModal' && typeof dl !== 'undefined' && dl?.running) return;
+      m.classList.remove('show');
+    });
   });
   $('perfRestart').onclick = async () => {
     const b = $('perfRestart');

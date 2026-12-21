@@ -310,11 +310,13 @@ export function rename(folder, apiId, oldName, newName) {
         writeStore();
         return { lib: clone(lib) };
     }
+    const prevToIcon = kind.presets[to]?.icon || null;
     delete kind.presets[from];
     const m = sanitizeMeta({ ...old, missingSince: 0 });
     if (old.folder && !kind.folders.some(f => f.id === old.folder)) m.folder = null;
     kind.presets[to] = m;
     writeStore();
+    if (prevToIcon && prevToIcon !== m.icon) removeIconIfOrphaned(prevToIcon);
     return { lib: clone(lib) };
 }
 

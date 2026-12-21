@@ -195,3 +195,40 @@ test('pluspresets icon store saves, deduplicates, follows rename, and cleans up 
         fs.rmSync(base, { recursive: true, force: true });
     }
 });
+
+test('presetcard respects iconFromImage:false and pluspresets.rename cleans up overwritten orphan icon', () => {
+    const pkg = pc.buildExportPackage({
+        name: 'NoIconCard',
+        kind: 'openai',
+        presetData: { temperature: 0.7, prompts: [] },
+        iconDataUrl: TINY_PNG_DATAURL,
+        include: { settings: true, prompts: true, meta: true, icon: false },
+        format: 'png',
+    });
+    const pngBytes = pc.encodePresetPng(TINY_PNG_BYTES, pkg.data);
+    const decoded = pc.decodePresetPng(pngBytes);
+    assert.equal(decoded.ok, true);
+    const inspected = pc.inspectImportPackage(decoded.data, {
+        filename: 'NoIconCard.png',
+        sourceFormat: 'png',
+        imageDataUrl: TINY_PNG_DATAURL,
+    });
+    assert.equal(inspected.hasIcon, false);
+    assert.equal(inspected.iconDataUrl, null);
+
+    const base = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'stdesk-icons-ren-'));
+    try {
+        pluspresets.init({ userData: base });
+        const folder = 'S:\\fake-st';
+        const imgB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+        const rA = pluspresets.setIcon(folder, 'openai', 'Src', TINY_PNG_DATAURL);
+        const rB = pluspresets.setIcon(folder, 'openai', 'Dst', imgB);
+        assert.notEqual(rA.icon, rB.icon);
+        const pathB = path.join(pluspresets.iconsDir(), rB.icon);
+        assert.equal(fs.existsSync(pathB), true);
+        pluspresets.rename(folder, 'openai', 'Src', 'Dst');
+        assert.equal(fs.existsSync(pathB), false);
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
+});

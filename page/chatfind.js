@@ -19,7 +19,11 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0;
+            top: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
             z-index: 5090;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -322,7 +326,7 @@
             justify-content: space-between;
             font-size: 11.5px;
             font-weight: 700;
-            color: #fcd34d;
+            color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 78%, var(--SmartThemeBodyColor, #e8ebf0));
         }
         .slop-scan-row {
             display: flex;
@@ -348,8 +352,8 @@
         }
         .notice.warn {
             border-color: rgba(245, 158, 11, 0.6);
-            background: rgba(245, 158, 11, 0.14);
-            color: #fde68a;
+            background: color-mix(in srgb, #f59e0b 16%, var(--SmartThemeBlurTintColor, rgba(24, 27, 34, 0.96)));
+            color: var(--SmartThemeBodyColor, #e8ebf0);
         }
         .notice.ok {
             border-color: rgba(34, 197, 94, 0.5);
@@ -358,6 +362,11 @@
         .notice-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .notice-acts { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 
+        @media (max-width: 440px) {
+            .bar { width: calc(100vw - 16px); padding: 6px; }
+            .inp-wrap { min-width: 88px; }
+            .status { min-width: 46px; font-size: 11px; }
+        }
         @media (prefers-reduced-motion: reduce) {
             .chev, .chev svg, .inp-wrap, .opt, .ibtn, .rbtn { transition: none !important; }
         }
@@ -440,11 +449,29 @@
 
     function positionBar() {
         if (!ui) return;
-        const hasQuickBar = document.body.classList.contains('stdesk-plus-layout')
-            && document.body.classList.contains('stdesk-plus-quick')
-            && !document.body.classList.contains('stdesk-plus-zen')
-            && !document.body.classList.contains('stdesk-intuitive-clean');
-        ui.bar.style.top = hasQuickBar ? '50px' : '12px';
+        let top = 12;
+        try {
+            const layQuick = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('.quick');
+            if (layQuick && !layQuick.hidden) {
+                const qr = layQuick.getBoundingClientRect();
+                if (qr.height > 4 && qr.bottom > 0) top = Math.max(top, Math.round(qr.bottom + 8));
+            } else {
+                const tb = document.querySelector('#top-bar');
+                if (tb && getComputedStyle(tb).display !== 'none') {
+                    const tr = tb.getBoundingClientRect();
+                    if (tr.height > 4 && tr.bottom > 0) top = Math.max(top, Math.round(tr.bottom + 8));
+                }
+            }
+        } catch { /* fallback */ }
+        let right = 16;
+        try {
+            const rightDock = parseFloat(getComputedStyle(document.body).getPropertyValue('--stdesk-layout-right') || '0');
+            if (Number.isFinite(rightDock) && rightDock > 20 && !document.body.classList.contains('stdesk-plus-zen') && !document.body.classList.contains('stdesk-intuitive-clean')) {
+                right = Math.round(rightDock + 14);
+            }
+        } catch { /* fallback */ }
+        ui.bar.style.top = `${top}px`;
+        ui.bar.style.right = `${right}px`;
     }
 
     // ---- CSS Custom Highlight API ----
@@ -568,6 +595,7 @@
         if (activeMatch.msgIndex < lowest) {
             ui.truncStrip.hidden = false;
             ui.truncText.textContent = `Message #${activeMatch.msgIndex} — above loaded window`;
+            ui.truncBtn.hidden = false;
             ui.truncBtn.disabled = loadingEarlier;
             ui.truncBtn.textContent = loadingEarlier ? 'Loading…' : 'Load earlier & jump';
             return;
@@ -753,7 +781,8 @@
         return { S, chatId, chatRel };
     }
 
-    async function rerenderAndSave(S, touchedIndexes) {
+    let pendingSave = Promise.resolve();
+    function rerenderMessages(S, touchedIndexes) {
         const ctx = getCtx();
         const touchedSet = new Set(touchedIndexes);
         if (touchedSet.has(0) || S.chat.length <= 1) {
@@ -776,8 +805,15 @@
                 }
             } catch { /* ignore */ }
         }
+    }
+    async function saveChatNow(S) {
+        const ctx = getCtx();
         if (typeof S.saveChatConditional === 'function') await S.saveChatConditional();
         else if (typeof ctx?.saveChat === 'function') await ctx.saveChat();
+    }
+    async function rerenderAndSave(S, touchedIndexes) {
+        rerenderMessages(S, touchedIndexes);
+        await saveChatNow(S);
     }
 
     function msgIdentity(m) {
@@ -832,10 +868,14 @@
                 }
             }
             if (typeof m.extra?.display_text === 'string') {
-                const dr = TR.replaceAllInText(m.extra.display_text, compiled, replacement, { preserve: preserveCaseOpt });
-                if (dr.hits.length) {
-                    m.extra.display_text = dr.text;
-                    entry.display = { hits: dr.hits, afterFp: TR.fingerprint(dr.text) };
+                const dhits = TR.findMatches(m.extra.display_text, compiled, { maxMatches: 800 });
+                const dh = dhits.length ? dhits[Math.min(target.occInMsg || 0, dhits.length - 1)] : null;
+                if (dh) {
+                    const dr = TR.replaceAt(m.extra.display_text, dh.start, dh.end, replacement, { preserve: preserveCaseOpt, compiled });
+                    if (dr.hit) {
+                        m.extra.display_text = dr.text;
+                        entry.display = { hits: [dr.hit], afterFp: TR.fingerprint(dr.text) };
+                    }
                 }
             }
             rec.count = 1;
@@ -950,16 +990,23 @@
             return false;
         }
 
-        await rerenderAndSave(S, touched);
-        if (bak?.id) await callStore('backupFinish', bak.id);
-
         undoStack.push({ chatId, count: totalReplaced, entries, backupId: bak?.id || null });
         if (undoStack.length > MAX_UNDO) undoStack.shift();
 
+        rerenderMessages(S, touched);
         const mWord = touched.length === 1 ? 'message' : 'messages';
         const pWord = totalReplaced === 1 ? 'match' : 'matches';
         showNotice(`Replaced ${totalReplaced} ${pWord} in ${touched.length} ${mWord}.`, { kind: 'ok', undo: true });
         runScan({ keepPosition: false, scroll: false });
+
+        const saveJob = (async () => {
+            try { await saveChatNow(S); } catch { /* ignore */ }
+            if (bak?.id) {
+                try { await callStore('backupFinish', bak.id); } catch { /* ignore */ }
+            }
+        })();
+        pendingSave = pendingSave.then(() => saveJob, () => saveJob);
+        await saveJob;
         return true;
     }
 
@@ -982,6 +1029,8 @@
 
     async function doUndo() {
         if (readOnly || !undoStack.length) return false;
+        try { await pendingSave; } catch { /* ignore */ }
+        if (!undoStack.length) return false;
         const rec = undoStack[undoStack.length - 1];
         const env = await checkBusyAndFlush();
         if (env.error) { showNotice(env.error, { kind: 'warn', undo: true }); return false; }
@@ -1477,6 +1526,7 @@
     // ---- Open / Close / Toggle ----
     function open({ replace = false, fromShortcut = false } = {}) {
         if (!on || !built) return false;
+        if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
 
         // Batch 17F forward-compat: if a Prompt IDE / CodeMirror editor is focused,
         // route Ctrl+F / Ctrl+H to its embedded Find bar instead of the chat bar.
@@ -1485,6 +1535,10 @@
             const ide = ae && typeof ae.closest === 'function' ? ae.closest('.cm-editor, [data-stdesk-ide-editor]') : null;
             if (ide) {
                 ide.dispatchEvent(new CustomEvent('stdesk:ide-find', { bubbles: true, composed: true, detail: { replace: !!replace } }));
+                return true;
+            }
+            if (document.body.classList.contains('stdesk-nodestudio-open')) {
+                window.dispatchEvent(new CustomEvent('stdesk:nodestudio-shortcut', { detail: { action: replace ? 'hideSockets' : 'search' } }));
                 return true;
             }
         }
@@ -1534,23 +1588,10 @@
     }
 
     // ---- Page & ST Listeners ----
-    function bindEvents() {
-        const onKey = e => {
-            if (!on || !openState) return;
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                close();
-            }
-        };
-        const onResize = () => { if (openState) positionBar(); };
-        window.addEventListener('keydown', onKey, true);
-        window.addEventListener('resize', onResize, { passive: true });
-        winListeners.push(
-            () => window.removeEventListener('keydown', onKey, true),
-            () => window.removeEventListener('resize', onResize),
-        );
-
+    let stBindTimer = 0;
+    let bodyPosObs = null;
+    function attachStEventsOnce(triesLeft = 60) {
+        if (!on) return;
         const ctx = getCtx();
         if (ctx?.eventSource && ctx?.event_types) {
             const es = ctx.eventSource;
@@ -1573,10 +1614,33 @@
             watch(et.MESSAGE_SWIPED, onMsgChanged);
             watch(et.MESSAGE_DELETED, onMsgChanged);
             watch(et.MORE_MESSAGES_LOADED, onMsgChanged);
+            return;
         }
+        if (triesLeft > 0) {
+            stBindTimer = setTimeout(() => { stBindTimer = 0; attachStEventsOnce(triesLeft - 1); }, 250);
+        }
+    }
+    function bindEvents() {
+        kit.esc?.register('chatfind', 70, () => {
+            if (on && openState) { close(); return true; }
+            return false;
+        });
+        const onResize = () => { if (openState) positionBar(); };
+        window.addEventListener('resize', onResize, { passive: true });
+        try {
+            bodyPosObs = new MutationObserver(() => { if (openState) positionBar(); });
+            bodyPosObs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+        } catch { bodyPosObs = null; }
+        winListeners.push(
+            () => kit.esc?.unregister('chatfind'),
+            () => window.removeEventListener('resize', onResize),
+            () => { if (bodyPosObs) { bodyPosObs.disconnect(); bodyPosObs = null; } },
+        );
+        attachStEventsOnce();
     }
 
     function unbindEvents() {
+        if (stBindTimer) { clearTimeout(stBindTimer); stBindTimer = 0; }
         for (const off of winListeners.splice(0)) { try { off(); } catch { /* ignore */ } }
         for (const off of stEventOffs.splice(0)) { try { off(); } catch { /* ignore */ } }
     }
@@ -1613,6 +1677,11 @@
         root = null;
         ui = null;
         built = false;
+        slopLoaded = false;
+        slopItems = [];
+        replaceExpanded = false;
+        scopeExpanded = false;
+        loadingEarlier = false;
         undoStack = [];
     }
 

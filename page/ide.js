@@ -60,7 +60,7 @@
             flex-direction: column;
             width: 100%;
             height: 100%;
-            min-height: 360px;
+            min-height: 0;
             border-radius: 9px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 10%);
             background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(20, 22, 28, 0.98)) 97%, #000);
@@ -75,7 +75,7 @@
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 6px;
-            padding: 6px 9px;
+            padding: 4px 8px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.09);
             background: rgba(255, 255, 255, 0.03);
         }
@@ -121,8 +121,8 @@
         .ef-bar {
             display: flex;
             flex-direction: column;
-            gap: 5px;
-            padding: 6px 9px;
+            gap: 4px;
+            padding: 4px 8px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.09);
             background: rgba(0, 0, 0, 0.24);
         }
@@ -135,7 +135,7 @@
         .ef-inp-wrap {
             flex: 1 1 170px;
             min-width: 120px;
-            height: 26px;
+            height: 24px;
             display: flex;
             align-items: center;
             gap: 2px;
@@ -198,7 +198,7 @@
         /* Main Editor + Optional Split Dry-Run Preview */
         .ide-main {
             flex: 1 1 auto;
-            min-height: 140px;
+            min-height: 200px;
             display: flex;
             overflow: hidden;
         }
@@ -348,6 +348,25 @@
         }
         .modal-mount {
             flex: 1 1 auto;
+            min-height: 0;
+        }
+        .discard-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 8px 12px;
+            background: color-mix(in srgb, #f59e0b 18%, var(--SmartThemeBlurTintColor, #1a1d24));
+            border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+            font-size: 12.5px;
+        }
+        .discard-acts { display: flex; gap: 6px; }
+        .discard-btn {
+            height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer;
+            border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08);
+            color: inherit; font: inherit; font-weight: 600;
+        }
+        .discard-btn.danger { border-color: #ef4444; background: rgba(239, 68, 68, 0.25); color: #fecaca; }
             min-height: 0;
             display: flex;
             flex-direction: column;
@@ -900,32 +919,40 @@
             },
         }, { dark: true });
 
+        const editorExtensions = [
+            cmDarkTheme,
+            CM.lineNumbers(),
+            CM.highlightActiveLineGutter(),
+            CM.highlightActiveLine(),
+            CM.drawSelection(),
+            CM.history(),
+            CM.bracketMatching(),
+            CM.indentOnInput(),
+            CM.foldGutter(),
+            customFold,
+            wrapComp.of(CM.EditorView.lineWrapping),
+            buildStLanguage(CM),
+            CM.syntaxHighlighting(buildHighlightStyle(CM)),
+            CM.autocompletion({ override: [completionSource] }),
+            CM.lintGutter(),
+            lintExt,
+            findField,
+            updateListener,
+            CM.keymap.of([
+                ...CM.defaultKeymap,
+                ...CM.historyKeymap,
+                CM.indentWithTab,
+                { key: 'Mod-f', run: () => { onIdeFind({ detail: { replace: false } }); return true; } },
+                { key: 'Mod-h', run: () => { onIdeFind({ detail: { replace: true } }); return true; } },
+            ]),
+        ];
+
         const view = new CM.EditorView({
             root,
             parent: cmHost,
             state: CM.EditorState.create({
                 doc: String(initialText ?? ''),
-                extensions: [
-                    cmDarkTheme,
-                    CM.lineNumbers(),
-                    CM.highlightActiveLineGutter(),
-                    CM.highlightActiveLine(),
-                    CM.drawSelection(),
-                    CM.history(),
-                    CM.bracketMatching(),
-                    CM.indentOnInput(),
-                    CM.foldGutter(),
-                    customFold,
-                    wrapComp.of(CM.EditorView.lineWrapping),
-                    buildStLanguage(CM),
-                    CM.syntaxHighlighting(buildHighlightStyle(CM)),
-                    CM.autocompletion({ override: [completionSource] }),
-                    CM.lintGutter(),
-                    lintExt,
-                    findField,
-                    updateListener,
-                    CM.keymap.of([...CM.defaultKeymap, ...CM.historyKeymap, CM.indentWithTab]),
-                ],
+                extensions: editorExtensions,
             }),
         });
 
@@ -995,8 +1022,15 @@
             const r = TR.replaceAt(doc, m.start, m.end, efRepInp.value, { preserve: fPreserve, compiled: fCompiled });
             if (!r.hit) return;
             const inserted = r.text.slice(m.start, m.start + r.hit[1]);
+            const nextCursor = m.start + inserted.length;
             view.dispatch({ changes: { from: m.start, to: m.end, insert: inserted } });
-            runEmbeddedFind(true);
+            runEmbeddedFind(false);
+            if (fMatches.length) {
+                const nextI = fMatches.findIndex(x => x.start >= nextCursor);
+                fIdx = nextI >= 0 ? nextI : 0;
+                efStat.textContent = `${fIdx + 1} of ${fMatches.length}`;
+                paintFindDecos(true);
+            }
         }
 
         function doEmbeddedReplaceAll() {
@@ -1022,6 +1056,7 @@
 
         // Handle Ctrl+F / Ctrl+H routed from shell.js -> chatfind.js (`stdesk:ide-find`)
         const onIdeFind = e => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             const wantReplace = Boolean(e?.detail?.replace);
             const sel = view.state.selection.main;
             if (sel.to > sel.from && sel.to - sel.from <= 120) {
@@ -1034,7 +1069,6 @@
             if (wantReplace && efFindInp.value) { efRepInp.focus(); efRepInp.select(); }
             else { efFindInp.focus(); efFindInp.select(); }
         };
-        host.addEventListener('stdesk:ide-find', onIdeFind);
         shell.addEventListener('stdesk:ide-find', onIdeFind);
 
         scheduleTokens(String(initialText ?? ''));
@@ -1057,6 +1091,18 @@
                 } finally {
                     internalUpdate = false;
                 }
+            },
+            resetDocument: next => {
+                const str = String(next ?? '');
+                internalUpdate = true;
+                try {
+                    view.setState(CM.EditorState.create({ doc: str, extensions: editorExtensions }));
+                } finally {
+                    internalUpdate = false;
+                }
+                scheduleTokens(str);
+                if (previewOn) updatePreview();
+                runEmbeddedFind(false);
             },
             focusFind: (replace = false) => onIdeFind({ detail: { replace } }),
             togglePreview: force => {
@@ -1089,6 +1135,8 @@
     }
 
     let promptMounting = false;
+    let promptWasVisible = false;
+    let lastPromptName = '';
     async function mountPromptEditIde() {
         const editArea = document.querySelector('#completion_prompt_manager_popup_edit');
         const ta = document.querySelector('#completion_prompt_manager_popup_entry_form_prompt');
@@ -1096,6 +1144,7 @@
 
         const visible = isElementVisible(editArea) && !ta.disabled;
         if (!visible) {
+            promptWasVisible = false;
             if (promptHost) promptHost.hidden = true;
             if (ta.classList.contains('stdesk-ide-replaced')) {
                 ta.classList.remove('stdesk-ide-replaced');
@@ -1104,9 +1153,9 @@
             return;
         }
 
+        const freshlyOpened = !promptWasVisible;
+        promptWasVisible = true;
         promptTextarea = ta;
-        ta.setAttribute('data-macros-autocomplete', 'hide');
-        ta.classList.add('stdesk-ide-replaced');
 
         if (!promptHost) {
             promptHost = document.createElement('div');
@@ -1115,7 +1164,6 @@
             promptHost.className = 'stdesk-ide-host-inline';
             ta.after(promptHost);
         }
-        promptHost.hidden = false;
 
         const nameVal = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || 'Prompt Edit IDE';
         if (!promptInst) {
@@ -1134,15 +1182,35 @@
                         if (promptHost) promptHost.classList.toggle('stdesk-ide-fullscreen', full);
                     },
                 });
+                if (!on || !isElementVisible(editArea)) {
+                    promptInst.destroy();
+                    promptInst = null;
+                    promptHost.hidden = true;
+                    return;
+                }
+                ta.setAttribute('data-macros-autocomplete', 'hide');
+                ta.classList.add('stdesk-ide-replaced');
+                promptHost.hidden = false;
                 lastKnownPromptVal = ta.value;
+                lastPromptName = nameVal;
+            } catch (err) {
+                // Keep native textarea visible if CM6 fails to load.
+                ta.classList.remove('stdesk-ide-replaced');
+                ta.removeAttribute('data-macros-autocomplete');
+                if (promptHost) promptHost.hidden = true;
+                throw err;
             } finally {
                 promptMounting = false;
             }
         } else {
+            ta.setAttribute('data-macros-autocomplete', 'hide');
+            ta.classList.add('stdesk-ide-replaced');
+            promptHost.hidden = false;
             promptInst.setTitle(nameVal || 'Prompt Edit IDE');
-            if (ta.value !== lastKnownPromptVal) {
+            if (freshlyOpened || nameVal !== lastPromptName || ta.value !== lastKnownPromptVal) {
                 lastKnownPromptVal = ta.value;
-                promptInst.setValue(ta.value);
+                lastPromptName = nameVal;
+                promptInst.resetDocument(ta.value);
             }
         }
 
@@ -1152,6 +1220,7 @@
                 const area = document.querySelector('#completion_prompt_manager_popup_edit');
                 const vis = isElementVisible(area) && !promptTextarea.disabled;
                 if (!vis) {
+                    promptWasVisible = false;
                     if (promptHost) {
                         promptHost.hidden = true;
                         promptHost.classList.remove('stdesk-ide-fullscreen');
@@ -1163,9 +1232,10 @@
                 }
                 const curName = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || 'Prompt Edit IDE';
                 promptInst.setTitle(curName);
-                if (promptTextarea.value !== lastKnownPromptVal) {
+                if (curName !== lastPromptName || promptTextarea.value !== lastKnownPromptVal) {
                     lastKnownPromptVal = promptTextarea.value;
-                    promptInst.setValue(promptTextarea.value);
+                    lastPromptName = curName;
+                    promptInst.resetDocument(promptTextarea.value);
                 }
             }, 220);
         }
@@ -1184,6 +1254,8 @@
     }
 
     // ---- 17F.4 Universal IDE Modal & Surface Buttons ----
+    let modalInitialText = '';
+    let modalDiscardBar = null;
     function ensureModalHost() {
         if (modalHost) return;
         modalHost = document.createElement('div');
@@ -1195,10 +1267,21 @@
         modalBackdrop = el('div', 'backdrop');
         modalBackdrop.hidden = true;
         const card = el('div', 'modal-card');
+        modalDiscardBar = el('div', 'discard-bar');
+        modalDiscardBar.hidden = true;
+        const dActs = el('div', 'discard-acts');
+        const keepBtn = el('button', 'discard-btn', 'Keep editing');
+        keepBtn.type = 'button';
+        keepBtn.addEventListener('click', () => { modalDiscardBar.hidden = true; modalInst?.view?.focus?.(); });
+        const dropBtn = el('button', 'discard-btn danger', 'Discard changes');
+        dropBtn.type = 'button';
+        dropBtn.addEventListener('click', () => closeModalIde());
+        dActs.append(keepBtn, dropBtn);
+        modalDiscardBar.append(el('span', '', 'You have unsaved edits in the IDE.'), dActs);
         modalMount = el('div', 'modal-mount');
-        card.append(modalMount);
+        card.append(modalDiscardBar, modalMount);
         modalBackdrop.append(card);
-        modalBackdrop.addEventListener('click', e => { if (e.target === modalBackdrop) closeModalIde(); });
+        modalBackdrop.addEventListener('click', e => { if (e.target === modalBackdrop) requestCloseModalIde(); });
         modalRoot.append(st, modalBackdrop);
         document.body.append(modalHost);
     }
@@ -1208,30 +1291,44 @@
         ensureModalHost();
         if (modalInst) { modalInst.destroy(); modalInst = null; }
         modalTargetTextarea = ta;
+        modalInitialText = String(ta.value ?? '');
+        if (modalDiscardBar) modalDiscardBar.hidden = true;
         modalOpen = true;
         modalBackdrop.hidden = false;
         modalInst = await createEditor({
             mountEl: modalMount,
-            initialText: ta.value,
+            initialText: modalInitialText,
             title: label,
             regexMode,
             modalMode: true,
             onApply: nextText => {
-                if (modalTargetTextarea) {
+                if (modalTargetTextarea && modalTargetTextarea.isConnected) {
                     modalTargetTextarea.value = nextText;
                     modalTargetTextarea.dispatchEvent(new Event('input', { bubbles: true }));
                     modalTargetTextarea.dispatchEvent(new Event('change', { bubbles: true }));
                 }
                 closeModalIde();
             },
-            onCancel: () => closeModalIde(),
+            onCancel: () => requestCloseModalIde(),
         });
         return true;
+    }
+
+    function requestCloseModalIde() {
+        if (!modalOpen) return;
+        if (modalInst && modalInst.getValue() !== modalInitialText && modalDiscardBar) {
+            modalDiscardBar.hidden = false;
+            modalDiscardBar.querySelector('.discard-btn')?.focus();
+            return;
+        }
+        closeModalIde();
     }
 
     function closeModalIde() {
         modalOpen = false;
         modalTargetTextarea = null;
+        modalInitialText = '';
+        if (modalDiscardBar) modalDiscardBar.hidden = true;
         if (modalInst) { modalInst.destroy(); modalInst = null; }
         if (modalBackdrop) modalBackdrop.hidden = true;
     }
@@ -1283,19 +1380,27 @@
         if (on) return 'on';
         on = true;
 
-        bodyObs = new MutationObserver(() => scheduleScan());
+        bodyObs = new MutationObserver(muts => {
+            const hasChildAdd = muts.some(m => m.type === 'childList' && m.addedNodes.length > 0);
+            const editChanged = muts.some(m => m.type === 'attributes' && (m.target?.id === 'completion_prompt_manager_popup_edit' || m.target?.closest?.('#completion_prompt_manager_popup')));
+            if (hasChildAdd || editChanged) scheduleScan();
+        });
         bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 
-        const onKey = e => {
-            if (!on) return;
-            if (e.key === 'Escape' && modalOpen) {
-                e.preventDefault();
-                e.stopPropagation();
-                closeModalIde();
+        kit.esc?.register('ide-modal', 92, () => {
+            if (!on) return false;
+            if (modalOpen) {
+                if (modalInst?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;
+                requestCloseModalIde();
+                return true;
             }
-        };
-        window.addEventListener('keydown', onKey, true);
-        keyOff = () => window.removeEventListener('keydown', onKey, true);
+            if (promptHost && promptHost.classList.contains('stdesk-ide-fullscreen')) {
+                promptHost.classList.remove('stdesk-ide-fullscreen');
+                return true;
+            }
+            return false;
+        });
+        keyOff = () => kit.esc?.unregister('ide-modal');
 
         scheduleScan();
         return 'on';

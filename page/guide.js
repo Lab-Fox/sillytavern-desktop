@@ -397,10 +397,9 @@
 
     function showBubble(info, rect) {
         if (!state) return;
-        state.anchorRect = rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width || 0, height: rect.height || 0 } : null;
-        state.anchorEl = info.kind === 'bar' ? null : (info.el || null);
         hideBubble();
         state.anchorRect = rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width || 0, height: rect.height || 0 } : null;
+        state.anchorEl = info.kind === 'bar' ? null : (info.el || null);
         const token = ++state.bubbleToken;
         const title = document.createElement('div');
         title.className = 'title';
@@ -441,11 +440,7 @@
         }
         state.bubble.append(title, text, links);
         try {
-            const raw = getComputedStyle(document.body).getPropertyValue('--SmartThemeBlurTintColor').trim()
-                || getComputedStyle(document.body).backgroundColor || '';
-            const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
-            const lum = m ? (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255 : 0;
-            state.host?.classList?.toggle('light', lum > 0.62);
+            state.host?.classList?.toggle('light', Boolean(kit.isLightTheme?.()));
         } catch { /* dark default */ }
         state.bubble.hidden = false;
         positionBubble();
@@ -648,6 +643,26 @@
             const left = Math.max(r.left, 0), top = Math.max(r.top, 0);
             const right = Math.min(r.right, vw), bottom = Math.min(r.bottom, vh);
             if (vw && (right - left < 2 || bottom - top < 2)) continue;
+            // Skip shielding iframes completely covered by foreground drawers/modals.
+            try {
+                if (doc.elementsFromPoint) {
+                    const insetX = Math.min(6, Math.max(1, (right - left) / 4));
+                    const insetY = Math.min(6, Math.max(1, (bottom - top) / 4));
+                    const pts = [
+                        [(left + right) / 2, (top + bottom) / 2],
+                        [left + insetX, top + insetY],
+                        [right - insetX, top + insetY],
+                        [left + insetX, bottom - insetY],
+                        [right - insetX, bottom - insetY],
+                    ];
+                    const allCovered = pts.every(([px, py]) => {
+                        const stack = doc.elementsFromPoint(px, py);
+                        const topNonGuide = stack.find(el => el !== state.host && !state.host.contains(el));
+                        return topNonGuide && topNonGuide !== f && !f.contains(topNonGuide);
+                    });
+                    if (allCovered) continue;
+                }
+            } catch { /* fall through */ }
             keep.add(f);
             let rec = state.shieldByFrame.get(f);
             if (!rec) {
@@ -736,6 +751,7 @@
         liveEl.setAttribute('aria-atomic', 'true');
         (document.body || document.documentElement).appendChild(liveEl);
         document.documentElement.classList.add('stdesk-guide-ask');
+        try { host.classList.toggle('light', Boolean(kit.isLightTheme?.())); } catch { /* dark default */ }
 
         state = {
             host, root, shields, frame, note, bubble, live: liveEl,

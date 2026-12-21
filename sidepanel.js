@@ -87,7 +87,7 @@ function show(stWin, p) {
     wc.on('did-finish-load', () => host.opened(p.id));
     wc.once('destroyed', () => owner.delete(wc.id));
     stWin.setSidePanel(view, clampWidth(stWin, host.width()), p.id);
-    wc.loadFile(p.file);
+    wc.loadFile(p.file).catch(() => {});
 }
 
 export function close(stWin) {

@@ -108,7 +108,7 @@ export function wanted(id, setting) {
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
         if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio') return parts.promptPro;
-        return parts.strip || parts.basic;
+        return parts.strip || parts.basic || parts.intuitive || parts.wheel;
     }
     return false;
 }
@@ -171,6 +171,11 @@ export function attach(wc, instance) {
         for (const id of PARTS) entry.status[id] = 'off';
     });
     wc.on('dom-ready', () => {
+        const u = wc.getURL?.() || '';
+        if (u && !/^https?:/i.test(u)) {
+            entry.ready = false;
+            return;
+        }
         entry.ready = true;
         queue(entry, () => applyAll(entry));
     });
@@ -188,7 +193,7 @@ export function status(wc) {
 // Whether the SillyTavern+ finder (Ctrl+Shift+K) is enabled on this page.
 export function canTogglePlusFind(wc) {
     const entry = pages.get(wc);
-    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && plusParts.strip);
+    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && (plusParts.strip || plusParts.intuitive || plusParts.wheel));
 }
 
 // Toggles SillyTavern+ Find (Ctrl+Shift+K, Batch 17.1) on the page if active.
@@ -254,6 +259,8 @@ function queue(entry, job) {
 }
 
 async function applyAll(entry) {
+    const u = entry.wc?.getURL?.() || '';
+    if (u && !/^https?:/i.test(u)) return;
     const gen = entry.gen;
     for (const id of PARTS) {
         if (entry.gen !== gen || entry.wc.isDestroyed()) return;
@@ -393,6 +400,45 @@ function wrapEnable(id, code, cfg) {
     return `(() => {
     const kit = window.__stDesktopPageKit || (window.__stDesktopPageKit = {
         parts: {},
+        esc: (() => {
+            const entries = new Map();
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('keydown', e => {
+                    if (e.key !== 'Escape') return;
+                    if (typeof document !== 'undefined' && document.documentElement?.classList?.contains('stdesk-guide-ask')) return;
+                    const sorted = [...entries.values()].sort((a, b) => b.priority - a.priority);
+                    for (const item of sorted) {
+                        try {
+                            if (item.fn(e) === true) {
+                                e.preventDefault();
+                                e.stopImmediatePropagation();
+                                return;
+                            }
+                        } catch { /* ignore */ }
+                    }
+                }, true);
+            }
+            return {
+                register(id, priority, fn) { entries.set(id, { priority, fn }); },
+                unregister(id) { entries.delete(id); },
+            };
+        })(),
+        isLightTheme() {
+            try {
+                const probe = document.createElement('span');
+                probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--SmartThemeBlurTintColor, transparent);';
+                (document.body || document.documentElement).appendChild(probe);
+                let raw = getComputedStyle(probe).backgroundColor || '';
+                probe.remove();
+                if (!raw || raw === 'transparent' || /rgba\\(\\s*0\\s*,\\s*0\\s*,\\s*0\\s*,\\s*0\\s*\\)/.test(raw)) {
+                    raw = getComputedStyle(document.body || document.documentElement).backgroundColor || '';
+                }
+                const m = /rgba?\\(\\s*([\\d.]+)[\\s,]+([\\d.]+)[\\s,]+([\\d.]+)/.exec(raw);
+                if (!m) return false;
+                const lum = (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) / 255;
+                return lum > 0.62;
+            } catch { return false; }
+        },
         set(id, on, cfg) {
             const p = this.parts[id];
             if (!p) return 'not possible: the part did not load';

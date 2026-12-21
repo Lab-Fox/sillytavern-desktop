@@ -216,9 +216,9 @@ export function analyzePromptText(text, opts = {}) {
             }
             continue;
         }
-        if (/^else(?:\s|::|$)/i.test(inner)) {
+        if (/^else(?:if)?(?:\s|::|$)/i.test(inner)) {
             if (!ifStack.length) {
-                diags.push({ from: m.from, to: m.to, severity: 'error', message: '"{{else}}" used outside an "{{if}}" block.' });
+                diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${inner.split(/\s|::/)[0]}}}" used outside an "{{if}}" block.` });
             }
             continue;
         }

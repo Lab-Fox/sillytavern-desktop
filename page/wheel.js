@@ -182,7 +182,7 @@
         }
         .wedge.empty { opacity: 0.48; }
         .wedge.active {
-            fill: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 28%, rgba(26, 28, 36, 0.96));
+            fill: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 24%, var(--SmartThemeBlurTintColor, rgba(26, 28, 36, 0.96)));
             stroke: var(--SmartThemeQuoteColor, #e18a24);
             stroke-width: 1.8;
         }
@@ -223,7 +223,6 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
         }
         .hub-content {
             position: absolute;
@@ -428,9 +427,15 @@
             padding: 0 7px;
             border: 1px solid var(--SmartThemeBorderColor, #555);
             border-radius: 6px;
-            background: rgba(0, 0, 0, 0.28);
+            background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e2128) 92%, var(--SmartThemeBodyColor, #e8ebf0) 8%);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
+            color-scheme: dark light;
             font-size: 12.5px;
             outline: none;
+        }
+        .wc-sel option, .wc-sel optgroup {
+            background-color: var(--SmartThemeBlurTintColor, #1e2128);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
         }
         .wc-sel:focus, .wc-inp:focus { border-color: var(--SmartThemeQuoteColor, #e18a24); }
         .wc-sel.act { flex: 1 1 140px; min-width: 130px; }
@@ -638,10 +643,11 @@
         if (!on || !built) return false;
         cancelArm();
         const pad = HALF + 16;
+        const bottomPad = HALF + 46;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
         wheelX = Math.max(pad, Math.min(vw - pad, Math.round(x)));
-        wheelY = Math.max(pad, Math.min(vh - pad, Math.round(y)));
+        wheelY = Math.max(pad, Math.min(vh - bottomPad, Math.round(y)));
         hoveredIdx = -1;
         wheelOpen = true;
         document.body.classList.add(OPEN_BODY_CLASS);
@@ -654,8 +660,9 @@
         return true;
     }
 
-    function closeWheel() {
+    function closeWheel(keepSuppress = false) {
         cancelArm();
+        if (!keepSuppress) suppressContextUntil = 0;
         if (!wheelOpen) return;
         wheelOpen = false;
         hoveredIdx = -1;
@@ -761,7 +768,11 @@
         }
         if (DRAWER_MAP[act]) { openDrawerSafe(DRAWER_MAP[act]); return; }
         if (act === 'switchPreset' && arg) {
-            const sel = document.querySelector('#settings_preset_openai');
+            const api = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+            const sel = api === 'textgenerationwebui' ? document.querySelector('#settings_preset_textgenerationwebui')
+                : api === 'novel' ? document.querySelector('#settings_preset_novel')
+                : (api === 'kobold' || api === 'koboldhorde') ? document.querySelector('#settings_preset')
+                : document.querySelector('#settings_preset_openai');
             if (sel && kit.parts.presets?.isOn?.()) {
                 await kit.parts.presets.selectPresetByName(sel, arg);
             } else if (sel) {
@@ -833,10 +844,17 @@
             return;
         }
         if (!wheelOpen) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        if (ui?.wheelGear && path.includes(ui.wheelGear)) {
+            suppressContextUntil = performance.now() + 450;
+            closeWheel(true);
+            openCustomizer();
+            return;
+        }
         const chosen = hoveredIdx;
         const slice = chosen >= 0 ? cfg.slices[chosen] : null;
         suppressContextUntil = performance.now() + 450;
-        closeWheel();
+        closeWheel(true);
         if (slice && slice.action !== 'empty') executeSlice(slice);
     }
 
@@ -856,12 +874,8 @@
         closeWheel();
     }
 
-    function onKeyDown(e) {
-        if (!on) return;
-        if (e.key === 'Escape') {
-            if (customizerOpen) { e.preventDefault(); e.stopPropagation(); closeCustomizer(); return; }
-            if (wheelOpen) { e.preventDefault(); e.stopPropagation(); closeWheel(); }
-        }
+    function onKeyDown() {
+        // Escape handled centrally by kit.esc priority stack.
     }
 
     function onBlur() {
@@ -1022,6 +1036,7 @@
         closeWheel();
         draftCfg = structuredClone(cfg);
         customizerOpen = true;
+        if (host) host.style.zIndex = '5107';
         syncCustomizerUi();
         ui.wcBackdrop.hidden = false;
         return true;
@@ -1031,6 +1046,7 @@
         customizerOpen = false;
         draftCfg = null;
         if (ui) ui.wcBackdrop.hidden = true;
+        if (host) host.style.zIndex = '';
     }
 
     async function saveCustomizer() {
@@ -1207,6 +1223,8 @@
     function turnOff() {
         clearTimeout(toastTimer);
         on = false;
+        kit.esc?.unregister('wheel-customizer');
+        kit.esc?.unregister('wheel-open');
         closeWheel();
         closeCustomizer();
         suppressContextUntil = 0;
@@ -1231,6 +1249,14 @@
                 listen(window, 'keydown', onKeyDown, true);
                 listen(window, 'blur', onBlur, false);
                 listen(document, 'mousedown', onDocMouseDown, true);
+                kit.esc?.register('wheel-customizer', 80, () => {
+                    if (on && customizerOpen) { closeCustomizer(); return true; }
+                    return false;
+                });
+                kit.esc?.register('wheel-open', 65, () => {
+                    if (on && wheelOpen) { closeWheel(); return true; }
+                    return false;
+                });
                 callStore('load').then(res => {
                     if (on && res && res.config) cfg = res.config;
                 });

@@ -65,8 +65,8 @@
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 5px;
-            padding: 6px 10px;
+            gap: 4px;
+            padding: 5px 8px;
             background: #1f2229;
             border-bottom: 1px solid rgba(255, 255, 255, 0.1);
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
@@ -75,25 +75,25 @@
         .brand {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
             font-weight: 700;
-            font-size: 13px;
+            font-size: 12.5px;
             color: var(--SmartThemeQuoteColor, #f59e0b);
-            margin-right: 2px;
+            margin-right: 1px;
             white-space: nowrap;
         }
         .preset-pill {
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 2px 7px;
+            padding: 2px 6px;
             border-radius: 5px;
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid rgba(255, 255, 255, 0.12);
-            font-size: 11.5px;
+            font-size: 11px;
             font-weight: 600;
             color: #f3f5fa;
-            max-width: 170px;
+            max-width: 132px;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -119,17 +119,17 @@
             margin: 0 1px;
         }
         .tbtn {
-            height: 26px;
-            padding: 0 7px;
+            height: 25px;
+            padding: 0 6px;
             border-radius: 5px;
             border: 1px solid rgba(255, 255, 255, 0.14);
             background: rgba(255, 255, 255, 0.055);
-            font-size: 11.5px;
+            font-size: 11px;
             font-weight: 600;
             white-space: nowrap;
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
         }
         .tbtn:hover:not(:disabled) { border-color: var(--SmartThemeQuoteColor, #e18a24); background: rgba(255, 255, 255, 0.11); }
         .tbtn:disabled { opacity: 0.36; cursor: default; }
@@ -147,25 +147,32 @@
         .tbtn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.2); }
 
         .search-inp {
-            height: 26px;
-            width: 136px;
-            padding: 0 7px;
+            height: 25px;
+            width: 112px;
+            padding: 0 6px;
             border-radius: 5px;
             border: 1px solid rgba(255, 255, 255, 0.14);
             background: rgba(0, 0, 0, 0.36);
-            font-size: 11.5px;
+            font-size: 11px;
             outline: none;
         }
         .search-inp:focus { border-color: var(--SmartThemeQuoteColor, #e18a24); }
         .spacer { flex: 1 1 auto; }
         .stat-pill {
-            font-size: 11.5px;
-            padding: 2px 8px;
+            font-size: 11px;
+            padding: 2px 6px;
             border-radius: 999px;
             background: rgba(255, 255, 255, 0.06);
             color: rgba(230, 234, 244, 0.82);
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
+        }
+        @media (max-width: 1360px) {
+            .topbar { gap: 3px; padding: 5px 6px; }
+            .topbar .tbtn { padding: 0 5px; font-size: 10.5px; }
+            .topbar .search-inp { width: 94px; }
+            .topbar .preset-pill { max-width: 104px; }
+            .topbar .sep { margin: 0; }
         }
         .stat-pill.warn { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
 
@@ -1056,7 +1063,7 @@
             promptIds: [...f.nodeIds],
         }));
         await callPromptMgrStore('saveGroups', activePresetName, cur);
-        try { await kit.parts.promptmgr?.sync?.(); } catch { /* ignore */ }
+        try { await (kit.parts.promptmgr?.reloadGroups?.() || kit.parts.promptmgr?.sync?.()); } catch { /* ignore */ }
     }
 
     // ---- Graph Build & Layout ----
@@ -1295,6 +1302,7 @@
             hdr.addEventListener('pointerdown', e => startNodeDrag(e, node));
             card.addEventListener('click', e => {
                 e.stopPropagation();
+                if (performance.now() < suppressNodeClickUntil) return;
                 if (e.ctrlKey && e.shiftKey) {
                     openDryRunPreview(node.kind === 'prompt' ? node.id : null);
                     return;
@@ -1736,6 +1744,7 @@
     }
 
     // ---- Pointer Interactions (Node Drag, Frame Drag, Wire Drag, Canvas Pan, Box Select, Cut/Reroute) ----
+    let suppressNodeClickUntil = 0;
     function startNodeDrag(e, node) {
         if (e.button !== 0 || spaceHeld) return;
         e.stopPropagation();
@@ -1768,10 +1777,15 @@
         const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
-            if (moved) scheduleSaveLayout();
+            window.removeEventListener('pointercancel', onUp);
+            if (moved) {
+                suppressNodeClickUntil = performance.now() + 260;
+                scheduleSaveLayout();
+            }
         };
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
     }
 
     function startFrameDrag(e, frame) {
@@ -2157,11 +2171,23 @@
         const pm = await getPM();
         if (!pm || !activePresetName) return;
         try {
-            if (typeof pm.savePreset === 'function') {
-                const presetObj = pm.getPresetSettings?.(activePresetName) || pm.serviceSettings;
-                await pm.savePreset(activePresetName, presetObj);
+            const ctx = getCtx();
+            const pMgr = ctx?.getPresetManager?.('openai');
+            if (pMgr && typeof pMgr.savePreset === 'function') {
+                let presetObj = null;
+                try {
+                    const oaiMod = await import('/scripts/openai.js');
+                    if (typeof oaiMod?.getChatCompletionPreset === 'function') {
+                        presetObj = oaiMod.getChatCompletionPreset(oaiMod.oai_settings || pm.serviceSettings);
+                    }
+                } catch { /* fallback below */ }
+                if (!presetObj) presetObj = pMgr.getPresetSettings?.(activePresetName) || pm.serviceSettings;
+                await pMgr.savePreset(activePresetName, presetObj);
             } else {
-                document.querySelector('#update_oai_preset')?.click();
+                const btn = document.querySelector('#update_oai_preset');
+                if (!btn || btn.disabled) throw new Error('Preset save button unavailable');
+                btn.click();
+                await new Promise(r => setTimeout(r, 150));
             }
             dirty = false;
             baselineSnapshot = await captureCurrentSnapshot();
@@ -2173,13 +2199,23 @@
     }
 
     // ---- Right-Hand Node Inspector Drawer (Embeds Batch 17F CM6 IDE!) ----
+    let inspectorJob = 0;
+    let inspectorUndoCaptured = false;
+    function macroSigOf(text) {
+        const ms = String(text || '').match(/\{\{[^}]*\}\}/g);
+        return ms ? ms.join('\x00') : '';
+    }
     async function openInspector(nodeId) {
+        const job = ++inspectorJob;
+        inspectorUndoCaptured = false;
         const pm = await getPM();
+        if (job !== inspectorJob || !isOpen) return;
         const prompt = pm?.serviceSettings?.prompts?.find(x => x.identifier === nodeId);
         const gNode = graph?.promptNodes?.find(x => x.id === nodeId);
         if (!prompt || !gNode || !ui) { closeInspector(); return; }
 
         inspectedId = nodeId;
+        if (ui.dryPanel) ui.dryPanel.hidden = true;
         ui.inspector.hidden = false;
         ui.insTitle.textContent = `#${gNode.orderNum ?? (gNode.orderIndex + 1)} · ${gNode.name}`;
         ui.insName.value = prompt.name || '';
@@ -2199,36 +2235,59 @@
 
         // Mount or update Batch 17F CodeMirror 6 IDE inside ui.insIdeWrap!
         const content = readBody(prompt);
+        let lastMacros = macroSigOf(content);
         if (inspectorIde) { inspectorIde.destroy(); inspectorIde = null; }
+        ui.insIdeWrap.replaceChildren();
         if (typeof kit.parts.ide?.createEditor === 'function') {
-            inspectorIde = await kit.parts.ide.createEditor({
+            const ed = await kit.parts.ide.createEditor({
                 mountEl: ui.insIdeWrap,
                 initialText: content,
                 title: gNode.name,
                 onChange: nextText => {
                     if (readOnly) return;
+                    if (!inspectorUndoCaptured) {
+                        inspectorUndoCaptured = true;
+                        snapshotForUndo();
+                    }
                     prompt.content = nextText;
                     dirty = true;
+                    updateToolbarState();
+                    const nextMacros = macroSigOf(nextText);
+                    const macrosChanged = nextMacros !== lastMacros;
+                    lastMacros = nextMacros;
                     clearTimeout(inspectorTextTimer);
                     inspectorTextTimer = setTimeout(async () => {
                         await syncToSt(pm);
-                        await rebuildGraphAndRender({ keepViewport: true });
-                        renderInspectorConnections(nodeId);
-                    }, 150);
+                        if (macrosChanged) {
+                            await rebuildGraphAndRender({ keepViewport: true });
+                            if (inspectedId === nodeId) renderInspectorConnections(nodeId);
+                        }
+                    }, macrosChanged ? 180 : 350);
                 },
             });
+            if (job !== inspectorJob || !isOpen || inspectedId !== nodeId) {
+                ed.destroy();
+                return;
+            }
+            inspectorIde = ed;
         } else {
             const ta = el('textarea', 'ins-inp');
             ta.style.cssText = 'flex:1;height:100%;padding:8px;resize:none;font-family:monospace;';
             ta.value = content;
             ta.addEventListener('input', () => {
                 if (readOnly) return;
+                if (!inspectorUndoCaptured) {
+                    inspectorUndoCaptured = true;
+                    snapshotForUndo();
+                }
                 prompt.content = ta.value;
+                dirty = true;
+                updateToolbarState();
                 clearTimeout(inspectorTextTimer);
                 inspectorTextTimer = setTimeout(async () => {
                     await syncToSt(pm);
                     await rebuildGraphAndRender({ keepViewport: true });
-                }, 180);
+                }, 220);
             });
             ui.insIdeWrap.replaceChildren(ta);
         }
@@ -2862,13 +2921,16 @@
             const pm = await getPM();
             const p = pm?.serviceSettings?.prompts?.find(x => x.identifier === inspectedId);
             if (!p) return;
+            snapshotForUndo();
             p.name = insName.value.trim() || p.identifier;
             p.role = insRole.value;
             p.injection_position = Number(insPos.value) === 1 ? 1 : 0;
             p.injection_depth = Number(insDepth.value) || 0;
             p.injection_order = Number(insOrder.value) || 100;
             insDepthWrap.hidden = p.injection_position !== 1;
-            insTitle.textContent = p.name;
+            const gNode = graph?.promptNodes?.find(x => x.id === inspectedId);
+            insTitle.textContent = gNode ? `#${gNode.orderNum ?? (gNode.orderIndex + 1)} · ${p.name}` : p.name;
+            dirty = true;
             await syncToSt(pm);
             await rebuildGraphAndRender({ keepViewport: true });
         };
@@ -3071,17 +3133,6 @@
             if (!on || !isOpen) return;
             if (e.code === 'Space' && !isTypingInStudio(e)) { spaceHeld = true; return; }
 
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                if (ui && !ui.miniBg.hidden) { ui.miniBg.hidden = true; return; }
-                if (ui && !ui.addMenu.hidden) { ui.addMenu.hidden = true; return; }
-                if (ui && !ui.dryPanel.hidden) { ui.dryPanel.hidden = true; return; }
-                if (inspectedId) { closeInspector(); return; }
-                close();
-                return;
-            }
-
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !isTypingInStudio(e)) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -3138,12 +3189,100 @@
                 fitBounds(sel.length ? sel : null);
             }
         };
+        const onShortcut = e => {
+            if (!on || !isOpen) return;
+            const action = e?.detail?.action;
+            if (action === 'search') {
+                ui?.searchInp?.focus();
+                ui?.searchInp?.select();
+            } else if (action === 'hideSockets' && !isTypingInStudio(e)) {
+                studioState.hideUnusedSockets = !studioState.hideUnusedSockets;
+                renderWorld(); updateToolbarState(); scheduleSaveLayout();
+            }
+        };
         const onUp = e => { if (e.code === 'Space') spaceHeld = false; };
+        const onBlur = () => { spaceHeld = false; };
         window.addEventListener('keydown', onDown, true);
         window.addEventListener('keyup', onUp, true);
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('stdesk:nodestudio-shortcut', onShortcut);
+        kit.esc?.register('nodestudio', 95, () => {
+            if (!on || !isOpen) return false;
+            if (inspectedId && inspectorIde?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;
+            if (ui && !ui.miniBg.hidden) { ui.miniBg.hidden = true; return true; }
+            if (ui && !ui.addMenu.hidden) { ui.addMenu.hidden = true; return true; }
+            if (ui && !ui.dryPanel.hidden) { ui.dryPanel.hidden = true; return true; }
+            if (inspectedId) { closeInspector(); return true; }
+            close();
+            return true;
+        });
         keyOff = () => {
+            spaceHeld = false;
             window.removeEventListener('keydown', onDown, true);
             window.removeEventListener('keyup', onUp, true);
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('stdesk:nodestudio-shortcut', onShortcut);
+            kit.esc?.unregister('nodestudio');
+        };
+    }
+
+    // ---- External Preset-Switch Sync (prevents stale-graph cross-preset corruption) ----
+    let presetEventsOff = null;
+    function attachPresetSwitchEvents() {
+        if (presetEventsOff) return;
+        const onExternalSwitch = async () => {
+            if (!on || !isOpen) return;
+            const pm = await getPM();
+            if (!pm || !pm.serviceSettings) return;
+            const nextName = getActivePresetName(pm);
+            if (!nextName || nextName === activePresetName) return;
+            // Flush layout for the previous preset before switching context.
+            if (activePresetName) {
+                clearTimeout(saveLayoutTimer);
+                callStudioStore('saveStudio', activePresetName, studioState).catch(() => {});
+            }
+            activePresetName = nextName;
+            dirty = false;
+            undoStack = [];
+            redoStack = [];
+            selectedIds.clear();
+            closeInspector();
+            const [stRes, pmRes] = await Promise.all([
+                callStudioStore('loadStudio', activePresetName),
+                callPromptMgrStore('loadGroups', activePresetName),
+            ]);
+            if (!on || !isOpen) return;
+            const loaded = stRes?.state || {
+                viewport: { x: 40, y: 40, zoom: 0.9 },
+                positions: {}, collapsed: {}, frames: [], reroutes: [],
+                layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false,
+            };
+            if (pmRes?.state && Array.isArray(pmRes.state.sections)) {
+                loaded.frames = pmRes.state.sections.map(s => ({
+                    id: s.id, name: s.name, color: s.color || '#2a84c2',
+                    collapsed: !!s.collapsed, nodeIds: [...(s.promptIds || [])],
+                }));
+            }
+            studioState = loaded;
+            const hadPositions = Object.keys(studioState.positions || {}).length > 0;
+            await rebuildGraphAndRender({ keepViewport: hadPositions, autoArrange: !hadPositions });
+            baselineSnapshot = await captureCurrentSnapshot();
+            showToast(`Switched to "${activePresetName}"`);
+        };
+        const ctx = getCtx();
+        const es = ctx?.eventSource;
+        const et = ctx?.event_types;
+        const evs = [et?.OAI_PRESET_CHANGED_AFTER, et?.PRESET_CHANGED].filter(Boolean);
+        if (es && typeof es.on === 'function') {
+            for (const ev of evs) es.on(ev, onExternalSwitch);
+        }
+        const onIcon = () => { if (on && isOpen) updateToolbarState(); };
+        window.addEventListener('stdesk:preset-icon-changed', onIcon);
+        presetEventsOff = () => {
+            if (es && typeof es.removeListener === 'function') {
+                for (const ev of evs) es.removeListener(ev, onExternalSwitch);
+            }
+            window.removeEventListener('stdesk:preset-icon-changed', onIcon);
         };
     }
 
@@ -3173,9 +3312,8 @@
             positions: {}, collapsed: {}, frames: [], reroutes: [],
             layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false,
         };
-        const pmSections = pmRes?.state?.sections || [];
-        if (pmSections.length) {
-            loaded.frames = pmSections.map(s => ({
+        if (pmRes?.state && Array.isArray(pmRes.state.sections)) {
+            loaded.frames = pmRes.state.sections.map(s => ({
                 id: s.id, name: s.name, color: s.color || '#2a84c2',
                 collapsed: !!s.collapsed, nodeIds: [...(s.promptIds || [])],
             }));
@@ -3189,6 +3327,7 @@
         ui.addMenu.hidden = true;
         document.body.classList.add(BODY_OPEN_CLASS);
         attachKeyHandlers();
+        attachPresetSwitchEvents();
 
         await rebuildGraphAndRender({ keepViewport: hadPositions, autoArrange: !hadPositions });
         baselineSnapshot = await captureCurrentSnapshot();
@@ -3198,6 +3337,7 @@
     function close() {
         if (!isOpen) return;
         isOpen = false;
+        inspectorJob++;
         closeInspector();
         if (ui) {
             ui.studio.hidden = true;
@@ -3207,6 +3347,7 @@
         }
         document.body.classList.remove(BODY_OPEN_CLASS);
         if (keyOff) { keyOff(); keyOff = null; }
+        if (presetEventsOff) { presetEventsOff(); presetEventsOff = null; }
         scheduleSaveLayout();
     }
 
