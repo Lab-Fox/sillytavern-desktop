@@ -29,7 +29,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   promptmgr  SillyTavern+ Prompt Manager Pro (Batch 17E)
 //   ide        SillyTavern+ Universal Prompt & Macro IDE (Batch 17F)
 //   nodestudio SillyTavern+ Advanced Prompt Studio — Visual Node Graph (Batch 17G)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio'];
+//   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -88,7 +89,7 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 // SillyTavern+ (presets, layout, plus) follows the master switch and the
 // per-piece toggles in plusParts (Batch 17.4).
 export function wanted(id, setting) {
-    if (id === 'guide') return true; // always there; nothing to do until Ask is on
+    if (id === 'guide' || id === 'tutorial') return true; // always there; zero DOM until active
     if (id === 'smooth') {
         const p = setting && typeof setting === 'object' ? (setting.performance || setting) : perf;
         const mode = p.mode || 'auto';
@@ -118,6 +119,7 @@ function partConfig(id, entry) {
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly };
+    if (id === 'tutorial') return { readOnly: !!entry?.instance?.readOnly, remote: entry?.instance?.kind === 'remote' };
     return undefined;
 }
 
@@ -204,6 +206,14 @@ export function toggleChatFind(wc, opts = {}) {
     if (!canToggleChatFind(wc)) return Promise.resolve(false);
     const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
     return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.toggle !== 'function') return false; try { return p.toggle(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+
+// Opens or resumes the interactive tutorial on this SillyTavern page (Batch 18).
+export function openTutorial(wc, opts = {}) {
+    const entry = pages.get(wc);
+    if (!entry || wc?.isDestroyed?.() || entry.status.tutorial !== 'on') return Promise.resolve(false);
+    const arg = JSON.stringify({ restart: !!opts.restart });
+    return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.tutorial; if (!p || typeof p.open !== 'function') return false; try { return p.open(${arg}); } catch { return false; } })()`, true).catch(() => false);
 }
 
 // Ask mode on one page: remembered per page and applied again after a reload.
@@ -359,6 +369,9 @@ function wrapEnable(id, code, cfg) {
         const pg = readPromptGraphBundle();
         const il = readIdeLangBundle();
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
+    } else if (id === 'tutorial') {
+        const ts = readTutorialStepsBundle();
+        if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
@@ -439,6 +452,17 @@ function readPromptGraphBundle() {
         promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack };\n})();`;
     } catch { promptGraphBundle = null; }
     return promptGraphBundle;
+}
+
+let tutorialStepsBundle = null;
+function readTutorialStepsBundle() {
+    if (tutorialStepsBundle !== null) return tutorialStepsBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'tutorialsteps.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        tutorialStepsBundle = `window.__stDesktopTutorialSteps = (() => {\n${stripped}\nreturn { DEFAULT_TUTORIAL_STATE, TRACK_NEW, TRACK_SOME, cleanTutorialState, getTrackSteps, shouldAutoPrompt, evaluateStepDone };\n})();`;
+    } catch { tutorialStepsBundle = null; }
+    return tutorialStepsBundle;
 }
 
 let cm6VendorCache = null;

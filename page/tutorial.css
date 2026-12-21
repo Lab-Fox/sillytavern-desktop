@@ -1,0 +1,3 @@
+/* page/tutorial.css — SillyTavern Desktop Interactive Tutorial (Batch 18).
+   All tutorial UI lives inside its open shadow root [data-stdesk-part="tutorial"] (z-index: 5120).
+   Zero DOM is added while the tutorial is idle. */

@@ -44,6 +44,7 @@ import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
+import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -156,6 +157,7 @@ const DEFAULT_SETTINGS = {
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
     plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
     plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // per-piece SillyTavern+ toggles (Batch 17.4): strip, quickBar, picker, basic
+    tutorial: { ...DEFAULT_TUTORIAL_STATE }, // Interactive Tutorial progress (Batch 18)
 };
 function loadSettings() {
     try {
@@ -167,9 +169,10 @@ function loadSettings() {
             s.plus = s.plus === true;
             s.plusParts = pagekit.cleanPlusParts(s.plusParts);
         }
+        s.tutorial = cleanTutorialState(s.tutorial);
         return s;
     } catch {
-        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS } };
+        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, tutorial: { ...DEFAULT_TUTORIAL_STATE } };
     }
 }
 // Write then rename: a crash mid-write must not wipe the settings.
@@ -1588,6 +1591,7 @@ function stWindowMenu(w) {
         { label: t('Full screen'), type: 'checkbox', checked: w.fullScreen, accelerator: 'F11', registerAccelerator: false, click: () => w.toggleFullScreen() },
         { label: t('Reload'), accelerator: 'F5', registerAccelerator: false, click: () => w.reload() },
         { label: t('Ask mode (click a control to explain it)'), type: 'checkbox', checked: !!w.ask, accelerator: 'Shift+F1', registerAccelerator: false, click: () => w.setAsk(!w.ask) },
+        { label: t('Show the tutorial'), click: () => { const wc = w.active?.view?.webContents; if (wc && !wc.isDestroyed()) pagekit.openTutorial(wc, { restart: false }); } },
         { type: 'separator' },
         { label: t('SillyTavern+'), type: 'checkbox', checked: !!settings.plus, click: () => setPlus(!settings.plus) },
         { label: t('SillyTavern+ …'), submenu: plusPartsMenu() },
@@ -1927,6 +1931,57 @@ ipcMain.handle('guide:ask', (e, text) => {
     if (side.isOpen(w) !== 'copilot') side.toggle(w, 'copilot');
     side.send('copilot', { type: 'ask', text: String(text ?? '').slice(0, 2000) });
     return true;
+});
+// Interactive Tutorial (Batch 18): progress, live Try SillyTavern+ switch, Ask mode, and Settings reopen.
+ipcMain.handle('tutorial:load', e => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return null;
+    const readOnly = !!inst.readOnly;
+    const remote = inst.kind === 'remote';
+    return {
+        state: cleanTutorialState(settings.tutorial),
+        eligible: !readOnly && !remote,
+        readOnly,
+        remote,
+        plusOn: !!settings.plus,
+    };
+});
+ipcMain.handle('tutorial:save', (e, raw) => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return null;
+    settings.tutorial = cleanTutorialState(raw);
+    saveSettings(settings);
+    broadcast('settings', publicSettings());
+    return settings.tutorial;
+});
+ipcMain.handle('tutorial:set-plus', async (e, patch) => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return false;
+    const p = patch && typeof patch === 'object' ? patch : {};
+    if (typeof p.plus === 'boolean') await setPlus(p.plus);
+    if (typeof p.basic === 'boolean') await setPlusPart('basic', p.basic);
+    return true;
+});
+ipcMain.handle('tutorial:ask', e => {
+    const w = windowOf(e.sender);
+    if (!w || w.isDestroyed() || !pageInstances.get(e.sender)) return false;
+    w.setAsk(true);
+    return true;
+});
+ipcMain.handle('show-tutorial', async () => {
+    // If a SillyTavern window is already open, trigger the tutorial right on its active tab;
+    // otherwise reset tutorial state so it opens as soon as SillyTavern starts.
+    const w = [...stWins].find(x => !x.isDestroyed() && !x.hidden);
+    const wc = w?.active?.view?.webContents;
+    if (w && wc && !wc.isDestroyed()) {
+        w.focus();
+        const ok = await pagekit.openTutorial(wc, { restart: true });
+        if (ok) return { ok: true, opened: true };
+    }
+    settings.tutorial = { ...DEFAULT_TUTORIAL_STATE };
+    saveSettings(settings);
+    broadcast('settings', publicSettings());
+    return { ok: true, opened: false };
 });
 
 // The first install from the app says what extensions are (once, unless asked again).

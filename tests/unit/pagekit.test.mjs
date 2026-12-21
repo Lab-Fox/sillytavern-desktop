@@ -174,11 +174,11 @@ test('a SillyTavern page gets the smooth part when on; message-count class only 
     const page = makePage({ messages: 10 });
     const wc = makeWc(page);
     pagekit.attach(wc, { kind: 'main' });
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'off', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'off', tutorial: 'off', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
-    assert.equal(wc.css.length, 2); // smooth and guide
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', tutorial: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
+    assert.equal(wc.css.length, 3); // smooth, guide and tutorial
     assert.match(wc.css[0], /body\.stdesk-smooth-many #chat > \.mes\s*\{[^}]*content-visibility:\s*auto/);
     assert.match(wc.css[0], /contain-intrinsic-size:\s*auto 600px/);
     assert.match(wc.css[0], /flex-shrink:\s*0/);
@@ -198,13 +198,13 @@ test('turning the setting off takes the part out without reload; on puts it back
     await pagekit.update(set(AUTO));
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', tutorial: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     assert.equal(page.observers[0].on, false);
     assert.deepEqual(wc.removed, [1]);
     const before = wc.scripts.length;
     await pagekit.update(set(AUTO));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
+    assert.deepEqual(pagekit.status(wc), { smooth: 'on', presets: 'off', layout: 'off', guide: 'on', tutorial: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
     assert.equal(page.classes.has('stdesk-smooth-many'), true);
     assert.equal(wc.scripts.length, before + 1); // only a set(true) call, the script stays loaded
     dispose(wc);
@@ -274,9 +274,9 @@ test('off from the start: nothing is put into the page, no script runs', async (
     pagekit.attach(wc, { kind: 'main' });
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
-    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
-    assert.equal(wc.css.length, 1); // the guide stylesheet only
-    assert.equal(wc.scripts.length, 1);
+    assert.deepEqual(pagekit.status(wc), { smooth: 'off', presets: 'off', layout: 'off', guide: 'on', tutorial: 'on', plus: 'off', intuitive: 'off', wheel: 'off', chatfind: 'off', promptmgr: 'off', ide: 'off', nodestudio: 'off' });
+    assert.equal(wc.css.length, 2); // guide and tutorial stylesheets only
+    assert.equal(wc.scripts.length, 2);
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     assert.equal(Object.hasOwn(page.window, '__stDesktopGuideMap'), true);
     dispose(wc);
@@ -311,7 +311,7 @@ test('a page without a chat says why and no smooth CSS goes in', async () => {
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
     assert.match(pagekit.status(wc).smooth, /^not possible: .*chat/);
-    assert.equal(wc.css.length, 1); // only the guide stylesheet
+    assert.equal(wc.css.length, 2); // guide and tutorial stylesheets only
     assert.match(wc.css[0], /stdesk-guide/);
     assert.equal(wc.removed.length, 0);
     dispose(wc);
@@ -330,8 +330,8 @@ test('a reload starts over and puts the part into the new document', async () =>
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
     assert.equal(pagekit.status(wc).smooth, 'on');
-    assert.equal(wc.scripts.length, scripts + 2); // smooth and guide load again
-    assert.equal(wc.css.length, css + 2);
+    assert.equal(wc.scripts.length, scripts + 3); // smooth, guide and tutorial load again
+    assert.equal(wc.css.length, css + 3);
     assert.equal(wc.page.classes.has('stdesk-smooth-many'), true);
     assert.equal(Object.hasOwn(wc.page.style, 'setProperty'), true);
     dispose(wc);
@@ -363,7 +363,7 @@ test('a part that fails to start rolls back and starts on the next update', asyn
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
     assert.match(pagekit.status(wc).smooth, /^not possible:/);
-    assert.equal(wc.css.length, 1); // only the guide stylesheet
+    assert.equal(wc.css.length, 2); // guide and tutorial stylesheets only
     assert.equal(Object.hasOwn(chatEl, 'scrollTop'), false); // rolled back
     assert.equal(page.classes.has('stdesk-smooth-many'), false);
     chatEl = { id: 'chat' };
@@ -371,7 +371,7 @@ test('a part that fails to start rolls back and starts on the next update', asyn
     assert.equal(pagekit.status(wc).smooth, 'on');
     assert.equal(Object.hasOwn(chatEl, 'scrollTop'), true);
     assert.equal(Object.hasOwn(chatEl, 'scrollTo'), true);
-    assert.equal(wc.css.length, 2);
+    assert.equal(wc.css.length, 3);
     dispose(wc);
 });
 
@@ -383,7 +383,7 @@ test('a setting change while the page loads is used once it is ready', async () 
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
     assert.equal(pagekit.status(wc).smooth, 'off');
-    assert.equal(wc.scripts.length, 1); // the guide part only
+    assert.equal(wc.scripts.length, 2); // guide and tutorial parts only
     dispose(wc);
 });
 
@@ -400,7 +400,7 @@ test('guide loads once per document with the map and re-injects after navigation
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
     assert.equal(pagekit.status(wc).guide, 'on');
-    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap')).length, 1);
+    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap =')).length, 1);
     assert.ok(page.window.__stDesktopGuideMap.page.length >= 300);
     assert.ok(page.window.__stDesktopGuideMap.bar.length >= 10);
     assert.equal(typeof page.window.__stDesktopPageKit.guide.setAsk, 'function');
@@ -409,14 +409,14 @@ test('guide loads once per document with the map and re-injects after navigation
     const scripts = wc.scripts.length;
     await pagekit.update(set(OFF));
     assert.equal(wc.scripts.length, scripts + 1); // smooth off only
-    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap')).length, 1);
+    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap =')).length, 1);
     // A new document gets the map and the part again.
     wc.page = makePage({ messages: 10 });
     wc.emit('did-navigate');
     wc.emit('dom-ready');
     await pagekit.update(set(OFF));
     assert.equal(pagekit.status(wc).guide, 'on');
-    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap')).length, 2);
+    assert.equal(wc.scripts.filter(s => s.includes('__stDesktopGuideMap =')).length, 2);
     assert.ok(wc.page.window.__stDesktopGuideMap.page.length >= 300);
     dispose(wc);
 });
@@ -434,11 +434,12 @@ test('setGuideAsk stores the wish per page, calls the guide and survives navigat
     assert.deepEqual(calls, [true]);
     assert.equal(pagekit.status(wc).guide, 'on');
     // A new document loads the guide and gets the ask mode back.
+    const beforeNav = wc.scripts.length;
     wc.page = makePage({ messages: 10 });
     wc.emit('did-navigate');
     wc.emit('dom-ready');
     await pagekit.update(set(AUTO));
-    assert.equal(wc.scripts.at(-1).includes('setAsk'), true);
+    assert.equal(wc.scripts.slice(beforeNav).some(s => s.includes('setAsk')), true);
     await pagekit.setGuideAsk(wc, false);
     assert.equal(wc.scripts.at(-1).includes('setAsk'), true);
     dispose(wc);

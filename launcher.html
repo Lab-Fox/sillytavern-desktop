@@ -1064,6 +1064,10 @@
           <div class="set-ctl"><button class="btn sm ghost" data-link="issues">This app</button><button class="btn sm ghost" data-link="stIssues" translate="no">SillyTavern</button><button class="btn sm ghost" data-link="docs">Documentation</button><button class="btn sm ghost" data-link="discord" translate="no">Discord</button></div>
         </div>
         <div class="set-row set-wrap">
+          <div class="set-text"><b>Desktop tutorial</b><span class="set-desc">Walks through the basics or what's special here. Never sends anything to an AI.</span></div>
+          <div class="set-ctl"><button class="btn sm" id="btnShowTutorial">Show the tutorial</button></div>
+        </div>
+        <div class="set-row set-wrap">
           <div class="set-text"><b>SillyTavern's welcome tour</b><span class="set-desc">Shows it again the next time SillyTavern opens. The server restarts.</span></div>
           <div class="set-ctl"><div class="stack" id="onbList" style="gap:4px"></div></div>
         </div>
@@ -4482,6 +4486,13 @@
   $('btnGitFix').onclick = async () => { await D.gitFix(); loadTrouble(); };
   $('btnNpmCache').onclick = () => D.npmCache();
   $('btnReport').onclick = async () => { await D.systemReport(); $('btnReport').lastChild.textContent = T('Copied'); setTimeout(() => { $('btnReport').lastChild.textContent = T('Copy system report'); }, 1500); };
+  $('btnShowTutorial').onclick = async () => {
+    const r = await D.showTutorial();
+    if (!r?.opened) {
+      $('btnShowTutorial').textContent = T('Will show next time SillyTavern opens');
+      setTimeout(() => { $('btnShowTutorial').textContent = T('Show the tutorial'); }, 2200);
+    }
+  };
 
   // ---------- AI apps ----------
   const ai = { apps: new Map(), models: [], imageModels: [], gpu: '', loaded: false, group: recall('aiGroup') || 'text' };

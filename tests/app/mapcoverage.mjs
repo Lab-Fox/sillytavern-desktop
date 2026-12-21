@@ -518,6 +518,25 @@ try {
             nsPart.close?.();
             await wait(80);
         }
+        // Also exercise Interactive Tutorial welcome card (Batch 18) so ui-plus-tutorial is verified.
+        const tutPart = window.__stDesktopPageKit?.parts?.tutorial;
+        if (tutPart && typeof tutPart.open === 'function') {
+            await tutPart.open({ restart: true });
+            await wait(120);
+            const tr = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
+            if (tr) {
+                for (const el of tr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            tutPart.close?.();
+            await wait(60);
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

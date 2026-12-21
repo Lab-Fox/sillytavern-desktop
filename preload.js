@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('desktop', {
     gitFix: () => invoke('git-fix'),
     onboarding: () => invoke('onboarding'),
     onboardingSet: (user, on) => invoke('onboarding-set', user, on),
+    showTutorial: () => invoke('show-tutorial'),
     profileTrash: id => invoke('profile-trash', id),
     // AI apps and models (aiapps.js)
     aiApps: () => invoke('ai-apps'),

@@ -610,6 +610,8 @@
         if (ideSt && ideSt.modalOpen) return true;
         const nsSt = kit.parts.nodestudio?.getState?.();
         if (nsSt && nsSt.open) return true;
+        const tutSt = kit.parts.tutorial?.getState?.();
+        if (tutSt && tutSt.open) return true;
         return false;
     }
 

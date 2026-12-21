@@ -32,6 +32,13 @@ if (process.isMainFrame) {
         ask: text => ipcRenderer.invoke('guide:ask', String(text ?? '')),
         hasCopilot: () => ipcRenderer.invoke('guide:copilot'),
     });
+    // Interactive Tutorial (Batch 18): load/save progress, live Try SillyTavern+ switch, and launch Ask mode.
+    contextBridge.exposeInMainWorld('__stDesktopTutorial', {
+        load: () => ipcRenderer.invoke('tutorial:load'),
+        save: state => ipcRenderer.invoke('tutorial:save', state),
+        setPlus: patch => ipcRenderer.invoke('tutorial:set-plus', patch),
+        startAsk: () => ipcRenderer.invoke('tutorial:ask'),
+    });
 }
 
 const scripts = ipcRenderer.sendSync('us:for-url', location.href, process.isMainFrame);
