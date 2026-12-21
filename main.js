@@ -2786,6 +2786,26 @@ ipcMain.handle('plus:promptmgr', async (e, op, args) => {
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
+// SillyTavern+ Universal Prompt IDE (Batch 17F): lazy-loads CodeMirror 6 bundle on first open.
+ipcMain.handle('plus:ide', async (e, op) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Prompt IDE is off' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    if (op === 'ensureCm6') {
+        const code = pagekit.readCm6Bundle();
+        if (!code) return { error: 'CodeMirror bundle missing' };
+        try {
+            const loaded = await e.sender.executeJavaScript('Boolean(window.__stDesktopCM6)', true);
+            if (!loaded) await e.sender.executeJavaScript(code, true);
+            return { ok: true };
+        } catch (err) {
+            logLine(`ERROR: prompt IDE load: ${err && err.message || err}`);
+            return { error: String(err && err.message || err).slice(0, 200) };
+        }
+    }
+    return { error: 'unknown operation' };
+});
 ipcMain.handle('perf-set', async (_e, choice) => {
     settings.performance = perfmode.cleanChoice(choice);
     saveSettings(settings);

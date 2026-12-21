@@ -13,13 +13,22 @@
     "dist:installer": "electron-builder --win nsis",
     "dist:all": "electron-builder --win portable nsis",
     "test": "node tests/theme/tcss.mjs && node --test tests/unit/",
-    "i18n": "electron tools/i18n-check.mjs"
+    "i18n": "electron tools/i18n-check.mjs",
+    "build:cm6": "node tools/build-cm6.mjs"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@fontsource/pixelify-sans": "^5.3.0",
     "@fontsource/vt323": "^5.3.0",
+    "@lezer/highlight": "^1.2.5",
     "electron": "^41.1.1",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2"
   },
   "build": {
     "appId": "com.fox.sillytaverndesktop",
@@ -89,6 +98,7 @@
       "launcher.html",
       "stbar.html",
       "icon.ico",
+      "THIRD-PARTY-LICENSES.md",
       "package.json",
       "!node_modules/koffi/build/koffi/!(win32_x64)/**",
       "!node_modules/koffi/{src,vendor,doc}/**",

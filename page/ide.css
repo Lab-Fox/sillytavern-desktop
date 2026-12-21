@@ -1,0 +1,57 @@
+/* page/ide.css — SillyTavern+ Universal Prompt & Macro IDE light-DOM hooks (Batch 17F).
+   Removed completely when Prompt Manager Pro / IDE is disabled. */
+
+textarea.stdesk-ide-replaced {
+    display: none !important;
+}
+
+.stdesk-ide-host-inline {
+    display: block;
+    width: 100%;
+    height: min(320px, 42vh);
+    min-height: 240px;
+    margin-top: 4px;
+}
+
+.stdesk-ide-host-inline.stdesk-ide-fullscreen {
+    position: fixed !important;
+    inset: 18px !important;
+    width: auto !important;
+    height: auto !important;
+    z-index: 5098 !important;
+    margin: 0 !important;
+}
+
+.stdesk-ide-launch-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+button.stdesk-ide-launch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 21px;
+    padding: 0 7px;
+    margin: 2px 4px;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 60%, var(--SmartThemeBorderColor, #555));
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 14%, rgba(20, 22, 28, 0.72));
+    color: var(--SmartThemeBodyColor, #e8ebf0);
+    font-family: var(--mainFontFamily, 'Noto Sans', system-ui, sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: background 110ms ease, border-color 110ms ease;
+}
+
+button.stdesk-ide-launch:hover {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 28%, rgba(20, 22, 28, 0.85));
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    color: #fff;
+}

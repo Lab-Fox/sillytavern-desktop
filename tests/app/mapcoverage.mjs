@@ -80,7 +80,13 @@ try {
             return true;
         };
         const CONTROL = 'button, input:not([type="hidden"]), select, textarea, a[href], [role="button"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .menu_button, .drawer-icon, .inline-drawer-toggle, .checkbox_label, label[for], .swipe_left, .swipe_right, .mes_button, [tabindex]:not([tabindex="-1"])';
-        const roots = () => [document, ...[...document.querySelectorAll('*')].map(e => e.shadowRoot).filter(Boolean)];
+        const roots = () => {
+            const out = [document];
+            for (let i = 0; i < out.length; i++) {
+                for (const e of out[i].querySelectorAll('*')) if (e.shadowRoot) out.push(e.shadowRoot);
+            }
+            return out;
+        };
         const labelControl = el => {
             if (!el || el.nodeType !== 1 || el.tagName !== 'LABEL') return null;
             let c = null;
@@ -447,6 +453,30 @@ try {
                 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             }
             if (!wasOpen && layBtn) { layBtn.click(); await wait(160); }
+        }
+        // Also exercise Universal Prompt IDE modal (17F) so all ui-plus-ide-* entries are verified.
+        const idePart = window.__stDesktopPageKit?.parts?.ide;
+        if (idePart && typeof idePart.openModalForTextarea === 'function') {
+            const ta = document.querySelector('#persona_description') || document.querySelector('#description_textarea');
+            if (ta) {
+                await idePart.openModalForTextarea(ta, 'Coverage Check');
+                await wait(160);
+                const modalSr = document.querySelector('[data-stdesk-part="ide-modal"]')?.shadowRoot;
+                const edHost = modalSr?.querySelector('[data-stdesk-ide-editor]');
+                const edSr = edHost?.shadowRoot;
+                if (edSr) {
+                    for (const el of edSr.querySelectorAll(CONTROL)) {
+                        if (!vis(el)) continue;
+                        out.total++;
+                        const hit = resolveEl(el);
+                        if (hit) { out.mapped++; out.found.push(hit.id); }
+                        else out.unmapped.push(describe(el));
+                    }
+                }
+                note();
+                idePart.closeModalIde?.();
+                await wait(80);
+            }
         }
         return out;
     })()`);

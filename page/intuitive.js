@@ -606,6 +606,8 @@
         if (wheelSt && (wheelSt.wheelOpen || wheelSt.customizerOpen)) return true;
         const pmSt = kit.parts.promptmgr?.getState?.();
         if (pmSt && (pmSt.selectorOpen || pmSt.migrateOpen)) return true;
+        const ideSt = kit.parts.ide?.getState?.();
+        if (ideSt && ideSt.modalOpen) return true;
         return false;
     }
 

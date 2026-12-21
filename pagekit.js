@@ -27,7 +27,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
 //   chatfind  SillyTavern+ Chat Search & Replace (Batch 17D)
 //   promptmgr SillyTavern+ Prompt Manager Pro (Batch 17E)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr'];
+//   ide       SillyTavern+ Universal Prompt & Macro IDE (Batch 17F)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -94,7 +95,7 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
@@ -102,7 +103,7 @@ export function wanted(id, setting) {
         if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
-        if (id === 'promptmgr') return parts.promptPro;
+        if (id === 'promptmgr' || id === 'ide') return parts.promptPro;
         return parts.strip || parts.basic;
     }
     return false;
@@ -348,6 +349,10 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'promptmgr') {
         const po = readPromptOpsBundle();
         if (po != null) prelude = `if (!window.__stDesktopPromptOps) { ${po} }\n    `;
+    } else if (id === 'ide') {
+        const tr = readTextReplaceBundle();
+        const il = readIdeLangBundle();
+        prelude = `${tr ? `if (!window.__stDesktopTextReplace) { ${tr} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
@@ -406,6 +411,26 @@ function readPromptOpsBundle() {
         promptOpsBundle = `window.__stDesktopPromptOps = (() => {\n${stripped}\nreturn { hasMacros, classifyPromptCategory, isDividerPrompt, detectAutoSections, reorderMultiMove, movePromptsToLandmark, getPresetOrderList, migratePromptsToPreset, detectCollisions };\n})();`;
     } catch { promptOpsBundle = null; }
     return promptOpsBundle;
+}
+
+let ideLangBundle = null;
+function readIdeLangBundle() {
+    if (ideLangBundle !== null) return ideLangBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'ide-lang.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
+        ideLangBundle = `window.__stDesktopIdeLang = (() => {\n${stripped}\nreturn { extractMacros, scrapeVariables, analyzePromptText, safeDryRunPreview, computeFoldRange };\n})();`;
+    } catch { ideLangBundle = null; }
+    return ideLangBundle;
+}
+
+let cm6VendorCache = null;
+export function readCm6Bundle() {
+    if (cm6VendorCache !== null) return cm6VendorCache;
+    try {
+        cm6VendorCache = fs.readFileSync(path.join(PAGE_DIR, 'vendor', 'cm6.js'), 'utf8');
+    } catch { cm6VendorCache = null; }
+    return cm6VendorCache;
 }
 
 function callSet(wc, id, on, cfg) {
