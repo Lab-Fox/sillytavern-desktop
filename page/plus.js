@@ -1126,7 +1126,7 @@
             }
         }
 
-        // 6. SillyTavern+ tools (Intuitive UI customizer when active).
+        // 6. SillyTavern+ tools (Intuitive UI & Radial Wheel customizers when active).
         if (kit.parts.intuitive?.isOn?.()) {
             items.push({
                 kind: 'setting',
@@ -1137,6 +1137,18 @@
                 text: 'Choose which panel slides in from the left, right and top screen edges, adjust delays and corner deadzones.',
                 boost: 25,
                 runAction: () => kit.parts.intuitive?.openCustomizer?.(),
+            });
+        }
+        if (kit.parts.wheel?.isOn?.()) {
+            items.push({
+                kind: 'setting',
+                id: 'stplus:wheel-customizer',
+                title: 'Customize radial pie wheel',
+                sub: 'SillyTavern+ · Hold right-click quick actions',
+                words: 'radial pie wheel right click hold menu quick pick customize slices',
+                text: 'Customize the 4, 6 or 8 quick-action wedges shown when holding the right mouse button.',
+                boost: 25,
+                runAction: () => kit.parts.wheel?.openCustomizer?.(),
             });
         }
 

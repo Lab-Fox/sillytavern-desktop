@@ -351,6 +351,37 @@ try {
             note();
             intPart.closeCustomizer?.();
         }
+        // Also open Radial Pie Wheel and its Customizer briefly so all 17C controls are verified.
+        const wheelPart = window.__stDesktopPageKit?.parts?.wheel;
+        if (wheelPart && typeof wheelPart.openAt === 'function') {
+            wheelPart.openAt(640, 380);
+            await wait(120);
+            const wr = document.querySelector('[data-stdesk-part="wheel"]')?.shadowRoot;
+            if (wr) {
+                for (const el of wr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            wheelPart.close?.();
+            wheelPart.openCustomizer?.();
+            await wait(120);
+            if (wr) {
+                for (const el of wr.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            wheelPart.closeCustomizer?.();
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

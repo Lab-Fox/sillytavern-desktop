@@ -1,0 +1,8 @@
+/* SillyTavern+ Hold-RMB Radial Pie Wheel (Batch 17C).
+   All controls live in the part's open shadow root; this stylesheet only
+   prevents accidental text selection while the radial wheel is open. */
+
+body.stdesk-wheel-open {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}

@@ -602,6 +602,8 @@
         if (presetOv && !presetOv.hidden) return true;
         const inspBd = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('.inspector-backdrop');
         if (inspBd && !inspBd.hidden) return true;
+        const wheelSt = kit.parts.wheel?.getState?.();
+        if (wheelSt && (wheelSt.wheelOpen || wheelSt.customizerOpen)) return true;
         return false;
     }
 

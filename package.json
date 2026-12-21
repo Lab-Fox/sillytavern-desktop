@@ -30,6 +30,7 @@
       "pagekit.js",
       "pluspresets.js",
       "plusintuitive.js",
+      "pluswheel.js",
       "perfmode.js",
       "nozip.js",
       "page/**",

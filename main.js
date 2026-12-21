@@ -40,6 +40,7 @@ import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
 import * as pluspresets from './pluspresets.js';
 import * as plusintuitive from './plusintuitive.js';
+import * as pluswheel from './pluswheel.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -277,6 +278,7 @@ pagekit.init({ logLine });
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
 plusintuitive.init({ userData: USER_DATA, logLine });
+pluswheel.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -1616,6 +1618,7 @@ function plusPartsMenu() {
         item('quickBar', 'Quick bar'),
         item('picker', 'Preset library'),
         item('intuitive', 'Intuitive UI (edge reveal)'),
+        item('wheel', 'Radial pie wheel (hold right-click)'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
@@ -2683,6 +2686,34 @@ ipcMain.handle('plus:intuitive', async (e, op, args) => {
         return plusintuitive[op](...list);
     } catch (err) {
         logLine(`ERROR: intuitive UI: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
+// SillyTavern+ Radial Pie Wheel (pluswheel.js, Batch 17C): config store & Ask/Basic actions.
+const WHEEL_OPS = new Set(['load', 'save', 'reset', 'toggleBasic', 'toggleAsk']);
+ipcMain.handle('plus:wheel', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.wheel === false) return { error: 'Radial pie wheel is off' };
+    if (typeof op !== 'string' || !WHEEL_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        if (op === 'toggleBasic') {
+            await setPlusPart('basic', !settings.plusParts?.basic);
+            return { basic: !!settings.plusParts?.basic };
+        }
+        if (op === 'toggleAsk') {
+            const win = stWins.find(w => w.tabs?.some(tb => tb.view?.webContents === e.sender));
+            if (win && typeof win.setAsk === 'function') {
+                win.setAsk(!win.ask);
+                return { ask: !!win.ask };
+            }
+            return { ask: false };
+        }
+        return pluswheel[op](...list);
+    } catch (err) {
+        logLine(`ERROR: radial wheel: ${err && err.message || err}`);
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });

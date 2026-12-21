@@ -24,7 +24,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   guide     the ask mode: click a control to have it explained (Batch 16)
 //   plus      SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
 //   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive'];
+//   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive', 'wheel'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -33,6 +34,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     basic: false,
     allowCustomCss: false,
     intuitive: true,
+    wheel: true,
 });
 
 export function cleanPlusParts(raw) {
@@ -44,6 +46,7 @@ export function cleanPlusParts(raw) {
         basic: p.basic === true,
         allowCustomCss: p.allowCustomCss === true,
         intuitive: p.intuitive !== false,
+        wheel: p.wheel !== false,
     };
 }
 
@@ -85,12 +88,13 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
         if (id === 'layout') return parts.strip || parts.quickBar;
         if (id === 'intuitive') return parts.intuitive;
+        if (id === 'wheel') return parts.wheel;
         return parts.strip || parts.basic;
     }
     return false;
@@ -100,6 +104,7 @@ function partConfig(id) {
     if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss };
     if (id === 'plus') return { ...plusParts };
     if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic };
+    if (id === 'wheel') return { basic: plusParts.basic };
     return undefined;
 }
 
