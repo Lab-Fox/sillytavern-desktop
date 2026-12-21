@@ -320,6 +320,37 @@ try {
             note();
             plusPart.closeFind?.();
         }
+        // Also reveal Intuitive UI Top HUD and Customizer briefly so all 17B controls are verified.
+        const intPart = window.__stDesktopPageKit?.parts?.intuitive;
+        if (intPart && typeof intPart.revealEdge === 'function') {
+            intPart.revealEdge('top', { pin: true });
+            await wait(120);
+            const ir = document.querySelector('[data-stdesk-part="intuitive"]')?.shadowRoot;
+            if (ir) {
+                for (const el of ir.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            intPart.hideEdge?.(true);
+            intPart.openCustomizer?.();
+            await wait(120);
+            if (ir) {
+                for (const el of ir.querySelectorAll(CONTROL)) {
+                    if (!vis(el)) continue;
+                    out.total++;
+                    const hit = resolveEl(el);
+                    if (hit) { out.mapped++; out.found.push(hit.id); }
+                    else out.unmapped.push(describe(el));
+                }
+            }
+            note();
+            intPart.closeCustomizer?.();
+        }
         return out;
     })()`);
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;

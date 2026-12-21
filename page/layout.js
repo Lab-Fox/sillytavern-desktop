@@ -867,7 +867,7 @@
         for (const p of PANELS) {
             if (p.key === pinnedKey) continue;
             const d = drawerElOf(p);
-            if (d && d.classList.contains('openDrawer') && !d.classList.contains('stdesk-layout-pinned')) {
+            if (d && d.classList.contains('openDrawer') && !d.classList.contains('stdesk-layout-pinned') && !d.classList.contains('stdesk-int-peek')) {
                 openLeft = p;
                 break;
             }
@@ -2182,6 +2182,17 @@
             if (!on) return false;
             setZenMode(next);
             return zenMode;
+        },
+        setAutoHideChrome(hide) {
+            if (!on || !ui) return false;
+            const clean = Boolean(hide);
+            document.body.classList.toggle('stdesk-intuitive-clean', clean);
+            ui.rail.hidden = clean || zenMode || !showStrip;
+            ui.quick.hidden = clean || zenMode || !showQuick;
+            ui.leftHandle.hidden = clean || zenMode || !leftKey || !showStrip;
+            ui.rightHandle.hidden = clean || zenMode || !pinnedKey || !showStrip;
+            if (!clean && !zenMode) scheduleQuickLayout();
+            return clean;
         },
         setRailCollapsed(next) {
             if (!on) return false;

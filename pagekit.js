@@ -21,9 +21,10 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   smooth   performance modes (Batch 12)
 //   presets  SillyTavern+ preset library (Batch 14)
 //   layout   SillyTavern+ layout: icon strip, quick bar, menus (Batch 15)
-//   guide    the ask mode: click a control to have it explained (Batch 16)
-//   plus     SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus'];
+//   guide     the ask mode: click a control to have it explained (Batch 16)
+//   plus      SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
+//   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'plus', 'intuitive'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -31,6 +32,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     picker: true,
     basic: false,
     allowCustomCss: false,
+    intuitive: true,
 });
 
 export function cleanPlusParts(raw) {
@@ -41,6 +43,7 @@ export function cleanPlusParts(raw) {
         picker: p.picker !== false,
         basic: p.basic === true,
         allowCustomCss: p.allowCustomCss === true,
+        intuitive: p.intuitive !== false,
     };
 }
 
@@ -82,11 +85,12 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
         if (id === 'layout') return parts.strip || parts.quickBar;
+        if (id === 'intuitive') return parts.intuitive;
         return parts.strip || parts.basic;
     }
     return false;
@@ -95,6 +99,7 @@ export function wanted(id, setting) {
 function partConfig(id) {
     if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss };
     if (id === 'plus') return { ...plusParts };
+    if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic };
     return undefined;
 }
 

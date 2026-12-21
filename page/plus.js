@@ -1126,6 +1126,20 @@
             }
         }
 
+        // 6. SillyTavern+ tools (Intuitive UI customizer when active).
+        if (kit.parts.intuitive?.isOn?.()) {
+            items.push({
+                kind: 'setting',
+                id: 'stplus:intuitive-customizer',
+                title: 'Configure Intuitive UI (edge reveal)',
+                sub: 'SillyTavern+ · Edge-reveal sliding panels',
+                words: 'intuitive ui edge reveal slide hover panel customizer left right top hud',
+                text: 'Choose which panel slides in from the left, right and top screen edges, adjust delays and corner deadzones.',
+                boost: 25,
+                runAction: () => kit.parts.intuitive?.openCustomizer?.(),
+            });
+        }
+
         return items.map(prepareFindItem);
     }
 
@@ -1460,6 +1474,10 @@
 
     async function activateFindItem(item) {
         closeFind();
+        if (typeof item.runAction === 'function') {
+            item.runAction();
+            return;
+        }
         const ctx = getCtx();
         if (item.kind === 'setting') {
             await jumpToSetting(item);

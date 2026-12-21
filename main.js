@@ -39,6 +39,7 @@ import * as addons from './addons.js';
 import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
 import * as pluspresets from './pluspresets.js';
+import * as plusintuitive from './plusintuitive.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -275,6 +276,7 @@ function logLine(line) {
 pagekit.init({ logLine });
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
+plusintuitive.init({ userData: USER_DATA, logLine });
 
 // A kept-ready hidden page asks for the quiet guard (keptready.js, Batch 13.3).
 ipcMain.on('st:kept-ready-guard', e => {
@@ -1613,6 +1615,7 @@ function plusPartsMenu() {
         item('strip', 'Panel strip'),
         item('quickBar', 'Quick bar'),
         item('picker', 'Preset library'),
+        item('intuitive', 'Intuitive UI (edge reveal)'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
@@ -2660,6 +2663,26 @@ ipcMain.handle('plus:store', (e, op, args) => {
         return pluspresets[op](folder, ...list);
     } catch (err) {
         logLine(`ERROR: preset library: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
+// SillyTavern+ Intuitive UI (plusintuitive.js, Batch 17B): edge-reveal config & HUD Basic toggle.
+const INTUITIVE_OPS = new Set(['load', 'save', 'reset', 'setBasic']);
+ipcMain.handle('plus:intuitive', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (settings.plusParts && settings.plusParts.intuitive === false) return { error: 'Intuitive UI is off' };
+    if (typeof op !== 'string' || !INTUITIVE_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const list = Array.isArray(args) ? args : [];
+    try {
+        if (op === 'setBasic') {
+            await setPlusPart('basic', !!list[0]);
+            return { basic: !!settings.plusParts?.basic };
+        }
+        return plusintuitive[op](...list);
+    } catch (err) {
+        logLine(`ERROR: intuitive UI: ${err && err.message || err}`);
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
