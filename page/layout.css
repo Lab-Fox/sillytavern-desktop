@@ -233,3 +233,30 @@ body.stdesk-plus-layout.stdesk-plus-quick.stdesk-plus-zen:not(.stdesk-plus-strip
     max-height: none !important;
     margin: 0 !important;
 }
+
+/* Completion Mode Focus (Batch 18B): hide opposite-mode UI cleanly without deleting DOM. */
+body.stdesk-mode-chat #AdvancedFormatting [data-cc-null],
+body.stdesk-mode-chat #AdvancedFormatting #advanced-formatting-cc-notice,
+body.stdesk-mode-chat #left-nav-panel #kobold_api-presets,
+body.stdesk-mode-chat #left-nav-panel #kobold_api-settings,
+body.stdesk-mode-chat #left-nav-panel #novel_api-presets,
+body.stdesk-mode-chat #left-nav-panel #novel_api-settings,
+body.stdesk-mode-chat #left-nav-panel #textgenerationwebui_api-presets,
+body.stdesk-mode-chat #left-nav-panel #textgenerationwebui_api-settings,
+body.stdesk-mode-chat #left-nav-panel #streaming_textgenerationwebui_block,
+body.stdesk-mode-chat #left-nav-panel #streaming_kobold_block,
+body.stdesk-mode-chat #rm_api_block #kobold_horde,
+body.stdesk-mode-chat #rm_api_block #kobold_api,
+body.stdesk-mode-chat #rm_api_block #novel_api,
+body.stdesk-mode-chat #rm_api_block #textgenerationwebui_api {
+    display: none !important;
+}
+
+body.stdesk-mode-text #left-nav-panel #openai_api-presets,
+body.stdesk-mode-text #left-nav-panel #openai_settings,
+body.stdesk-mode-text #left-nav-panel #completion_prompt_manager,
+body.stdesk-mode-text #rm_api_block #openai_api,
+body.stdesk-mode-text #AdvancedFormatting #advanced-formatting-cc-notice,
+body.stdesk-mode-text [data-stdesk-part="promptmgr-bar"] {
+    display: none !important;
+}

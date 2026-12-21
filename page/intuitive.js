@@ -333,6 +333,31 @@
         }
         .hud-chip:hover { border-color: var(--SmartThemeQuoteColor, #e18a24); background: rgba(255, 255, 255, 0.09); }
         .hud-chip.active { border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); font-weight: 600; }
+        .hud-mode-seg {
+            display: inline-flex;
+            align-items: center;
+            height: 28px;
+            padding: 2px;
+            gap: 2px;
+            border: 1px solid var(--SmartThemeBorderColor, #555);
+            border-radius: 14px;
+            background: rgba(0, 0, 0, 0.16);
+        }
+        .hud-mode-btn {
+            height: 22px;
+            padding: 0 9px;
+            border-radius: 11px;
+            font-size: 12px;
+            font-weight: 600;
+            opacity: 0.72;
+            white-space: nowrap;
+        }
+        .hud-mode-btn:hover { opacity: 1; }
+        .hud-mode-btn.active {
+            opacity: 1;
+            background: var(--SmartThemeQuoteColor, #e18a24);
+            color: #14161c;
+        }
         .hud-chip i { font-size: 11.5px; opacity: 0.85; flex: 0 0 auto; }
         .hud-chip span { overflow: hidden; text-overflow: ellipsis; }
 
@@ -847,10 +872,15 @@
             const ms = activeModelSelect(ctx);
             model = ms?.selectedOptions?.[0]?.textContent?.trim() || ms?.value || 'Model';
         }
+        const curApi = String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+        const presetKind = curApi === 'koboldhorde' ? 'kobold' : curApi;
         let preset = 'Preset';
-        try { preset = String(ctx?.getPresetManager?.('openai')?.getSelectedPresetName?.() || ''); } catch { preset = ''; }
+        try { preset = String(ctx?.getPresetManager?.(presetKind)?.getSelectedPresetName?.() || ''); } catch { preset = ''; }
         if (!preset) {
-            const ps = document.querySelector('#settings_preset_openai');
+            const ps = curApi === 'textgenerationwebui' ? document.querySelector('#settings_preset_textgenerationwebui')
+                : curApi === 'novel' ? document.querySelector('#settings_preset_novel')
+                : (curApi === 'kobold' || curApi === 'koboldhorde') ? document.querySelector('#settings_preset')
+                : document.querySelector('#settings_preset_openai');
             preset = ps?.selectedOptions?.[0]?.textContent?.trim() || 'Preset';
         }
         const avatar = document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') || '';
@@ -987,7 +1017,11 @@
             renderQuickHud();
         });
         addChip('fa-solid fa-sliders', sum.preset, false, () => {
-            const sel = document.querySelector('#settings_preset_openai');
+            const api = String(getCtx()?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+            const sel = api === 'textgenerationwebui' ? document.querySelector('#settings_preset_textgenerationwebui')
+                : api === 'novel' ? document.querySelector('#settings_preset_novel')
+                : (api === 'kobold' || api === 'koboldhorde') ? document.querySelector('#settings_preset')
+                : document.querySelector('#settings_preset_openai');
             hideEdge(true);
             if (sel && kit.parts.presets?.isOn?.()) kit.parts.presets.openFor(sel, null);
             else revealTargetOnEdge('left', 'presets');
@@ -1019,6 +1053,25 @@
             actRow.append(b);
             return b;
         };
+
+        const curMode = partState.completionMode || kit.parts.layout?.getCompletionMode?.() || 'all';
+        const modeSeg = el('div', 'hud-mode-seg');
+        modeSeg.setAttribute('role', 'group');
+        modeSeg.setAttribute('aria-label', 'Completion mode focus');
+        for (const [m, lbl] of [['chat', 'Chat'], ['text', 'Text'], ['all', 'All']]) {
+            const mb = el('button', 'hud-mode-btn' + (m === curMode ? ' active' : ''), lbl);
+            mb.type = 'button';
+            mb.dataset.mode = m;
+            mb.setAttribute('data-guide', 'ui-plus-int-mode');
+            mb.addEventListener('click', async () => {
+                partState.completionMode = m;
+                if (kit.parts.layout?.setCompletionMode) await kit.parts.layout.setCompletionMode(m);
+                else try { await window.__stDesktopCompletion?.setMode?.(m); } catch { /* ignore */ }
+                renderQuickHud();
+            });
+            modeSeg.append(mb);
+        }
+        actRow.append(modeSeg);
 
         addAct('fa-solid fa-magnifying-glass', 'Find… (Ctrl+Shift+K)', false, () => {
             hideEdge(true);
@@ -1576,6 +1629,7 @@
                 strip: nextState?.strip !== false,
                 quickBar: nextState?.quickBar !== false,
                 basic: nextState?.basic === true,
+                completionMode: nextState?.completionMode || 'all',
             };
             if (on) {
                 applyAutoHideChrome();
@@ -1613,6 +1667,7 @@
                 strip: nextState?.strip !== false,
                 quickBar: nextState?.quickBar !== false,
                 basic: nextState?.basic === true,
+                completionMode: nextState?.completionMode || 'all',
             };
             if (!on) return 'off';
             applyAutoHideChrome();

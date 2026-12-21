@@ -1603,6 +1603,14 @@
       <label class="switch"><input type="checkbox" id="plusPartPromptPro"><div><b>Prompt Manager Pro, IDE &amp; Node Studio</b><span>Searchable prompt selector, multi-select &amp; multi-drag, cross-preset migration, virtual sections, CodeMirror 6 Prompt IDE and visual Node Studio.</span></div></label>
       <label class="switch"><input type="checkbox" id="plusPartBasic"><div><b>Basic settings only</b><span>Shows usual settings in each drawer with a button for the rest. Changed settings and extensions stay visible.</span></div></label>
       <label class="switch"><input type="checkbox" id="plusPartCustomCss"><div><b>Allow layout with custom CSS</b><span>Keep the panel strip and quick bar active even when SillyTavern's custom CSS is used.</span></div></label>
+      <div class="set-row" style="margin-top:4px;padding-top:8px;border-top:var(--divider)">
+        <div class="lbl"><b>Completion focus</b><span>Hide Text Completion UI in Chat mode, or hide Chat Completion UI in Text mode.</span></div>
+        <select id="plusCompletionMode" style="min-width:170px">
+          <option value="all">All (Chat + Text)</option>
+          <option value="chat">Chat Completion only</option>
+          <option value="text">Text Completion only</option>
+        </select>
+      </div>
     </div>
     <div id="plusPopNote" hidden>Turn on SillyTavern+ to use these.</div>
   </div>
@@ -2631,6 +2639,8 @@
     $('plusPartPromptPro').checked = p.promptPro;
     $('plusPartBasic').checked = p.basic;
     $('plusPartCustomCss').checked = p.allowCustomCss;
+    const cmSel = $('plusCompletionMode');
+    if (cmSel) cmSel.value = ['all', 'chat', 'text'].includes(current.completionMode) ? current.completionMode : 'all';
     $('plusPopNote').hidden = !!on;
   };
   const closePlusPop = () => { $('plusPop').classList.remove('show'); $('btnPlusParts').setAttribute('aria-expanded', 'false'); };
@@ -2669,6 +2679,7 @@
     saveNow({ plusParts });
   };
   for (const id of ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartCustomCss']) $(id).onchange = savePlusParts;
+  $('plusCompletionMode').onchange = () => saveNow({ completionMode: $('plusCompletionMode').value });
   const TOGGLES = { setAuto: 'autoStart', setCheck: 'checkUpdatesOnLaunch', setUpdLaunch: 'updateOnLaunch', setAppUpd: 'checkAppUpdates', setBackup: 'backupBeforeUpdate', setConfirm: 'confirmBeforeQuit', setTray: 'closeToTray', setInspect: 'inspectMenu' };
   for (const [id, key] of Object.entries(TOGGLES)) $(id).onchange = () => saveNow({ [key]: $(id).checked });
   const clampInt = (v, min, max, def) => Math.min(max, Math.max(min, parseInt(v, 10) || def));

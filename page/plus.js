@@ -996,11 +996,14 @@
         const ctx = getCtx();
 
         // 1. Settings across all drawers (from guide/map.json).
+        const CM = window.__stDesktopCompletionMode;
+        const mode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all';
         const settingEntries = [];
         const nonGroupTitles = new Set();
         for (const entry of getMapPage()) {
             if (!entry.sel || !entry.sel.length) continue;
             if (entry.id.startsWith('top-') || entry.id.startsWith('mes-') || entry.id.startsWith('send-') || entry.id.startsWith('opt-')) continue;
+            if (CM && !CM.isMapEntryAllowed(entry, mode)) continue;
             const node = firstMatchEl(entry.sel);
             if (!node) continue;
             const drawer = drawerOfEl(node);
@@ -1026,6 +1029,7 @@
         // 2. Presets across all preset pickers.
         for (const sel of document.querySelectorAll('select[data-preset-manager-for]')) {
             const kind = sel.getAttribute('data-preset-manager-for') || '';
+            if (CM && !CM.isPresetKindAllowed(kind, mode)) continue;
             const kindLabel = PRESET_KIND_LABELS[kind] || `${kind} preset`;
             for (const opt of sel.options) {
                 if (opt.disabled || opt.value === 'gui') continue;
@@ -1163,7 +1167,7 @@
                 runAction: () => kit.parts.chatfind?.open?.({ replace: true }),
             });
         }
-        if (kit.parts.nodestudio?.isOn?.()) {
+        if (kit.parts.nodestudio?.isOn?.() && (!CM || CM.isActionAllowedInMode('stplus:node-studio', mode))) {
             items.push({
                 kind: 'setting',
                 id: 'stplus:node-studio',
@@ -1175,7 +1179,7 @@
                 runAction: () => kit.parts.nodestudio?.open?.(),
             });
         }
-        if (kit.parts.promptmgr?.isOn?.()) {
+        if (kit.parts.promptmgr?.isOn?.() && (!CM || CM.isActionAllowedInMode('stplus:prompt-selector', mode))) {
             items.push({
                 kind: 'setting',
                 id: 'stplus:prompt-selector',
@@ -1190,6 +1194,42 @@
                 },
             });
         }
+        const setModeAction = nextMode => () => {
+            if (kit.parts.layout?.setCompletionMode) kit.parts.layout.setCompletionMode(nextMode);
+            else window.__stDesktopCompletion?.setMode?.(nextMode);
+        };
+        items.push(
+            {
+                kind: 'setting',
+                id: 'stplus:mode-chat',
+                title: 'Focus: Chat Completion only',
+                sub: `SillyTavern+ · Hide Text Completion UI${mode === 'chat' ? ' (Active)' : ''}`,
+                words: 'chat completion mode focus hide text completion openai claude gemini',
+                text: 'Hide Text Completion settings, presets and templates so only Chat Completion controls are shown.',
+                boost: 24,
+                runAction: setModeAction('chat'),
+            },
+            {
+                kind: 'setting',
+                id: 'stplus:mode-text',
+                title: 'Focus: Text Completion only',
+                sub: `SillyTavern+ · Hide Chat Completion UI${mode === 'text' ? ' (Active)' : ''}`,
+                words: 'text completion mode focus hide chat completion kobold llamacpp instruct context',
+                text: 'Hide Chat Completion settings, presets and prompt manager so only Text Completion controls are shown.',
+                boost: 24,
+                runAction: setModeAction('text'),
+            },
+            {
+                kind: 'setting',
+                id: 'stplus:mode-all',
+                title: 'Focus: Show all completion modes',
+                sub: `SillyTavern+ · Show both Chat and Text Completion${mode === 'all' ? ' (Active)' : ''}`,
+                words: 'all completion modes show both chat text reset focus',
+                text: 'Show both Chat Completion and Text Completion controls in every drawer and picker.',
+                boost: 20,
+                runAction: setModeAction('all'),
+            }
+        );
 
         return items.map(prepareFindItem);
     }
@@ -2414,12 +2454,19 @@
     }
 
     function applyConfig(nextCfg) {
+        const CM = window.__stDesktopCompletionMode;
+        const mode = CM ? CM.cleanCompletionMode(nextCfg?.completionMode) : (nextCfg?.completionMode === 'chat' || nextCfg?.completionMode === 'text' ? nextCfg.completionMode : 'all');
         cfg = {
             strip: nextCfg?.strip !== false,
             quickBar: nextCfg?.quickBar !== false,
             picker: nextCfg?.picker !== false,
             basic: nextCfg?.basic === true,
+            completionMode: mode,
         };
+        if (!document.body.classList.contains('stdesk-plus-layout')) {
+            document.body.classList.toggle('stdesk-mode-chat', mode === 'chat');
+            document.body.classList.toggle('stdesk-mode-text', mode === 'text');
+        }
         if (cfg.strip) {
             buildFindHost();
             mountChatsHost();
@@ -2429,6 +2476,10 @@
         }
         if (!cfg.basic) expandedDrawers.clear();
         applyBasicAll();
+        if (findOpen) {
+            findItems = gatherSyncItems();
+            renderFindList();
+        }
     }
 
     function turnOff() {
@@ -2439,6 +2490,9 @@
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         expandedDrawers.clear();
         document.body.classList.remove(BASIC_BODY_CLASS);
+        if (!document.body.classList.contains('stdesk-plus-layout')) {
+            document.body.classList.remove('stdesk-mode-chat', 'stdesk-mode-text');
+        }
         for (const d of DRAWERS) clearBasicInDrawer(d.sel);
         unmountChatsHost();
         unmountFindHost();

@@ -14,6 +14,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { cleanCompletionMode } from './shared/completionmode.js';
 
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page');
 
@@ -75,6 +76,7 @@ function readPlus(setting) {
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
 let plusParts = { ...DEFAULT_PLUS_PARTS };
+let completionMode = 'all';
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -112,18 +114,19 @@ export function wanted(id, setting) {
 }
 
 function partConfig(id, entry) {
-    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss };
-    if (id === 'plus') return { ...plusParts };
-    if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic };
-    if (id === 'wheel') return { basic: plusParts.basic };
+    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss, completionMode };
+    if (id === 'plus') return { ...plusParts, completionMode };
+    if (id === 'presets') return { completionMode };
+    if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic, completionMode };
+    if (id === 'wheel') return { basic: plusParts.basic, completionMode };
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
-    if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly };
-    if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly };
+    if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly, completionMode };
+    if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly, completionMode };
     if (id === 'tutorial') return { readOnly: !!entry?.instance?.readOnly, remote: entry?.instance?.kind === 'remote' };
     return undefined;
 }
 
-// Reads `performance`, `plus` and `plusParts` from the settings and brings
+// Reads `performance`, `plus`, `plusParts` and `completionMode` from the settings and brings
 // every open page up to date, without a reload.
 export function update(settings) {
     const p = settings?.performance;
@@ -139,6 +142,11 @@ export function update(settings) {
     } else {
         plus = false;
         plusParts = { ...DEFAULT_PLUS_PARTS };
+    }
+    if (settings && typeof settings === 'object' && 'completionMode' in settings) {
+        completionMode = cleanCompletionMode(settings.completionMode);
+    } else if (!plus) {
+        completionMode = 'all';
     }
     const jobs = [];
     for (const entry of [...pages.values()]) {
@@ -354,7 +362,11 @@ function wrapEnable(id, code, cfg) {
     if (id === 'guide' || id === 'plus') {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
-        if (map != null) prelude = `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    `;
+        const cm = id === 'plus' ? readCompletionModeBundle() : null;
+        prelude = `${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}`;
+    } else if (id === 'layout' || id === 'intuitive' || id === 'presets' || id === 'wheel') {
+        const cm = readCompletionModeBundle();
+        if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -463,6 +475,17 @@ function readTutorialStepsBundle() {
         tutorialStepsBundle = `window.__stDesktopTutorialSteps = (() => {\n${stripped}\nreturn { DEFAULT_TUTORIAL_STATE, TRACK_NEW, TRACK_SOME, cleanTutorialState, getTrackSteps, shouldAutoPrompt, evaluateStepDone };\n})();`;
     } catch { tutorialStepsBundle = null; }
     return tutorialStepsBundle;
+}
+
+let completionModeBundle = null;
+function readCompletionModeBundle() {
+    if (completionModeBundle !== null) return completionModeBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'completionmode.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode };\n})();`;
+    } catch { completionModeBundle = null; }
+    return completionModeBundle;
 }
 
 let cm6VendorCache = null;

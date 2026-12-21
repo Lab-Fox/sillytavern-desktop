@@ -45,6 +45,7 @@ import * as pluschatfind from './pluschatfind.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
+import { DEFAULT_COMPLETION_MODE, cleanCompletionMode } from './shared/completionmode.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -157,6 +158,7 @@ const DEFAULT_SETTINGS = {
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
     plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
     plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // per-piece SillyTavern+ toggles (Batch 17.4): strip, quickBar, picker, basic
+    completionMode: DEFAULT_COMPLETION_MODE, // 'all' | 'chat' | 'text' (Batch 18B)
     tutorial: { ...DEFAULT_TUTORIAL_STATE }, // Interactive Tutorial progress (Batch 18)
 };
 function loadSettings() {
@@ -169,10 +171,11 @@ function loadSettings() {
             s.plus = s.plus === true;
             s.plusParts = pagekit.cleanPlusParts(s.plusParts);
         }
+        s.completionMode = cleanCompletionMode(s.completionMode);
         s.tutorial = cleanTutorialState(s.tutorial);
         return s;
     } catch {
-        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, tutorial: { ...DEFAULT_TUTORIAL_STATE } };
+        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, completionMode: DEFAULT_COMPLETION_MODE, tutorial: { ...DEFAULT_TUTORIAL_STATE } };
     }
 }
 // Write then rename: a crash mid-write must not wipe the settings.
@@ -1635,7 +1638,25 @@ function plusPartsMenu() {
         { type: 'separator' },
         item('basic', 'Basic settings only'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
+        { type: 'separator' },
+        {
+            label: t('Completion focus'),
+            submenu: [
+                { label: t('All (Chat + Text)'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'all', click: () => setCompletionMode('all') },
+                { label: t('Chat Completion only'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'chat', click: () => setCompletionMode('chat') },
+                { label: t('Text Completion only'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'text', click: () => setCompletionMode('text') },
+            ],
+        },
     ];
+}
+async function setCompletionMode(mode) {
+    settings.completionMode = cleanCompletionMode(mode);
+    saveSettings(settings);
+    await pagekit.update(settings);
+    stWins.forEach(w => w.push());
+    broadcast('settings', publicSettings());
+    logLine(`SillyTavern+ completion focus set to ${settings.completionMode}.`);
+    return settings.completionMode;
 }
 async function setPlus(on) {
     settings.plus = !!on;
@@ -1931,6 +1952,11 @@ ipcMain.handle('guide:ask', (e, text) => {
     if (side.isOpen(w) !== 'copilot') side.toggle(w, 'copilot');
     side.send('copilot', { type: 'ask', text: String(text ?? '').slice(0, 2000) });
     return true;
+});
+ipcMain.handle('plus:set-completion-mode', async (e, mode) => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return DEFAULT_COMPLETION_MODE;
+    return setCompletionMode(mode);
 });
 // Interactive Tutorial (Batch 18): progress, live Try SillyTavern+ switch, Ask mode, and Settings reopen.
 ipcMain.handle('tutorial:load', e => {
@@ -2694,11 +2720,12 @@ ipcMain.handle('save-settings', async (_e, s) => {
         }
     }
     if ('plusParts' in s) settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...(s.plusParts || {}) });
+    if ('completionMode' in s) settings.completionMode = cleanCompletionMode(s.completionMode);
     saveSettings(settings);
     syncTray();
-    if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s) stWins.forEach(w => w.push());
+    if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s || 'completionMode' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
-    if ('performance' in s || 'plus' in s || 'plusParts' in s) await pagekit.update(settings);
+    if ('performance' in s || 'plus' in s || 'plusParts' in s || 'completionMode' in s) await pagekit.update(settings);
     // A mode (or Auto's "start the server with the app") may now want -
     // or no longer want - SillyTavern kept ready (Batch 13.3).
     if ('performance' in s || 'autoStart' in s) {

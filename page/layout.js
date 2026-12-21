@@ -323,6 +323,34 @@
             opacity: 0.88;
         }
         .quick-more:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
+        .mode-seg {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            height: 26px;
+            padding: 2px;
+            gap: 1px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 13px;
+            background: rgba(0, 0, 0, 0.14);
+        }
+        .mode-seg-btn {
+            height: 20px;
+            padding: 0 7px;
+            border-radius: 10px;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--SmartThemeBodyColor);
+            opacity: 0.72;
+            white-space: nowrap;
+            transition: background-color 110ms ease, color 110ms ease, opacity 110ms ease;
+        }
+        .mode-seg-btn:hover { opacity: 1; }
+        .mode-seg-btn.active {
+            opacity: 1;
+            background-color: var(--SmartThemeQuoteColor);
+            color: #14161c;
+        }
 
         .menu {
             position: absolute;
@@ -533,6 +561,9 @@
     let allowCustomCss = false;
     let railCollapsed = false;
     let zenMode = false;
+    let completionMode = 'all';
+    let lastTextApi = 'textgenerationwebui';
+    let modeApplyingApi = false;
     let host = null;
     let root = null;
     let ui = null;
@@ -986,29 +1017,113 @@
         return String(Math.round(v));
     }
 
+    function activeMainApi(ctx) {
+        return String(ctx?.mainApi || document.querySelector('#main_api')?.value || 'openai');
+    }
+
+    function activePresetSelect(ctx) {
+        const api = activeMainApi(ctx);
+        if (api === 'textgenerationwebui') return document.querySelector('#settings_preset_textgenerationwebui');
+        if (api === 'novel') return document.querySelector('#settings_preset_novel');
+        if (api === 'kobold' || api === 'koboldhorde') return document.querySelector('#settings_preset');
+        return document.querySelector('#settings_preset_openai');
+    }
+
+    function syncMainApiOptions(mode) {
+        const sel = document.querySelector('#main_api');
+        if (!sel) return;
+        const CM = window.__stDesktopCompletionMode;
+        const m = CM ? CM.cleanCompletionMode(mode) : 'all';
+        for (const opt of sel.options) {
+            if (m === 'all') {
+                opt.hidden = false;
+            } else {
+                const allowed = CM ? CM.isApiOptionAllowed(opt.value, m) : true;
+                opt.hidden = !allowed && !opt.selected;
+            }
+        }
+    }
+
+    function switchMainApiForMode(mode) {
+        const sel = document.querySelector('#main_api');
+        if (!sel) return;
+        const cur = String(sel.value || '');
+        if (cur && cur !== 'openai') lastTextApi = cur;
+        let next = '';
+        if (mode === 'chat' && cur !== 'openai') next = 'openai';
+        else if (mode === 'text' && cur === 'openai') next = lastTextApi || 'textgenerationwebui';
+        if (!next || ![...sel.options].some(o => o.value === next)) return;
+        modeApplyingApi = true;
+        try {
+            for (const o of sel.options) o.hidden = false;
+            sel.value = next;
+            const jq = window.jQuery || window.$;
+            let done = false;
+            if (typeof jq === 'function') {
+                try { jq(sel).val(next).trigger('change'); done = true; } catch { done = false; }
+            }
+            if (!done) {
+                try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* none */ }
+            }
+        } finally {
+            setTimeout(() => { modeApplyingApi = false; }, 120);
+        }
+    }
+
+    function applyCompletionMode(rawMode, { syncApi = false } = {}) {
+        const CM = window.__stDesktopCompletionMode;
+        completionMode = CM ? CM.cleanCompletionMode(rawMode) : (rawMode === 'chat' || rawMode === 'text' ? rawMode : 'all');
+        if (syncApi && completionMode !== 'all') switchMainApiForMode(completionMode);
+        document.body.classList.toggle('stdesk-mode-chat', completionMode === 'chat');
+        document.body.classList.toggle('stdesk-mode-text', completionMode === 'text');
+        syncMainApiOptions(completionMode);
+        if (ui?.modeBtns) {
+            for (const [m, b] of Object.entries(ui.modeBtns)) {
+                const isAct = m === completionMode;
+                b.classList.toggle('active', isAct);
+                b.setAttribute('aria-pressed', String(isAct));
+            }
+        }
+        if (on && showQuick) refresh();
+    }
+
+    async function setCompletionModeFromUi(mode) {
+        applyCompletionMode(mode, { syncApi: true });
+        try { await window.__stDesktopCompletion?.setMode?.(completionMode); } catch { /* ignore */ }
+        return completionMode;
+    }
+
     function contextSummary(ctx) {
+        const api = activeMainApi(ctx);
+        const isChat = api === 'openai';
         const oai = openaiMod?.oai_settings || ctx?.chatCompletionSettings || null;
         const pmgr = openaiMod?.promptManager || null;
         let used = 0;
         let counts = null;
-        try {
-            counts = pmgr?.tokenHandler?.getCounts?.() || null;
-            const tot = Number(pmgr?.tokenHandler?.getTotal?.());
-            if (Number.isFinite(tot) && tot > 0) used = tot;
-            else if (counts && typeof counts === 'object') {
-                for (const v of Object.values(counts)) {
-                    const n = Number(v);
-                    if (Number.isFinite(n) && n > 0) used += n;
+        if (isChat) {
+            try {
+                counts = pmgr?.tokenHandler?.getCounts?.() || null;
+                const tot = Number(pmgr?.tokenHandler?.getTotal?.());
+                if (Number.isFinite(tot) && tot > 0) used = tot;
+                else if (counts && typeof counts === 'object') {
+                    for (const v of Object.values(counts)) {
+                        const n = Number(v);
+                        if (Number.isFinite(n) && n > 0) used += n;
+                    }
                 }
+            } catch { /* read-only */ }
+            if (!used) {
+                const headerEl = document.querySelector('#completion_prompt_manager .completion_prompt_manager_header > :last-child');
+                const m = headerEl && /(\d[\d,]*)/.exec(headerEl.textContent || '');
+                if (m) used = Number(m[1].replace(/,/g, '')) || 0;
             }
-        } catch { /* read-only */ }
-        if (!used) {
-            const headerEl = document.querySelector('#completion_prompt_manager .completion_prompt_manager_header > :last-child');
-            const m = headerEl && /(\d[\d,]*)/.exec(headerEl.textContent || '');
-            if (m) used = Number(m[1].replace(/,/g, '')) || 0;
         }
-        const maxCtx = Number(oai?.openai_max_context || ctx?.maxContext || document.querySelector('#openai_max_context')?.value || 0);
-        const maxReply = Number(oai?.openai_max_tokens || document.querySelector('#openai_max_tokens')?.value || 0);
+        const maxCtx = isChat
+            ? Number(oai?.openai_max_context || ctx?.maxContext || document.querySelector('#openai_max_context')?.value || 0)
+            : Number(document.querySelector('#max_context')?.value || ctx?.maxContext || 0);
+        const maxReply = isChat
+            ? Number(oai?.openai_max_tokens || document.querySelector('#openai_max_tokens')?.value || 0)
+            : Number(document.querySelector('#amount_gen')?.value || 0);
         const pct = maxCtx > 0 ? Math.min(100, Math.round((used / maxCtx) * 100)) : 0;
         return { used, maxCtx, maxReply, pct, counts, pmgr, oai };
     }
@@ -1059,11 +1174,13 @@
         return opt ? (opt.textContent.trim() || opt.value) : 'Model';
     }
     function presetLabel(ctx) {
+        const api = activeMainApi(ctx);
+        const kind = api === 'koboldhorde' ? 'kobold' : api;
         try {
-            const name = ctx.getPresetManager?.('openai')?.getSelectedPresetName?.();
+            const name = ctx.getPresetManager?.(kind)?.getSelectedPresetName?.();
             if (name) return String(name);
         } catch { /* none */ }
-        const sel = document.querySelector('#settings_preset_openai');
+        const sel = activePresetSelect(ctx);
         const opt = sel?.selectedOptions?.[0];
         return opt ? (opt.textContent.trim() || opt.value) : 'Preset';
     }
@@ -1315,7 +1432,7 @@
             const list = Object.entries(personas).sort((a, b) => String(a[1] || a[0]).localeCompare(String(b[1] || b[0])));
             for (const [file, name] of list) entries.push({ value: String(file), text: String(name || file), active: String(file) === avatar });
         } else if (menuKind === 'preset') {
-            const select = document.querySelector('#settings_preset_openai');
+            const select = activePresetSelect(ctx);
             const current = presetLabel(ctx);
             if (select) {
                 for (const o of select.options) {
@@ -1600,7 +1717,7 @@
         }
         if (key === 'preset') {
             closeMenu();
-            const select = document.querySelector('#settings_preset_openai');
+            const select = activePresetSelect(getCtx());
             const presets = kit.parts.presets;
             if (select && presets && presets.isOn?.() && typeof presets.openFor === 'function') {
                 presets.openFor(select, btn);
@@ -1623,7 +1740,7 @@
     }
 
     function applyPreset(value) {
-        const select = document.querySelector('#settings_preset_openai');
+        const select = activePresetSelect(getCtx());
         if (!select) return;
         select.value = value;
         let dispatched = false;
@@ -1673,8 +1790,23 @@
         setChip('lorebooks', `Lorebooks (${loreState().count})`);
     }
 
-    function onSelectChange() {
+    function onSelectChange(e) {
         if (!on) return;
+        const target = e?.target;
+        if (target && target.id === 'main_api') {
+            const val = String(target.value || '');
+            if (val && val !== 'openai') lastTextApi = val;
+            if (!modeApplyingApi && completionMode !== 'all') {
+                const CM = window.__stDesktopCompletionMode;
+                const wantedMode = CM ? CM.apiToCompletionMode(val) : (val === 'openai' ? 'chat' : 'text');
+                if (wantedMode !== completionMode) {
+                    applyCompletionMode(wantedMode, { syncApi: false });
+                    try { window.__stDesktopCompletion?.setMode?.(wantedMode); } catch { /* ignore */ }
+                }
+            } else {
+                syncMainApiOptions(completionMode);
+            }
+        }
         refresh();
     }
 
@@ -1800,6 +1932,9 @@
         }
         for (const [key, c] of Object.entries(ui.chips)) {
             c.btn.addEventListener('click', () => onChipClick(key, c.btn));
+        }
+        for (const [m, b] of Object.entries(ui.modeBtns)) {
+            b.addEventListener('click', () => setCompletionModeFromUi(m));
         }
         ui.leftHandle.addEventListener('mousedown', startDrag('left'));
         ui.rightHandle.addEventListener('mousedown', startDrag('right'));
@@ -1944,7 +2079,25 @@
         const moreIc = el('i', 'fa-solid fa-ellipsis');
         moreIc.setAttribute('aria-hidden', 'true');
         quickMore.append(moreIc);
-        quick.append(who, chipsWrap, quickMore);
+        const modeSeg = el('div', 'mode-seg');
+        modeSeg.setAttribute('role', 'group');
+        modeSeg.setAttribute('aria-label', 'Completion mode focus');
+        const modeBtns = {};
+        for (const [m, lbl, tip] of [
+            ['chat', 'Chat', 'Focus on Chat Completion (hides Text Completion settings & presets)'],
+            ['text', 'Text', 'Focus on Text Completion (hides Chat Completion settings & presets)'],
+            ['all', 'All', 'Show both Chat Completion and Text Completion controls'],
+        ]) {
+            const b = el('button', 'mode-seg-btn' + (m === completionMode ? ' active' : ''), lbl);
+            b.type = 'button';
+            b.dataset.mode = m;
+            b.title = tip;
+            b.setAttribute('aria-pressed', String(m === completionMode));
+            b.setAttribute('data-guide', 'layout-completion-mode');
+            modeSeg.append(b);
+            modeBtns[m] = b;
+        }
+        quick.append(who, modeSeg, chipsWrap, quickMore);
 
         const zenExit = el('button', 'zen-exit');
         zenExit.type = 'button';
@@ -2008,7 +2161,7 @@
 
         ui = {
             rail, railFind, railZen, railCollapse, zenExit,
-            quick, quickChar, quickChat, chipsWrap, chips, ctxFill, quickMore, rows, menu,
+            quick, quickChar, quickChat, modeSeg, modeBtns, chipsWrap, chips, ctxFill, quickMore, rows, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2054,6 +2207,7 @@
             syncFromDom();
             onChatScroll();
         }
+        if ('completionMode' in (cfg || {})) applyCompletionMode(cfg.completionMode, { syncApi: false });
         if (showQuick) refresh();
         scheduleQuickLayout();
     }
@@ -2110,7 +2264,9 @@
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS);
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS, 'stdesk-mode-chat', 'stdesk-mode-text');
+        syncMainApiOptions('all');
+        completionMode = 'all';
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
         personaModReset();
@@ -2207,6 +2363,12 @@
         },
         hasConflict() {
             return Boolean(findConflict());
+        },
+        setCompletionMode(mode) {
+            return setCompletionModeFromUi(mode);
+        },
+        getCompletionMode() {
+            return completionMode;
         },
     };
 })();

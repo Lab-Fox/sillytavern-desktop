@@ -39,6 +39,10 @@ if (process.isMainFrame) {
         setPlus: patch => ipcRenderer.invoke('tutorial:set-plus', patch),
         startAsk: () => ipcRenderer.invoke('tutorial:ask'),
     });
+    // Completion Mode Focus (Batch 18B): switch All / Chat Completion / Text Completion live.
+    contextBridge.exposeInMainWorld('__stDesktopCompletion', {
+        setMode: mode => ipcRenderer.invoke('plus:set-completion-mode', mode),
+    });
 }
 
 const scripts = ipcRenderer.sendSync('us:for-url', location.href, process.isMainFrame);
