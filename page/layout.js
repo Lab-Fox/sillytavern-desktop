@@ -358,6 +358,24 @@
         .ai-limit span { opacity: 0.6; font-size: 13px; }
         .ai-limit input { width: 74px; height: 30px; padding: 0 10px; text-align: right; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; }
         .ai-limit input:focus { border-color: var(--SmartThemeQuoteColor); }
+        .ai-group { margin: 6px 0; padding: 4px 0; border: solid color-mix(in srgb, var(--SmartThemeBorderColor) 60%, transparent); border-width: 1px 0; }
+        .ai-setting .ai-name { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 210px; flex: 0 0 auto; }
+        .ai-value span { opacity: 0.6; font-size: 13px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-value input, .ai-value select, .ai-value textarea { height: 30px; padding: 0 10px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; min-width: 0; margin: 0; }
+        .ai-value input { width: 74px; text-align: right; }
+        .ai-value select { max-width: 176px; padding: 0 6px; cursor: pointer; text-overflow: ellipsis; }
+        .ai-value option { color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor); }
+        .ai-value textarea { width: 176px; height: auto; min-height: 30px; max-height: 104px; padding: 5px 10px; line-height: 1.35; resize: none; field-sizing: content; }
+        .ai-value :is(input, select, textarea):focus { border-color: var(--SmartThemeQuoteColor); }
+        .ai-switch { position: relative; width: 40px; height: 22px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 11px; }
+        .ai-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: currentColor; opacity: 0.6; transition: translate 0.12s; }
+        .ai-switch[aria-checked="true"] { background: var(--SmartThemeQuoteColor); }
+        .ai-switch[aria-checked="true"]::after { translate: 18px; background: #14161c; opacity: 1; }
+        .ai-back { width: 24px; height: 24px; border-radius: 7px; font-size: 11.5px; opacity: 0.55; }
+        .ai-back:hover, .ai-more:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
+        .ai-more { width: 100%; height: 30px; border-radius: 9px; opacity: 0.7; font-size: 13px; }
+        .ai-note { color: var(--SmartThemeQuoteColor); opacity: 1; }
         .ai-unsaved { color: var(--SmartThemeQuoteColor); }
         .ai-what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
         .ai-save { height: 30px; padding: 0 14px; border: 1px solid currentColor; border-radius: 9px; font-weight: 600; }
@@ -1410,7 +1428,7 @@
         setQuickText(box.querySelector('.ai-words'), words);
         box.querySelector('.ai-dot').hidden = !changed;
         ui.rows.ai?.classList.toggle('unsaved', changed && !showQuick);
-        box.title = [`AI: ${words || 'model, replies, style'}`, changed ? 'the preset has changes that are not saved' : ''].filter(Boolean).join(' · ');
+        box.title = [`AI: ${words || 'model, preset, temperature'}`, changed ? 'the preset has changes that are not saved' : ''].filter(Boolean).join(' · ');
     }
     function toggleAi(btn, byKey = false) {
         if (!on || !kit.ai) return;

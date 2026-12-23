@@ -392,6 +392,8 @@ function wrapEnable(id, code, cfg) {
         if (pp != null) prelude += `if (!window.__stDesktopPeople) { ${pp} }\n    `;
         const ai = id === 'layout' ? readAiBundle() : null;
         if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
+        const ps = id === 'layout' ? readPresetSettingsBundle() : null;
+        if (ps != null) prelude += `if (!window.__stDesktopPresetSettings) { ${ps} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -509,6 +511,17 @@ function readAiBundle() {
         aiBundle = `window.__stDesktopAi = (() => {\n${stripped}\nreturn { styleTemp, pickedWords, cleanLimit, fingerprint, changedKeys, settled, moved };\n})();`;
     } catch { aiBundle = null; }
     return aiBundle;
+}
+
+let presetSettingsBundle = null;
+function readPresetSettingsBundle() {
+    if (presetSettingsBundle !== null) return presetSettingsBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn };\n})();`;
+    } catch { presetSettingsBundle = null; }
+    return presetSettingsBundle;
 }
 
 let promptOpsBundle = null;

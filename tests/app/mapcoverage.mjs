@@ -298,6 +298,8 @@ try {
         await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
         // The small AI panel, and what is behind ⋯ in the preset window.
+        { // (a preset whose maker marked settings: seven, one of them changed)
+            const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join(''), system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true }); }
         { const ai = lay.querySelector('[data-guide="layout-chip-ai"]'), tokens = document.querySelector('#openai_max_tokens'), was = tokens.value;
           const put = v => { tokens.value = v; jQuery(tokens).trigger('input'); };
           put(String(+was + 7)); await wait(1800); // (Save is there only with something to save)

@@ -23,7 +23,7 @@ const esc = async () => { for (const type of ['keyDown', 'keyUp']) await P.send(
 const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); } };
 const seg = (id, t) => `[...${L}.querySelectorAll('[data-guide="${id}"]')].find(b => b.firstChild.textContent.trim() === '${t}')`;
 const lit = id => P.ev(`[...${L}.querySelectorAll('[data-guide="${id}"]')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.firstChild.textContent.trim()).join()`);
-const nums = () => P.ev(`[...${L}.querySelectorAll('[data-guide="ai-style"] small')].map(e => e.textContent).join()`), hint = () => P.ev(`${L}.querySelector('.ai-hint').textContent`);
+const nums = () => P.ev(`[...${L}.querySelectorAll('[data-guide="ai-style"] small')].map(e => e.textContent).join()`), hint = () => P.ev(`${L}.querySelector('.ai-panel > .ai-hint').textContent`);
 const panel = () => P.ev(`(() => { const m = ${menu}; if (m.hidden || !m.querySelector('.ai-panel')) return null; const s = e => { const r = e.getBoundingClientRect(); return r.width > 3 && r.height > 3; }; return { controls: [...m.querySelectorAll('button,input')].filter(s).length, words: m.innerText.trim().split(/\\s+/).length, box: (r => [r.left, r.top, r.right, r.bottom].map(Math.round))(m.getBoundingClientRect()), text: m.innerText.replace(/\\s+/g, ' ') }; })()`);
 const openPanel = async () => { if (!await panel()) await on(g('layout-chip-ai')); };
 const picked = () => P.ev(`${g('layout-chip-ai')}.innerText.trim()`);
