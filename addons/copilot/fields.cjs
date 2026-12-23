@@ -24,7 +24,9 @@ const ENTRY = {
     group: { raw: 'group', kind: 'text', max: 200 }, groupWeight: { raw: 'groupWeight', kind: 'int', usual: 100, min: 1, max: 10000 },
     sticky: { raw: 'sticky', kind: 'int', none: true, max: 100000 }, cooldown: { raw: 'cooldown', kind: 'int', none: true, max: 100000 }, delay: { raw: 'delay', kind: 'int', none: true, max: 100000 },
     // Which characters' replies get it (SillyTavern's character filter): avatar
-    // files; SillyTavern keeps them without ".png", next to tags we leave alone.
+    // files; SillyTavern keeps them without ".png", next to tags (and from 1.20 on
+    // personas) we leave alone. 1.19: { isExclude, names, tags }; 1.20: a list of
+    // rules { type, name, state }, see rulesOf.
     onlyFor: { raw: 'characterFilter', kind: 'list', filter: false }, notFor: { raw: 'characterFilter', kind: 'list', filter: true },
     excludeRecursion: { raw: 'excludeRecursion', kind: 'bool' }, preventRecursion: { raw: 'preventRecursion', kind: 'bool' },
 };
@@ -74,16 +76,42 @@ function coerce(spec, v) {
 }
 
 const usualOf = spec => (spec.none ? null : { text: '', list: [], bool: false, int: spec.usual ?? 0, word: spec.words?.[0] }[spec.kind]);
+// The rules of a 1.20 filter (null: not that form). state: oneOf, required, excluded.
+const rulesOf = e => (Array.isArray(e?.characterFilter) ? e.characterFilter.filter(x => x && typeof x === 'object').map(x => (x.state ? x : { type: x.type, name: x.name, state: x.exclude ? 'excluded' : 'oneOf' })) : null);
+// Either form as rules, the way SillyTavern 1.20 takes over an old filter: with names and
+// tags in it both had to fit.
+function asRules(e) {
+    const f = e?.characterFilter, own = rulesOf(e);
+    if (own) return own;
+    const names = f?.names || [], tags = f?.tags || [], make = (type, list, state) => list.map(name => ({ type, name, state }));
+    return [...make('character', names, f?.isExclude ? 'excluded' : 'oneOf'), ...make('tag', tags, f?.isExclude ? 'excluded' : names.length ? 'required' : 'oneOf')];
+}
+const SAY = { oneOf: 'one of', required: 'required', excluded: 'excluded' };
+// Tags and personas in it, in words (the co-pilot can't set them).
+function others(rules) {
+    const tags = {};
+    for (const x of rules) if (x.type === 'tag') tags[x.state] = (tags[x.state] || 0) + 1;
+    return [...Object.entries(tags).map(([k, n]) => `${n} tag${n === 1 ? '' : 's'} (${SAY[k] || k})`), ...rules.filter(x => x.type === 'persona').map(x => `persona ${x.name} (${SAY[x.state] || x.state})`)].join(', ');
+}
+const noExt = a => a.replace(/\.[a-z0-9]+$/i, '');
 // An entry field as SillyTavern keeps it, with what it needs.
-// e: the entry as it is (its filter's tags stay).
-function toRaw(field, v, e = null) {
+// e: the entry as it is (its filter's tags stay). list: the filter in the form of 1.20.
+function toRaw(field, v, e = null, list = false) {
     const s = ENTRY[field];
+    if ('filter' in s && (list || rulesOf(e))) {
+        // Only the characters of this kind change, the rules beside them stay as they are.
+        const names = v.map(noExt), rules = asRules(e), mine = x => x.type === 'character' && (x.state === 'excluded') === s.filter;
+        // (two that are both a must would mean nobody: then one of them is enough)
+        const kept = rules.filter(x => (mine(x) ? names.includes(x.name) : x.type !== 'character' || !names.includes(x.name))).map(x => (mine(x) && x.state === 'required' && names.length > 1 ? { ...x, state: 'oneOf' } : x));
+        return { characterFilter: [...kept, ...names.filter(n => !kept.some(x => mine(x) && x.name === n)).map(name => ({ type: 'character', name, state: s.filter ? 'excluded' : 'oneOf' }))] };
+    }
     if ('filter' in s) return { characterFilter: { isExclude: s.filter, names: v.map(a => a.replace(/\.[a-z0-9]+$/i, '')), tags: !!e?.characterFilter?.isExclude === s.filter ? e?.characterFilter?.tags || [] : [] } };
     return { [s.raw]: s.kind === 'word' ? s.words.indexOf(v) : v, ...(s.also ? s.also(v) : {}) };
 }
 // An entry field out of SillyTavern's entry. (Older books miss some.)
 function fromRaw(field, e) {
     const s = ENTRY[field], v = e?.[s.raw];
+    if ('filter' in s && rulesOf(e)) return rulesOf(e).filter(x => x.type === 'character' && (x.state === 'excluded') === s.filter).map(x => `${x.name}.png`);
     if ('filter' in s) return !!v?.isExclude === s.filter ? (v?.names || []).map(n => `${n}.png`) : [];
     if (field === 'probability' && e?.useProbability === false) return 100;
     if (v === undefined || v === null) return usualOf(s);
@@ -101,12 +129,20 @@ function special(e) {
         if (k === 'selectiveLogic' && !e?.keysecondary?.length) continue;
         if (!same) out[k] = v;
     }
+    const also = others(asRules(e));
+    if (also) out.alsoFiltered = also;
     return out;
 }
 
-// An entry has one filter: setting the other kind replaces it, tags too. Said on the card.
-function otherFilter(field, e) {
+// What else is in the filter. 1.19 has one filter: setting the other kind replaces it, tags
+// too. From 1.20 on (list) the rest stays; set: who moves from the other kind to this one.
+function otherFilter(field, e, list = false, set = []) {
     const s = ENTRY[field], cf = e?.characterFilter;
+    if (s && 'filter' in s && (list || Array.isArray(cf))) {
+        const rules = asRules(e), other = rules.filter(x => x.type === 'character' && (x.state === 'excluded') !== s.filter).map(x => `${x.name}.png`), moves = other.filter(x => (set || []).includes(x)), stay = other.filter(x => !moves.includes(x));
+        const keeps = [stay.length ? `${s.filter ? 'only for' : 'not for'} ${stay.join(', ')}` : '', others(rules)].filter(Boolean).join(', ');
+        return { ...(keeps ? { keeps } : {}), ...(moves.length ? { moves: moves.join(', ') } : {}) };
+    }
     if (!s || !('filter' in s) || !cf || !!cf.isExclude === s.filter || !(cf.names?.length || cf.tags?.length)) return {};
     return { replaces: `${cf.isExclude ? 'not for' : 'only for'} ${[...(cf.names || []).map(n => `${n}.png`)].join(', ')}${cf.tags?.length ? `${cf.names?.length ? ', and ' : ''}characters with certain tags` : ''}` };
 }
@@ -141,4 +177,4 @@ function cardPatch(avatar, field, value) {
 // The kinds as the prompt and the reply check name them.
 const kinds = table => Object.fromEntries(Object.entries(table).map(([k, s]) => [k, s.kind]));
 
-module.exports = { who, otherFilter, ENTRY, CARD, ROLES, LOGIC, problem, coerce, toRaw, fromRaw, special, cardValue, cardPatch, usualOf, kinds };
+module.exports = { who, asRules, otherFilter, ENTRY, CARD, ROLES, LOGIC, problem, coerce, toRaw, fromRaw, special, cardValue, cardPatch, usualOf, kinds };

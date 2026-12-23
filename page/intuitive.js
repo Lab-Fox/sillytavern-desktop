@@ -334,32 +334,6 @@
         }
         .hud-chip:hover { border-color: var(--SmartThemeQuoteColor, #e18a24); background: rgba(255, 255, 255, 0.09); }
         .hud-chip.active { border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); font-weight: 600; }
-        .hud-mode-seg {
-            display: inline-flex;
-            align-items: center;
-            height: 28px;
-            padding: 2px;
-            gap: 2px;
-            border: 1px solid var(--SmartThemeBorderColor, #555);
-            border-radius: 14px;
-            background: rgba(0, 0, 0, 0.16);
-        }
-        .hud-mode-btn {
-            height: 22px;
-            padding: 0 9px;
-            border-radius: 11px;
-            font-size: 12px;
-            font-weight: 600;
-            opacity: 0.72;
-            white-space: nowrap;
-        }
-        .hud-mode-btn:hover { opacity: 1; }
-        .hud-mode-btn.active {
-            opacity: 1;
-            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
-            color: var(--SmartThemeBodyColor, #e8ebf0);
-            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
-        }
         .hud-chip i { font-size: 11.5px; opacity: 0.85; flex: 0 0 auto; }
         .hud-chip span { overflow: hidden; text-overflow: ellipsis; }
 
@@ -675,9 +649,16 @@
     function syncHints() {
         if (!ui) return;
         for (const k of ['left', 'right', 'top']) {
-            const enabled = cfg.showHints && cfg.edges[k] && cfg.edges[k] !== 'off' && activeEdge !== k;
+            const enabled = edgesOn() && cfg.showHints && cfg.edges[k] && cfg.edges[k] !== 'off' && activeEdge !== k;
             ui.hints[k].hidden = !enabled;
         }
+    }
+
+    // With the strip and the header on the screen the edges have nothing to add: they come
+    // to life when those are hidden (Zen, auto-hide). Somebody who set them up keeps them.
+    function edgesOn() {
+        const b = document.body.classList;
+        return cfg.own === true || cfg.autoHideChrome || b.contains('stdesk-plus-zen') || !(b.contains('stdesk-plus-strip') && b.contains('stdesk-plus-quick'));
     }
 
     function applyAutoHideChrome() {
@@ -1094,26 +1075,6 @@
             return b;
         };
 
-        const curMode = partState.completionMode || kit.parts.layout?.getCompletionMode?.() || 'all';
-        const modeSeg = el('div', 'hud-mode-seg');
-        modeSeg.setAttribute('role', 'group');
-        modeSeg.setAttribute('aria-label', 'Completion mode focus');
-        for (const [m, lbl] of [['chat', 'Chat'], ['text', 'Text'], ['all', 'All']]) {
-            const mb = el('button', 'hud-mode-btn' + (m === curMode ? ' active' : ''), lbl);
-            mb.type = 'button';
-            mb.dataset.mode = m;
-            mb.setAttribute('data-guide', 'ui-plus-int-mode');
-            mb.addEventListener('click', async () => {
-                partState.completionMode = m;
-                if (kit.parts.layout?.setCompletionMode) await kit.parts.layout.setCompletionMode(m);
-                else try { await window.__stDesktopCompletion?.setMode?.(m); } catch { /* ignore */ }
-                renderQuickHud();
-                setTimeout(() => { if (on && activeTarget === 'quickhud') renderQuickHud(); }, 90);
-            });
-            modeSeg.append(mb);
-        }
-        actRow.append(modeSeg);
-
         addAct('fa-solid fa-magnifying-glass', 'Find… (Ctrl+Shift+K)', false, () => {
             hideEdge(true);
             kit.parts.plus?.openFind?.();
@@ -1334,6 +1295,7 @@
 
     function openCustomizer() {
         if (!on || !built) return false;
+        if (kit.opening?.('intuitive-customizer') === false) return false;
         hideEdge(true);
         customizerOpen = true;
         if (host) host.style.zIndex = '5106';
@@ -1348,8 +1310,9 @@
         if (host) host.style.zIndex = '';
     }
 
-    async function saveCustomizer() {
-        const draft = {
+    // What the dialog says now.
+    function draftNow() {
+        return {
             edges: {
                 left: ui.cLeft.value,
                 right: ui.cRight.value,
@@ -1363,9 +1326,13 @@
             keepOpenWhileTyping: ui.cTyping.checked,
             autoHideChrome: ui.cAutoHide.checked,
         };
+    }
+
+    async function saveCustomizer() {
+        const draft = draftNow();
         const res = await callStore('save', draft);
         if (res && res.config) cfg = res.config;
-        else cfg = { ...cfg, ...draft, edges: { ...draft.edges } };
+        else cfg = { ...cfg, ...draft, edges: { ...draft.edges }, own: true };
         applyAutoHideChrome();
         syncHints();
         closeCustomizer();
@@ -1391,7 +1358,7 @@
         const y = e.clientY;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        let edge = hitEdge(x, y, vw, vh, cfg);
+        let edge = edgesOn() ? hitEdge(x, y, vw, vh, cfg) : null;
         // When persistent left rail / top quick bar are shown (outside auto-hide or Zen),
         // tighten left/top trigger to the outer 4px screen edge so hovering rail icons or quick chips never fires by accident.
         if (edge && !cfg.autoHideChrome && !document.body.classList.contains('stdesk-plus-zen')) {
@@ -1515,7 +1482,7 @@
         if (built) return;
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART);
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
         addFaLinks(root);
         const style = el('style');
         style.textContent = SHADOW_CSS;
@@ -1713,10 +1680,10 @@
                 addWin('keydown', onWinKeyDown, true);
                 addWin('blur', onWinBlur);
                 addDoc('mousedown', onDocMouseDown, true);
-                kit.esc?.register('intuitive-customizer', 80, () => {
+                kit.esc?.register('intuitive-customizer', 90, () => {
                     if (on && customizerOpen) { closeCustomizer(); return true; }
                     return false;
-                });
+                }, () => !!(on && customizerOpen && ui && Object.entries(draftNow()).some(([k, v]) => (k === 'edges' ? Object.keys(v).some(x => v[x] !== cfg.edges[x]) : v !== cfg[k]))));
                 kit.esc?.register('intuitive-edge', 55, () => {
                     if (!on || !activeEdge) return false;
                     // If focused in a shadow filter input with text, clear the filter first instead of closing the drawer.
@@ -1754,6 +1721,7 @@
             };
             if (!on) return 'off';
             applyAutoHideChrome();
+            syncHints();
             if (activeTarget === 'quickhud') renderQuickHud();
             return 'on';
         },
@@ -1762,6 +1730,12 @@
         },
         isOn() {
             return on;
+        },
+        // The strip or the header came or went, or another connection is used (page/layout.js).
+        refresh() {
+            if (!on) return;
+            syncHints();
+            if (activeTarget === 'quickhud') renderQuickHud();
         },
         revealEdge(edge, opts) {
             return revealEdge(edge, opts);

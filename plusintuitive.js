@@ -72,6 +72,11 @@ export function cleanConfig(raw, base = DEFAULT_CONFIG) {
     };
 }
 
+// Did the user set the edges up (page/intuitive.js edgesOn)? Saving says so, also with the
+// usual values. A file from before that was written down: when it differs from them.
+const isOwn = raw => (typeof raw?.own === 'boolean' ? raw.own : JSON.stringify(cleanConfig(raw)) !== JSON.stringify(cleanConfig(null)));
+const withOwn = (c, own) => ({ ...c, own });
+
 function cloneCfg(c) {
     return {
         ...c,
@@ -86,14 +91,15 @@ export function init(opts = {}) {
 }
 
 function readDisk() {
-    if (!filePath) return cleanConfig(null);
+    const usual = withOwn(cleanConfig(null), false);
+    if (!filePath) return usual;
     try {
-        if (!fs.existsSync(filePath)) return cleanConfig(null);
+        if (!fs.existsSync(filePath)) return usual;
         const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        return cleanConfig(parsed);
+        return withOwn(cleanConfig(parsed), isOwn(parsed));
     } catch (e) {
         logLine(`Intuitive UI config could not be read, using defaults: ${e && e.message || e}`);
-        return cleanConfig(null);
+        return usual;
     }
 }
 
@@ -113,14 +119,14 @@ export function load() {
 
 export function save(patch) {
     const cur = cache || readDisk();
-    const next = cleanConfig(patch, cur);
+    const next = withOwn(cleanConfig(patch, cur), true);
     cache = next;
     writeDisk(next);
     return { config: cloneCfg(next) };
 }
 
 export function reset() {
-    const next = cleanConfig(null);
+    const next = withOwn(cleanConfig(null), false);
     cache = next;
     writeDisk(next);
     return { config: cloneCfg(next) };

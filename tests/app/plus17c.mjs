@@ -214,7 +214,7 @@ try {
         window.__stDesktopPageKit.parts.wheel.openCustomizer();
         await new Promise(r => setTimeout(r, 80));
         wr.querySelector('.wc-foot .wc-btn').click();
-        await new Promise(r => setTimeout(r, 180));
+        for (let k = 0; k < 50 && window.__stDesktopPageKit.parts.wheel.getConfig().sliceCount === 4; k++) await new Promise(r => setTimeout(r, 100));
         window.__stDesktopPageKit.parts.wheel.closeCustomizer();
         const cfgReset = window.__stDesktopPageKit.parts.wheel.getConfig();
         return { custOpen, previewWedges, cfgAfterCount: cfgAfter.sliceCount, cfgAfterAct: cfgAfter.slices[0].action, renderedWedges, insertedVal, cfgResetCount: cfgReset.sliceCount, cfgResetAct: cfgReset.slices[0].action };

@@ -1235,7 +1235,7 @@
             barHost = document.createElement('div');
             barHost.setAttribute(HOST_ATTR, BAR_PART);
             barHost.setAttribute('data-stdesk-no-wheel', '1');
-            barRoot = barHost.attachShadow({ mode: 'open' });
+            barRoot = kit.shadow ? kit.shadow(barHost) : barHost.attachShadow({ mode: 'open' });
             const st = el('style');
             st.textContent = BAR_CSS;
 
@@ -1772,7 +1772,7 @@
         ovHost = document.createElement('div');
         ovHost.setAttribute(HOST_ATTR, PART);
         ovHost.setAttribute('data-stdesk-no-wheel', '1');
-        ovRoot = ovHost.attachShadow({ mode: 'open' });
+        ovRoot = kit.shadow ? kit.shadow(ovHost) : ovHost.attachShadow({ mode: 'open' });
         const st = el('style');
         st.textContent = OVERLAY_CSS;
 

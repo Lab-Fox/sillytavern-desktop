@@ -104,7 +104,7 @@
     const buildHost = () => {
         host = document.createElement('span');
         host.setAttribute(HOST_ATTR, PART);
-        const root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+        const root = kit.shadow && host.attachShadow ? kit.shadow(host) : host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
         const style = document.createElement('style');
         style.textContent = `
             :host { display: inline-flex; align-items: center; gap: 8px; }

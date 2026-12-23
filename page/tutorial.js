@@ -475,7 +475,7 @@
         host.setAttribute(HOST_ATTR, PART_NAME);
         host.setAttribute('data-stdesk-no-wheel', '1');
         host.classList.toggle('light', detectLightTheme());
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const st = el('style');
         st.textContent = SHADOW_CSS;

@@ -863,7 +863,7 @@
         if (findHost) return;
         findHost = document.createElement('div');
         findHost.setAttribute(HOST_ATTR, PART);
-        findRoot = findHost.attachShadow({ mode: 'open' });
+        findRoot = kit.shadow ? kit.shadow(findHost) : findHost.attachShadow({ mode: 'open' });
         addFaLinks(findRoot);
         const style = el('style');
         style.textContent = FIND_SHADOW_CSS;
@@ -1202,28 +1202,18 @@
         items.push(
             {
                 kind: 'setting',
-                id: 'stplus:mode-chat',
-                title: 'Focus: Chat Completion only',
-                sub: `SillyTavern+ · Hide Text Completion UI${mode === 'chat' ? ' (Active)' : ''}`,
-                words: 'chat completion mode focus hide text completion openai claude gemini',
-                text: 'Hide Text Completion settings, presets and templates so only Chat Completion controls are shown.',
+                id: 'stplus:mode-auto',
+                title: 'Settings shown for: Automatic',
+                sub: 'SillyTavern+ · Only what your connection uses',
+                words: 'automatic completion mode focus chat text connection',
+                text: 'Shows the settings, presets and templates of the kind of connection in use, and hides the others.',
                 boost: 24,
-                runAction: setModeAction('chat'),
-            },
-            {
-                kind: 'setting',
-                id: 'stplus:mode-text',
-                title: 'Focus: Text Completion only',
-                sub: `SillyTavern+ · Hide Chat Completion UI${mode === 'text' ? ' (Active)' : ''}`,
-                words: 'text completion mode focus hide chat completion kobold llamacpp instruct context',
-                text: 'Hide Chat Completion settings, presets and prompt manager so only Text Completion controls are shown.',
-                boost: 24,
-                runAction: setModeAction('text'),
+                runAction: setModeAction('auto'),
             },
             {
                 kind: 'setting',
                 id: 'stplus:mode-all',
-                title: 'Focus: Show all completion modes',
+                title: 'Settings shown for: Both',
                 sub: `SillyTavern+ · Show both Chat and Text Completion${mode === 'all' ? ' (Active)' : ''}`,
                 words: 'all completion modes show both chat text reset focus',
                 text: 'Show both Chat Completion and Text Completion controls in every drawer and picker.',
@@ -1234,7 +1224,7 @@
                 kind: 'setting',
                 id: 'stplus:hub',
                 title: 'SillyTavern+ Hub (quick controls)',
-                sub: 'SillyTavern+ · Completion focus, customizers, tutorial & shortcuts',
+                sub: 'SillyTavern+ · Settings shown, customizers, tutorial & shortcuts',
                 words: 'hub settings workspace controls preferences customizer center',
                 text: 'Open the SillyTavern+ Hub to switch completion focus, toggle Basic/Zen mode, or jump to any customizer.',
                 boost: 26,
@@ -1328,6 +1318,7 @@
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
         buildFindHost();
         if (!findUi) return false;
+        if (kit.opening?.('plus-find') === false) return false;
         if (!findOpen) findReturnFocus = document.activeElement;
         findOpen = true;
         findQuery = '';
@@ -1739,7 +1730,7 @@
             const host = document.createElement('div');
             host.setAttribute(HOST_ATTR, 'basic-more');
             host.dataset.drawer = drawerSel;
-            const root = host.attachShadow({ mode: 'open' });
+            const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
             const style = el('style');
             style.textContent = MORE_SHADOW_CSS;
             const btn = el('button');
@@ -2060,7 +2051,7 @@
 
         chatsHost = document.createElement('div');
         chatsHost.setAttribute(HOST_ATTR, 'chats');
-        chatsRoot = chatsHost.attachShadow({ mode: 'open' });
+        chatsRoot = kit.shadow ? kit.shadow(chatsHost) : chatsHost.attachShadow({ mode: 'open' });
         addFaLinks(chatsRoot);
         const style = el('style');
         style.textContent = CHATS_SHADOW_CSS;
@@ -2560,13 +2551,13 @@
         }
 
         // Hub tab
-        const curMode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all';
+        const curMode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all', choice = kit.parts.layout?.getCompletionChoice?.();
         const modeRow = el('div', 'hub-row');
         const modeL = el('div', 'hub-row-l');
-        modeL.append(el('b', '', 'Completion focus'), el('span', '', 'Hide Text Completion UI in Chat mode, or hide Chat UI in Text mode.'));
+        modeL.append(el('b', '', 'Settings shown for'), el('span', '', 'Automatic: only what your connection uses.'));
         const seg = el('div', 'hub-seg');
-        for (const [m, lbl] of [['chat', 'Chat'], ['text', 'Text'], ['all', 'All']]) {
-            const b = el('button', m === curMode ? 'active' : '', lbl);
+        for (const [m, lbl] of [['auto', 'Automatic'], ['all', 'Both']]) {
+            const b = el('button', m === choice ? 'active' : '', lbl);
             b.type = 'button';
             b.dataset.mode = m;
             b.setAttribute('data-guide', 'ui-plus-hub');
@@ -2578,7 +2569,7 @@
             seg.append(b);
         }
         modeRow.append(modeL, seg);
-        body.append(el('div', 'hub-sec', 'Workspace focus'), modeRow);
+        if (choice) body.append(el('div', 'hub-sec', 'Workspace focus'), modeRow);
 
         if (kit.parts.layout?.getQuickPrefs) {
             const qp = kit.parts.layout.getQuickPrefs();
@@ -2598,7 +2589,6 @@
 
             const chipWrap = el('div', 'hub-chips');
             for (const [k, lbl] of [
-                ['mode', 'Chat/Text pill'],
                 ['connection', 'Connection'],
                 ['model', 'Model'],
                 ['preset', 'Preset'],
@@ -2648,11 +2638,12 @@
         if (!on) return false;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
         hubTab = initialTab === 'shortcuts' ? 'shortcuts' : 'hub';
+        if (kit.opening?.('plus-hub') === false) return false;
         if (!hubHost) {
             hubHost = document.createElement('div');
             hubHost.setAttribute(HOST_ATTR, 'plus-hub');
             hubHost.setAttribute('data-stdesk-no-wheel', '1');
-            hubRoot = hubHost.attachShadow({ mode: 'open' });
+            hubRoot = kit.shadow ? kit.shadow(hubHost) : hubHost.attachShadow({ mode: 'open' });
             const st = el('style');
             st.textContent = HUB_CSS;
             const bd = el('div', 'hub-bd');
@@ -2800,7 +2791,7 @@
         } else {
             unmountChatsHost();
         }
-        kit.esc?.register('plus-hub', 90, () => {
+        kit.esc?.register('plus-hub', 92, () => {
             if (on && hubOpen) { closeHub(); return true; }
             return false;
         });
@@ -2889,6 +2880,9 @@
         },
         closeHub() {
             closeHub();
+        },
+        isFindOpen() {
+            return findOpen;
         },
         isHubOpen() {
             return hubOpen;

@@ -2,6 +2,7 @@
 // Set ST_RUNS (a folder for test data) and ST_CLONE (a throwaway SillyTavern).
 import { spawn } from 'child_process';
 import fs from 'fs';
+import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -44,7 +45,10 @@ export async function launch({ name, settings = {}, exe = process.env.ST_EXE, ap
         fs.mkdirSync(data, { recursive: true });
         if (!keep) fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ ...TEST_SETTINGS, ...(CLONE ? { sillytavernPath: CLONE } : {}), ...settings }));
     }
-    const cdp = 9800 + Math.floor(Math.random() * 90), ins = cdp + 100;
+    // Two free ports. (Taken by another test running beside this one, we would steer its window.)
+    const free = p => new Promise(r => { const s = net.createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
+    let cdp, ins;
+    do { cdp = 9200 + Math.floor(Math.random() * 390) * 2; ins = cdp + 1; } while (!await free(cdp) || !await free(ins));
     const bin = exe || path.join(ROOT, 'node_modules/electron/dist/electron.exe');
     const env = appData ? { ...process.env, ST_DESKTOP_APPDATA: appData } : process.env;
     // `before`: switches in front of the app folder (`electron --x . …`).

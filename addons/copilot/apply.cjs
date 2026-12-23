@@ -57,10 +57,21 @@ const entryOf = (data, uid) => {
     const ks = Object.keys(data?.entries || {}).filter(k => data.entries[k]?.uid === uid);
     return ks.length === 1 ? data.entries[ks[0]] : null;
 };
+// The same entry, also when SillyTavern 1.20 has put its filter in the new form meanwhile.
+const sameField = (k, a, b) => same(a, b) || (k === 'characterFilter' && same(F.asRules({ characterFilter: a }), F.asRules({ characterFilter: b })));
+const sameEntry = (a, b) => !!a && !!b && [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => sameField(k, a[k], b[k]));
 const entryShown = e => (e ? { comment: e.comment ?? '', content: e.content ?? '' } : null);
 
-// Our field values → SillyTavern's, checked. For a new entry.
-function entryValues(given) {
+// Does this SillyTavern keep an entry's character filter as a list of rules (from 1.20 on)?
+async function filterIsList(api) {
+    const v = await api.sillytavern.page('version').catch(() => null);
+    // (the page knows it; an app from before says only the version)
+    if (typeof v?.filterList === 'boolean') return v.filterList;
+    const [a, b] = String(v?.version || '').split('.').map(Number);
+    return a > 1 || (a === 1 && b >= 20);
+}
+// Our field values → SillyTavern's, checked. For a new entry. list: see filterIsList.
+function entryValues(given, list = false) {
     if (!given || typeof given !== 'object' || Array.isArray(given)) return { error: 'The entry must be an object.' };
     // (an empty list is no filter, and both are kept in one place: the second would wipe the first)
     given = Object.fromEntries(Object.entries(given).filter(([k, v]) => !((k === 'onlyFor' || k === 'notFor') && Array.isArray(v) && !v.length)));
@@ -69,7 +80,7 @@ function entryValues(given) {
         if (!Object.hasOwn(ENTRY, k)) return { error: `"${k}" isn't a lorebook entry field the co-pilot can set (${Object.keys(ENTRY).join(', ')}).` };
         const bad = F.problem(ENTRY[k], v);
         if (bad) return { error: `"${k}" ${bad}.` };
-        Object.assign(out, toRaw(k, v));
+        Object.assign(out, toRaw(k, v, null, list));
     }
     if (given.onlyFor?.length && given.notFor?.length) return { error: 'An entry can have "onlyFor" or "notFor", not both.' };
     if (out.position === 7 && !String(out.outletName ?? '').trim()) return { error: 'Position 7 (an outlet) needs an "outletName".' };
@@ -107,7 +118,7 @@ async function currentOf(api, p, turn = {}) {
         }
         if (p.op === 'edit_lorebook_entry' && Object.hasOwn(ENTRY, p.field)) {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
-            return e ? { current: fromRaw(p.field, e), ...(p.field === 'position' ? { outlet: String(e.outletName ?? '') } : {}), ...F.otherFilter(p.field, e) } : { absent: true };
+            return e ? { current: fromRaw(p.field, e), ...(p.field === 'position' ? { outlet: String(e.outletName ?? '') } : {}), ...('filter' in ENTRY[p.field] ? F.otherFilter(p.field, e, await filterIsList(api), p.set) : {}) } : { absent: true };
         }
         if (p.op === 'delete_lorebook_entry') {
             const e = entryOf(await api.sillytavern.request('POST', '/api/worldinfo/get', { name: p.book }), p.uid);
@@ -229,7 +240,7 @@ async function editEntry(api, folder, p) {
     if (changedSince(p, current)) return fail(CHANGED);
     const r = newValue(ENTRY[p.field], current, p);
     if (r.error) return fail(r.error);
-    const values = toRaw(p.field, r.value, entry);
+    const values = toRaw(p.field, r.value, entry, 'filter' in ENTRY[p.field] && await filterIsList(api));
     // (already so, also in what it needs: a probability that is turned off isn't)
     if (same(r.value, current) && Object.entries(values).every(([k, v]) => k === ENTRY[p.field].raw || same(entry[k], v))) return fail('It is already like that: nothing to change.');
     if (p.field === 'content' && !r.value.trim()) return fail('The content can\'t be empty (an entry without content does nothing): turn the entry off, or delete it.');
@@ -244,7 +255,7 @@ async function editEntry(api, folder, p) {
 }
 
 async function addEntry(api, folder, p) {
-    const v = entryValues(p.entry);
+    const v = entryValues(p.entry, !!(p.entry?.onlyFor || p.entry?.notFor) && await filterIsList(api));
     if (v.error) return fail(v.error);
     if (!v.values.content && !(v.values.key || []).length) return fail('A new entry needs some content or keys.');
     const { rel } = await readBook(api, folder, p.book);
@@ -342,9 +353,9 @@ async function undoChange(api, change, { choice } = {}) {
                 const now = entryOf(await bookNow(api, t.book), t.uid);
                 if (!now) return { conflict: { current: '(the entry was deleted)', before: say(was), after: say(left) }, noMine: true };
                 // (one that is back already is fine: SillyTavern's editor empties "role" by itself)
-                if (!touched.every(k => same(now[k], left[k]) || same(now[k], was[k])) && choice !== 'mine') return { conflict: { current: say(now), before: say(was), after: say(left) } };
+                if (!touched.every(k => sameField(k, now[k], left[k]) || sameField(k, now[k], was[k])) && choice !== 'mine') return { conflict: { current: say(now), before: say(was), after: say(left) } };
                 // (undefined: the entry didn't have it; SillyTavern's own value for that)
-                const back = touched.filter(k => !same(now[k], was[k]));
+                const back = touched.filter(k => !sameField(k, now[k], was[k]));
                 if (back.length) await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'set', uid: t.uid, values: Object.fromEntries(back.filter(k => was[k] !== undefined).map(k => [k, was[k]])), drop: back.filter(k => was[k] === undefined), expect: now });
                 return { ok: true, how: 'item' };
             }
@@ -355,7 +366,7 @@ async function undoChange(api, change, { choice } = {}) {
                 if (uid == null) return hashNow(f.path) === f.sha256 ? { ok: true, how: 'nothing to undo', note: 'It was never written.' } : { conflict: { current: '(the app closed while the entry was added: look in the lorebook)', before: '(no entry)', after: e.after?.values?.content ?? '' }, noMine: true };
                 const now = entryOf(await bookNow(api, t.book), uid);
                 if (!now) return { ok: true, how: 'gone already' };
-                if (!same(now, change.added) && choice !== 'mine') return { conflict: { current: now.content, before: '(no entry)', after: change.added?.content ?? '' } };
+                if (!sameEntry(now, change.added) && choice !== 'mine') return { conflict: { current: now.content, before: '(no entry)', after: change.added?.content ?? '' } };
                 await api.sillytavern.page('lorebookEntry', { name: t.book, op: 'delete', uid, expect: now });
                 return { ok: true, how: 'item' };
             }

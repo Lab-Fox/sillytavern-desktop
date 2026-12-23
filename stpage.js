@@ -39,7 +39,9 @@ export const FUNCTIONS = {
     version: `async () => {
         const r = await fetch('/version', { cache: 'no-store' });
         const j = await r.json();
-        return { version: String(j.pkgVersion || ''), branch: String(j.gitBranch || '') };
+        // filterList: lorebook entries keep their character filter as a list of rules (1.20)
+        const wi = await import('/scripts/world-info.js').catch(() => null);
+        return { version: String(j.pkgVersion || ''), branch: String(j.gitBranch || ''), filterList: !!wi?.CHARACTER_FILTER_STATES };
     }`,
     profiles: `async () => {
         // Before its settings are loaded the list is empty: that isn't an answer.
@@ -194,7 +196,7 @@ export const FUNCTIONS = {
             order: Number(e.order) || 0, position: Number(e.position) || 0,
             // the rest as SillyTavern keeps it (the co-pilot shows what isn't as usual)
             raw: Object.fromEntries(['position', 'depth', 'role', 'outletName', 'keysecondary', 'selective', 'selectiveLogic', 'probability', 'useProbability', 'scanDepth', 'caseSensitive', 'matchWholeWords',
-                'group', 'groupWeight', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion'].filter(k => e[k] !== undefined).map(k => [k, e[k]])),
+                'group', 'groupWeight', 'sticky', 'cooldown', 'delay', 'excludeRecursion', 'preventRecursion', 'characterFilter'].filter(k => e[k] !== undefined).map(k => [k, e[k]])),
         }));
         return { name, entries };
     }`,
@@ -329,8 +331,26 @@ export const FUNCTIONS = {
             }
             if (e.useProbability !== false && Number(e.probability ?? 100) < 100) notes.push('it fires only ' + Number(e.probability) + '% of the time');
             if (Number(e.cooldown) > 0 && !cools(own)) notes.push('it has a cooldown of ' + e.cooldown + ' messages after it fired');
-            const cf = e.characterFilter;
+            // The character filter: a list of rules from 1.20 on, before that { isExclude, names, tags }.
+            const cf = Array.isArray(e.characterFilter) ? null : e.characterFilter;
             let speaks = '';
+            if (Array.isArray(e.characterFilter) && e.characterFilter.length) {
+                const stem = a => String(a || '').replace(/[.][^.]+$/, ''), nameOf = n => c.characters.find(x => stem(x.avatar) === n)?.name || n;
+                const me = (await import('/scripts/personas.js').catch(() => null))?.user_avatar || '';
+                const rules = e.characterFilter.map(x => ({ type: x.type, name: String(x.name || ''), state: x.state || (x.exclude ? 'excluded' : 'oneOf') }));
+                const say = x => x.type === 'character' ? nameOf(x.name) : x.type === 'persona' ? 'your persona ' + (pu.personas?.[x.name] || x.name) : 'characters with the tag ' + ((c.tags || []).find(t => t.id === x.name)?.name || x.name);
+                const fits = (x, a) => x.type === 'character' ? stem(a) === x.name : x.type === 'tag' ? (c.tagMap?.[a] || []).includes(x.name) : x.type === 'persona' ? x.name === me : false;
+                const of = s => rules.filter(x => x.state === s), one = of('oneOf'), must = of('required'), no = of('excluded');
+                const pass = a => !no.some(x => fits(x, a)) && must.every(x => fits(x, a)) && (!one.length || one.some(x => fits(x, a)));
+                const text = [one.length ? one.map(say).join(', ') : '', must.length ? (one.length ? 'and must be ' : '') + must.map(say).join(' and ') : '', no.length ? (one.length || must.length ? 'but not ' : 'all characters but ') + no.map(say).join(', ') : ''].filter(Boolean).join(' ');
+                const speak = (group ? (group.members || []) : ch ? [ch.avatar] : []).filter(pass);
+                // (a persona rule keeps it out whoever speaks: that is the reason then)
+                const mine = 'you are ' + (pu.personas?.[me] || c.name1) + ' now', wrong = [...must, ...(one.length && one.every(x => x.type === 'persona') ? one : [])].filter(x => x.type === 'persona' && !fits(x)), off = no.find(x => x.type === 'persona' && fits(x));
+                if (off) reasons.push('it is not for ' + say(off) + ', and ' + mine);
+                else if (wrong.length) reasons.push('it needs ' + wrong.map(say).join(' or ') + ', and ' + mine);
+                else if (!speak.length) reasons.push('it is only for ' + text + (group ? ', and nobody of them is in this group' : ''));
+                else if (group) speaks = speak.map(a => nameOf(stem(a))).join(' or ');
+            }
             if (cf?.names?.length) {
                 // (SillyTavern compares with the one who speaks: in a group, whoever it is then)
                 const stem = a => String(a || '').replace(/[.][^.]+$/, ''), called = n => c.characters.find(x => stem(x.avatar) === n)?.name || n;
@@ -548,7 +568,11 @@ export const FUNCTIONS = {
             return ks[0];
         };
         const map = wi.originalWIDataKeyMap || {};
+        // (an Undo may bring a character filter from before 1.20: in the form of today, or it would be passed over)
+        const migrate = wi.CHARACTER_FILTER_STATES ? (await import('/scripts/world-info-character-filter.js').catch(() => null))?.migrateCharacterFilter : null;
+        const today = v => { if (!migrate || !v || typeof v !== 'object' || Array.isArray(v)) return v; const x = { characterFilter: structuredClone(v) }; migrate(x); return x.characterFilter; };
         const put = (u, e, key, v) => {
+            if (key === 'characterFilter') v = today(v);
             e[key] = v;
             if (key === 'disable') wi.setWIOriginalDataValue(data, u, 'enabled', !v);
             else if (key === 'characterFilter') wi.setWIOriginalDataValue(data, u, 'character_filter', v);
@@ -584,7 +608,7 @@ export const FUNCTIONS = {
         } else if (op === 'put') {
             if (!entry || typeof entry !== 'object' || !Number.isInteger(uid) || uid < 0) throw new Error('Nothing to put back.');
             if (String(uid) in data.entries || Object.values(data.entries).some(e => e && e.uid === uid)) throw new Error('The lorebook has an entry ' + uid + ' again: nothing was written.');
-            data.entries[String(uid)] = { ...entry, uid };
+            data.entries[String(uid)] = { ...entry, uid, ...(entry.characterFilter ? { characterFilter: today(entry.characterFilter) } : {}) };
             const os = data.originalData && Array.isArray(data.originalData.entries) ? data.originalData.entries : null;
             if (os && original && original.entry && !os.some(x => x && x.uid == uid)) os.splice(Math.min(Math.max(0, Number(original.at) || 0), os.length), 0, original.entry);
         } else throw new Error('Unknown change.');

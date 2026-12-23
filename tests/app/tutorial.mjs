@@ -40,7 +40,7 @@ try {
     const qState = await until(() => P.ev(`(() => {
         const st = window.__stDesktopPageKit?.parts?.tutorial?.getState?.();
         return st && st.mode === 'question' ? st : null;
-    })()`), 15000);
+    })()`), 60000); // (it waits for SillyTavern's own start, which takes long on a busy disk)
     check('first launch auto-opens the one-time welcome question', !!qState && qState.domMounted === true, JSON.stringify(qState));
 
     const welcomeInfo = await P.ev(`(() => {

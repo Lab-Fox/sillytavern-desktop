@@ -564,7 +564,7 @@
         host.setAttribute('data-stdesk-ide-editor', '1');
         host.setAttribute('data-stdesk-no-wheel', '1');
         host.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;';
-        const root = host.attachShadow({ mode: 'open' });
+        const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const st = el('style');
         st.textContent = IDE_CSS;
@@ -1261,7 +1261,7 @@
         modalHost = document.createElement('div');
         modalHost.setAttribute(HOST_ATTR, 'ide-modal');
         modalHost.setAttribute('data-stdesk-no-wheel', '1');
-        modalRoot = modalHost.attachShadow({ mode: 'open' });
+        modalRoot = kit.shadow ? kit.shadow(modalHost) : modalHost.attachShadow({ mode: 'open' });
         const st = el('style');
         st.textContent = MODAL_CSS;
         modalBackdrop = el('div', 'backdrop');
@@ -1345,8 +1345,12 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'stdesk-ide-launch';
-            btn.textContent = 'IDE';
-            btn.title = `Open ${cfg.label} in Prompt & Macro IDE`;
+            const icon = document.createElement('i');
+            icon.className = 'fa-solid fa-code';
+            icon.setAttribute('aria-hidden', 'true');
+            btn.append(icon);
+            btn.title = 'Open in the large editor';
+            btn.setAttribute('aria-label', `${cfg.label}: open in the large editor`);
             btn.setAttribute(OWN_ATTR, '1');
             btn.setAttribute('data-guide', 'ui-plus-ide-open');
             btn.addEventListener('click', e => {
@@ -1356,8 +1360,10 @@
             });
 
             // Place cleanly right before the textarea (or next to its label if found via for=id)
+            const own = ta.id ? document.querySelector(`.editor_maximize[data-for="${CSS.escape(ta.id)}"]`) : null;
             const lbl = ta.id ? document.querySelector(`label[for="${CSS.escape(ta.id)}"]`) : null;
-            if (lbl && lbl.parentNode) lbl.after(btn);
+            if (own && own.parentNode) own.after(btn);
+            else if (lbl && lbl.parentNode) lbl.after(btn);
             else if (ta.parentNode) ta.before(btn);
         }
     }
@@ -1387,7 +1393,7 @@
         });
         bodyObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 
-        kit.esc?.register('ide-modal', 92, () => {
+        kit.esc?.register('ide-modal', 82, () => {
             if (!on) return false;
             if (modalOpen) {
                 if (modalInst?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;

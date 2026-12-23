@@ -2684,7 +2684,7 @@
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART_NAME);
         host.setAttribute('data-stdesk-no-wheel', '1');
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const st = el('style');
         st.textContent = SHADOW_CSS;
@@ -3206,7 +3206,7 @@
         window.addEventListener('keyup', onUp, true);
         window.addEventListener('blur', onBlur);
         window.addEventListener('stdesk:nodestudio-shortcut', onShortcut);
-        kit.esc?.register('nodestudio', 95, () => {
+        kit.esc?.register('nodestudio', 80, () => {
             if (!on || !isOpen) return false;
             if (inspectedId && inspectorIde?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;
             if (ui && !ui.miniBg.hidden) { ui.miniBg.hidden = true; return true; }

@@ -641,6 +641,7 @@
 
     function openAt(x, y) {
         if (!on || !built) return false;
+        if (kit.opening?.('wheel-open') === false) return false;
         cancelArm();
         const pad = HALF + 16;
         const bottomPad = HALF + 46;
@@ -728,7 +729,7 @@
             const curMode = kit.parts.layout?.getCompletionMode?.() || 'all';
             if (curMode === 'text') {
                 openDrawerSafe('#left-nav-panel');
-                showWheelToast('Prompt Studio is for Chat Completion — switch to Chat or All to open it.');
+                showWheelToast('Prompt Studio is for Chat Completion: you are connected with Text Completion.');
                 return;
             }
             if (typeof kit.parts.nodestudio?.open === 'function') { kit.parts.nodestudio.open(); return; }
@@ -1033,6 +1034,7 @@
 
     function openCustomizer() {
         if (!on || !built) return false;
+        if (kit.opening?.('wheel-customizer') === false) return false;
         closeWheel();
         draftCfg = structuredClone(cfg);
         customizerOpen = true;
@@ -1070,7 +1072,7 @@
         if (built) return;
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART);
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
         addFaLinks(root);
         const style = el('style');
         style.textContent = SHADOW_CSS;
@@ -1249,10 +1251,10 @@
                 listen(window, 'keydown', onKeyDown, true);
                 listen(window, 'blur', onBlur, false);
                 listen(document, 'mousedown', onDocMouseDown, true);
-                kit.esc?.register('wheel-customizer', 80, () => {
+                kit.esc?.register('wheel-customizer', 91, () => {
                     if (on && customizerOpen) { closeCustomizer(); return true; }
                     return false;
-                });
+                }, () => !!(on && customizerOpen && draftCfg && JSON.stringify(draftCfg) !== JSON.stringify(cfg)));
                 kit.esc?.register('wheel-open', 65, () => {
                     if (on && wheelOpen) { closeWheel(); return true; }
                     return false;

@@ -77,6 +77,21 @@ body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #top-settings-
     max-height: calc(100dvh - var(--topBarBlockSize, 45px) - var(--stdesk-quick-h, 40px) - 8px) !important;
 }
 
+/* SillyTavern's chat width counts for the text (never under 640 pixels); the
+   chat itself fills the room, so its scrollbar stays at the edge. The visual
+   novel mode has a layout of its own. */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) {
+    --stdesk-read-w: max(var(--sheldWidth, 50vw), 640px);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #chat {
+    padding-inline: max(10px, calc((100% - var(--stdesk-read-w)) / 2));
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #form_sheld {
+    width: min(100%, var(--stdesk-read-w));
+}
+
 body.stdesk-plus-layout #chat {
     max-height: none;
     min-height: 0;

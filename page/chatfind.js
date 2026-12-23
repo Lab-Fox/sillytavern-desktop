@@ -1029,6 +1029,8 @@
 
     async function doUndo() {
         if (readOnly || !undoStack.length) return false;
+        // (the chat is still being saved: said at once, or the click looks lost)
+        showNotice('Undoing…', { kind: 'info' });
         try { await pendingSave; } catch { /* ignore */ }
         if (!undoStack.length) return false;
         const rec = undoStack[undoStack.length - 1];
@@ -1260,7 +1262,7 @@
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART);
         host.setAttribute('data-stdesk-no-wheel', '1');
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const style = el('style');
         style.textContent = SHADOW_CSS;
@@ -1544,6 +1546,7 @@
         }
 
         const wasOpen = openState;
+        if (kit.opening?.('chatfind') === false) return true;
         openState = true;
         positionBar();
         ui.bar.hidden = false;

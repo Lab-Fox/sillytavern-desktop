@@ -8,6 +8,7 @@ import {
     DEFAULT_COMPLETION_MODE,
     VALID_COMPLETION_MODES,
     cleanCompletionMode,
+    migrateCompletionMode,
     apiToCompletionMode,
     isApiOptionAllowed,
     isPresetKindAllowed,
@@ -20,18 +21,25 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'guide', 'map.json'), 'utf8'));
 
 test('cleanCompletionMode and apiToCompletionMode normalize values cleanly', () => {
-    assert.equal(DEFAULT_COMPLETION_MODE, 'all');
-    assert.deepEqual(VALID_COMPLETION_MODES, ['all', 'chat', 'text']);
-    assert.equal(cleanCompletionMode('chat'), 'chat');
-    assert.equal(cleanCompletionMode(' TEXT '), 'text');
-    assert.equal(cleanCompletionMode('all'), 'all');
-    assert.equal(cleanCompletionMode('bogus'), 'all');
-    assert.equal(cleanCompletionMode(null), 'all');
+    assert.equal(DEFAULT_COMPLETION_MODE, 'auto');
+    // (a fixed Chat or Text would leave the panels empty when the other kind is connected)
+    assert.deepEqual(VALID_COMPLETION_MODES, ['auto', 'all']);
+    assert.equal(cleanCompletionMode('chat'), 'auto');
+    assert.equal(cleanCompletionMode(' TEXT '), 'auto');
+    assert.equal(cleanCompletionMode(' ALL '), 'all');
+    assert.equal(cleanCompletionMode('bogus'), 'auto');
+    assert.equal(cleanCompletionMode(null), 'auto');
 
     assert.equal(apiToCompletionMode('openai'), 'chat');
     assert.equal(apiToCompletionMode('textgenerationwebui'), 'text');
     assert.equal(apiToCompletionMode('kobold'), 'text');
     assert.equal(apiToCompletionMode('novel'), 'text');
+});
+
+test('settings from before "auto": "all" was the default and becomes auto, once; a choice stays', () => {
+    const go = s => migrateCompletionMode(s).completionMode;
+    assert.deepEqual([go({ completionMode: 'all' }), go({ completionMode: 'chat' }), go({ completionMode: 'all', completionAuto: true }), go({})], ['auto', 'auto', 'all', 'auto']);
+    for (const f of [isApiOptionAllowed, isPresetKindAllowed]) assert.equal(f('openai', 'auto') && f('textgenerationwebui', 'auto'), true, 'nothing is hidden before it is worked out');
 });
 
 test('isApiOptionAllowed and isPresetKindAllowed filter strictly per mode', () => {
@@ -65,8 +73,7 @@ test('isApiOptionAllowed and isPresetKindAllowed filter strictly per mode', () =
 
 test('isMapEntryAllowed classifies real guide/map.json entries cleanly', () => {
     const byId = new Map(MAP.page.map(e => [e.id, e]));
-    assert.ok(byId.has('layout-completion-mode'));
-    assert.ok(byId.has('ui-plus-int-mode'));
+    assert.ok(!byId.has('layout-completion-mode'), 'the switch in the header is gone');
 
     let chatHidden = 0;
     let textHidden = 0;

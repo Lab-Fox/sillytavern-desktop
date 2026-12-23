@@ -277,8 +277,6 @@
         .quick.minimal .quick-chat { display: none; }
         .quick.minimal .chip { height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 11px; }
         .quick.minimal .chip .chip-ico { width: 14px; height: 14px; border-radius: 3px; }
-        .quick.minimal .mode-seg { height: 22px; }
-        .quick.minimal .mode-seg-btn { height: 18px; padding: 0 6px; font-size: 11px; }
         .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
         .quick-char {
             font-weight: 600;
@@ -347,35 +345,6 @@
             opacity: 0.88;
         }
         .quick-more:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
-        .mode-seg {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            height: 26px;
-            padding: 2px;
-            gap: 1px;
-            border: 1px solid var(--SmartThemeBorderColor);
-            border-radius: 13px;
-            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent);
-        }
-        .mode-seg-btn {
-            height: 20px;
-            padding: 0 7px;
-            border-radius: 10px;
-            font-size: 11.5px;
-            font-weight: 600;
-            color: var(--SmartThemeBodyColor);
-            opacity: 0.72;
-            white-space: nowrap;
-            transition: background-color 110ms ease, color 110ms ease, opacity 110ms ease;
-        }
-        .mode-seg-btn:hover { opacity: 1; }
-        .mode-seg-btn.active {
-            opacity: 1;
-            background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
-            color: var(--SmartThemeBodyColor);
-            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
-        }
 
         .menu {
             position: absolute;
@@ -587,9 +556,8 @@
     let railCollapsed = false;
     let zenMode = false;
     let quickPrefs = { minimal: false, hiddenChips: [] };
-    let completionMode = 'all';
-    let lastTextApi = 'textgenerationwebui';
-    let modeApplyingApi = false;
+    let completionMode = 'all';  // what is shown: chat, text or all
+    let modeChoice = 'auto';     // what is set: auto follows the connection
     let host = null;
     let root = null;
     let ui = null;
@@ -729,6 +697,7 @@
         ui.leftHandle.hidden = hidden || !leftKey || !showStrip;
         ui.rightHandle.hidden = hidden || !pinnedKey || !showStrip;
         ui.zenExit.hidden = !zenMode;
+        kit.parts.intuitive?.refresh?.();
     }
     function applyDock() {
         if (!on || !showStrip) return;
@@ -942,7 +911,7 @@
         }
         // Pinned drawer closed or replaced by SillyTavern?
         if (pinnedKey) {
-            if (!pinnedEl || !pinnedEl.isConnected || !pinnedEl.classList.contains('stdesk-layout-pinned')) {
+            if (!pinnedEl || !pinnedEl.isConnected || !pinnedEl.classList.contains('stdesk-layout-pinned') || !pinnedEl.classList.contains('openDrawer')) {
                 if (pinnedEl) removePinnedClasses(pinnedEl, pinnedKey);
                 pinnedKey = null;
                 pinnedEl = null;
@@ -1120,7 +1089,6 @@
         document.body.classList.toggle('stdesk-quick-minimal', Boolean(quickPrefs.minimal));
         if (ui) {
             ui.quick.classList.toggle('minimal', Boolean(quickPrefs.minimal));
-            if (ui.modeSeg) ui.modeSeg.hidden = hiddenSet.has('mode');
             for (const [k, c] of Object.entries(ui.chips)) {
                 c.btn.hidden = hiddenSet.has(k);
             }
@@ -1152,69 +1120,24 @@
         return document.querySelector('#settings_preset_openai');
     }
 
-    function syncMainApiOptions(mode) {
-        const sel = document.querySelector('#main_api');
-        if (!sel) return;
+    const modeOf = choice => (choice === 'auto' ? (activeMainApi(getCtx()) === 'openai' ? 'chat' : 'text') : choice);
+    // Shows or hides what belongs to the other kind of connection. Never changes the connection,
+    // and never touches the list of connections: that is where one changes it.
+    function applyCompletionMode(rawMode) {
         const CM = window.__stDesktopCompletionMode;
-        const m = CM ? CM.cleanCompletionMode(mode) : 'all';
-        for (const opt of sel.options) {
-            if (m === 'all') {
-                opt.hidden = false;
-            } else {
-                const allowed = CM ? CM.isApiOptionAllowed(opt.value, m) : true;
-                opt.hidden = !allowed && !opt.selected;
-            }
-        }
-    }
-
-    function switchMainApiForMode(mode) {
-        const sel = document.querySelector('#main_api');
-        if (!sel) return;
-        const cur = String(sel.value || '');
-        if (cur && cur !== 'openai') lastTextApi = cur;
-        let next = '';
-        if (mode === 'chat' && cur !== 'openai') next = 'openai';
-        else if (mode === 'text' && cur === 'openai') next = lastTextApi || 'textgenerationwebui';
-        if (!next || ![...sel.options].some(o => o.value === next)) return;
-        modeApplyingApi = true;
-        try {
-            for (const o of sel.options) o.hidden = false;
-            sel.value = next;
-            const jq = window.jQuery || window.$;
-            let done = false;
-            if (typeof jq === 'function') {
-                try { jq(sel).val(next).trigger('change'); done = true; } catch { done = false; }
-            }
-            if (!done) {
-                try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* none */ }
-            }
-        } finally {
-            setTimeout(() => { modeApplyingApi = false; }, 120);
-        }
-    }
-
-    function applyCompletionMode(rawMode, { syncApi = false } = {}) {
-        const CM = window.__stDesktopCompletionMode;
-        completionMode = CM ? CM.cleanCompletionMode(rawMode) : (rawMode === 'chat' || rawMode === 'text' ? rawMode : 'all');
-        if (syncApi && completionMode !== 'all') switchMainApiForMode(completionMode);
+        modeChoice = CM ? CM.cleanCompletionMode(rawMode) : 'auto';
+        completionMode = modeOf(modeChoice);
         document.body.classList.toggle('stdesk-mode-chat', completionMode === 'chat');
         document.body.classList.toggle('stdesk-mode-text', completionMode === 'text');
-        syncMainApiOptions(completionMode);
-        if (ui?.modeBtns) {
-            for (const [m, b] of Object.entries(ui.modeBtns)) {
-                const isAct = m === completionMode;
-                b.classList.toggle('active', isAct);
-                b.setAttribute('aria-pressed', String(isAct));
-            }
-        }
         if (on && showQuick) refresh();
+        try { kit.parts.intuitive?.refresh?.(); } catch { /* that part is off */ }
     }
 
     async function setCompletionModeFromUi(mode) {
         closeMenu();
-        applyCompletionMode(mode, { syncApi: true });
-        try { await window.__stDesktopCompletion?.setMode?.(completionMode); } catch { /* ignore */ }
-        return completionMode;
+        applyCompletionMode(mode);
+        try { await window.__stDesktopCompletion?.setMode?.(modeChoice); } catch { /* ignore */ }
+        return modeChoice;
     }
 
     function contextSummary(ctx) {
@@ -1457,6 +1380,8 @@
         const ctx = getCtx();
         if (!ctx) { scheduleCtx(); return; }
         attachStEvents(ctx);
+        // (SillyTavern sets the connection while it loads, without telling)
+        if (modeChoice === 'auto' && modeOf('auto') !== completionMode) applyCompletionMode('auto');
 
         // Character and chat name.
         let charName = '';
@@ -1703,6 +1628,7 @@
     function openMenu(kind, chipEl) {
         if (!on || !ui) return;
         if (menuKind === kind && !ui.menu.hidden) { closeMenu(); return; }
+        if (kit.opening?.('layout-menu') === false) return;
         menuKind = kind;
         menuChip = chipEl;
         menuFilter = '';
@@ -1852,6 +1778,7 @@
 
     function openInspector() {
         if (!on || !ui?.inspectorBackdrop) return false;
+        if (kit.opening?.('layout-inspector') === false) return false;
         closeMenu();
         inspectorOpen = true;
         if (host) host.style.zIndex = '5105';
@@ -1943,20 +1870,7 @@
     function onSelectChange(e) {
         if (!on) return;
         const target = e?.target;
-        if (target && target.id === 'main_api') {
-            const val = String(target.value || '');
-            if (val && val !== 'openai') lastTextApi = val;
-            if (!modeApplyingApi && completionMode !== 'all') {
-                const CM = window.__stDesktopCompletionMode;
-                const wantedMode = CM ? CM.apiToCompletionMode(val) : (val === 'openai' ? 'chat' : 'text');
-                if (wantedMode !== completionMode) {
-                    applyCompletionMode(wantedMode, { syncApi: false });
-                    try { window.__stDesktopCompletion?.setMode?.(wantedMode); } catch { /* ignore */ }
-                }
-            } else {
-                syncMainApiOptions(completionMode);
-            }
-        }
+        if (target && target.id === 'main_api' && modeChoice === 'auto') applyCompletionMode('auto');
         refresh();
     }
 
@@ -2087,9 +2001,6 @@
         for (const [key, c] of Object.entries(ui.chips)) {
             c.btn.addEventListener('click', () => onChipClick(key, c.btn));
         }
-        for (const [m, b] of Object.entries(ui.modeBtns)) {
-            b.addEventListener('click', () => setCompletionModeFromUi(m));
-        }
         ui.leftHandle.addEventListener('mousedown', startDrag('left'));
         ui.rightHandle.addEventListener('mousedown', startDrag('right'));
         ui.scrollEnd.addEventListener('click', scrollToEnd);
@@ -2111,7 +2022,7 @@
         ui.inspectorBackdrop.setAttribute('data-stdesk-no-wheel', '1');
         addWin('resize', onResize);
         addWin('keydown', onDocKeyDown, true);
-        kit.esc?.register('layout-inspector', 80, () => {
+        kit.esc?.register('layout-inspector', 88, () => {
             if (on && inspectorOpen) { closeInspector(); return true; }
             return false;
         });
@@ -2144,7 +2055,7 @@
         if (built) return;
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART);
-        root = host.attachShadow({ mode: 'open' });
+        root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const style = el('style');
         style.textContent = SHADOW_CSS;
@@ -2257,25 +2168,7 @@
         const moreIc = el('i', 'fa-solid fa-ellipsis');
         moreIc.setAttribute('aria-hidden', 'true');
         quickMore.append(moreIc);
-        const modeSeg = el('div', 'mode-seg');
-        modeSeg.setAttribute('role', 'group');
-        modeSeg.setAttribute('aria-label', 'Completion mode focus');
-        const modeBtns = {};
-        for (const [m, lbl, tip] of [
-            ['chat', 'Chat', 'Focus on Chat Completion (hides Text Completion settings & presets)'],
-            ['text', 'Text', 'Focus on Text Completion (hides Chat Completion settings & presets)'],
-            ['all', 'All', 'Show both Chat Completion and Text Completion controls'],
-        ]) {
-            const b = el('button', 'mode-seg-btn' + (m === completionMode ? ' active' : ''), lbl);
-            b.type = 'button';
-            b.dataset.mode = m;
-            b.title = tip;
-            b.setAttribute('aria-pressed', String(m === completionMode));
-            b.setAttribute('data-guide', 'layout-completion-mode');
-            modeSeg.append(b);
-            modeBtns[m] = b;
-        }
-        quick.append(who, modeSeg, chipsWrap, quickMore);
+        quick.append(who, chipsWrap, quickMore);
 
         const zenExit = el('button', 'zen-exit');
         zenExit.type = 'button';
@@ -2339,7 +2232,7 @@
 
         ui = {
             rail, railFind, railHub, railZen, railCollapse, zenExit,
-            quick, quickChar, quickChat, modeSeg, modeBtns, chipsWrap, chips, ctxFill, quickMore, rows, menu,
+            quick, quickChar, quickChat, chipsWrap, chips, ctxFill, quickMore, rows, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2384,7 +2277,7 @@
             syncFromDom();
             onChatScroll();
         }
-        if ('completionMode' in (cfg || {})) applyCompletionMode(cfg.completionMode, { syncApi: false });
+        if ('completionMode' in (cfg || {})) applyCompletionMode(cfg.completionMode);
         if (showQuick) refresh();
         scheduleQuickLayout();
     }
@@ -2447,8 +2340,8 @@
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
         document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
-        syncMainApiOptions('all');
         completionMode = 'all';
+        modeChoice = 'auto';
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
         personaModReset();
@@ -2552,6 +2445,10 @@
         },
         getCompletionMode() {
             return completionMode;
+        },
+        // what is set: auto or all. null: this part is off, so nobody follows the connection.
+        getCompletionChoice() {
+            return on ? modeChoice : null;
         },
         getQuickPrefs() {
             return { minimal: quickPrefs.minimal, hiddenChips: [...quickPrefs.hiddenChips] };

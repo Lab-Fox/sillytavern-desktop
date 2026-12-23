@@ -283,8 +283,11 @@ try {
 
         // 2. Real Replace All with Preserve Case (AB):
         //    "Ozone" -> "Rain", "OZONE" -> "RAIN", "ozones" untouched (Whole Word), "ozone" -> "rain"
+        // (each step ends with a save of the chat: waited for, a slow disk takes a second)
+        const text = () => r.querySelectorAll('.notice')[1]?.querySelector('.notice-text')?.textContent || '';
+        const said = async re => { for (let k = 0; k < 100 && !re.test(text()); k++) await new Promise(x => setTimeout(x, 100)); };
         repAllBtn.click();
-        await new Promise(x => setTimeout(x, 600));
+        await said(/^Replaced|^Nothing/);
         const after0 = S.chat[0].mes;
         const after1 = S.chat[1].mes;
         const afterSwipe0 = S.chat[0].swipes[0];
@@ -293,14 +296,15 @@ try {
         // 3. 1-click Undo restores byte-identically!
         const undoBtn = r.querySelectorAll('.notice')[1]?.querySelector('.rbtn');
         undoBtn?.click();
-        await new Promise(x => setTimeout(x, 600));
+        const undoing = text();
+        await said(/^Undid|^Nothing|^Cannot/);
         const restored0 = S.chat[0].mes;
         const restored1 = S.chat[1].mes;
         const restoredSwipe0 = S.chat[0].swipes[0];
 
         return {
             busyNotice, unchangedWhenBusy,
-            after0, after1, afterSwipe0, okNotice,
+            after0, after1, afterSwipe0, okNotice, undoing,
             restoredIdentical: restored0 === before0 && restored1 === before1 && restoredSwipe0 === before0,
         };
     })()`);
@@ -312,7 +316,7 @@ try {
         && replaceUndo.after1 === 'I smelled rain near the door.'
         && replaceUndo.afterSwipe0 === replaceUndo.after0
         && /Replaced 3 matches in 2 messages/i.test(replaceUndo.okNotice)
-        && replaceUndo.restoredIdentical && backupBlobs >= 1,
+        && /Undoing/.test(replaceUndo.undoing) && replaceUndo.restoredIdentical && backupBlobs >= 1,
         JSON.stringify({ ...replaceUndo, backupBlobs }));
 
     // ---- 17D.2: Live toggle chatSearch off/on without reload ----

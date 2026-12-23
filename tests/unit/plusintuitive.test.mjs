@@ -28,6 +28,7 @@ test('plusintuitive: defaults, clamping, invalid targets, persistence and reset'
         plusintuitive.init({ userData: dir });
         const init = plusintuitive.load();
         assert.deepEqual(init.config, {
+            own: false,
             edges: { left: 'presets', right: 'characters', top: 'quickhud' },
             dwellMs: 120,
             graceMs: 280,
@@ -37,6 +38,19 @@ test('plusintuitive: defaults, clamping, invalid targets, persistence and reset'
             keepOpenWhileTyping: true,
             autoHideChrome: false,
         });
+
+        // Saved is chosen, also with the usual values; a reset takes that back; it survives a restart.
+        assert.equal(plusintuitive.save({ dwellMs: 120 }).config.own, true);
+        plusintuitive.init({ userData: dir });
+        assert.equal(plusintuitive.load().config.own, true);
+        assert.equal(plusintuitive.reset().config.own, false);
+        plusintuitive.init({ userData: dir });
+        assert.equal(plusintuitive.load().config.own, false);
+        // (a file from before this was written down: it counts when it differs)
+        fs.writeFileSync(path.join(dir, 'plus', 'intuitive.json'), JSON.stringify({ version: 1, dwellMs: 200 }));
+        plusintuitive.init({ userData: dir });
+        assert.equal(plusintuitive.load().config.own, true);
+        plusintuitive.reset();
 
         // Partial save merges and clamps out-of-range values and rejects unknown targets.
         const saved = plusintuitive.save({
@@ -49,6 +63,7 @@ test('plusintuitive: defaults, clamping, invalid targets, persistence and reset'
             autoHideChrome: true,
         });
         assert.deepEqual(saved.config, {
+            own: true,
             edges: { left: 'chats', right: 'characters', top: 'strip' },
             dwellMs: 400,
             graceMs: 150,

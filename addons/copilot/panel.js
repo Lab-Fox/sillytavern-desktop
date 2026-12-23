@@ -629,6 +629,8 @@ function proposal(p) {
     else if (p.order) { if (Array.isArray(now)) c.append(el('div', 'del', now.join(' → '))); c.append(el('div', 'add', p.order.join(' → '))); }
     if (p.invented?.length) { const i = el('div', 'invented'); i.append(el('b', null, `Made up, not in your text${Object.values(p.versions || {}).some(v => v.at > 0) ? ' (in the first version)' : ''}: `), p.invented.join('; ')); c.append(i); }
     if (p.shown?.replaces && isOpen(p)) c.append(el('div', 'outside', `An entry has one such filter: this replaces the one there is (${p.shown.replaces}).`));
+    if (p.shown?.moves && isOpen(p)) c.append(el('div', 'outside', `Until now it was the other way round for ${p.shown.moves}.`));
+    if (p.shown?.keeps && isOpen(p)) c.append(el('div', 'msgline', `Also in this filter, and it stays: ${p.shown.keeps}.`));
     if (p.edited) c.append(el('div', 'note', 'Changed by you.'));
     c.append(el('div', 'why', p.why));
     if (!p.id) return c;

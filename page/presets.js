@@ -431,7 +431,7 @@
         if (built) return true;
         host = document.createElement('div');
         host.setAttribute(HOST_ATTR, PART);
-        root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+        root = kit.shadow && host.attachShadow ? kit.shadow(host) : host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
         const style = document.createElement('style');
         style.textContent = CSS;
 
@@ -3450,6 +3450,7 @@
         if (!on || !sel || !sel.isConnected) return;
         const k = normalizeKind(sel.dataset.presetManagerFor);
         if (!KIND_LABEL[k]) return;
+        if (kit.opening?.('presets') === false) return;
         if (open) closePicker();
         ensureBuilt();
         kind = k;
@@ -3834,6 +3835,15 @@
             try {
                 attachListeners();
                 attachEvents();
+                // One step back: dialog, menu, what was searched for, the window. (No key: another window opens.)
+                kit.esc?.register('presets', 96, e => {
+                    if (!on || !open) return false;
+                    if (dialogState) closeDialog(CANCEL);
+                    else if (menuState) closeMenu();
+                    else if (e && query) { query = ''; ui.search.value = ''; render(); try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ } }
+                    else closePicker();
+                    return true;
+                }, () => !!(on && open && dialogState));
                 captureAllBaselines();
                 // The layout part opens the picker from its own chips; the
                 // host has to exist even if the picker was never opened.

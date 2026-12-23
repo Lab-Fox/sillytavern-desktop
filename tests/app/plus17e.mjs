@@ -186,12 +186,17 @@ try {
 
     // ---- 17E.3: Right-Click Context Menu (no Radial Wheel clash) + Cross-Preset Migration + Undo ----
     const migTest = await evA(`(async () => {
+        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } }; // (saving takes its time on a busy disk)
         const beforePreset = SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName();
-        const li1 = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="b17e-p1"]');
-        const cm = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 360, clientY: 280 });
-        li1.dispatchEvent(cm);
-        await new Promise(x => setTimeout(x, 120));
-        const ctxOpen = window.__stDesktopPageKit.parts.promptmgr.getState().ctxOpen;
+        // (SillyTavern may be drawing the list again right now: then once more)
+        let cm, ctxOpen = false;
+        for (let k = 0; k < 8 && !ctxOpen; k++) {
+            const li1 = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="b17e-p1"]');
+            cm = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 360, clientY: 280 });
+            li1?.dispatchEvent(cm);
+            await new Promise(x => setTimeout(x, 120));
+            ctxOpen = window.__stDesktopPageKit.parts.promptmgr.getState().ctxOpen;
+        }
         const wheelOpen = window.__stDesktopPageKit.parts.wheel?.getState?.().wheelOpen || false;
 
         const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
@@ -207,7 +212,8 @@ try {
         // Click Migrate
         const runBtn = [...r.querySelectorAll('.d-foot-r .bbtn.primary')].find(b => b.textContent === 'Migrate');
         runBtn?.click();
-        await new Promise(x => setTimeout(x, 600));
+        await till(() => { const b = r.querySelector('.toast .bbtn.primary'); return b && !b.hidden && SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.some(p => p.name === '<lore_wrapper>'); });
+        await new Promise(x => setTimeout(x, 300));
 
         const afterPreset = SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName();
         const targetObj = SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)});
@@ -217,7 +223,7 @@ try {
         const undoBtn = r.querySelector('.toast .bbtn.primary');
         const hasUndo = !!undoBtn && !undoBtn.hidden;
         undoBtn?.click();
-        await new Promise(x => setTimeout(x, 600));
+        await till(() => SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.length === 2);
         const targetAfterUndo = SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)});
         const undoClean = Array.isArray(targetAfterUndo?.prompts) && targetAfterUndo.prompts.length === 2;
 
@@ -235,24 +241,25 @@ try {
     const secTest = await evA(`(async () => {
         const br = document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot;
         const pr = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
+        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } }; // (saving takes its time on a busy disk)
         // Group currently selected 2 prompts into "Core Visual Group"
         br.querySelectorAll('.tbtn')[3].click(); // + Section
         await new Promise(x => setTimeout(x, 120));
         const grpInp = pr.querySelector('.dialog.mini .d-inp');
         grpInp.value = 'Core Visual Group';
         pr.querySelector('.dialog.mini .bbtn.primary').click();
-        await new Promise(x => setTimeout(x, 220));
+        await till(() => document.querySelector('#completion_prompt_manager_list li.stdesk-pm-section-hdr'));
 
         const secHdr = document.querySelector('#completion_prompt_manager_list li.stdesk-pm-section-hdr');
         const secName = secHdr?.querySelector('.sec-name')?.textContent || '';
         // Click section header to collapse -> both member rows get .stdesk-pm-sec-hide
         secHdr?.click();
-        await new Promise(x => setTimeout(x, 180));
+        await till(() => document.querySelectorAll('#completion_prompt_manager_list li.stdesk-pm-sec-hide').length === 2);
         const hiddenWhenCollapsed = document.querySelectorAll('#completion_prompt_manager_list li.stdesk-pm-sec-hide').length;
 
         // Toggle Compact density
         br.querySelectorAll('.tbtn')[1].click();
-        await new Promise(x => setTimeout(x, 120));
+        await till(() => document.querySelector('#completion_prompt_manager_list').classList.contains('stdesk-pm-compact'));
         const compactOn = document.querySelector('#completion_prompt_manager_list').classList.contains('stdesk-pm-compact');
 
         // Filter by Macros pill

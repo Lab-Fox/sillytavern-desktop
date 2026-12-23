@@ -50,6 +50,7 @@ function world({ count = 60, books = {}, link = null, chatId = 'Kit - 2026' } = 
                 s.link = a.name; s.save();
                 return { ok: true };
             case 'loreEntries': return { chatId: s.open, entries: names().filter(n => n === s.link || n === 'Everywhere').flatMap(n => Object.values(read(n).entries).map(e => ({ book: n, uid: e.uid, comment: e.comment, keys: e.key, story: e.desktopStory ?? null }))), settings: {} };
+            case 'version': return { version: s.version || '1.19.1', ...(s.filterList === undefined ? {} : { filterList: s.filterList }) };
             case 'lorebookFlush': return {};
             case 'lorebookReload': return {};
             case 'lorebookSave': write(a.name, a.data); return { ok: true };
@@ -200,7 +201,7 @@ test('who knows it: SillyTavern\'s character filter, by avatar; tags in it stay'
     const e = { characterFilter: { isExclude: true, names: ['tam'], tags: ['t1'] } };
     assert.deepEqual([F.fromRaw('onlyFor', e), F.fromRaw('notFor', e), F.fromRaw('onlyFor', {})], [[], ['tam.png'], []]);
     assert.deepEqual(F.toRaw('notFor', ['tam.png', 'kit.png'], e).characterFilter, { isExclude: true, names: ['tam', 'kit'], tags: ['t1'] });
-    assert.deepEqual(F.special({ ...e, position: 0 }), { notFor: ['tam.png'] });
+    assert.deepEqual(F.special({ ...e, position: 0 }), { notFor: ['tam.png'], alsoFiltered: '1 tag (excluded)' });
     assert.match(apply.entryValues({ content: 'x', onlyFor: ['a.png'], notFor: ['b.png'] }).error, /onlyFor.*notFor/);
     const list = [{ avatar: 'mira.png', name: 'Mira' }, { avatar: 'kit.png', name: 'Kit' }, { avatar: 'kit_2.png', name: 'Kit' }];
     assert.deepEqual(F.who(['Mira', 'kit.png'], list), { value: ['mira.png', 'kit.png'] });
@@ -343,4 +344,100 @@ test('review: the words for a story', () => {
     const p = { op: 'update_story', to: 60, text: 'x', shown: { chatId: 'c', covered: 40, need: Array.from({ length: 20 }, (_, i) => 41 + i).filter(i => i > 45) } };
     for (const t of ['Write down what happened so far so the AI keeps it', 'lanjutkan ceritanya', 'ringkaskan chat ini', 'supaya AI tidak lupa chat ini', 'supaya AI mengingat chat ini', 'この会話を記憶して', '让AI记得之前发生的事', '讓AI記得之前的對話', '까먹지 않게 해줘', 'Continue the story so far with messages 46 to 60.']) assert.equal(guard.outside(p, c(t)), null, t);
     for (const t of ['Why did she forget the letter?', 'Does the story make sense?', 'Make the greeting fit the story better', 'Apakah cerita ini bagus?', '프리셋 정리해줘', 'カードをまとめて直して', '这个故事怎么样？']) assert.ok(guard.outside(p, c(t)), t);
+});
+
+// ---- SillyTavern 1.20: the filter is a list of rules (characters, tags, personas; one of, required, excluded) ----
+const RULES = [{ type: 'character', name: 'mira', state: 'oneOf' }, { type: 'character', name: 'tam', state: 'excluded' }, { type: 'tag', name: 't1', state: 'required' }, { type: 'persona', name: 'me.png', state: 'excluded' }];
+test('1.20: the filter is read, and only the characters in it change', () => {
+    const e = { characterFilter: RULES };
+    assert.deepEqual([F.fromRaw('onlyFor', e), F.fromRaw('notFor', e), F.fromRaw('onlyFor', { characterFilter: [] })], [['mira.png'], ['tam.png'], []]);
+    assert.deepEqual(F.toRaw('onlyFor', ['mira.png', 'kit.png'], e).characterFilter, [...RULES, { type: 'character', name: 'kit', state: 'oneOf' }]);
+    assert.deepEqual(F.toRaw('onlyFor', [], e).characterFilter, RULES.slice(1), 'tags, personas and the excluded ones stay');
+    assert.deepEqual(F.toRaw('notFor', ['mira.png'], e).characterFilter, [RULES[2], RULES[3], { type: 'character', name: 'mira', state: 'excluded' }], 'nobody is in it twice');
+    const must = { characterFilter: [{ type: 'character', name: 'mira', state: 'required' }] };
+    assert.deepEqual([F.fromRaw('onlyFor', must), F.toRaw('onlyFor', ['mira.png'], must).characterFilter], [['mira.png'], must.characterFilter]);
+    assert.deepEqual(F.otherFilter('notFor', e), { keeps: 'only for mira.png, 1 tag (required), persona me.png (excluded)' }, 'nothing is replaced');
+    assert.deepEqual(F.toRaw('onlyFor', ['mira.png'], null, true).characterFilter, [RULES[0]]);
+    // (an array from before the names of the states)
+    assert.deepEqual(F.fromRaw('notFor', { characterFilter: [{ type: 'character', name: 'mira', exclude: true }] }), ['mira.png']);
+    const s = F.special({ ...e, position: 0 });
+    assert.deepEqual([s.onlyFor, s.notFor], [['mira.png'], ['tam.png']]);
+    assert.match(s.alsoFiltered, /1 tag \(required\).*persona me\.png \(excluded\)/);
+});
+
+test('1.20: changed and undone in a book, the other rules as they were; a new entry in the new form', async () => {
+    const s = world({ books: { Harbor: { 0: { uid: 0, key: ['x'], comment: 'S', content: 'y', characterFilter: structuredClone(RULES) } } } });
+    s.version = '1.20.1';
+    const p = { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'onlyFor', set: ['mira.png', 'kit.png'] };
+    const shown = await apply.currentOf(s.api, p);
+    assert.deepEqual([shown.current, shown.replaces], [['mira.png'], undefined]);
+    const r = await run(s, p);
+    assert.ok(r.ok, r.error);
+    assert.deepEqual(s.book('Harbor').entries[0].characterFilter, [...RULES, { type: 'character', name: 'kit', state: 'oneOf' }]);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error);
+    assert.deepEqual(s.book('Harbor').entries[0].characterFilter, RULES);
+    // no filter yet: 1.20 gets the new form, 1.19 the old one
+    for (const [version, want] of [['1.20.0', [{ type: 'character', name: 'kit', state: 'oneOf' }]], ['1.19.1', { isExclude: false, names: ['kit'], tags: [] }]]) {
+        const w = world({ books: { Harbor: { 0: { uid: 0, key: ['x'], comment: 'S', content: 'y' } } } });
+        w.version = version;
+        const ok = await run(w, { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'onlyFor', set: ['kit.png'] });
+        assert.ok(ok.ok, ok.error);
+        assert.deepEqual(w.book('Harbor').entries[0].characterFilter, want, version);
+        const add = await run(w, { op: 'add_lorebook_entry', book: 'Harbor', entry: { comment: 'N', keys: ['n'], content: 'z', onlyFor: ['kit.png'] } });
+        assert.ok(add.ok, add.error);
+        assert.deepEqual(Object.values(w.book('Harbor').entries).at(-1).characterFilter, want, version);
+    }
+    assert.deepEqual(apply.entryValues({ content: 'x', onlyFor: ['mira.png'] }, true).values.characterFilter, [RULES[0]]);
+});
+
+// ---- review of Batch 20: the filter ----
+const R = (type, name, state) => ({ type, name, state });
+test('1.20, a book from before: what the old filter said stays (tags with names were a must)', async () => {
+    const old = { characterFilter: { isExclude: false, names: ['mira'], tags: ['t1'] } };
+    assert.deepEqual(F.toRaw('onlyFor', ['mira.png', 'kit.png'], old, true).characterFilter, [R('character', 'mira', 'oneOf'), R('tag', 't1', 'required'), R('character', 'kit', 'oneOf')]);
+    assert.deepEqual(F.toRaw('onlyFor', ['kit.png'], { characterFilter: { isExclude: false, names: [], tags: ['t1'] } }, true).characterFilter, [R('tag', 't1', 'oneOf'), R('character', 'kit', 'oneOf')]);
+    assert.deepEqual(F.toRaw('notFor', ['kit.png'], { characterFilter: { isExclude: true, names: ['tam'], tags: ['t2'] } }, true).characterFilter, [R('tag', 't2', 'excluded'), R('character', 'kit', 'excluded')]);
+    const s = world({ books: { Harbor: { 0: { uid: 0, key: ['x'], comment: 'S', content: 'y', ...old } } } });
+    s.version = '1.20.1';
+    const p = { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'onlyFor', set: ['mira.png', 'kit.png'] }, shown = await apply.currentOf(s.api, p);
+    assert.deepEqual([shown.current, shown.replaces, shown.keeps], [['mira.png'], undefined, '1 tag (required)']);
+    assert.ok((await run(s, p)).ok);
+    assert.equal(s.book('Harbor').entries[0].characterFilter.length, 3);
+});
+
+test('1.20: "only for A and B" is never "A and B at once"; who changes sides is said', async () => {
+    const must = { characterFilter: [R('character', 'mira', 'required'), R('tag', 't1', 'required')] };
+    assert.deepEqual(F.toRaw('onlyFor', ['mira.png', 'kit.png'], must).characterFilter, [R('character', 'mira', 'oneOf'), R('tag', 't1', 'required'), R('character', 'kit', 'oneOf')]);
+    assert.deepEqual(F.toRaw('onlyFor', ['mira.png'], must).characterFilter, must.characterFilter, 'one alone stays as it is');
+    const only = { characterFilter: [R('character', 'mira', 'oneOf'), R('persona', 'me.png', 'required')] };
+    assert.deepEqual(F.otherFilter('notFor', only, true, ['mira.png']), { keeps: 'persona me.png (required)', moves: 'mira.png' });
+    assert.deepEqual(F.otherFilter('notFor', only, true, ['kit.png']), { keeps: 'only for mira.png, persona me.png (required)' });
+    assert.deepEqual(F.otherFilter('onlyFor', only, true, ['kit.png']), { keeps: 'persona me.png (required)' });
+});
+
+test('1.20: undo of what was changed before the update is no conflict; the page says which form it keeps', async () => {
+    const s = world({ books: { Harbor: { 0: { uid: 0, key: ['x'], comment: 'S', content: 'y', characterFilter: { isExclude: false, names: ['mira'], tags: [] } } } } });
+    const a = await run(s, { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'onlyFor', set: ['mira.png', 'kit.png'] }), b = await run(s, { op: 'add_lorebook_entry', book: 'Harbor', entry: { comment: 'N', keys: ['n'], content: 'z' } });
+    assert.ok(a.ok && b.ok);
+    // SillyTavern 1.20 opens the book: every filter in the new form
+    const d = s.book('Harbor');
+    for (const e of Object.values(d.entries)) e.characterFilter = e.characterFilter ? e.characterFilter.names.map(n => R('character', n, 'oneOf')) : [];
+    s.writeBook('Harbor', d);
+    s.version = '1.20.1';
+    for (const r of [b, a]) { const u = await apply.undoChange(s.api, r.change); assert.equal(u.ok, true, JSON.stringify(u)); }
+    assert.deepEqual(Object.keys(s.book('Harbor').entries), ['0']);
+    // a build that keeps the list already, whatever its number says
+    const w = world({ books: { Harbor: { 0: { uid: 0, key: ['x'], comment: 'S', content: 'y' } } } });
+    w.version = '1.19.1'; w.filterList = true;
+    assert.ok((await run(w, { op: 'edit_lorebook_entry', book: 'Harbor', uid: 0, field: 'notFor', set: ['kit.png'] })).ok);
+    assert.deepEqual(w.book('Harbor').entries[0].characterFilter, [R('character', 'kit', 'excluded')]);
+});
+
+test('the model reads the filter: SillyTavern gives it, old and new form', async () => {
+    const { FUNCTIONS } = await import('../../stpage.js'), material = require('../../addons/copilot/material.cjs');
+    assert.match(/raw: Object\.fromEntries\(\[[^\]]+\]/.exec(FUNCTIONS.lorebook)[0], /'characterFilter'/);
+    const say = cf => material.lorebook({ name: 'b', entries: [{ uid: 1, keys: ['a'], content: 'x', raw: { characterFilter: cf } }] });
+    assert.match(say([R('character', 'mira', 'oneOf'), R('tag', 't', 'excluded')]), /onlyFor: .*mira\.png.*alsoFiltered: .*1 tag \(excluded\)/);
+    assert.match(say({ isExclude: true, names: ['tam'], tags: ['a', 'b'] }), /notFor: .*tam\.png.*alsoFiltered: .*2 tags \(excluded\)/);
 });

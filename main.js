@@ -46,7 +46,7 @@ import * as pluschatfind from './pluschatfind.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
-import { DEFAULT_COMPLETION_MODE, cleanCompletionMode } from './shared/completionmode.js';
+import { DEFAULT_COMPLETION_MODE, cleanCompletionMode, migrateCompletionMode } from './shared/completionmode.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -159,12 +159,13 @@ const DEFAULT_SETTINGS = {
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
     plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
     plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // per-piece SillyTavern+ toggles (Batch 17.4): strip, quickBar, picker, basic
-    completionMode: DEFAULT_COMPLETION_MODE, // 'all' | 'chat' | 'text' (Batch 18B)
+    completionMode: DEFAULT_COMPLETION_MODE, // 'auto' (follows the connection) | 'all'
+    completionAuto: true, // (settings from before "auto" don't have it: shared/completionmode.js)
     tutorial: { ...DEFAULT_TUTORIAL_STATE }, // Interactive Tutorial progress (Batch 18)
 };
 function loadSettings() {
     try {
-        const s = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+        const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')), s = { ...DEFAULT_SETTINGS, ...raw };
         if (s.plus && typeof s.plus === 'object') {
             s.plusParts = pagekit.cleanPlusParts(s.plus);
             s.plus = s.plus.on === true;
@@ -172,7 +173,7 @@ function loadSettings() {
             s.plus = s.plus === true;
             s.plusParts = pagekit.cleanPlusParts(s.plusParts);
         }
-        s.completionMode = cleanCompletionMode(s.completionMode);
+        Object.assign(s, migrateCompletionMode({ ...s, completionAuto: 'completionAuto' in raw }));
         s.tutorial = cleanTutorialState(s.tutorial);
         return s;
     } catch {
@@ -1679,11 +1680,10 @@ function plusPartsMenu() {
         item('allowCustomCss', 'Allow layout with custom CSS'),
         { type: 'separator' },
         {
-            label: t('Completion focus'),
+            label: t('Settings shown for'),
             submenu: [
-                { label: t('All (Chat + Text)'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'all', click: () => setCompletionMode('all') },
-                { label: t('Chat Completion only'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'chat', click: () => setCompletionMode('chat') },
-                { label: t('Text Completion only'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'text', click: () => setCompletionMode('text') },
+                { label: t('Automatic'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'auto', click: () => setCompletionMode('auto') },
+                { label: t('Both'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'all', click: () => setCompletionMode('all') },
             ],
         },
     ];

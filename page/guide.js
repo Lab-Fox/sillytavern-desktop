@@ -716,7 +716,7 @@
         host.id = 'stdesk-guide-host';
         host.setAttribute('popover', 'manual');
         host.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100vh;max-width:none;max-height:none;background:transparent;pointer-events:none;overflow:visible;z-index:2147483000;';
-        const root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+        const root = kit.shadow && host.attachShadow ? kit.shadow(host) : host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
         const style = document.createElement('style');
         style.textContent = SHADOW_CSS;
         const shields = document.createElement('div');

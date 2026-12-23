@@ -2,8 +2,11 @@
 // Zero external dependencies. Used by main.js, pagekit.js, Node unit tests, and injected into
 // SillyTavern+ page parts as window.__stDesktopCompletionMode.
 
-export const DEFAULT_COMPLETION_MODE = 'all';
-export const VALID_COMPLETION_MODES = Object.freeze(['all', 'chat', 'text']);
+// auto: follows the connection in use (page/layout.js works out which: "chat" or "text");
+// all: shows both. (Until 1.9.1 one could fix it to one of them. With the other kind
+// connected that hides what is in use, so it is "auto" now.)
+export const DEFAULT_COMPLETION_MODE = 'auto';
+export const VALID_COMPLETION_MODES = Object.freeze(['auto', 'all']);
 
 const TEXT_APIS = new Set(['textgenerationwebui', 'kobold', 'koboldhorde', 'novel']);
 const CHAT_ONLY_PRESET_KINDS = new Set(['openai']);
@@ -14,12 +17,21 @@ export function cleanCompletionMode(raw) {
     return VALID_COMPLETION_MODES.includes(v) ? v : DEFAULT_COMPLETION_MODE;
 }
 
+// Until 1.9.1 "all" was the default nobody had picked: it becomes "auto" once.
+export function migrateCompletionMode(settings) {
+    const mode = settings.completionAuto || settings.completionMode !== 'all' ? cleanCompletionMode(settings.completionMode) : 'auto';
+    return { completionMode: mode, completionAuto: true };
+}
+
+// What a check goes by: "chat" or "text"; anything else, also "auto" not worked out yet, shows everything.
+const known = mode => { const m = String(mode || '').trim().toLowerCase(); return m === 'chat' || m === 'text' ? m : 'all'; };
+
 export function apiToCompletionMode(mainApi) {
     return String(mainApi || '').trim() === 'openai' ? 'chat' : 'text';
 }
 
 export function isApiOptionAllowed(apiVal, mode) {
-    const m = cleanCompletionMode(mode);
+    const m = known(mode);
     if (m === 'all') return true;
     const v = String(apiVal || '').trim();
     if (m === 'chat') return v === 'openai';
@@ -27,7 +39,7 @@ export function isApiOptionAllowed(apiVal, mode) {
 }
 
 export function isPresetKindAllowed(kind, mode) {
-    const m = cleanCompletionMode(mode);
+    const m = known(mode);
     if (m === 'all') return true;
     const k = String(kind || '').trim();
     if (m === 'chat') return !TEXT_ONLY_PRESET_KINDS.has(k);
@@ -40,7 +52,7 @@ const CHAT_ONLY_SEL_RE = /#openai_|#completion_prompt_manager|#chat_completion_s
 const TEXT_ONLY_SEL_RE = /#textgenerationwebui_|#kobold|#novel_|#InstructSettingsColumn|#instruct_|#SystemPromptBlock|#sysprompt_|#context_presets|#context_story_string|#context_example_separator|#context_chat_start|#tokenizer|#token_padding|#bind_model_templates|#always-force-name2|#single_line|#af_master_|#settings_preset(?:\b|$)|\[data-cc-null\]/i;
 
 export function isMapEntryAllowed(entry, mode) {
-    const m = cleanCompletionMode(mode);
+    const m = known(mode);
     if (m === 'all' || !entry) return true;
     const id = String(entry.id || '');
     const sels = Array.isArray(entry.sel) ? entry.sel.join(' ') : String(entry.sel || '');
@@ -55,7 +67,7 @@ export function isMapEntryAllowed(entry, mode) {
 }
 
 export function isActionAllowedInMode(actionId, mode) {
-    const m = cleanCompletionMode(mode);
+    const m = known(mode);
     if (m === 'all') return true;
     const id = String(actionId || '');
     if (m === 'text' && (id === 'openPrompts' || id === 'openNodeStudio' || id === 'stplus:node-studio' || id === 'stplus:prompt-selector')) {
@@ -67,7 +79,7 @@ export function isActionAllowedInMode(actionId, mode) {
 const TEXT_ONLY_CMD_RE = /^(?:instruct(?:-(?:on|off|state|type))?|context|sysprompt(?:-(?:on|off|state))?)$/i;
 
 export function isSlashCommandAllowed(cmdName, mode) {
-    const m = cleanCompletionMode(mode);
+    const m = known(mode);
     if (m === 'all') return true;
     const name = String(cmdName || '').replace(/^\/+/, '').trim();
     if (!name) return true;

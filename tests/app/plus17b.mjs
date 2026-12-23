@@ -54,6 +54,21 @@ try {
     await sleep(800);
     await evA(`window.__b17bStay = 'stay'; 'ok'`);
 
+    // With the strip and the header on the screen the edges are quiet; in Zen they come back; set up by the user they stay on.
+    const quiet = await evA(`(async () => {
+        const I = window.__stDesktopPageKit.parts.intuitive, L = window.__stDesktopPageKit.parts.layout, h = Math.round(innerHeight / 2);
+        const hints = () => [...document.querySelector('[data-stdesk-part="intuitive"]').shadowRoot.querySelectorAll('.edge-hint')].filter(x => !x.hidden).length;
+        const touch = async () => { window.dispatchEvent(new PointerEvent('pointermove', { clientX: 2, clientY: h, buttons: 0 })); await new Promise(x => setTimeout(x, 260)); const on = I.getState().activeEdge; I.hideEdge(true); window.dispatchEvent(new PointerEvent('pointermove', { clientX: 600, clientY: h, buttons: 0 })); await new Promise(x => setTimeout(x, 60)); return on; };
+        const out = { hints: hints(), edge: await touch() };
+        L.setZen(true); out.zenHints = hints(); out.zenEdge = await touch(); L.setZen(false); out.after = hints();
+        await window.__stDesktopPlus.intuitive('save', { dwellMs: 90 });
+        I.disable(); I.enable({ strip: true, quickBar: true, basic: false, completionMode: 'auto' });
+        for (let k = 0; k < 40 && !I.getConfig().own; k++) await new Promise(x => setTimeout(x, 50));
+        out.own = hints();
+        return out;
+    })()`);
+    check('the edges are quiet beside the strip and the header, alive in Zen, and stay as somebody set them up', quiet.hints === 0 && quiet.edge === null && quiet.zenHints === 3 && quiet.zenEdge === 'left' && quiet.after === 0 && quiet.own === 3, JSON.stringify(quiet));
+
     // ---- 17B.1 + 17B.2: Left edge reveals Presets overlay without reflowing #sheld, then glides closed ----
     const leftTest = await evA(`(async () => {
         const sheld = document.querySelector('#sheld');
@@ -68,8 +83,9 @@ try {
         const sameParent = drawer.parentElement === parentBefore;
         const duringLeft = Math.round(sheld.getBoundingClientRect().left);
         // Verify peeking drawer sits ABOVE the layout rail (x=40, y=200 hits #left-nav-panel, not rail).
-        const hitTop = document.elementFromPoint(40, 200);
-        const paintedAboveRail = !!hitTop && (hitTop === drawer || drawer.contains(hitTop));
+        // (it slides in: on a busy PC a little later)
+        let paintedAboveRail = false;
+        for (let k = 0; k < 30 && !paintedAboveRail; k++) { const hitTop = document.elementFromPoint(40, 200); paintedAboveRail = !!hitTop && (hitTop === drawer || drawer.contains(hitTop)); if (!paintedAboveRail) await new Promise(x => setTimeout(x, 50)); }
         // Move cursor back to chat center -> hides after graceMs (280ms + 170ms anim)
         window.dispatchEvent(new PointerEvent('pointermove', { clientX: Math.round(window.innerWidth / 2), clientY: Math.round(vh / 2), buttons: 0 }));
         await new Promise(x => setTimeout(x, 580));
@@ -182,6 +198,7 @@ try {
         const chks = ir.querySelectorAll('.cust-chk input');
         chks[2].checked = true; // autoHideChrome
         ir.querySelector('.cust-btn.primary').click();
+        for (let k = 0; k < 50 && window.__stDesktopPageKit.parts.intuitive.getConfig().edges.left !== 'chats'; k++) await new Promise(r => setTimeout(r, 100));
         await new Promise(r => setTimeout(r, 180));
 
         const cfgAfter = window.__stDesktopPageKit.parts.intuitive.getConfig();
@@ -208,6 +225,7 @@ try {
         window.__stDesktopPageKit.parts.intuitive.openCustomizer();
         await new Promise(r => setTimeout(r, 80));
         ir.querySelector('.cust-foot .cust-btn').click(); // Reset defaults
+        for (let k = 0; k < 50 && window.__stDesktopPageKit.parts.intuitive.getConfig().edges.left !== 'presets'; k++) await new Promise(r => setTimeout(r, 100));
         await new Promise(r => setTimeout(r, 180));
         window.__stDesktopPageKit.parts.intuitive.closeCustomizer();
         const cfgReset = window.__stDesktopPageKit.parts.intuitive.getConfig();

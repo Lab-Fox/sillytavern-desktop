@@ -46,8 +46,8 @@ try {
 
     // 1. Switch to Text Completion via Top HUD -> Model chip must NOT show gpt-4-turbo!
     await P.ev(`window.__stDesktopPageKit.parts.intuitive.revealEdge('top', { pin: true }); 'ok'`);
-    await until(() => P.ev(`!!document.querySelector('[data-stdesk-part="intuitive"]')?.shadowRoot?.querySelector('.hud-mode-btn[data-mode="text"]')`), 5000);
-    await P.ev(`document.querySelector('[data-stdesk-part="intuitive"]').shadowRoot.querySelector('.hud-mode-btn[data-mode="text"]').click(); 'ok'`);
+    await P.ev(`(() => { const api = document.querySelector('#main_api'); api.value = 'textgenerationwebui'; api.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
+    await until(() => P.ev(`document.body.classList.contains('stdesk-mode-text')`), 5000);
     await sleep(300);
     const tcModel = await P.ev(`(() => {
         const layModel = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-model"] .chip-text')?.textContent?.trim() || '';
@@ -101,7 +101,7 @@ try {
         !!wheelToast?.ok && /Chat Completion/i.test(wheelToast?.text || ''), JSON.stringify(wheelToast));
 
     // 4. Switch to Chat focus -> Find filters out Text-only slash commands (/instruct, /sysprompt)!
-    await P.ev(`window.__stDesktopPageKit.parts.layout.setCompletionMode('chat'); 'ok'`);
+    await P.ev(`(() => { const api = document.querySelector('#main_api'); api.value = 'openai'; api.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
     await until(() => P.ev(`document.body.classList.contains('stdesk-mode-chat')`), 4000);
     await P.ev(`window.__stDesktopPageKit.parts.plus.openFind(); 'ok'`);
     await sleep(200);
@@ -129,7 +129,7 @@ try {
         };
     })()`), 4000);
     check('Hub opens from rail footer with completion focus and quick tool cards',
-        hubInfo?.open && hubInfo.cards >= 4 && hubInfo.modeBtns === 3, JSON.stringify(hubInfo));
+        hubInfo?.open && hubInfo.cards >= 4 && hubInfo.modeBtns === 2, JSON.stringify(hubInfo));
 
     // Switch to Shortcuts tab inside Hub
     await P.ev(`document.querySelector('[data-stdesk-part="plus-hub"]').shadowRoot.querySelector('.hub-tab[data-tab="shortcuts"]').click(); 'ok'`);

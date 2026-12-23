@@ -37,25 +37,23 @@ try {
     await until(() => P.ev(`!!window.SillyTavern?.getContext && document.body.classList.contains('stdesk-plus-layout')`), 90000);
     await sleep(800);
 
-    // 1. Default 'all' mode: segmented pill present, no mode hiding class, all #main_api options visible.
-    const init = await P.ev(`(() => {
-        const lr = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
-        const btns = [...(lr?.querySelectorAll('.mode-seg-btn') || [])].map(b => ({ m: b.dataset.mode, active: b.classList.contains('active') }));
-        const opts = [...(document.querySelector('#main_api')?.options || [])].map(o => ({ v: o.value, h: o.hidden }));
-        return {
-            btns,
-            hasChatCls: document.body.classList.contains('stdesk-mode-chat'),
-            hasTextCls: document.body.classList.contains('stdesk-mode-text'),
-            hiddenOpts: opts.filter(o => o.h).length,
-            totalOpts: opts.length,
-        };
+    // 1. By itself it follows the connection: no switch in the header, and the list of connections stays whole.
+    const look = () => P.ev(`(() => {
+        const lr = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot, api = document.querySelector('#main_api');
+        return { pill: lr?.querySelectorAll('.mode-seg-btn').length, api: api?.value, chat: document.body.classList.contains('stdesk-mode-chat'), text: document.body.classList.contains('stdesk-mode-text'), hiddenOpts: [...(api?.options || [])].filter(o => o.hidden).length };
     })()`);
-    check('default All mode renders Chat|Text|All pill and hides nothing',
-        init?.btns?.length === 3 && init.btns.find(b => b.m === 'all')?.active && !init.hasChatCls && !init.hasTextCls && init.hiddenOpts === 0 && init.totalOpts >= 4,
-        JSON.stringify(init));
+    const setApi = v => P.ev(`(() => { const api = document.querySelector('#main_api'); api.value = '${v}'; api.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
+    await setApi('openai');
+    const onChat = await until(async () => { const x = await look(); return x.chat ? x : null; }, 5000);
+    await setApi('textgenerationwebui');
+    const onText = await until(async () => { const x = await look(); return x.text ? x : null; }, 5000);
+    await setApi('openai');
+    await until(async () => (await look()).chat, 5000);
+    check('it follows the connection by itself; nothing in the header switches it; every connection can still be picked',
+        onChat?.pill === 0 && onChat.hiddenOpts === 0 && !onChat.text && onText?.hiddenOpts === 0 && !onText.chat && onText.api === 'textgenerationwebui', JSON.stringify({ onChat, onText }));
 
-    // 2. Click "Chat" in Quick Bar -> switches #main_api to openai, hides [data-cc-null] in Formatting, hides non-CC API options, filters TC presets out of Find!
-    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.mode-seg-btn[data-mode="chat"]').click(); 'ok'`);
+    // 2. Connected with Chat Completion: [data-cc-null] in Formatting and Text Completion presets in Find are gone. A mode of old ("text") can't hide what is in use.
+    await P.ev(`window.__stDesktopPageKit.parts.layout.setCompletionMode('text'); 'ok'`);
     const chatState = await until(() => P.ev(`(() => {
         if (!document.body.classList.contains('stdesk-mode-chat')) return null;
         const api = document.querySelector('#main_api');
@@ -74,8 +72,8 @@ try {
             totalNonOai,
         };
     })()`), 6000);
-    check('Chat Completion mode switches API to openai, hides TC formatting & non-CC API options, keeps CC formatting',
-        !!chatState && chatState.instHidden && chatState.sysHidden && chatState.stopKept && chatState.hiddenNonOai === chatState.totalNonOai,
+    check('with Chat Completion connected the Text Completion formatting is hidden, the rest and every connection stay, also after an old "text"',
+        !!chatState && chatState.instHidden && chatState.sysHidden && chatState.stopKept && chatState.hiddenNonOai === 0,
         JSON.stringify(chatState));
 
     // Verify Find filters out Text Completion presets/settings in Chat mode.
@@ -94,14 +92,13 @@ try {
     check('Chat Completion mode filters Text Completion instruct templates out of Find',
         findChat && !findChat.hasInstructTemplate, JSON.stringify(findChat));
 
-    // Verify launcher #plusCompletionMode synced to 'chat'.
+    // The launcher shows the same choice.
     const launcherChat = await until(() => a.launcher.ev(`document.getElementById('plusCompletionMode')?.value`), 5000);
-    check('launcher #plusCompletionMode stays synced with Chat mode', launcherChat === 'chat', String(launcherChat));
+    check('the launcher shows the same choice', launcherChat === 'auto', String(launcherChat));
 
-    // 3. Click "Text" via Intuitive Top HUD -> switches #main_api to textgenerationwebui, hides CC settings/presets/API & reveals TC formatting!
+    // 3. Text Completion connected: Chat Completion settings and presets go, formatting comes.
     await P.ev(`window.__stDesktopPageKit.parts.intuitive.revealEdge('top', { pin: true }); 'ok'`);
-    await until(() => P.ev(`!!document.querySelector('[data-stdesk-part="intuitive"]')?.shadowRoot?.querySelector('.hud-mode-btn[data-mode="text"]')`), 5000);
-    await P.ev(`document.querySelector('[data-stdesk-part="intuitive"]').shadowRoot.querySelector('.hud-mode-btn[data-mode="text"]').click(); 'ok'`);
+    await setApi('textgenerationwebui');
     const textState = await until(() => P.ev(`(() => {
         if (!document.body.classList.contains('stdesk-mode-text')) return null;
         const api = document.querySelector('#main_api');
@@ -121,8 +118,8 @@ try {
         };
     })()`), 6000);
     await P.ev(`window.__stDesktopPageKit.parts.intuitive.hideEdge(true); 'ok'`);
-    check('Text Completion mode switches API to Text Completion, hides CC UI & openai option, reveals TC formatting',
-        !!textState && textState.oaiSetHidden && textState.oaiPreHidden && textState.instVisible && textState.oaiOptHidden,
+    check('with Text Completion connected its formatting is there and the Chat Completion settings are hidden',
+        !!textState && textState.oaiSetHidden && textState.oaiPreHidden && textState.instVisible && !textState.oaiOptHidden,
         JSON.stringify(textState));
 
     // Verify Find hides Node Studio / Chat Completion presets in Text mode.
@@ -150,7 +147,7 @@ try {
     check('external #main_api change auto-syncs focus mode so active API is never hidden', !!autoSynced);
 
     // 5. Click "All" -> restores everything live without reload!
-    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.mode-seg-btn[data-mode="all"]').click(); 'ok'`);
+    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot && window.__stDesktopPageKit.parts.layout.setCompletionMode('all'); 'ok'`);
     const restoredAll = await until(() => P.ev(`(() => {
         if (document.body.classList.contains('stdesk-mode-chat') || document.body.classList.contains('stdesk-mode-text')) return null;
         const api = document.querySelector('#main_api');
@@ -167,7 +164,7 @@ try {
         !!restoredAll && restoredAll.hiddenOpts === 0 && restoredAll.instVis && restoredAll.oaiVis, JSON.stringify(restoredAll));
 
     // 6. Master SillyTavern+ OFF while in Chat mode cleans up classes & options cleanly.
-    await P.ev(`window.__stDesktopPageKit.parts.layout.setCompletionMode('chat'); 'ok'`);
+    await P.ev(`window.__stDesktopPageKit.parts.layout.setCompletionMode('auto'); 'ok'`);
     await until(() => P.ev(`document.body.classList.contains('stdesk-mode-chat')`), 4000);
     await a.launcher.ev(`await D.saveSettings({ plus: false }); 'ok'`);
     const cleanedOff = await until(() => P.ev(`(() => {

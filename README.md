@@ -66,8 +66,8 @@ Needs **Windows 10 or 11 (64-bit)**.
 ### SillyTavern+ *(modular, opt-in UI overhaul)*
 Turn it on from **Home** or the SillyTavern window menu—every piece toggles on or off live without reloading and never touches SillyTavern's tracked files:
 - **Tidy Workspace & Quick Bar:** Collapsible left icon strip, docked drawers beside the chat, **Zen reading mode (`Alt+Z`)**, **30 px Minimal Header**, **Quick Bar** with customizable Connection/Model/Preset/Persona/Lorebook chips, live **Context Token Meter**, read-only **Dry-Run Prompt Inspector**, and the **SillyTavern+ Hub & Shortcuts Cheat Sheet (`Ctrl+/`)**.
-- **Completion Mode Focus (`Chat | Text | All`):** Hide Text Completion controls while in Chat Completion mode (or vice versa) so you only see settings that apply to your active API.
-- **Intuitive UI (Edge Reveal):** Move your mouse to the left, right, or top edge of the window to slide Presets, Characters, or the Quick Settings HUD in smoothly—pinnable and customizable.
+- **Only the settings you need:** SillyTavern+ shows the settings and presets of the connection you use (Chat or Text Completion) and hides the others, by itself.
+- **Edge panels:** in Zen mode, move your mouse to the left, right, or top edge of the window to slide Presets, Characters, or quick settings in. Set them up your way and they work all the time.
 - **Customizable Radial Pie Wheel:** Hold right-click anywhere for an instant 4/6/8-slice action wheel; a normal quick right-click still opens the standard menu.
 - **Chat Search & Replace (`Ctrl+F` / `Ctrl+H`):** Search and replace across the open chat (active or all swipes, speaker & hidden filters, Match Case, Whole Word, Regex, Preserve Case `AB`), with an **AI Slop Watchlist**, 1-click **Scan all**, and 1-click **Undo** backed by `.jsonl` safety copies.
 - **Preset Library, Picture Icons & Portable Preset Cards:** Instant searchable preset picker with folders, sorting, notes, 2-preset Compare, custom **preset picture icons**, and selective Export/Import checkboxes for both **`.png` Preset Cards** and 100% vanilla-SillyTavern-compatible **`.json`** presets.

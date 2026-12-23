@@ -76,7 +76,7 @@ function readPlus(setting) {
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
 let plusParts = { ...DEFAULT_PLUS_PARTS };
-let completionMode = 'all';
+let completionMode = 'auto';
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -146,7 +146,7 @@ export function update(settings) {
     if (settings && typeof settings === 'object' && 'completionMode' in settings) {
         completionMode = cleanCompletionMode(settings.completionMode);
     } else if (!plus) {
-        completionMode = 'all';
+        completionMode = 'auto';
     }
     const jobs = [];
     for (const entry of [...pages.values()]) {
@@ -398,31 +398,12 @@ function wrapEnable(id, code, cfg) {
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
+    ${readShell()}
     const kit = window.__stDesktopPageKit || (window.__stDesktopPageKit = {
         parts: {},
-        esc: (() => {
-            const entries = new Map();
-            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-                window.addEventListener('keydown', e => {
-                    if (e.key !== 'Escape') return;
-                    if (typeof document !== 'undefined' && document.documentElement?.classList?.contains('stdesk-guide-ask')) return;
-                    const sorted = [...entries.values()].sort((a, b) => b.priority - a.priority);
-                    for (const item of sorted) {
-                        try {
-                            if (item.fn(e) === true) {
-                                e.preventDefault();
-                                e.stopImmediatePropagation();
-                                return;
-                            }
-                        } catch { /* ignore */ }
-                    }
-                }, true);
-            }
-            return {
-                register(id, priority, fn) { entries.set(id, { priority, fn }); },
-                unregister(id) { entries.delete(id); },
-            };
-        })(),
+        esc: window.__stDesktopShell.esc,
+        opening: window.__stDesktopShell.opening,
+        shadow: window.__stDesktopShell.shadow,
         isLightTheme() {
             try {
                 const probe = document.createElement('span');
@@ -494,6 +475,10 @@ function readPromptOpsBundle() {
     return promptOpsBundle;
 }
 
+let shellCode = null;
+function readShell() {
+    return shellCode ??= fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'page', 'shell.js'), 'utf8');
+}
 let ideLangBundle = null;
 function readIdeLangBundle() {
     if (ideLangBundle !== null) return ideLangBundle;
@@ -533,7 +518,7 @@ function readCompletionModeBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'completionmode.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
+        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, migrateCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
     } catch { completionModeBundle = null; }
     return completionModeBundle;
 }
