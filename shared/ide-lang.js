@@ -119,13 +119,13 @@ export function scrapeVariables(sources = [], chatLocalVars = {}, globalVars = {
             if (!trimmed || trimmed.startsWith('//')) continue;
 
             // Experimental shorthand: {{.local = val}} / {{$global = val}}
-            const expWrite = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=)/.exec(trimmed);
+            const expWrite = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(trimmed);
             if (expWrite) {
                 recordWriter(expWrite[1] === '$' ? 'global' : 'local', expWrite[2], meta);
                 continue;
             }
             const parts = trimmed.split('::');
-            const head = parts[0].trim().toLowerCase();
+            const head = parts[0].replace(/^\s*[#!?~>]+/, '').trim().toLowerCase();
             const arg1 = (parts[1] || '').trim();
             if (WRITE_LOCAL_MACROS.has(head) && arg1) recordWriter('local', arg1, meta);
             else if (WRITE_GLOBAL_MACROS.has(head) && arg1) recordWriter('global', arg1, meta);
@@ -181,13 +181,13 @@ export function analyzePromptText(text, opts = {}) {
         if (inner.startsWith('//')) continue; // macro comment
 
         // Experimental {{.var}} / {{$var}} syntax
-        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=)/.exec(inner);
+        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(inner);
         if (expW) {
             if (expW[1] === '$') globalInText.add(expW[2]);
             else localInText.add(expW[2]);
             continue;
         }
-        const expR = /^([.$])([A-Za-z0-9_.-]+)$/.exec(inner);
+        const expR = /^([.$])([A-Za-z0-9_.-]+)(?:\s*(?:[=!<>]=|[<>])[\s\S]*)?$/.exec(inner); // (a comparison reads)
         if (expR) {
             const isG = expR[1] === '$';
             const vName = expR[2];
@@ -204,7 +204,7 @@ export function analyzePromptText(text, opts = {}) {
         }
 
         // Block scope tracking for {{if ...}} ... {{/if}}
-        if (/^if(?:\s|::|$)/i.test(inner)) {
+        if (/^[#!?~>]*\s*if(?:\s|::|$)/i.test(inner)) {
             ifStack.push(m);
             continue;
         }
@@ -397,7 +397,7 @@ export function safeDryRunPreview(text, env = {}) {
         if (inner.startsWith('//')) continue; // strip comments in preview
 
         // Block any side-effecting write macro cleanly
-        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=)/.exec(inner);
+        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(inner);
         if (expW) {
             skippedWrites.push(m.raw);
             out += `[dry-run skipped: ${m.raw}]`;
@@ -472,11 +472,11 @@ export function computeFoldRange(lineText, lineNo, getLineText, lineCount) {
     }
 
     // 2. Multiline {{if ...}} ... {{/if}}
-    if (/^\{\{if(?:\s|::)/i.test(trimmed) && !/\{\{\/if\}\}/i.test(trimmed)) {
+    if (/^\{\{#?if(?:\s|::)/i.test(trimmed) && !/\{\{\/if\}\}/i.test(trimmed)) {
         let depth = 1;
         for (let ln = lineNo + 1; ln <= lineCount; ln++) {
             const t = getLineText(ln);
-            if (/\{\{if(?:\s|::)/i.test(t)) depth++;
+            if (/\{\{#?if(?:\s|::)/i.test(t)) depth++;
             if (/\{\{\/if\}\}/i.test(t)) {
                 depth--;
                 if (depth === 0) return { endLine: ln };

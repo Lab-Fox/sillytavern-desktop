@@ -12,6 +12,7 @@
 
     const TR = window.__stDesktopTextReplace;
     const LANG = window.__stDesktopIdeLang;
+    const SET = window.__stDesktopPresetSettings;
     const HOST_ATTR = 'data-stdesk-part';
     const OWN_ATTR = 'data-stdesk-ide-own';
 
@@ -295,6 +296,35 @@
             line-height: 1.5;
         }
 
+        /* Making a setting out of what is selected (over the text, right under the buttons) */
+        .ide-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+        .mk {
+            position: absolute; z-index: 5; top: 6px; right: 8px; width: min(420px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow: auto;
+            display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 11px; font-size: 13.5px;
+            border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 80%, #fff 14%);
+            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #16181e) 98%, #000); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+        }
+        .mk-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .mk-row > label, .mk-lbl { flex: 0 0 52px; opacity: 0.7; }
+        .mk-what { opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+        .mk input, .mk select {
+            flex: 1 1 60px; min-width: 0; height: 30px; padding: 0 9px; border-radius: 8px; font: inherit; color: inherit; outline: none; margin: 0;
+            border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 90%, transparent); background: rgba(0, 0, 0, 0.3);
+        }
+        .mk option { color: var(--SmartThemeBodyColor, #e8ebf0); background: var(--SmartThemeBlurTintColor, #16181e); }
+        .mk :is(input, select):focus-visible { border-color: var(--SmartThemeQuoteColor, #e18a24); }
+        .mk-seg { flex: 1 1 auto; display: flex; border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 90%, transparent); border-radius: 8px; overflow: hidden; }
+        .mk-seg button { flex: 1 1 auto; height: 28px; padding: 0 8px; }
+        .mk-seg button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); }
+        .mk-seg button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor, #e18a24); color: #14161c; font-weight: 600; }
+        .mk-seg button:disabled { opacity: 0.35; cursor: default; }
+        .mk-note { color: var(--SmartThemeQuoteColor, #f59e0b); line-height: 1.4; }
+        .mk-hint { opacity: 0.7; line-height: 1.4; }
+        .mk-end { display: flex; justify-content: flex-end; gap: 8px; }
+        .mk-end button { height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 90%, transparent); }
+        .mk-end button:hover { background: rgba(255, 255, 255, 0.09); }
+        .mk-end .go { border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); font-weight: 600; }
+
         /* Status Footer */
         .ide-foot {
             display: flex;
@@ -558,7 +588,150 @@
     }
 
     // ---- Reusable CodeMirror 6 IDE Instance ----
-    async function createEditor({ mountEl, initialText = '', title = 'Prompt IDE', regexMode = false, modalMode = false, onChange = null, onApply = null, onCancel = null, onToggleFullscreen = null }) {
+    // ---- a preset's own settings: made from what is selected, without writing a macro ----
+    // source(): { id, prompts, order, engineOff } of the prompt being edited; view(): the editor.
+    let toldPanel = false;
+    function settingTool({ source, view, button }) {
+        const card = el('div', 'mk');
+        card.hidden = true;
+        card.setAttribute('role', 'dialog');
+        let mode = '', touched = false, apply = null;
+        const text = () => view().state.doc.toString();
+        const field = (guide, value = '', placeholder = '') => {
+            const i = el('input');
+            Object.assign(i, { type: 'text', value, placeholder, autocomplete: 'off', spellcheck: false });
+            i.setAttribute('data-guide', guide);
+            i.addEventListener('input', () => { touched = true; });
+            return i;
+        };
+        const choose = (label, list, value, run) => {
+            const s = el('select');
+            s.setAttribute('data-guide', 'ui-plus-ide-setform');
+            s.setAttribute('aria-label', label);
+            for (const [v, t] of list) { const o = el('option', '', t); o.value = v; s.append(o); }
+            s.value = value;
+            s.addEventListener('change', () => { touched = true; run(s.value); });
+            return s;
+        };
+        const row = (name, ...what) => { const r = el('div', 'mk-row'); r.append(el('span', 'mk-lbl', name), ...what); return r; };
+        const note = el('div', 'mk-note');
+        note.setAttribute('role', 'status');
+        const say = t => { note.textContent = t || ''; note.hidden = !t; };
+        function end(word) {
+            const e = el('div', 'mk-end'), no = el('button', '', word ? 'Cancel' : 'Close');
+            no.type = 'button';
+            no.setAttribute('data-guide', 'ui-plus-ide-setform');
+            no.addEventListener('click', () => { close(); view().focus(); });
+            e.append(no);
+            if (word) { const go = el('button', 'go', word); go.type = 'button'; go.setAttribute('data-guide', 'ui-plus-ide-setform'); go.addEventListener('click', () => apply?.()); e.append(go); }
+            return e;
+        }
+        // One step for Undo; the cursor stands behind what was changed.
+        function write(edits) {
+            const last = edits.at(-1), before = edits.slice(0, -1).reduce((n, e) => n + e.insert.length - (e.to - e.from), 0);
+            close();
+            view().dispatch({ changes: edits, selection: { anchor: last.from + before + last.insert.length }, scrollIntoView: true, userEvent: 'input' });
+            view().focus();
+        }
+        // The prompts with the text as it stands here now.
+        function now() {
+            const s = source(), here = { ...(s.prompts.find(p => p?.identifier === s.id) || {}), identifier: s.id, content: text() };
+            const prompts = [...s.prompts.filter(p => p && p.identifier !== s.id), here];
+            return { ...s, prompts, all: prompts.map(p => ({ identifier: p.identifier, enabled: true })), order: s.order.some(e => e?.identifier === s.id) ? s.order.map(e => (e?.identifier === s.id ? { ...e, enabled: true } : e)) : [...s.order, { identifier: s.id, enabled: true }] };
+        }
+        const said = (what, t) => { const w = el('span', 'mk-what', t.replace(/\s+/g, ' ').slice(0, 200)); w.title = t.slice(0, 600); return row(what, w); };
+
+        function make(range, wanted) {
+            const doc = text(), g = SET.guessSetting(doc, range.from, range.to);
+            card.setAttribute('aria-label', 'Make a setting');
+            apply = null;
+            if (g.error) { card.replaceChildren(el('div', 'mk-hint', g.error), end()); return; }
+            let kind = wanted && g.kinds[wanted] ? wanted : g.kind;
+            const name = field('ui-plus-ide-setform', g.label, 'Response length'), min = field('ui-plus-ide-setform'), max = field('ui-plus-ide-setform'), unit = field('ui-plus-ide-setform', g.unit, 'words'), choices = field('ui-plus-ide-setform', '', 'Cozy, Slow burn');
+            for (const [i, l] of [[name, 'Name'], [min, 'From'], [max, 'To'], [unit, 'Unit'], [choices, 'Other choices']]) i.setAttribute('aria-label', l);
+            min.inputMode = max.inputMode = 'decimal';
+            const seg = el('div', 'mk-seg'), what = el('div'), more = el('div');
+            seg.setAttribute('role', 'group');
+            seg.setAttribute('aria-label', 'Kind');
+            const pick = k => {
+                kind = k;
+                for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.kind === k));
+                what.replaceChildren(said('Text', doc.slice(...(k === 'switch' ? g.block : g.value))));
+                more.replaceChildren(...(k === 'number' ? [row('From', min, el('span', '', 'to'), max, unit)] : k === 'choice' ? [row('Others', choices)] : k === 'switch' ? [el('div', 'mk-hint', 'This text is only sent while it is on.')] : []));
+                more.hidden = k === 'text';
+                say('');
+            };
+            for (const [k, t] of [['number', 'Number'], ['choice', 'List'], ['switch', 'On / off'], ['text', 'Text']]) {
+                const b = el('button', '', t);
+                b.type = 'button'; b.dataset.kind = k; b.disabled = !g.kinds[k];
+                b.setAttribute('data-guide', 'ui-plus-ide-setform');
+                b.addEventListener('click', () => { touched = true; pick(k); if (k === 'choice') choices.focus(); });
+                seg.append(b);
+            }
+            pick(kind);
+            card.replaceChildren(what, row('Name', name), row('Kind', seg), more, note, end('Make it'));
+            apply = () => {
+                const n = now(), taken = SET.variableNames(n.prompts.map(p => p.content)); // (not those of the chat: they stay there after a setting is gone)
+                const r = SET.makeSetting(doc, range.from, range.to, { label: name.value, kind, min: min.value, max: max.value, unit: unit.value, choices: choices.value }, { taken, labels: new Set(SET.readSettings(n.prompts, n.all).map(s => s.label.toLowerCase())), engineOff: n.engineOff });
+                if (r.error) { say(r.error); return; }
+                write(r.edits);
+                if (!toldPanel) { toldPanel = true; window.toastr?.info?.('Save the prompt, and it is in the small AI panel.', 'Setting made'); }
+            };
+            (g.label ? (kind === 'number' ? min : name) : name).focus({ preventScroll: true });
+        }
+
+        function when(range) {
+            const doc = text(), n = now(), list = SET.readSettings(n.prompts, n.order), NEW = '\nnew';
+            card.setAttribute('aria-label', 'Only when');
+            apply = null;
+            const first = SET.onlyWhen(doc, range.from, range.to, { name: 'x', is: 'on', engineOff: n.engineOff });
+            if (first.error) { card.replaceChildren(el('div', 'mk-hint', first.error), end()); return; }
+            if (!list.length) { make(range, 'switch'); return; }
+            let s = null, is = '', value = '';
+            const line = el('div', 'mk-row'), result = () => SET.onlyWhen(doc, range.from, range.to, { name: s.name, kind: s.kind, is, value, engineOff: n.engineOff });
+            // (says at once when that setting comes too late or is off)
+            const look = () => { const r = SET.onlyWhen(doc, range.from, range.to, { name: s.name, is: 'on' }); say(r.error || SET.checkSettings(SET.applyEdits(doc, r.edits), n).find(d => ['order', 'off'].includes(d.kind) && d.message.startsWith(`"${s.label}"`))?.message); };
+            const ask = keep => {
+                const c = SET.conditions(s.kind);
+                if (!keep) { is = c[0][0]; value = s.kind === 'choice' ? s.choices[0] : ''; }
+                const parts = [choose('When', c.map(x => [x[0], x[1]]), is, v => { is = v; ask(true); })];
+                if (c.find(x => x[0] === is)[2]) {
+                    if (s.kind === 'choice') parts.push(choose('Value', s.choices.map(v => [v, v]), value, v => { value = v; look(); }));
+                    else { const i = field('ui-plus-ide-setform', value, s.value); i.setAttribute('aria-label', 'Value'); i.inputMode = 'decimal'; i.addEventListener('input', () => { value = i.value; look(); }); parts.push(i); }
+                }
+                line.replaceChildren(el('span', 'mk-lbl', ''), ...parts);
+                look();
+            };
+            const which = choose('Setting', [...list.map(x => [x.name, x.label]), [NEW, 'A new on / off setting...']], list[0].name, v => { if (v === NEW) { make(range, 'switch'); return; } s = list.find(x => x.name === v); ask(); });
+            s = list[0];
+            ask();
+            card.replaceChildren(said('Text', doc.slice(range.from, range.to).trim()), row('When', which), line, note, end('Only send it then'));
+            apply = () => { const r = result(); if (r.error) say(r.error); else write(r.edits); };
+            which.focus({ preventScroll: true });
+        }
+
+        function open(m) {
+            if (mode === m) { close(); view().focus(); return; }
+            const { from, to } = view().state.selection.main;
+            mode = m; touched = false; say('');
+            card.hidden = false;
+            buttons.forEach((b, i) => b.classList.toggle('on', ['make', 'when'][i] === m));
+            (m === 'make' ? make : when)({ from, to });
+        }
+        function close() { mode = ''; apply = null; card.hidden = true; card.replaceChildren(); buttons.forEach(b => b.classList.remove('on')); }
+        card.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); apply?.(); } });
+        const buttons = [button('Make a setting', 'Make the selected number or text changeable in the small AI panel', () => open('make')), button('Only when...', 'Send the selected text only with a certain setting', () => open('when'))];
+        buttons.forEach((b, i) => b.setAttribute('data-guide', ['ui-plus-ide-setting', 'ui-plus-ide-when'][i]));
+        return {
+            card, buttons, close,
+            isOpen: () => !!mode,
+            // Something else was selected or written meanwhile.
+            changed(doc) { if (!mode) return; if (doc || !view().hasFocus) { close(); return; } if (!touched) { const m = mode; mode = ''; open(m); view().focus(); } },
+            checks: doc => { try { return SET.checkSettings(doc, source()); } catch { return []; } },
+        };
+    }
+
+    async function createEditor({ settings = null, mountEl, initialText = '', title = 'Prompt IDE', regexMode = false, modalMode = false, onChange = null, onApply = null, onCancel = null, onToggleFullscreen = null }) {
         const CM = await ensureCm6();
         const host = document.createElement('div');
         host.setAttribute('data-stdesk-ide-editor', '1');
@@ -610,6 +783,8 @@
             previewPane.hidden = !previewOn;
             if (previewOn) updatePreview();
         });
+        const maker = settings && SET ? settingTool({ source: settings, view: () => view, button: mkTool }) : null;
+        if (maker) tools.append(...maker.buttons);
         tools.append(wrapBtn, decFont, incFont, prevBtn);
 
         let fullBtn = null;
@@ -719,7 +894,10 @@
         footR.append(diagEl);
         foot.append(footL, footR);
 
-        shell.append(bar, efBar, mainArea, foot);
+        const body = el('div', 'ide-body');
+        body.append(efBar, mainArea);
+        if (maker) body.append(maker.card);
+        shell.append(bar, body, foot);
         root.append(st, shell);
         mountEl.replaceChildren(host);
 
@@ -813,6 +991,7 @@
                 checkVars: true,
                 regexMode,
             });
+            if (maker) diags.push(...maker.checks(doc).map(d => ({ ...d, severity: 'warning' })));
             // Update footer diagnostic badge
             const errs = diags.filter(d => d.severity === 'error').length;
             const warns = diags.filter(d => d.severity === 'warning').length;
@@ -826,6 +1005,7 @@
                 diagEl.className = 'diag-badge ok';
                 diagEl.textContent = '0 issues';
             }
+            diagEl.title = diags.map(d => d.message).slice(0, 8).join('\n');
             return diags.map(d => ({
                 from: Math.max(0, Math.min(doc.length, d.from)),
                 to: Math.max(0, Math.min(doc.length, Math.max(d.to, d.from + 1))),
@@ -876,6 +1056,7 @@
                 const ln = upd.state.doc.lineAt(head);
                 posEl.textContent = `Ln ${ln.number}, Col ${head - ln.from + 1}`;
             }
+            if (upd.docChanged || upd.selectionSet) maker?.changed(upd.docChanged);
             if (upd.docChanged) {
                 const text = upd.state.doc.toString();
                 scheduleTokens(text);
@@ -1095,6 +1276,7 @@
             resetDocument: next => {
                 const str = String(next ?? '');
                 internalUpdate = true;
+                maker?.close();
                 try {
                     view.setState(CM.EditorState.create({ doc: str, extensions: editorExtensions }));
                 } finally {
@@ -1104,6 +1286,7 @@
                 if (previewOn) updatePreview();
                 runEmbeddedFind(false);
             },
+            closeSetting: (quiet = false) => { if (!maker?.isOpen()) return false; maker.close(); if (!quiet) view.focus(); return true; },
             focusFind: (replace = false) => onIdeFind({ detail: { replace } }),
             togglePreview: force => {
                 previewOn = force === undefined ? !previewOn : !!force;
@@ -1134,6 +1317,17 @@
         ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    // The prompts of the preset, and which of them is in the form.
+    let openai = null;
+    function promptSource() {
+        const m = openai?.promptManager, active = m?.activeCharacter;
+        return {
+            id: document.querySelector('#completion_prompt_manager_popup_entry_form_save')?.dataset.pmPrompt || '',
+            prompts: m?.serviceSettings?.prompts || [],
+            order: active ? m.getPromptOrderForCharacter(active) || [] : [],
+            engineOff: getCtx()?.powerUserSettings?.experimental_macro_engine === false,
+        };
+    }
     let promptMounting = false;
     let promptWasVisible = false;
     let lastPromptName = '';
@@ -1145,6 +1339,7 @@
         const visible = isElementVisible(editArea) && !ta.disabled;
         if (!visible) {
             promptWasVisible = false;
+            promptInst?.closeSetting(true);
             if (promptHost) promptHost.hidden = true;
             if (ta.classList.contains('stdesk-ide-replaced')) {
                 ta.classList.remove('stdesk-ide-replaced');
@@ -1170,10 +1365,12 @@
             if (promptMounting) return;
             promptMounting = true;
             try {
+                openai ||= await import('/scripts/openai.js').catch(() => null);
                 promptInst = await createEditor({
                     mountEl: promptHost,
                     initialText: ta.value,
                     title: nameVal || 'Prompt Edit IDE',
+                    settings: promptSource,
                     onChange: text => {
                         lastKnownPromptVal = text;
                         syncTextareaToSt(ta, text);
@@ -1221,6 +1418,7 @@
                 const vis = isElementVisible(area) && !promptTextarea.disabled;
                 if (!vis) {
                     promptWasVisible = false;
+                    promptInst.closeSetting(true);
                     if (promptHost) {
                         promptHost.hidden = true;
                         promptHost.classList.remove('stdesk-ide-fullscreen');
@@ -1406,7 +1604,8 @@
             }
             return false;
         });
-        keyOff = () => kit.esc?.unregister('ide-modal');
+        kit.esc?.register('ide-setting', 83, () => on && !!promptHost && isElementVisible(promptHost) && !!promptInst?.closeSetting());
+        keyOff = () => { kit.esc?.unregister('ide-modal'); kit.esc?.unregister('ide-setting'); };
 
         scheduleScan();
         return 'on';

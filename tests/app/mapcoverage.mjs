@@ -523,6 +523,29 @@ try {
                 await wait(80);
             }
         }
+        // The editor in SillyTavern's own prompt form has two buttons more (Batch P2), and a small form behind each.
+        const pmod = (await import('/scripts/openai.js')).promptManager, anyPrompt = pmod?.serviceSettings?.prompts?.find(p => p && !p.marker);
+        if (idePart && anyPrompt) {
+            const left = document.querySelector('#left-nav-panel'), was = left?.classList.contains('openDrawer');
+            if (!was) window.__stDesktopPageKit.parts.layout?.openDrawer?.('#left-nav-panel');
+            pmod.clearEditForm(); pmod.loadPromptIntoEditForm(anyPrompt); pmod.showPopup();
+            const inline = () => document.querySelector('.stdesk-ide-host-inline [data-stdesk-ide-editor]')?.shadowRoot;
+            for (let i = 0; i < 60 && !inline()?.querySelector('.cm-content'); i++) await wait(100);
+            await wait(300);
+            inline()?.querySelector('[data-guide="ui-plus-ide-setting"]')?.click();
+            await wait(120);
+            for (const el of inline()?.querySelectorAll(CONTROL) || []) {
+                if (!vis(el)) continue;
+                out.total++;
+                const hit = resolveEl(el);
+                if (hit) { out.mapped++; out.found.push(hit.id); }
+                else out.unmapped.push(describe(el));
+            }
+            note();
+            pmod.hidePopup();
+            if (!was) window.__stDesktopPageKit.parts.layout?.closeAll?.();
+            await wait(300);
+        }
         // Also exercise Advanced Prompt Studio (17G) with an open Inspector and Frame so all ui-plus-studio-* entries are verified.
         const nsPart = window.__stDesktopPageKit?.parts?.nodestudio;
         if (nsPart && typeof nsPart.open === 'function') {

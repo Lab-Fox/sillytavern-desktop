@@ -403,7 +403,8 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'ide') {
         const tr = readTextReplaceBundle();
         const il = readIdeLangBundle();
-        prelude = `${tr ? `if (!window.__stDesktopTextReplace) { ${tr} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
+        const ps = readPresetSettingsBundle();
+        prelude = `${tr ? `if (!window.__stDesktopTextReplace) { ${tr} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}${ps ? `if (!window.__stDesktopPresetSettings) { ${ps} }\n    ` : ''}`;
     } else if (id === 'nodestudio') {
         const pg = readPromptGraphBundle();
         const il = readIdeLangBundle();
@@ -519,7 +520,7 @@ function readPresetSettingsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn };\n})();`;
+        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames };\n})();`;
     } catch { presetSettingsBundle = null; }
     return presetSettingsBundle;
 }

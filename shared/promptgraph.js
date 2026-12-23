@@ -119,11 +119,12 @@ export function analyzePromptMacros(text) {
             }
         }
     }
-    for (const inner of macroInners) {
+    for (const raw of macroInners) {
+        const inner = raw.replace(/^[#!?~>]+\s*/, ''); // (flags: {{#if}}, {{#setvar}})
         if (!inner || inner.startsWith('//') || inner.startsWith('/*')) continue;
 
         // Experimental local/global shorthand: {{.foo = bar}}, {{.foo += 1}}, {{.foo}}, {{$bar = 1}}, {{$bar}}
-        const expM = /^([.$])([A-Za-z0-9_.-]+)(?:\s*(\+=|-=|=)\s*[\s\S]*)?$/.exec(inner);
+        const expM = /^([.$])([A-Za-z0-9_.-]+)(?:\s*(\+=|-=|=(?!=))\s*[\s\S]*|\s*(?:[=!<>]=|[<>])[\s\S]*)?$/.exec(inner); // (a comparison only reads)
         if (expM) {
             const kind = expM[1] === '$' ? 'global' : 'local';
             const vName = expM[2];
