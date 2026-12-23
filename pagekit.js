@@ -39,6 +39,7 @@ export const DEFAULT_PLUS_PARTS = Object.freeze({
     picker: true,
     basic: false,
     allowCustomCss: false,
+    resume: true,
     intuitive: true,
     wheel: true,
     chatSearch: true,
@@ -53,6 +54,7 @@ export function cleanPlusParts(raw) {
         picker: p.picker !== false,
         basic: p.basic === true,
         allowCustomCss: p.allowCustomCss === true,
+        resume: p.resume !== false,
         intuitive: p.intuitive !== false,
         wheel: p.wheel !== false,
         chatSearch: p.chatSearch !== false,
@@ -114,7 +116,7 @@ export function wanted(id, setting) {
 }
 
 function partConfig(id, entry) {
-    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss, completionMode };
+    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss, resume: plusParts.resume && entry?.first !== false, completionMode };
     if (id === 'plus') return { ...plusParts, completionMode };
     if (id === 'presets') return { completionMode };
     if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic, completionMode };
@@ -158,7 +160,9 @@ export function update(settings) {
 
 export function attach(wc, instance) {
     if (!wc || wc.isDestroyed?.() || instance?.anyWeb || pages.has(wc)) return;
-    const entry = { wc, instance, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), cfg: {}, status: {}, chain: Promise.resolve(), ask: false };
+    // (a second tab with SillyTavern doesn't open the same chat again)
+    const first = ![...pages.values()].some(e => e.instance === instance);
+    const entry = { wc, instance, first, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), cfg: {}, status: {}, chain: Promise.resolve(), ask: false };
     for (const id of PARTS) entry.status[id] = 'off';
     pages.set(wc, entry);
     // A new document: nothing put into the old one is there any more.
@@ -360,8 +364,8 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
-// The chat itself (page/chatscreen.*) belongs to the layout: on and off with it.
-const partFiles = id => (id === 'layout' ? ['chatscreen', 'layout'] : [id]);
+// The chat itself (page/chatscreen.*) and the characters (page/people.*) belong to the layout: on and off with it.
+const partFiles = id => (id === 'layout' ? ['chatscreen', 'people', 'layout'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -382,6 +386,8 @@ function wrapEnable(id, code, cfg) {
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
         const cs = id === 'layout' ? readChatScreenBundle() : null;
         if (cs != null) prelude += `if (!window.__stDesktopChatScreen) { ${cs} }\n    `;
+        const pp = id === 'layout' ? readPeopleBundle() : null;
+        if (pp != null) prelude += `if (!window.__stDesktopPeople) { ${pp} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -474,9 +480,20 @@ function readChatScreenBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'chatscreen.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, contextLevel, chatTitle, writingText };\n})();`;
+        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText };\n})();`;
     } catch { chatScreenBundle = null; }
     return chatScreenBundle;
+}
+
+let peopleBundle = null;
+function readPeopleBundle() {
+    if (peopleBundle !== null) return peopleBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'people.js'), 'utf8');
+        const stripped = raw.replace(/^import [^\n]*\n/m, 'const { chatTitle, dayLabel } = window.__stDesktopChatScreen;\n').replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        peopleBundle = `window.__stDesktopPeople = (() => {\n${stripped}\nreturn { personKey, peopleOf, findPeople, tagChoices, rowsOf, windowOf, agoLabel, chatLabels, lastWords };\n})();`;
+    } catch { peopleBundle = null; }
+    return peopleBundle;
 }
 
 let promptOpsBundle = null;

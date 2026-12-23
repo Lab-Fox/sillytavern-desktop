@@ -91,6 +91,7 @@
     // ---- the pop-up ----
     function close() {
         if (!open) return false;
+        open.anchor?.setAttribute('aria-expanded', 'false');
         open = null;
         const to = back, had = !!root?.activeElement;
         back = null;
@@ -112,6 +113,7 @@
                 b.dataset.id = r.id || '';
                 b.setAttribute('role', 'menuitem');
                 b.setAttribute('data-guide', r.fold ? 'chat-plus-fold' : guide);
+                b.title = r.label.length > 34 ? r.label : '';
                 if (r.fold) b.setAttribute('aria-expanded', String(folds.has(r.id)));
                 const i = el('i', r.icon || 'fa-solid fa-puzzle-piece');
                 i.setAttribute('aria-hidden', 'true');
@@ -248,6 +250,25 @@
         if (top + h > innerHeight - 8) top = above - h >= 8 ? above - h : Math.max(8, innerHeight - 8 - h);
         Object.assign(pop.style, { left: `${Math.max(8, Math.min(left, innerWidth - pop.offsetWidth - 8))}px`, top: `${top}px` });
         if (byKey) { back = document.activeElement; focusFirst(); }
+        return true;
+    }
+
+    // ---- the same menu for others (page/people.js) ----
+    // A second click on what opened it closes it.
+    function popup({ groups, label, guide, anchor, byKey }) {
+        if (!on || !groups.length) return false;
+        if (open?.kind === 'other' && open.anchor === anchor) { close(); return false; }
+        if (kit.opening?.('chat-menu') === false) return false;
+        close();
+        open = { kind: 'other', anchor };
+        fill(groups, guide);
+        pop.setAttribute('aria-label', label);
+        pop.hidden = false;
+        anchor.setAttribute('aria-expanded', 'true');
+        const r = anchor.getBoundingClientRect();
+        pop.style.maxHeight = `${innerHeight - r.bottom - 14}px`;
+        Object.assign(pop.style, { left: `${Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8))}px`, top: `${r.bottom + 6}px` });
+        if (byKey) { back = anchor; focusFirst(); }
         return true;
     }
 
@@ -433,7 +454,7 @@
     function onDown(e) {
         if (!open) return;
         const path = e.composedPath?.() || [];
-        if (path.includes(host) || path.includes($(WAND)) || path.includes($(PLUS)) || path.some(n => n.classList?.contains('extraMesButtonsHint'))) return;
+        if (path.includes(host) || (open.anchor && path.includes(open.anchor)) || path.includes($(WAND)) || path.includes($(PLUS)) || path.some(n => n.classList?.contains('extraMesButtonsHint'))) return;
         // (what an entry of the wand menu opened beside it)
         if (open.kind === 'plus' && e.target?.closest?.('[data-popper-placement]')) return;
         close();
@@ -483,7 +504,7 @@
             for (const h of [host, connectHost, lineHost]) h?.remove();
             host = root = pop = connectHost = lineHost = line = null;
         },
-        refresh, setContext, close, openPlus,
+        refresh, setContext, close, openPlus, popup,
         openMessage: id => openMessage($(`#chat .mes[mesid="${Number(id)}"]`)),
         state: () => ({ on, open, star }),
     };

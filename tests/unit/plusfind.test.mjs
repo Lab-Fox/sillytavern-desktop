@@ -100,7 +100,7 @@ test('sortChats puts pinned chats first, then newest, deduplicates and strips .j
     assert.equal(sorted[1].pinned, false);
 });
 
-test('parseTimeMs, formatChatDate and sortChats handle SillyTavern date formats and numeric mtimeMs', () => {
+test('parseTimeMs and sortChats handle SillyTavern date formats and numeric mtimeMs', () => {
     const tCompact = H.parseTimeMs('2024-07-12@01h31m37s123ms');
     const tSpaced = H.parseTimeMs('2026-12-20 @12h 00m 01s');
     const tAmPm = H.parseTimeMs('June 19, 2023 2:20pm');
@@ -127,11 +127,6 @@ test('parseTimeMs, formatChatDate and sortChats handle SillyTavern date formats 
     const gSorted = H.sortChats(groupChats, { 'group_g1_first.jsonl': { group: 'g1', file_name: 'first.jsonl' } });
     assert.deepEqual(Array.from(gSorted, c => c.chat_name), ['first', 'third', 'second']);
 
-    // formatChatDate renders numeric mtimeMs, ISO strings and ST @-format cleanly.
-    assert.match(H.formatChatDate(1766232000000), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    assert.match(H.formatChatDate('2026-12-20T15:37:24.891Z'), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    assert.equal(H.formatChatDate('2026-12-20 @12h 05m 01s'), '2026-12-20 12:05');
-    assert.equal(H.formatChatDate('June 19, 2023 2:20pm'), 'June 19, 2023 2:20pm');
 });
 
 test('isControlChanged detects changed vs default SillyTavern settings accurately', () => {

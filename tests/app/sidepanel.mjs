@@ -165,6 +165,7 @@ check('resize back', PW === 400, String(PW));
 const firstTab = await bar.ev(`document.querySelector('.tab.on')?.dataset.id`);
 await bar.ev(`bar.action('tab-new'); 'ok'`);
 await until(async () => (await bar.ev(`document.querySelectorAll('.tab').length`)) === 2);
+await until(async () => { v = await views(a); return tabView(v) && tabView(v).id !== Number(firstTab); });
 await sleep(1500);
 v = await views(a);
 check('tab switch keeps it', panelView(v)?.id === panelId && tabView(v)?.width === v.width - PW && tabView(v)?.id !== Number(firstTab), `panel ${panelView(v)?.id}/${panelId}, tab ${tabView(v)?.width}`);

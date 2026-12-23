@@ -167,6 +167,11 @@ try {
         afterReload?.mode === 'idle' && afterReload?.domMounted === false && afterReload?.state?.done === true,
         JSON.stringify(afterReload));
 
+    // (the next steps need SillyTavern's own loading screen gone: on a busy PC that takes a while after a reload)
+    const t0 = Date.now(), loaded = await until(() => P.ev(`(await import('/script.js')).settingsReady === true && !document.querySelector('dialog[open]')`), 60000);
+    check('after reload, SillyTavern finishes loading', !!loaded, `${Date.now() - t0} ms`);
+    if (!process.exitCode) console.log(`(loaded ${Date.now() - t0} ms later)`);
+
     // 8. Reopen from Launcher Settings ("Show the tutorial" IPC) -> welcome question appears; choose "A little" (4 steps).
     await a.launcher.ev(`await D.showTutorial(); 'ok'`);
     const reopened = await until(() => P.ev(`window.__stDesktopPageKit?.parts?.tutorial?.getState?.()?.mode === 'question'`), 6000);

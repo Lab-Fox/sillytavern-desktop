@@ -1677,6 +1677,7 @@ function plusPartsMenu() {
         item('promptPro', 'Prompt Manager Pro, IDE & Node Studio'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),
+        item('resume', 'Open where I stopped'),
         item('allowCustomCss', 'Allow layout with custom CSS'),
         { type: 'separator' },
         {

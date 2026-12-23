@@ -166,8 +166,8 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('ide', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, promptPro: true, basic: true } }), false);
     assert.equal(pagekit.wanted('nodestudio', { plus: false, plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, promptPro: true, basic: true } }), false);
     // cleanPlusParts defaults.
-    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false, allowCustomCss: false, intuitive: true, wheel: true, chatSearch: true, promptPro: true });
-    assert.deepEqual(pagekit.cleanPlusParts({ strip: false, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false, promptPro: false }), { strip: false, quickBar: true, picker: true, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false, promptPro: false });
+    assert.deepEqual(pagekit.cleanPlusParts(null), { strip: true, quickBar: true, picker: true, basic: false, allowCustomCss: false, intuitive: true, wheel: true, chatSearch: true, promptPro: true, resume: true });
+    assert.deepEqual(pagekit.cleanPlusParts({ resume: false, strip: false, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false, promptPro: false }), { strip: false, quickBar: true, picker: true, basic: true, allowCustomCss: true, intuitive: false, wheel: false, chatSearch: false, promptPro: false, resume: false });
 });
 
 test('a SillyTavern page gets the smooth part when on; message-count class only from 60 shown', async () => {

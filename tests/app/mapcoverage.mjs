@@ -17,7 +17,8 @@ try { version = JSON.parse(fs.readFileSync(path.join(CLONE, 'package.json'), 'ut
 skipWelcome(CLONE);
 
 const DRAWERS = [
-    ['characters', '#right-nav-panel'],
+    ['characters', '#right-nav-panel', 'card'],
+    ['character list', '#right-nav-panel', 'own'],     // (SillyTavern's own; ours is tagged with data-guide)
     ['persona', '#PersonaManagement'],
     ['connection', '#rm_api_block'],
     ['presets', '#left-nav-panel'],
@@ -188,7 +189,7 @@ try {
     const report = {};
     let totalBig = 0, totalBigMapped = 0, groupsAll = 0, groupsMapped = 0;
     const unmappedAll = [], groupsMissing = [];
-    for (const [key, sel] of DRAWERS) {
+    for (const [key, sel, view] of DRAWERS) {
         const r = await evA(`(async () => {
             const { roots, resolveEl, describe, vis, CONTROL, note } = window.__cov;
             const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -205,6 +206,7 @@ try {
             };
             toggleOf();
             for (let i = 0; i < 50 && !box.classList.contains('openDrawer'); i++) await wait(100);
+            ${view ? `window.__stDesktopPageKit.people.show('${view}');` : ''}
             await wait(800);
             let expanded = 0;
             for (let k = 0; k < 8; k++) {
@@ -296,6 +298,20 @@ try {
         await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
         for (const k of ['ai', 'settings']) { const b = lay.querySelector('[data-guide="layout-open-' + k + '"]'); b.click(); await wait(500); scan(lay.querySelector('.ptitle.left')); b.click(); await wait(400); }
+        // The characters and chats, with more chats than are shown at first, and an extension's icon in the strip.
+        const people = window.__stDesktopPageKit.people, ctx = SillyTavern.getContext(), ch = ctx.characters[ctx.characterId], many = Array.from({ length: 12 }, (_, i) => 'Coverage ' + i);
+        const post = (url, body) => fetch(url, { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify(body) });
+        for (const f of many) await post('/api/chats/save', { avatar_url: ch.avatar, ch_name: ch.name, file_name: f, force: true, chat: [{ user_name: 'User', character_name: ch.name, create_date: new Date().toISOString(), chat_metadata: {} }, { name: ch.name, is_user: false, is_system: false, send_date: new Date().toISOString(), mes: 'x', extra: {} }] });
+        document.querySelector('#top-settings-holder').insertAdjacentHTML('beforeend', '<div id="cov-extra" class="drawer"><div class="drawer-toggle"><div class="drawer-icon fa-solid fa-gem" title="Coverage"></div></div></div>');
+        await ctx.eventSource.emit(ctx.eventTypes.CHAT_CREATED, 'x');
+        people.show('list'); await wait(900);
+        const pRoot = document.querySelector('[data-stdesk-part="people"]').shadowRoot;
+        scan(pRoot); scan(lay.querySelector('.rail'));
+        for (const id of ['people-add', 'people-filter']) { pRoot.querySelector('[data-guide="' + id + '"]').click(); await wait(150); scan(csRoot); cs.close(); }
+        people.show('card'); await wait(300); scan(pRoot);
+        document.querySelector('#cov-extra').remove();
+        for (const f of many) await post('/api/chats/delete', { avatar_url: ch.avatar, chatfile: f + '.jsonl' });
+        lay.querySelector('.ptitle.left .close').click(); await wait(400);
         // Also briefly open the Model quick-bar dropdown so its search box is verified.
         const modelChip = lay?.querySelector('[data-guide="layout-chip-model"]');
         if (modelChip) {

@@ -211,65 +211,13 @@ try {
         && inspectorTest.closedAfterJump && inspectorTest.presetsOpen && inspectorTest.apiCalls === 0,
         JSON.stringify(inspectorTest));
 
-    // ---- 17A.4: Upgraded Chats panel (+ New Chat, Filter, Pin/Unpin, Inline Rename, Recent in Find) ----
+    // ---- 17A.4: a chat found by its name (the list of chats itself: tests/app/people.mjs) ----
     const chatsTest = await evA(`(async () => {
-        const lay = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const panel = document.querySelector('#right-nav-panel');
-        if (!panel.classList.contains('openDrawer')) lay.querySelector('[data-guide="layout-open-characters"]').click();
-        for (let i = 0; i < 30 && !panel.classList.contains('openDrawer'); i++) await new Promise(x => setTimeout(x, 50));
-        await window.__stDesktopPageKit.parts.plus.refreshChats();
-        await new Promise(x => setTimeout(x, 250));
-        const cr = document.querySelector('[data-stdesk-part="chats"]').shadowRoot;
-        const beforeCount = cr.querySelectorAll('.sec:first-child .item').length;
-        // Start a new chat via + button so we have a fresh throwaway chat to test Filter, Pin, and Rename.
-        cr.querySelector('[data-guide="ui-plus-chats-new"]').click();
-        for (let i = 0; i < 40; i++) {
-            await new Promise(x => setTimeout(x, 120));
-            if (cr.querySelectorAll('.sec:first-child .item').length > beforeCount) break;
-        }
-        const afterNewList = [...cr.querySelectorAll('.sec:first-child .item')].map(b => b.dataset.chat);
-        const createdOk = afterNewList.length > beforeCount;
-
-        // Filter chats
-        const targetChat = afterNewList[afterNewList.length - 1];
-        const filterInp = cr.querySelector('[data-guide="ui-plus-chats-search"]');
-        filterInp.value = targetChat;
-        filterInp.dispatchEvent(new Event('input', { bubbles: true }));
-        const filteredList = [...cr.querySelectorAll('.sec:first-child .item')].map(b => b.dataset.chat);
-        filterInp.value = '';
-        filterInp.dispatchEvent(new Event('input', { bubbles: true }));
-        const unfilteredLen = cr.querySelectorAll('.sec:first-child .item').length;
-
-        // Pin last chat -> moves to index 0, then unpin
-        const lastRow = [...cr.querySelectorAll('.sec:first-child .item-row')].at(-1);
-        const pinTarget = lastRow?.querySelector('.item')?.dataset?.chat || '';
-        lastRow?.querySelector('.act-pin')?.click();
-        await new Promise(x => setTimeout(x, 120));
-        const firstAfterPin = cr.querySelector('.sec:first-child .item')?.dataset?.chat || '';
-        const firstHasPinOn = !!cr.querySelector('.sec:first-child .act-pin.on');
-        // Unpin again
-        cr.querySelector('.sec:first-child .act-pin.on')?.click();
-        await new Promise(x => setTimeout(x, 120));
-        const stillPinned = !!cr.querySelector('.sec:first-child .act-pin.on');
-
-        // Inline rename the first chat in the list to a unique throwaway name
-        const origRenameName = cr.querySelector('.sec:first-child .item')?.dataset?.chat || '';
         const newName = 'Batch17A Renamed ' + Date.now();
-        cr.querySelector('.sec:first-child .act-ren')?.click();
-        await new Promise(x => setTimeout(x, 80));
-        const renInp = cr.querySelector('.rename-inp');
-        let renamedOk = false;
-        if (renInp) {
-            renInp.value = newName;
-            cr.querySelector('.rename-btn.ok')?.click();
-            for (let i = 0; i < 40; i++) {
-                await new Promise(x => setTimeout(x, 150));
-                const list = [...cr.querySelectorAll('.sec:first-child .item')].map(b => b.dataset.chat);
-                if (list.includes(newName)) { renamedOk = true; break; }
-            }
-        }
-
-        // Verify Find palette includes recent/character chats
+        const S = await import('/script.js');
+        await S.doNewChat({ deleteCurrentChat: false });
+        await new Promise(x => setTimeout(x, 600));
+        await S.renameGroupOrCharacterChat({ characterId: SillyTavern.getContext().characterId, oldFileName: SillyTavern.getContext().getCurrentChatId(), newFileName: newName, loader: false });
         window.__stDesktopPageKit.parts.plus.openFind();
         await new Promise(x => setTimeout(x, 300));
         const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;
@@ -282,15 +230,9 @@ try {
             if (!findHasRenamed) await new Promise(x => setTimeout(x, 100));
         }
         window.__stDesktopPageKit.parts.plus.closeFind();
-
-        if (panel.classList.contains('openDrawer')) lay.querySelector('[data-guide="layout-open-characters"]').click();
-        return { beforeCount, createdOk, filteredList, unfilteredLen, pinTarget, firstAfterPin, firstHasPinOn, stillPinned, origRenameName, renamedOk, findHasRenamed };
+        return { newName, findHasRenamed };
     })()`);
-    check('17A.4 Chats card supports + New Chat, live filter, Pin/Unpin, inline Rename, and Find integration',
-        chatsTest.createdOk && chatsTest.filteredList.length === 1 && chatsTest.unfilteredLen >= 2
-        && chatsTest.pinTarget && chatsTest.firstAfterPin === chatsTest.pinTarget && chatsTest.firstHasPinOn
-        && !chatsTest.stillPinned && chatsTest.renamedOk && chatsTest.findHasRenamed,
-        JSON.stringify(chatsTest));
+    check('17A.4 Find knows a chat by its new name', chatsTest.findHasRenamed, JSON.stringify(chatsTest));
 
     // ---- 17A.4: Preset Library (note search fix, manual drag-to-reorder, 2-preset side-by-side Compare) ----
     const presetTest = await evA(`(async () => {

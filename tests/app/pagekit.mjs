@@ -57,7 +57,9 @@ try {
     await set({ mode: 'off', custom: {} });
     check('off from settings: class and CSS gone right away, no reload', !!await until(() => isOff(), 5000) && await P.ev(`window.__pagekitMarker === 7`));
     check('status says off', (await statusOf())?.smooth === 'off', JSON.stringify(await statusOf()));
-    check('off means off: DOM the same as with the part never there', (await P.ev(`document.documentElement.outerHTML`)) === plainHtml);
+    const offHtml = await P.ev(`document.documentElement.outerHTML`);
+    let at = 0; while (at < plainHtml.length && plainHtml[at] === offHtml[at]) at++;
+    check('off means off: DOM the same as with the part never there', offHtml === plainHtml, offHtml === plainHtml ? '' : `first difference: ${JSON.stringify([plainHtml, offHtml].map(h => h.slice(Math.max(0, at - 120), at + 160)))}`);
 
     // Custom follows its own switch.
     await set({ mode: 'custom', custom: { smooth: true } });

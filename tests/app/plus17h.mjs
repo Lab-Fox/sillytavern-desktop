@@ -1,5 +1,5 @@
 // tests/app/plus17h.mjs — SillyTavern+ Batch 17H Final Overhaul Audit (dev + built exe):
-//   17H.1 Home #plusPop exposes all 9 granular SillyTavern+ switches synced with settings.plusParts;
+//   17H.1 Home #plusPop exposes all 10 granular SillyTavern+ switches synced with settings.plusParts;
 //         toggling EACH piece off/on individually unmounts/restores only that piece live without reload;
 //         master plus=false removes every ST+ part, host, and body class.
 //   17H.2 Zero startup cost verified: CodeMirror 6 (cm6Loaded) and Node Studio (domMounted) remain unloaded at launch;
@@ -35,9 +35,9 @@ try {
         return txt && txt !== '—' && txt !== 'Checking...' ? { txt, ms: Date.now() - t0 } : null;
     }, 10000, 50);
 
-    // 17H.1a Verify Home #plusPop popover has all 9 switches synced
+    // 17H.1a Verify Home #plusPop popover has all 10 switches synced
     const popInfo = await a.launcher.ev(`(() => {
-        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartCustomCss'];
+        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartResume', 'plusPartCustomCss'];
         const found = ids.map(id => {
             const inp = document.getElementById(id);
             const lbl = inp?.closest('label')?.querySelector('b')?.textContent?.trim() || '';
@@ -45,8 +45,8 @@ try {
         });
         return { count: found.filter(x => x.present).length, promptProLbl: found.find(x => x.id === 'plusPartPromptPro')?.lbl, found };
     })()`);
-    check('17H.1 Home SillyTavern+ popover lists all 9 granular switches with updated Prompt Pro / IDE / Studio label',
-        !!homeReady && popInfo.count === 9 && /IDE.*Studio/i.test(popInfo.promptProLbl || ''),
+    check('17H.1 Home SillyTavern+ popover lists all 10 granular switches with updated Prompt Pro / IDE / Studio label',
+        !!homeReady && popInfo.count === 10 && /IDE.*Studio/i.test(popInfo.promptProLbl || ''),
         JSON.stringify({ homeReady, count: popInfo.count, promptProLbl: popInfo.promptProLbl }));
 
     await a.launcher.ev(`await D.startServer(); 'ok'`);

@@ -15,7 +15,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [13, 20], message: [6, 0], characters: [54, 84], presets: [45, 105], settings: [72, 118], 'preset window': [20, 68], find: [24, 90], hub: [17, 108],
+    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'preset window': [20, 68], find: [24, 90], hub: [17, 108],
 };
 
 const COUNT = `(only, skipMessages) => {

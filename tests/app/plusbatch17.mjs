@@ -398,60 +398,13 @@ try {
     await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: false } }); 'ok'`);
     await until(() => evA(`!document.body.classList.contains('stdesk-plus-basic') && document.querySelectorAll('[data-stdesk-part="basic-more"]').length === 0`), 8000, 80);
 
-    // ---- 17.3: Chats at hand in Characters panel ----
-    const chatsOpen = await evA(`(async () => {
-        const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
-        const panel = document.querySelector('#right-nav-panel');
-        if (!panel.classList.contains('openDrawer')) lay?.querySelector('[data-guide="layout-open-characters"]')?.click();
-        for (let i = 0; i < 30 && !panel.classList.contains('openDrawer'); i++) await new Promise(r => setTimeout(r, 50));
-        await window.__stDesktopPageKit.parts.plus.refreshChats();
-        await new Promise(r => setTimeout(r, 250));
-        const cr = document.querySelector('[data-stdesk-part="chats"]')?.shadowRoot;
-        const charRows = [...(cr?.querySelectorAll('.sec:first-child .item') || [])].map(b => b.dataset.chat);
-        const recentRows = [...(cr?.querySelectorAll('.sec:last-child .item') || [])].map(b => b.dataset.chat);
-        return { mounted: !!cr, charRows, recentRows };
-    })()`);
-    check('17.3 Characters panel shows the open character chats and last <=10 recent chats',
-        chatsOpen.mounted && chatsOpen.charRows.includes('Batch17 Second Chat') && chatsOpen.charRows.length >= 2 && chatsOpen.recentRows.length <= 10,
-        JSON.stringify(chatsOpen));
-
-    // Pinned chats sort first (control: pin the LAST/non-first chat and prove it moves to index 0) + clicking a DIFFERENT chat switches to it!
-    const chatsPinAndOpen = await evA(`(async () => {
-        const ctx = SillyTavern.getContext();
-        const ch = ctx.characters[ctx.characterId];
-        const curBefore = ctx.getCurrentChatId();
-        const cr = document.querySelector('[data-stdesk-part="chats"]').shadowRoot;
-        const beforeOrder = [...cr.querySelectorAll('.sec:first-child .item')].map(b => b.dataset.chat);
-        const pinTarget = beforeOrder[beforeOrder.length - 1];
-        const pinKey = 'char_' + ch.avatar + '_' + pinTarget + '.jsonl';
-        ctx.accountStorage.setItem('pinnedChats', JSON.stringify({ [pinKey]: { avatar: ch.avatar, file_name: pinTarget + '.jsonl' } }));
-        await window.__stDesktopPageKit.parts.plus.refreshChats();
-        await new Promise(r => setTimeout(r, 250));
-        const firstBtn = cr.querySelector('.sec:first-child .item');
-        const firstPinned = !!firstBtn?.querySelector('.item-pin');
-        const firstName = firstBtn?.dataset.chat || '';
-        const otherTarget = beforeOrder.find(n => n !== curBefore);
-        const targetBtn = [...cr.querySelectorAll('.sec:first-child .item')].find(b => b.dataset.chat === otherTarget);
-        targetBtn?.click();
-        for (let i = 0; i < 40 && ctx.getCurrentChatId() !== otherTarget; i++) await new Promise(r => setTimeout(r, 100));
-        const switchedTo = ctx.getCurrentChatId();
-        ctx.accountStorage.removeItem('pinnedChats');
-        return { curBefore, beforeOrder, pinTarget, firstName, firstPinned, otherTarget, switchedTo };
-    })()`);
-    check('17.3 pinning an older chat moves it to first with a pin marker and clicking another chat switches to it',
-        chatsPinAndOpen.beforeOrder.length >= 2 && chatsPinAndOpen.pinTarget !== chatsPinAndOpen.beforeOrder[0]
-        && chatsPinAndOpen.firstName === chatsPinAndOpen.pinTarget && chatsPinAndOpen.firstPinned
-        && chatsPinAndOpen.otherTarget && chatsPinAndOpen.otherTarget !== chatsPinAndOpen.curBefore
-        && chatsPinAndOpen.switchedTo === chatsPinAndOpen.otherTarget,
-        JSON.stringify(chatsPinAndOpen));
-
     // ---- 17.4: Per-piece toggles under "SillyTavern+ …" (Home popover & window menu) ----
     const homePop = await a.launcher.ev(`(() => {
         const btn = document.querySelector('#btnPlusParts');
         btn.click();
         const pop = document.querySelector('#plusPop');
         const open = pop.classList.contains('show');
-        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartCustomCss'];
+        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartResume', 'plusPartCustomCss'];
         const vals = Object.fromEntries(ids.map(id => [id, document.querySelector('#' + id)?.checked]));
         btn.click();
         return { open, closed: !pop.classList.contains('show'), vals };
@@ -459,7 +412,7 @@ try {
     check('17.4 Home has "SillyTavern+ …" popover with strip, quick bar, picker, Intuitive UI, Wheel, Chat search, Prompt Pro, Basic and custom-CSS switches',
         homePop.open && homePop.closed && homePop.vals.plusPartStrip === true && homePop.vals.plusPartQuick === true
         && homePop.vals.plusPartPicker === true && homePop.vals.plusPartIntuitive === true && homePop.vals.plusPartWheel === true
-        && homePop.vals.plusPartChatSearch === true && homePop.vals.plusPartPromptPro === true && homePop.vals.plusPartBasic === false && homePop.vals.plusPartCustomCss === false,
+        && homePop.vals.plusPartChatSearch === true && homePop.vals.plusPartPromptPro === true && homePop.vals.plusPartBasic === false && homePop.vals.plusPartResume === true && homePop.vals.plusPartCustomCss === false,
         JSON.stringify(homePop));
 
     // Window menu has "SillyTavern+ …" submenu with the 4 checkboxes.
@@ -478,8 +431,8 @@ try {
         const sub = t.find(x => x && x.label === 'SillyTavern+ …' && Array.isArray(x.submenu));
         return sub ? sub.submenu.filter(x => x.type === 'checkbox').map(x => ({ label: x.label, checked: x.checked })) : null;
     })()`);
-    check('17.4 SillyTavern window menu has "SillyTavern+ …" submenu with the 9 pieces',
-        Array.isArray(winMenuSub) && winMenuSub.length === 9
+    check('17.4 SillyTavern window menu has "SillyTavern+ …" submenu with the 10 pieces',
+        Array.isArray(winMenuSub) && winMenuSub.length === 10
         && winMenuSub.some(x => x.label === 'Panel strip' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Quick bar' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Preset library' && x.checked === true)
@@ -508,7 +461,7 @@ try {
         const p = await evA(`({
             layoutHost: !!document.querySelector('[data-stdesk-part="layout"]'),
             plusHost: !!document.querySelector('[data-stdesk-part="plus"]'),
-            chatsHost: !!document.querySelector('[data-stdesk-part="chats"]'),
+            chatsHost: !!document.querySelector('[data-stdesk-part="people"]'),
             presetsHost: !!document.querySelector('[data-stdesk-part="presets"]'),
             bodyLayout: document.body.classList.contains('stdesk-plus-layout'),
             noReload: window.__b17NoReload === 'stay',

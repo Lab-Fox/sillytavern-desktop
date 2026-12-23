@@ -29,6 +29,8 @@
     const READ_CLASS = 'stdesk-read-page';
     const ZEN_CLASS = 'stdesk-plus-zen';
     const DOCK_KEY = 'stdesk-layout.dockWidth';
+    const CARD_KEY = 'stdesk-layout.cardWidth';
+    const CARD_W = 460;
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
     const NAMES_KEY = 'stdesk-layout.names';
     const TABS_KEY = 'stdesk-layout.tabs';
@@ -648,8 +650,8 @@
         } else if (pinnedKey) {
             rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget));
         }
-        if (leftKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
-        if (pinnedKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
+        if (leftKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-dock', widthOf(leftKey, dockWidth) + 'px');
+        if (pinnedKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-right', widthOf(pinnedKey, rightWidth) + 'px');
     }
     function syncChromeVisibility() {
         if (!ui) return;
@@ -663,10 +665,23 @@
         syncTitles();
         kit.parts.intuitive?.refresh?.();
     }
+    // The character's form needs room: the panel has a width of its own while it is open.
+    let wide = false, cardWidth = CARD_W;
+    const widthOf = (key, w) => {
+        if (!wide || key !== 'characters') return Math.round(w);
+        const other = key === leftKey ? (pinnedKey ? rightWidth : 0) : leftKey ? dockWidth : 0;
+        return Math.round(Math.max(w, Math.min(cardWidth, (window.innerWidth || 1280) - stripWidth() - other - 280)));
+    };
+    function setWide(next) {
+        if (wide === !!next) return;
+        wide = !!next;
+        if (leftKey === 'characters') applyDock();
+        if (pinnedKey === 'characters') applyRight();
+    }
     function applyDock() {
         if (!on || !showStrip) return;
         clampDrawerWidths();
-        document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
+        document.body.style.setProperty('--stdesk-layout-dock', widthOf(leftKey, dockWidth) + 'px');
         syncChromeVisibility();
     }
     function clearDock() {
@@ -677,7 +692,7 @@
     function applyRight() {
         if (!on || !showStrip) return;
         clampDrawerWidths();
-        document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
+        document.body.style.setProperty('--stdesk-layout-right', widthOf(pinnedKey, rightWidth) + 'px');
         syncChromeVisibility();
     }
     function clearRight() {
@@ -843,6 +858,72 @@
     }
 
     // An icon of the strip: closes its open panel, or opens the tab used last.
+    const icon = cls => { const i = el('i', cls); i.setAttribute('aria-hidden', 'true'); return i; };
+    function railButton(g) {
+        const b = el('button', 'row-btn' + (g.foot ? ' foot' : ''));
+        b.type = 'button';
+        b.dataset.panel = g.key;
+        b.setAttribute('aria-label', g.label);
+        b.setAttribute('data-guide', g.extra ? 'layout-open-extra' : 'layout-open-' + g.key);
+        b.append(icon(g.icon), el('span', 'row-name', g.label));
+        return b;
+    }
+    function wireRailButton(b, label, run) {
+        b.addEventListener('click', () => { ui.tip.hidden = true; run(); });
+        const tip = () => {
+            if (railNames && (window.innerWidth || 1280) >= 900) return;
+            const r = b.getBoundingClientRect();
+            ui.tip.textContent = label;
+            ui.tip.style.top = `${Math.round(r.top + r.height / 2)}px`;
+            ui.tip.hidden = false;
+        };
+        b.addEventListener('mouseenter', tip);
+        b.addEventListener('focus', () => { if (b.matches(':focus-visible')) tip(); });
+        for (const t of ['mouseleave', 'blur']) b.addEventListener(t, () => { ui.tip.hidden = true; });
+    }
+
+    // Icons that extensions put beside SillyTavern's nine: each gets one in the strip. With a
+    // panel of its own it opens like the others; without one it is a plain click.
+    let extrasObs = null;
+    const extraKeys = new WeakMap();      // (not every extension gives its panel an id)
+    let extraCount = 0;
+    const extraKey = e => { if (!extraKeys.has(e)) extraKeys.set(e, 'extra-' + (e.id || ++extraCount)); return extraKeys.get(e); };
+    function syncExtras() {
+        const bar = document.querySelector('#top-settings-holder');
+        if (!on || !ui || !bar) return;
+        const own = new Set(STRIP.filter(g => !g.extra).flatMap(g => g.tabs).map(k => drawerElOf(panelByKey(k))?.closest('.drawer')));
+        const found = new Map();
+        for (const e of bar.children) if (!own.has(e) && e.querySelector('[class*="fa-"], .drawer-icon')) found.set(extraKey(e), e);
+        for (const [key, e] of found) {
+            if (ui.rows[key]) continue;
+            const ic = e.querySelector('.drawer-icon') || e.querySelector('[class*="fa-"]'), content = e.querySelector(':scope > .drawer-content');
+            const named = [ic, e.querySelector('.drawer-toggle'), e].find(x => x?.getAttribute('title')?.trim());
+            const g = { key, extra: true, label: named?.getAttribute('title').trim().split('\n')[0] || 'Extension', icon: [...ic.classList].filter(c => /^fa-/.test(c) && c !== 'fa-fw').join(' ') || 'fa-solid fa-puzzle-piece', tabs: content ? [key] : [] };
+            const b = railButton(g);
+            if (content) {
+                content.setAttribute('data-stdesk-extra', key);
+                PANELS.push({ key, label: g.label, drawer: `[data-stdesk-extra="${CSS.escape(key)}"]` });
+                STRIP.push(g);
+                b.setAttribute('aria-expanded', 'false');
+            }
+            ui.rows[key] = b;
+            wireRailButton(b, g.label, () => {
+                if (!on) return;
+                closeMenu();
+                if (content) onRowButton(key);
+                else if (e.isConnected) (e.querySelector('.drawer-icon') || e.querySelector('.drawer-toggle') || e).click();
+            });
+            ui.rail.insertBefore(b, ui.rail.querySelector('.foot'));
+        }
+        for (const key of Object.keys(ui.rows)) if (key.startsWith('extra-') && !found.has(key)) dropExtra(key);
+        if (!extrasObs) { extrasObs = new MutationObserver(syncExtras); extrasObs.observe(bar, { childList: true }); }
+    }
+    function dropExtra(key) {
+        ui?.rows[key]?.remove();
+        if (ui) delete ui.rows[key];
+        document.querySelector(`[data-stdesk-extra="${CSS.escape(key)}"]`)?.removeAttribute('data-stdesk-extra');
+        for (const list of [PANELS, STRIP]) { const i = list.findIndex(x => x.key === key); if (i >= 0) list.splice(i, 1); }
+    }
     function onRowButton(groupKey) {
         if (!on) return;
         closeMenu();
@@ -918,7 +999,7 @@
         }
         if (openLeft) {
             leftKey = openLeft.key;
-            if (!document.body.style.getPropertyValue('--stdesk-layout-dock') || Math.round(parseFloat(document.body.style.getPropertyValue('--stdesk-layout-dock'))) !== Math.round(dockWidth)) {
+            if (!document.body.style.getPropertyValue('--stdesk-layout-dock') || Math.round(parseFloat(document.body.style.getPropertyValue('--stdesk-layout-dock'))) !== widthOf(leftKey, dockWidth)) {
                 applyDock();
             } else {
                 syncChromeVisibility();
@@ -937,7 +1018,8 @@
             e.preventDefault();
             if (cancelActiveDrag) cancelActiveDrag();
             const startX = e.clientX;
-            const startW = side === 'left' ? dockWidth : rightWidth;
+            const card = wide && (side === 'left' ? leftKey : pinnedKey) === 'characters';
+            const startW = card ? widthOf('characters', side === 'left' ? dockWidth : rightWidth) : side === 'left' ? dockWidth : rightWidth;
             drag = { side, startX, startW };
             const move = ev => {
                 if (!drag || drag.side !== side) return;
@@ -947,7 +1029,13 @@
                 const otherW = side === 'left' ? (pinnedKey ? rightWidth : 0) : (leftKey ? dockWidth : 0);
                 const dynMax = Math.max(MIN_W, Math.min(MAX_W, vw - stripW - otherW - 280));
                 const w = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, dynMax));
-                if (side === 'left') {
+                if (card) {
+                    // (the list is never wider than the form)
+                    cardWidth = w;
+                    if (side === 'left') dockWidth = Math.min(dockWidth, w); else rightWidth = Math.min(rightWidth, w);
+                    document.body.style.setProperty(side === 'left' ? '--stdesk-layout-dock' : '--stdesk-layout-right', w + 'px');
+                    saveWidth(CARD_KEY, w);
+                } else if (side === 'left') {
                     dockWidth = w;
                     if (leftKey) document.body.style.setProperty('--stdesk-layout-dock', w + 'px');
                     saveWidth(DOCK_KEY, w);
@@ -1269,7 +1357,7 @@
         ui.chips.model.btn.title = `Model: ${modelLabel(ctx)}`;
         if (!openaiMod) loadOpenAI();
         refreshContext();
-        if (showStrip) kit.chatscreen?.refresh();
+        if (showStrip) { kit.chatscreen?.refresh(); kit.people?.refresh(); }
         onChatScroll();
     }
 
@@ -1740,7 +1828,15 @@
             return;
         }
     }
+    // A panel stands beside the chat: a click in the chat leaves it open, or the page would jump
+    // sideways under the pointer. SillyTavern closes its panels on every click outside, except in
+    // what has one of a few classes; this one has no look of its own. With little room it closes.
+    const STAY = 'select2-results';
+    function syncStay() {
+        document.querySelector('#sheld')?.classList.toggle(STAY, on && showStrip && (window.innerWidth || 1280) >= 900);
+    }
     function onResize() {
+        syncStay();
         clampDrawerWidths();
         if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
         updateFormHeight();
@@ -1768,18 +1864,7 @@
         ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
         ui.inspectorClose.addEventListener('click', closeInspector);
         for (const g of STRIP) {
-            const b = ui.rows[g.key];
-            b.addEventListener('click', () => { ui.tip.hidden = true; onRowButton(g.key); });
-            const tip = () => {
-                if (railNames && (window.innerWidth || 1280) >= 900) return;
-                const r = b.getBoundingClientRect();
-                ui.tip.textContent = g.label;
-                ui.tip.style.top = `${Math.round(r.top + r.height / 2)}px`;
-                ui.tip.hidden = false;
-            };
-            b.addEventListener('mouseenter', tip);
-            b.addEventListener('focus', () => { if (b.matches(':focus-visible')) tip(); });
-            for (const t of ['mouseleave', 'blur']) b.addEventListener(t, () => { ui.tip.hidden = true; });
+            wireRailButton(ui.rows[g.key], g.label, () => onRowButton(g.key));
         }
         for (const side of ['left', 'right']) {
             ui.titles[side].querySelector('.pin').addEventListener('click', () => onTitlePin(side));
@@ -1855,23 +1940,13 @@
         faSolid.rel = 'stylesheet';
         faSolid.href = '/css/solid.min.css';
 
-        const icon = cls => { const i = el('i', cls); i.setAttribute('aria-hidden', 'true'); return i; };
         const rail = el('div', 'rail');
         rail.setAttribute('role', 'toolbar');
         rail.setAttribute('aria-orientation', 'vertical');
         rail.setAttribute('aria-label', 'SillyTavern panels');
         rail.setAttribute('data-guide', 'layout-rail');
         const rows = {};
-        for (const g of STRIP) {
-            const b = el('button', 'row-btn' + (g.foot ? ' foot' : ''));
-            b.type = 'button';
-            b.dataset.panel = g.key;
-            b.setAttribute('aria-label', g.label);
-            b.setAttribute('data-guide', 'layout-open-' + g.key);
-            b.append(icon(g.icon), el('span', 'row-name', g.label));
-            rail.append(b);
-            rows[g.key] = b;
-        }
+        for (const g of STRIP) rail.append(rows[g.key] = railButton(g));
         const tip = el('div', 'tip');
         tip.hidden = true;
         tip.setAttribute('aria-hidden', 'true');
@@ -1903,8 +1978,8 @@
         const quickChar = el('button', 'quick-char');
         const quickChat = el('button', 'quick-chat');
         for (const [b, guide, title, run] of [
-            [quickChar, 'layout-quick-char', 'Open the character', () => { ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
-            [quickChat, 'layout-quick-chat', 'All chats of this character', () => document.querySelector('#option_select_chat')?.click()],
+            [quickChar, 'layout-quick-char', 'Open the character', () => { if (kit.people?.show('card')) return; ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
+            [quickChat, 'layout-quick-chat', 'All chats of this character', () => { if (!kit.people?.show('list', { all: true })) document.querySelector('#option_select_chat')?.click(); }],
         ]) { b.type = 'button'; b.title = title; b.setAttribute('data-guide', guide); b.addEventListener('click', run); }
         quickWho.append(quickChar, quickChat);
         const ai = el('div', 'ai');
@@ -2020,10 +2095,15 @@
             syncTitles();
             restoreNativePins();
             kit.chatscreen?.disable();
+            kit.people?.disable();
+            syncStay();
             if (ui) ui.scrollEnd.hidden = true;
         } else {
             kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector });
+            kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false });
+            syncStay();
             watchNativePins();
+            syncExtras();
             syncFromDom();
             onChatScroll();
         }
@@ -2034,6 +2114,8 @@
     // ---- enable / disable ----
     function turnOff() {
         on = false;
+        extrasObs?.disconnect(); extrasObs = null;
+        const extras = Object.keys(ui?.rows || {}).filter(key => key.startsWith('extra-'));
         showStrip = true;
         showQuick = true;
         allowCustomCss = false;
@@ -2046,6 +2128,8 @@
         closeMenu();
         closeInspector();
         kit.chatscreen?.disable();
+        kit.people?.disable();
+        syncStay();
         pendingKey = null;
         pendingUntil = 0;
         if (pinRetryTimer) { clearTimeout(pinRetryTimer); pinRetryTimer = null; }
@@ -2083,6 +2167,7 @@
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
+        extras.forEach(dropExtra);
         restoreNativePins();
         document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
         completionMode = 'all';
@@ -2108,6 +2193,7 @@
             on = true;
             try {
                 dockWidth = readWidth(DOCK_KEY);
+                try { cardWidth = Number(localStorage.getItem(CARD_KEY)) || CARD_W; } catch { /* storage off */ }
                 rightWidth = readWidth(RIGHT_KEY);
                 railNames = readNames();
                 try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }

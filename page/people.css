@@ -1,0 +1,101 @@
+/* Characters and chats in SillyTavern+ (Batch 22), page-level part. page/people.js says
+   on SillyTavern's Characters panel what it shows (data-stdesk-view): our list, its form
+   for the character ("card"), or its own list ("own"). The list's look is in its shadow root. */
+[data-stdesk-part="people"] {
+    flex: 0 0 auto;
+    width: 100%;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #right-nav-panel[data-stdesk-view="list"] {
+    padding: 0;
+    overflow: hidden;
+}
+
+#right-nav-panel[data-stdesk-view="list"] > [data-stdesk-part="people"] {
+    position: absolute;
+    inset: 0;
+    width: auto;
+}
+
+#right-nav-panel[data-stdesk-view="list"] > :not([data-stdesk-part]) {
+    display: none !important;
+}
+
+/* The card: name and way back are ours, so SillyTavern's row of favorites, its name and its arrow go. */
+#right-nav-panel[data-stdesk-view="card"] :is(#CharListButtonAndHotSwaps, #rm_button_selected_ch, #rm_button_back, #rm_button_back_from_group, #right-nav-panelheader) {
+    display: none !important;
+}
+
+/* Its token count stands beside our way back. */
+#right-nav-panel[data-stdesk-view="card"] > [data-stdesk-part="people"] {
+    padding: 4px 190px 4px 0;
+}
+
+#right-nav-panel[data-stdesk-view="card"] > #rm_PinAndTabs {
+    position: absolute;
+    top: 4px;
+    right: 14px;
+    width: auto;
+    height: 40px;
+    display: flex;
+    align-items: center;
+}
+
+/* What one writes first comes first: name, picture, description, first message. Then the notes of who made it. */
+#right-nav-panel[data-stdesk-view="card"] #form_create {
+    display: flex;
+    flex-direction: column;
+}
+
+#right-nav-panel[data-stdesk-view="card"] #form_create > #spoiler_free_desc {
+    flex: 0 0 auto;
+    order: 1;
+}
+
+/* Spoiler Free Mode: the note stands where the text would be, and is the button for it (people.js). */
+#right-nav-panel[data-stdesk-view="card"] #creators_note_desc_hidden {
+    padding: 14px 10px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0.75;
+}
+
+#right-nav-panel[data-stdesk-view="card"] #creators_note_desc_hidden:hover {
+    opacity: 1;
+}
+
+#right-nav-panel[data-stdesk-view="card"] #creators_note_desc_hidden::before {
+    content: "\f06e";
+    margin-right: 8px;
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+}
+
+/* The start page: the list instead of the recent chats. */
+#chat .welcomePanel[data-stdesk-away] {
+    display: none !important;
+}
+
+#chat > [data-stdesk-start] {
+    display: flex;
+    flex: 0 0 auto;
+    width: 100%;
+    height: clamp(260px, calc(100dvh - 160px), 900px);
+    margin: 6px 0;
+}
+
+#chat > [data-stdesk-start][data-assistant] {
+    height: clamp(260px, 62vh, 640px);
+}
+
+#chat > [data-stdesk-start]:not([data-assistant]) ~ .mes:is([mesid="0"], [type="welcome_prompt"]) {
+    display: none;
+}
+
+#chat > [data-stdesk-start][hidden] {
+    display: none;
+}
+
+[data-stdesk-start] > [data-stdesk-part="people"] {
+    flex: 1 1 auto;
+}

@@ -75,6 +75,8 @@ try {
 
     await until(() => evA(`!!window.SillyTavern?.getContext && !document.querySelector('.splash-screen') && !!window.__stDesktopPageKit?.parts?.promptmgr?.isOn?.()`), 90000, 250);
     await sleep(1000);
+    // (another suite may have left a deleted preset as the chosen one: SillyTavern then takes the first, our target)
+    await evA(`(async () => { const m = SillyTavern.getContext().getPresetManager('openai'); if (m.getSelectedPresetName() !== 'Default') { m.selectPreset(m.findPreset('Default')); await new Promise(x => setTimeout(x, 1500)); } return 'ok'; })()`);
     await openTestChat(P, 2);
     await sleep(600);
     await evA(`window.__b17eStay = 'stay'; 'ok'`);
@@ -206,9 +208,11 @@ try {
         const migOpen = window.__stDesktopPageKit.parts.promptmgr.getState().migrateOpen;
 
         // Pick Batch17E Migration Target
-        const targetBtn = [...r.querySelectorAll('.mig-item')].find(b => b.textContent.includes(${JSON.stringify(TARGET_NAME)}));
-        targetBtn?.click();
-        await new Promise(x => setTimeout(x, 120));
+        const target = () => [...r.querySelectorAll('.mig-item')].find(b => b.textContent.includes(${JSON.stringify(TARGET_NAME)}));
+        await till(() => target());
+        target()?.click();
+        await till(() => target()?.classList.contains('on'));
+        const picked = !!target()?.classList.contains('on');
         // Click Migrate
         const runBtn = [...r.querySelectorAll('.d-foot-r .bbtn.primary')].find(b => b.textContent === 'Migrate');
         runBtn?.click();
@@ -227,7 +231,7 @@ try {
         const targetAfterUndo = SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)});
         const undoClean = Array.isArray(targetAfterUndo?.prompts) && targetAfterUndo.prompts.length === 2;
 
-        return { cmPrevented: cm.defaultPrevented, ctxOpen, wheelOpen, migOpen, stayedOnActivePreset: beforePreset === afterPreset, migratedFound, hasUndo, undoClean };
+        return { cmPrevented: cm.defaultPrevented, ctxOpen, wheelOpen, migOpen, stayedOnActivePreset: beforePreset === afterPreset, migratedFound, hasUndo, undoClean, picked };
     })()`);
     const userDataPath = await a.main.ev(`require('electron').app.getPath('userData')`);
     const migBlobs = fs.existsSync(path.join(userDataPath, 'plus', 'promptmgr-journal', 'user', 'changes', 'blobs'))

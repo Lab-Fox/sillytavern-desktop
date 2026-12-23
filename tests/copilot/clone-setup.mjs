@@ -89,3 +89,36 @@ export function skipWelcome(clone) {
         fs.writeFileSync(file, JSON.stringify(s, null, 4));
     } catch { /* no settings yet: SillyTavern makes them */ }
 }
+
+// Made-up characters with chats: [{ name, avatar?: css color, chats: [{ file, ago: minutes, say: [texts] }] }].
+// Their pictures are drawn in the page. Gives the avatar file of each; the chats' times are set on disk.
+export async function addPeople(P, clone, people) {
+    const files = await P.ev(`await (async () => {
+        const c = SillyTavern.getContext(), h = c.getRequestHeaders({ omitContentType: true }), out = [];
+        for (const p of ${JSON.stringify(people)}) {
+            const f = new FormData();
+            for (const [k, v] of Object.entries({ ch_name: p.name, description: p.name + ' is made up.', first_mes: 'Hello.', creator: 'Test', tags: '', talkativeness: '0.5', extensions: '{}', fav: 'false' })) f.append(k, v);
+            if (p.avatar) {
+                const cv = Object.assign(document.createElement('canvas'), { width: 400, height: 600 }), g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 400, 600);
+                gr.addColorStop(0, p.avatar); gr.addColorStop(1, '#141420'); g.fillStyle = gr; g.fillRect(0, 0, 400, 600);
+                g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(200, 210, 80, 0, 7); g.fill(); g.beginPath(); g.ellipse(200, 480, 150, 170, 0, 0, 7); g.fill();
+                f.append('avatar', new File([await new Promise(r => cv.toBlob(r, 'image/png'))], 'a.png', { type: 'image/png' }));
+            }
+            const r = await fetch('/api/characters/create', { method: 'POST', headers: h, body: f }), avatar = await r.text();
+            if (!r.ok) throw new Error('create ' + r.status);
+            for (const ch of p.chats || []) {
+                const at = Date.now() - ch.ago * 60000;
+                const chat = [{ user_name: c.name1, character_name: p.name, create_date: new Date(at).toISOString(), chat_metadata: {} }, ...ch.say.map((mes, i) => ({ name: i % 2 ? c.name1 : p.name, is_user: i % 2 === 1, is_system: false, send_date: new Date(at - (ch.say.length - 1 - i) * 60000).toISOString(), mes, extra: {} }))];
+                const s = await fetch('/api/chats/save', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, ch_name: p.name, file_name: ch.file, chat, force: true }) });
+                if (!s.ok) throw new Error('chat ' + s.status);
+            }
+            if (p.chats?.length) await fetch('/api/characters/edit-attribute', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, ch_name: p.name, field: 'chat', value: p.chats[0].file }) });
+            out.push(avatar);
+        }
+        return out;
+    })()`);
+    people.forEach((p, i) => { for (const ch of p.chats || []) { const at = new Date(Date.now() - ch.ago * 60000); fs.utimesSync(path.join(clone, 'data', 'default-user', 'chats', files[i].replace(/\.png$/, ''), `${ch.file}.jsonl`), at, at); } });
+    await P.ev(`await SillyTavern.getContext().getCharacters(); 'ok'`);
+    return files;
+}
+export const removePeople = (P, files) => P.ev(`await (async () => { const c = SillyTavern.getContext(); for (const f of ${JSON.stringify(files)}) await fetch('/api/characters/delete', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: f, delete_chats: true }) }); await c.getCharacters(); return 'ok'; })()`);

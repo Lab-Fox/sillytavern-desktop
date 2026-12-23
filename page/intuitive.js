@@ -779,9 +779,6 @@
             drawer.classList.remove('closedDrawer');
             drawer.classList.add('stdesk-int-peek', `stdesk-int-edge-${edge}`, 'openDrawer');
             document.body.classList.add('stdesk-int-peeking');
-            if (target === 'characters') {
-                try { kit.parts.plus?.refreshChats?.(); } catch { /* ok */ }
-            }
 
             ui.peekIcon.className = drawerDef.icon;
             ui.peekLabel.textContent = drawerDef.label;
