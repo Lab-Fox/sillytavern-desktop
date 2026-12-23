@@ -52,7 +52,9 @@ export async function launch({ name, settings = {}, exe = process.env.ST_EXE, ap
     const bin = exe || path.join(ROOT, 'node_modules/electron/dist/electron.exe');
     const env = appData ? { ...process.env, ST_DESKTOP_APPDATA: appData } : process.env;
     // `before`: switches in front of the app folder (`electron --x . …`).
-    const proc = spawn(bin, [...before, ...(app === '-' ? [] : [app]), ...(data ? [`--user-data-dir=${data}`] : []), `--remote-debugging-port=${cdp}`, `--inspect=${ins}`, ...args], { stdio: 'ignore', env });
+    // A dark or covered screen would stop the page's frames and slow its timers: tests don't depend on it.
+    const awake = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
+    const proc = spawn(bin, [...before, ...(app === '-' ? [] : [app]), ...(data ? [`--user-data-dir=${data}`] : []), `--remote-debugging-port=${cdp}`, `--inspect=${ins}`, ...awake, ...args], { stdio: 'ignore', env });
     const list = async () => (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
     const page = async (end, tries = 80) => {
         for (let i = 0; i < tries; i++) {

@@ -1522,7 +1522,8 @@ function createStWindow(instance, extra = {}) {
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
         guideMap: guideBarMap,
-        chatSearchEnabled: () => !!(settings.plus && settings.plusParts?.chatSearch !== false),
+        // (with the header of SillyTavern+ the page has its own button for the same box)
+        chatSearchEnabled: () => !!(settings.plus && (settings.plusParts?.strip === false || settings.plusParts?.quickBar === false) && ['chatSearch', 'intuitive', 'wheel'].some(p => settings.plusParts[p] !== false)),
         // Remember size and full screen — saved once on close, not on every resize
         // (not from windows made for a dragged-out tab or never-shown kept-ready pages)
         onClose: ({ width, height, fullScreen }) => {
@@ -1673,7 +1674,7 @@ function plusPartsMenu() {
         item('picker', 'Preset library'),
         item('intuitive', 'Intuitive UI (edge reveal)'),
         item('wheel', 'Radial pie wheel (hold right-click)'),
-        item('chatSearch', 'Chat search & replace (Ctrl+F)'),
+        item('chatSearch', 'Words in the chat (Ctrl+F, Ctrl+H)'),
         item('promptPro', 'Prompt Manager Pro, IDE & Node Studio'),
         { type: 'separator' },
         item('basic', 'Basic settings only'),

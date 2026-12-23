@@ -1,7 +1,8 @@
 // page/plus.js — SillyTavern+ Batch 17:
-//   17.1 Find anything (strip button + Ctrl+Shift+K; Ctrl+K untouched):
-//        settings in all drawers, presets, characters, chats of the open
-//        character, lorebooks, slash commands; everyday words from the map.
+//   17.1 The one search box (the header's button, Ctrl+F, Ctrl+Shift+K; Ctrl+K untouched):
+//        settings in all drawers, presets, characters, chats, lorebooks and their
+//        entries, slash commands, the words of the open chat (page/chatfind.js) and
+//        of all others; everyday words from the map. Its rules: shared/search.js.
 //   17.2 Basic / Everything: hides non-basic, unchanged SillyTavern settings
 //        with an "N more settings" footer button per drawer; changed-from-
 //        default settings and everything of extensions always stay visible.
@@ -34,15 +35,15 @@
     const DRAWER_SELECTOR = DRAWERS.map(d => d.sel).join(', ');
 
     const PRESET_KIND_LABELS = {
-        openai: 'Chat completion preset',
-        textgenerationwebui: 'Text completion preset',
+        openai: 'chat completion preset',
+        textgenerationwebui: 'text completion preset',
         kobold: 'KoboldAI preset',
         koboldhorde: 'KoboldAI preset',
         novel: 'NovelAI preset',
-        context: 'Context template',
-        instruct: 'Instruct template',
-        sysprompt: 'System prompt',
-        reasoning: 'Reasoning template',
+        context: 'context template',
+        instruct: 'instruct template',
+        sysprompt: 'system prompt',
+        reasoning: 'reasoning template',
     };
 
     const EXT_PREFIXES = ['ext-', 'exp-', 'sd-', 'tts-', 'qr-', 'tr-', 'cap-', 'sum-', 'rx-', 'vec-', 'extras-', 'nemo-'];
@@ -176,146 +177,11 @@
         'user_avatar_block', 'avatar_div', 'charListFixedTop', 'rm_print_characters_block',
     ]);
 
-    const FIND_CATS = [
-        { id: 'all', label: 'All' },
-        { id: 'setting', label: 'Settings' },
-        { id: 'preset', label: 'Presets' },
-        { id: 'character', label: 'Characters' },
-        { id: 'chat', label: 'Chats' },
-        { id: 'lorebook', label: 'Lorebooks' },
-        { id: 'command', label: 'Commands' },
-    ];
-    const CAT_BADGE = {
-        setting: 'Setting',
-        preset: 'Preset',
-        character: 'Character',
-        chat: 'Chat',
-        lorebook: 'Lorebook',
-        command: 'Command',
-    };
+    const KIND_ICON = { words: 'fa-comment', chat: 'fa-comment', preset: 'fa-sliders', setting: 'fa-gear', lorebook: 'fa-book-atlas', command: 'fa-terminal', character: 'fa-user', group: 'fa-users' };
+    const USED_KEY = 'stdesk-find-used';
+    const S = window.__stDesktopSearch;
 
     // ---- Pure helpers (also exposed on kit.parts.plus._helpers for unit tests) ----
-    const STEM_EXACT = {
-        replies: 'reply',
-        shorter: 'short',
-        shortest: 'short',
-        longer: 'long',
-        longest: 'long',
-        bigger: 'big',
-        biggest: 'big',
-        larger: 'large',
-        smaller: 'small',
-        smallest: 'small',
-        faster: 'fast',
-        slower: 'slow',
-        repeating: 'repeat',
-        repetitive: 'repeat',
-        repeats: 'repeat',
-        colours: 'color',
-        colour: 'color',
-        colors: 'color',
-        favourites: 'favorite',
-        favourite: 'favorite',
-        favorites: 'favorite',
-        entries: 'entry',
-        histories: 'history',
-        memories: 'memory',
-        personalities: 'personality',
-    };
-
-    function stemWord(w) {
-        const s = String(w || '').toLowerCase().trim();
-        if (!s) return '';
-        if (STEM_EXACT[s]) return STEM_EXACT[s];
-        if (s.length > 4 && s.endsWith('ies')) return s.slice(0, -3) + 'y';
-        if (s.length > 5 && s.endsWith('ing')) return s.slice(0, -3);
-        if (s.length > 4 && s.endsWith('es') && /(ch|sh|x|z|s)es$/.test(s)) return s.slice(0, -2);
-        if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1);
-        return s;
-    }
-
-    function tokenize(text) {
-        const trimmed = String(text || '').toLowerCase().trim();
-        if (!trimmed) return { raw: '', tokens: [], stems: [] };
-        const clean = trimmed.replace(/[^\p{L}\p{N}/._-]+/gu, ' ').trim();
-        const tokens = clean ? clean.split(/\s+/).filter(Boolean) : [];
-        const stems = tokens.map(stemWord);
-        return { raw: clean || trimmed, tokens, stems };
-    }
-
-    function stripHtml(text) {
-        return String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    }
-
-    function computeSearchFields(item) {
-        const titleLow = String(item.title || '').toLowerCase();
-        const subLow = String(item.sub || '').toLowerCase();
-        const wordsLow = String(item.words || '').toLowerCase();
-        const textLow = String(item.text || '').toLowerCase();
-        return {
-            titleLow,
-            subLow,
-            wordsLow,
-            textLow,
-            titleTok: tokenize(titleLow),
-            wordsTok: tokenize(wordsLow),
-            subTok: tokenize(subLow),
-            textTok: tokenize(textLow),
-        };
-    }
-
-    function prepareFindItem(item) {
-        item._q = computeSearchFields(item);
-        return item;
-    }
-
-    function scoreItem(item, query) {
-        const q = typeof query === 'string' ? tokenize(query) : query;
-        if (!q.raw) return 1;
-        const { titleLow, subLow, wordsLow, textLow, titleTok, wordsTok, subTok, textTok } = item._q || computeSearchFields(item);
-
-        let score = 0;
-        if (titleLow === q.raw) score += 1000;
-        else if (titleLow.startsWith(q.raw)) score += 500;
-        else if (titleLow.includes(q.raw)) score += 300;
-        else if (wordsLow.includes(q.raw)) score += 220;
-        else if (subLow.includes(q.raw)) score += 120;
-        else if (textLow.includes(q.raw)) score += 80;
-
-        // Symbol / emoji-only queries (no letter/number tokens): match by substring.
-        if (!q.tokens.length) {
-            if (score === 0) return 0;
-            if (item.boost) score += item.boost;
-            return score;
-        }
-
-        for (let i = 0; i < q.tokens.length; i++) {
-            const tok = q.tokens[i];
-            const stem = q.stems[i];
-            let best = 0;
-            if (titleTok.tokens.some(t => t === tok)) best = Math.max(best, 140);
-            else if (titleTok.tokens.some(t => t.startsWith(tok))) best = Math.max(best, 110);
-            else if (titleLow.includes(tok)) best = Math.max(best, 90);
-            else if (titleTok.stems.some(t => t === stem || t.startsWith(stem))) best = Math.max(best, 85);
-
-            if (wordsTok.tokens.some(t => t === tok)) best = Math.max(best, 95);
-            else if (wordsTok.tokens.some(t => t.startsWith(tok))) best = Math.max(best, 75);
-            else if (wordsLow.includes(tok)) best = Math.max(best, 70);
-            else if (wordsTok.stems.some(t => t === stem || t.startsWith(stem))) best = Math.max(best, 65);
-
-            if (subTok.tokens.some(t => t.startsWith(tok)) || subLow.includes(tok)) best = Math.max(best, 55);
-            else if (subTok.stems.some(t => t === stem || t.startsWith(stem))) best = Math.max(best, 45);
-
-            if (textTok.tokens.some(t => t === tok)) best = Math.max(best, 35);
-            else if (textLow.includes(tok) || textTok.stems.some(t => t === stem || t.startsWith(stem))) best = Math.max(best, 25);
-
-            if (best === 0) return 0; // every query term must match
-            score += best;
-        }
-        if (item.boost) score += item.boost;
-        return score;
-    }
-
     function pinKeyOf(chat) {
         return `${chat.group ? 'group_' + chat.group : ''}${chat.avatar ? 'char_' + chat.avatar : ''}_${chat.file_name}`;
     }
@@ -454,126 +320,38 @@
             display: flex;
             align-items: flex-start;
             justify-content: center;
-            padding: min(10vh, 72px) 14px 14px;
+            padding: min(12vh, 96px) 14px 14px;
         }
         .dialog {
-            width: min(620px, 100%);
+            width: min(640px, 100%);
             max-height: min(76vh, 560px);
             display: flex;
             flex-direction: column;
             border: 1px solid var(--SmartThemeBorderColor, #444);
-            border-radius: 11px;
+            border-radius: 14px;
             background-color: var(--SmartThemeBlurTintColor, #1f232c);
-            color: var(--SmartThemeBodyColor, #e8ebf0);
             box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55));
             overflow: hidden;
             pointer-events: auto;
         }
-        .head {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 10px 12px;
-            border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
-        }
-        .head-icon { opacity: 0.75; font-size: 14px; flex: 0 0 auto; }
-        .find-input {
-            flex: 1 1 auto;
-            min-width: 0;
-            background: transparent;
-            border: 0;
-            outline: none;
-            font-size: 15px;
-            color: var(--SmartThemeBodyColor, #e8ebf0);
-        }
-        .find-input::placeholder { color: var(--SmartThemeBodyColor, #e8ebf0); opacity: 0.5; }
-        .find-close {
-            width: 26px;
-            height: 26px;
-            border: 0;
-            border-radius: 6px;
-            background: none;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            opacity: 0.78;
-        }
-        .find-close:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor, #444); }
-        .cats {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            padding: 6px 10px;
-            border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
-            overflow-x: auto;
-            flex: 0 0 auto;
-        }
-        .cat {
-            padding: 3px 9px;
-            border-radius: 999px;
-            border: 1px solid transparent;
-            background: none;
-            font-size: 12px;
-            cursor: pointer;
-            white-space: nowrap;
-            opacity: 0.78;
-        }
-        .cat:hover { opacity: 1; border-color: var(--SmartThemeBorderColor, #444); }
-        .cat.active {
-            opacity: 1;
-            border-color: var(--SmartThemeQuoteColor, #e18a24);
-            color: var(--SmartThemeQuoteColor, #e18a24);
-            font-weight: 600;
-        }
-        .list {
-            flex: 1 1 auto;
-            overflow-y: auto;
-            padding: 6px;
-            min-height: 80px;
-        }
-        .row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-            padding: 7px 9px;
-            border: 1px solid transparent;
-            border-radius: 7px;
-            background: none;
-            text-align: left;
-            cursor: pointer;
-        }
-        .row:hover, .row.active {
-            border-color: var(--SmartThemeBorderColor, #444);
-            background: rgba(255, 255, 255, 0.06);
-        }
-        .row.active { border-color: var(--SmartThemeQuoteColor, #e18a24); }
-        .row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        .row-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .row-sub { font-size: 12px; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .row-badge {
-            flex: 0 0 auto;
-            font-size: 11px;
-            padding: 2px 7px;
-            border-radius: 999px;
-            border: 1px solid var(--SmartThemeBorderColor, #444);
-            opacity: 0.85;
-            white-space: nowrap;
-        }
-        .empty { padding: 20px 12px; text-align: center; opacity: 0.7; font-size: 13.5px; }
-        .foot {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 6px 12px;
-            border-top: 1px solid var(--SmartThemeBorderColor, #444);
-            font-size: 11.5px;
-            opacity: 0.72;
-        }
+        .head { display: flex; align-items: center; gap: 12px; padding: 0 18px; flex: 0 0 auto; }
+        .head-icon { opacity: 0.75; font-size: 15px; flex: 0 0 auto; width: 18px; text-align: center; }
+        .find-input { flex: 1 1 auto; min-width: 0; height: 52px; background: transparent; border: 0; outline: none; font-size: 16px; }
+        .find-input::placeholder { color: inherit; opacity: 0.5; }
+        .list { flex: 1 1 auto; overflow-y: auto; padding: 6px; border-top: 1px solid var(--SmartThemeBorderColor, #444); }
+        .row { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px; border-radius: 9px; cursor: pointer; }
+        .row.active { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
+        .pic { flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; font-size: 14px; opacity: 0.75; }
+        img.pic { border-radius: 50%; object-fit: cover; object-position: 50% 20%; opacity: 1; }
+        .row-title { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .row-title mark { background: none; color: var(--SmartThemeQuoteColor, #e18a24); }
+        .kind { flex: 0 0 auto; max-width: 45%; font-size: 0.87em; opacity: 0.62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .act { margin-left: auto; flex: 0 0 auto; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font-size: 0.87em; opacity: 0.62; cursor: pointer; visibility: hidden; }
+        .row.active .act { visibility: visible; }
+        .act:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); }
+        .empty { padding: 14px; text-align: center; opacity: 0.62; }
+        .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     `;
-
 
     const MORE_SHADOW_CSS = `
         :host {
@@ -608,9 +386,16 @@
     let findRoot = null;
     let findUi = null;
     let findOpen = false;
-    let findCat = 'all';
+    let findLead = '';      // the kind that comes first: 'words' with Ctrl+F
     let findQuery = '';
     let findItems = [];
+    let findBooks = '';     // the lorebooks whose entries are in findItems
+    let other = { query: '', rows: [] }; // hits in other chats, for this query
+    let otherBusy = false;
+    let otherTimer = 0;
+    let letGo = null;       // the focus is held (kit.holdFocus)
+    let shown = { query: null, best: 0 }; // the query the list stands for, and how many of its lines are the best
+    let movedAt = 0, stood = []; // when late lines moved others, and what stood where before
     let findMatches = [];
     let findActiveIdx = 0;
     let findReturnFocus = null;
@@ -677,55 +462,28 @@
         const dialog = el('div', 'dialog');
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
-        dialog.setAttribute('aria-label', 'Find anything');
+        dialog.setAttribute('aria-label', 'Search');
 
         const head = el('div', 'head');
         const icon = el('i', 'head-icon fa-solid fa-magnifying-glass');
         icon.setAttribute('aria-hidden', 'true');
         const input = el('input', 'find-input');
         input.type = 'text';
-        input.placeholder = 'Find settings, presets, characters, chats, lorebooks, commands…';
-        input.setAttribute('aria-label', 'Find anything');
+        input.placeholder = 'Search';
+        input.spellcheck = false;
+        input.autocomplete = 'off';
         input.setAttribute('data-guide', 'ui-plus-find-input');
-        const closeBtn = el('button', 'find-close');
-        closeBtn.type = 'button';
-        closeBtn.title = 'Close (Esc)';
-        closeBtn.setAttribute('aria-label', 'Close finder');
-        closeBtn.setAttribute('data-guide', 'ui-plus-find-close');
-        const closeIcon = el('i', 'fa-solid fa-xmark');
-        closeIcon.setAttribute('aria-hidden', 'true');
-        closeBtn.append(closeIcon);
-        head.append(icon, input, closeBtn);
-
-        const cats = el('div', 'cats');
-        cats.setAttribute('role', 'tablist');
-        const catBtns = {};
-        for (const c of FIND_CATS) {
-            const b = el('button', 'cat' + (c.id === 'all' ? ' active' : ''), c.label);
-            b.type = 'button';
-            b.dataset.cat = c.id;
-            b.setAttribute('role', 'tab');
-            b.setAttribute('aria-selected', c.id === 'all' ? 'true' : 'false');
-            b.setAttribute('data-guide', 'ui-plus-find-filter');
-            b.addEventListener('click', () => {
-                findCat = c.id;
-                updateCatButtons();
-                renderFindList();
-                try { input.focus(); } catch { /* none */ }
-            });
-            cats.append(b);
-            catBtns[c.id] = b;
-        }
+        for (const [k, v] of [['role', 'combobox'], ['aria-label', 'Search'], ['aria-expanded', 'true'], ['aria-controls', 'hits'], ['aria-autocomplete', 'list']]) input.setAttribute(k, v);
+        head.append(icon, input);
 
         const list = el('div', 'list');
+        list.id = 'hits';
         list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-label', 'Results');
+        const said = el('div', 'said');
+        said.setAttribute('role', 'status');
 
-        const foot = el('div', 'foot');
-        const footHint = el('span', '', '↑↓ move · Enter open · Esc close');
-        const footCount = el('span', '');
-        foot.append(footHint, footCount);
-
-        dialog.append(head, cats, list, foot);
+        dialog.append(head, list, said);
         backdrop.append(dialog);
         findRoot.append(style, backdrop);
         document.body.appendChild(findHost);
@@ -734,23 +492,25 @@
             e.stopPropagation();
             if (e.target === backdrop) closeFind();
         });
-        dialog.addEventListener('mousedown', e => e.stopPropagation());
+        dialog.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target !== input) e.preventDefault(); }); // (the caret stays in the field)
         dialog.addEventListener('keydown', onFindKeyDown);
-        closeBtn.addEventListener('click', closeFind);
         input.addEventListener('input', () => {
             findQuery = input.value;
             findActiveIdx = 0;
             renderFindList();
+            askOtherChats();
+            readEntries();
         });
+        const rowOf = e => { const row = e.target?.closest?.('.row'); return row ? Number(row.dataset.idx) : -1; };
+        // (only a real move: rows that appear under a resting pointer aren't chosen)
+        list.addEventListener('mousemove', e => { const i = rowOf(e); if (i >= 0 && i !== findActiveIdx) { findActiveIdx = i; showActive(false); } });
         list.addEventListener('click', e => {
-            const row = e.target?.closest?.('.row');
-            if (!row) return;
-            const idx = Number(row.dataset.idx);
-            const item = findMatches[idx];
-            if (item) activateFindItem(item);
+            // (aimed at what stood there a moment ago)
+            const i = rowOf(e), item = i >= 0 && Date.now() - movedAt < 300 && stood[i] ? stood[i] : findMatches[i];
+            if (item) activateFindItem(item, { replace: !!e.target.closest('.act') });
         });
 
-        findUi = { backdrop, dialog, input, closeBtn, catBtns, list, footCount };
+        findUi = { backdrop, dialog, input, list, said };
     }
 
     function unmountFindHost() {
@@ -763,31 +523,27 @@
         findMatches = [];
     }
 
-    function updateCatButtons() {
-        if (!findUi) return;
-        for (const [id, btn] of Object.entries(findUi.catBtns)) {
-            const active = id === findCat;
-            btn.classList.toggle('active', active);
-            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    // Where a setting stands. Of several (every service has its own model and key) the one
+    // that SillyTavern shows: what is folded, or in a panel that is closed, counts as shown.
+    const OPENS = '.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .' + BASIC_HIDE_CLASS;
+    function hasPlace(node, drawer) {
+        if (drawer.id === 'right-nav-panel') return true; // (our list stands in front of it: jumpToSetting brings it out)
+        for (let e = node.parentElement; e && e !== drawer; e = e.parentElement) {
+            if (getComputedStyle(e).display === 'none' && !e.matches(OPENS)) return false;
         }
+        return true;
     }
-
-    function firstMatchEl(sels) {
+    function placesOf(sels) {
+        const out = [];
         for (const sel of sels || []) {
             if (!sel) continue;
             const mId = /^#([\w-]+)$/.exec(sel);
-            if (mId) {
-                const found = document.getElementById(mId[1]);
-                if (found) return found;
-                continue;
-            }
-            try {
-                const found = document.querySelector(sel);
-                if (found) return found;
-            } catch { /* bad selector */ }
+            try { const found = mId ? [document.getElementById(mId[1])] : document.querySelectorAll(sel); for (const f of found) if (f) out.push(f); } catch { /* bad selector */ }
         }
-        return null;
+        return out;
     }
+    const firstMatchEl = sels => { for (const sel of sels || []) { const [found] = placesOf([sel]); if (found) return found; } return null; };
+    const placeOf = item => { const d = document.querySelector(item.drawerSel); return placesOf(item.sels).find(n => d?.contains(n) && hasPlace(n, d)) || null; };
 
     function drawerOfEl(node) {
         if (!node || !node.closest) return null;
@@ -821,7 +577,7 @@
                 kind: 'setting',
                 id: 'set:' + entry.id,
                 title: entry.name,
-                sub: entry.id.startsWith('grp-') ? `${drawer.label} · Section` : drawer.label,
+                sub: `setting in ${drawer.label}`,
                 words: Array.isArray(entry.words) ? entry.words.join(' ') : String(entry.words || ''),
                 text: entry.text || '',
                 drawerSel: drawer.sel,
@@ -835,6 +591,8 @@
             const kind = sel.getAttribute('data-preset-manager-for') || '';
             if (CM && !CM.isPresetKindAllowed(kind, mode)) continue;
             const kindLabel = PRESET_KIND_LABELS[kind] || `${kind} preset`;
+            // (only one kind of preset in sight: the short word)
+            const sub = mode !== 'all' && /^(openai|textgenerationwebui|kobold|koboldhorde|novel)$/.test(kind) ? 'preset' : kindLabel;
             for (const opt of sel.options) {
                 if (opt.disabled || opt.value === 'gui') continue;
                 const name = opt.textContent.trim();
@@ -843,7 +601,7 @@
                     kind: 'preset',
                     id: `preset:${kind}:${opt.value}`,
                     title: name,
-                    sub: kindLabel,
+                    sub,
                     words: `preset ${kind} ${kindLabel}`,
                     text: '',
                     presetKind: kind,
@@ -856,14 +614,20 @@
 
         // 3. Characters & Groups.
         if (ctx && Array.isArray(ctx.characters)) {
+            const names = new Map(); // (two of the same name: by whom)
+            for (const c of ctx.characters) if (c?.name) names.set(c.name, (names.get(c.name) || 0) + 1);
             for (let i = 0; i < ctx.characters.length; i++) {
                 const ch = ctx.characters[i];
                 if (!ch || !ch.name) continue;
+                const by = names.get(ch.name) > 1 && String(ch.data?.creator || '').trim();
                 items.push({
                     kind: 'character',
-                    id: `char:${i}:${ch.avatar || ch.name}`,
+                    id: `char:${ch.avatar || ch.name}`,
                     title: String(ch.name),
-                    sub: 'Character',
+                    sub: by ? `character by ${by}` : 'character',
+                    who: ch.avatar || '',
+                    pic: ch.avatar || '',
+                    ts: Number(ch.date_last_chat) || 0,
                     words: 'character card bot',
                     text: '',
                     charIndex: i,
@@ -878,7 +642,10 @@
                     kind: 'character',
                     id: `group:${g.id}`,
                     title: String(g.name),
-                    sub: 'Group chat',
+                    sub: 'group',
+                    icon: KIND_ICON.group,
+                    who: `group:${g.id}`,
+                    ts: Number(g.date_last_chat) || 0,
                     words: 'group character',
                     text: '',
                     groupId: g.id,
@@ -906,7 +673,7 @@
                 kind: 'lorebook',
                 id: `wi:${name}`,
                 title: name,
-                sub: activeWi.has(name) ? 'Lorebook · Active' : 'Lorebook',
+                sub: activeWi.has(name) ? 'lorebook in use' : 'lorebook',
                 words: 'lorebook world info book memory',
                 text: '',
                 loreName: name,
@@ -922,12 +689,13 @@
                 if (CM && typeof CM.isSlashCommandAllowed === 'function' && !CM.isSlashCommandAllowed(cmd.name, mode)) continue;
                 seenCmd.add(cmd.name);
                 const aliases = Array.isArray(cmd.aliases) ? cmd.aliases.filter(Boolean) : [];
-                const help = stripHtml(cmd.helpString || '').slice(0, 140);
+                const help = S.stripHtml(cmd.helpString || '').slice(0, 140);
                 items.push({
                     kind: 'command',
                     id: `cmd:${cmd.name}`,
                     title: '/' + cmd.name,
-                    sub: help || (aliases.length ? `Aliases: ${aliases.map(a => '/' + a).join(', ')}` : 'Slash command'),
+                    sub: 'command',
+                    hint: help,
                     words: `command slash ${cmd.name} ${aliases.join(' ')}`,
                     text: help,
                     cmdName: cmd.name,
@@ -935,118 +703,47 @@
             }
         }
 
-        // 6. SillyTavern+ tools (Intuitive UI & Radial Wheel customizers when active).
-        if (kit.parts.intuitive?.isOn?.()) {
-            items.push({
-                kind: 'setting',
-                id: 'stplus:intuitive-customizer',
-                title: 'Configure Intuitive UI (edge reveal)',
-                sub: 'SillyTavern+ · Edge-reveal sliding panels',
-                words: 'intuitive ui edge reveal slide hover panel customizer left right top hud',
-                text: 'Choose which panel slides in from the left, right and top screen edges, adjust delays and corner deadzones.',
-                boost: 25,
-                runAction: () => kit.parts.intuitive?.openCustomizer?.(),
-            });
+        // 6. What SillyTavern+ itself has.
+        const own = (id, title, words, runAction, boost = 25) => items.push({ kind: 'setting', id: `stplus:${id}`, title, sub: 'SillyTavern+', words, text: '', boost, runAction });
+        const may = id => !CM || CM.isActionAllowedInMode(id, mode);
+        const { intuitive, wheel, chatfind, nodestudio, promptmgr, layout } = kit.parts;
+        if (intuitive?.isOn?.()) own('intuitive-customizer', 'Edge panels', 'configure intuitive ui edge reveal slide hover panel customizer left right top hud', () => intuitive.openCustomizer?.());
+        if (wheel?.isOn?.()) own('wheel-customizer', 'Right-click wheel', 'customize radial pie wheel right click hold menu quick pick slices', () => wheel.openCustomizer?.());
+        if (chatfind?.isOn?.()) {
+            own('replace', 'Replace in this chat', 'search and replace find change words in chat ctrl h regex undo', () => chatfind.open({ replace: true }));
+            own('word-list', 'Word list', 'slop watchlist ai slop words overused phrases list scan replace', () => { chatfind.open({ replace: true }); chatfind.setScopeExpanded(true); });
         }
-        if (kit.parts.wheel?.isOn?.()) {
-            items.push({
-                kind: 'setting',
-                id: 'stplus:wheel-customizer',
-                title: 'Customize radial pie wheel',
-                sub: 'SillyTavern+ · Hold right-click quick actions',
-                words: 'radial pie wheel right click hold menu quick pick customize slices',
-                text: 'Customize the 4, 6 or 8 quick-action wedges shown when holding the right mouse button.',
-                boost: 25,
-                runAction: () => kit.parts.wheel?.openCustomizer?.(),
-            });
-        }
-        if (kit.parts.chatfind?.isOn?.()) {
-            items.push({
-                kind: 'setting',
-                id: 'stplus:chat-find',
-                title: 'Search & replace in chat (Ctrl+F)',
-                sub: 'SillyTavern+ · Find words & replace AI slop with Undo',
-                words: 'search find replace chat ctrl f ctrl h slop words regex undo',
-                text: 'Open the Chat Search & Replace bar to find words fast and replace recurring slop words in one click.',
-                boost: 26,
-                runAction: () => kit.parts.chatfind?.open?.({ replace: true }),
-            });
-        }
-        if (kit.parts.nodestudio?.isOn?.() && (!CM || CM.isActionAllowedInMode('stplus:node-studio', mode))) {
-            items.push({
-                kind: 'setting',
-                id: 'stplus:node-studio',
-                title: 'Advanced Prompt Studio (Node Graph)',
-                sub: 'SillyTavern+ · Blender-style visual prompt & macro graph',
-                words: 'advanced prompt studio node graph blender macro wires sockets frames visual editor',
-                text: 'Open the full-window Blender-style visual Prompt Studio to inspect and wire prompts, macro variables, and frames.',
-                boost: 28,
-                runAction: () => kit.parts.nodestudio?.open?.(),
-            });
-        }
-        if (kit.parts.promptmgr?.isOn?.() && (!CM || CM.isActionAllowedInMode('stplus:prompt-selector', mode))) {
-            items.push({
-                kind: 'setting',
-                id: 'stplus:prompt-selector',
-                title: 'Browse & search prompts (Prompt Manager Pro)',
-                sub: 'SillyTavern+ · Search, attach, multi-select & migrate prompts',
-                words: 'prompt manager selector search migrate multi select sections',
-                text: 'Open the searchable Prompt Selector popup for the active Chat Completion preset.',
-                boost: 24,
-                runAction: () => {
-                    kit.parts.layout?.openDrawer?.('#left-nav-panel');
-                    setTimeout(() => kit.parts.promptmgr?.openSelector?.(), 150);
-                },
-            });
-        }
-        const setModeAction = nextMode => () => {
-            if (kit.parts.layout?.setCompletionMode) kit.parts.layout.setCompletionMode(nextMode);
-            else window.__stDesktopCompletion?.setMode?.(nextMode);
-        };
-        items.push(
-            {
-                kind: 'setting',
-                id: 'stplus:mode-auto',
-                title: 'Settings shown for: Automatic',
-                sub: 'SillyTavern+ · Only what your connection uses',
-                words: 'automatic completion mode focus chat text connection',
-                text: 'Shows the settings, presets and templates of the kind of connection in use, and hides the others.',
-                boost: 24,
-                runAction: setModeAction('auto'),
-            },
-            {
-                kind: 'setting',
-                id: 'stplus:mode-all',
-                title: 'Settings shown for: Both',
-                sub: `SillyTavern+ · Show both Chat and Text Completion${mode === 'all' ? ' (Active)' : ''}`,
-                words: 'all completion modes show both chat text reset focus',
-                text: 'Show both Chat Completion and Text Completion controls in every drawer and picker.',
-                boost: 20,
-                runAction: setModeAction('all'),
-            },
-            {
-                kind: 'setting',
-                id: 'stplus:hub',
-                title: 'SillyTavern+ Hub (quick controls)',
-                sub: 'SillyTavern+ · Settings shown, customizers, tutorial & shortcuts',
-                words: 'hub settings workspace controls preferences customizer center',
-                text: 'Open the SillyTavern+ Hub to switch completion focus, toggle Basic/Zen mode, or jump to any customizer.',
-                boost: 26,
-                runAction: () => openHub('hub'),
-            },
-            {
-                kind: 'setting',
-                id: 'stplus:shortcuts',
-                title: 'Keyboard shortcuts & gestures (Ctrl+/)',
-                sub: 'SillyTavern+ · Reference for every shortcut and mouse gesture',
-                words: 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl',
-                text: 'View all SillyTavern Desktop and SillyTavern+ keyboard shortcuts and mouse gestures in one place.',
-                boost: 26,
-                runAction: () => openHub('shortcuts'),
-            }
-        );
+        if (nodestudio?.isOn?.() && may('stplus:node-studio')) own('node-studio', 'Prompts as a graph', 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => nodestudio.open?.());
+        if (promptmgr?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', 'All prompts', 'browse search prompts prompt manager pro selector migrate multi select sections', () => { layout?.openDrawer?.('#left-nav-panel'); setTimeout(() => promptmgr.openSelector?.(), 150); });
+        const setMode = next => () => (layout?.setCompletionMode ? layout.setCompletionMode(next) : window.__stDesktopCompletion?.setMode?.(next));
+        if (mode === 'all') own('mode-auto', 'Show only the settings of my connection', 'settings shown for automatic completion mode focus chat text', setMode('auto'), 20);
+        else own('mode-all', 'Show the settings of all connections', 'settings shown for both all completion modes chat text reset focus', setMode('all'), 20);
+        own('hub', 'SillyTavern+ settings', 'hub quick controls workspace preferences customizer center', () => openHub('hub'));
+        own('shortcuts', 'Keyboard shortcuts', 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl', () => openHub('shortcuts'));
 
-        return items.map(prepareFindItem);
+        return items;
+    }
+
+    // The entries of the lorebooks in use: the chosen ones, the character's, the chat's, the persona's.
+    async function readEntries() {
+        const ctx = getCtx();
+        if (!ctx?.loadWorldInfo || !S.wordsFor(findQuery)) return;
+        const has = new Set(findItems.filter(i => i.kind === 'lorebook' && i.loreName && !i.uid).map(i => i.loreName));
+        const ch = ctx.groupId ? null : ctx.characters?.[ctx.characterId];
+        const books = [...new Set([...[...(document.querySelector('#world_info')?.selectedOptions || [])].map(o => o.textContent.trim()), ch?.data?.extensions?.world, ctx.chatMetadata?.world_info, ctx.powerUserSettings?.persona_description_lorebook])].filter(n => n && has.has(n)).slice(0, 12);
+        const key = books.join('\n');
+        if (key === findBooks) return;
+        findBooks = key;
+        const tok = findFetchToken, read = await Promise.all(books.map(async name => [name, await Promise.resolve(ctx.loadWorldInfo(name)).catch(() => null)]));
+        if (!findOpen || tok !== findFetchToken) return;
+        findItems = findItems.filter(i => i.uid == null);
+        for (const [name, data] of read) {
+            for (const e of Object.values(data?.entries || {}).slice(0, 2000)) {
+                const keys = (Array.isArray(e?.key) ? e.key : []).map(String).filter(Boolean), title = String(e?.comment || '').trim() || keys.slice(0, 3).join(', ');
+                if (title && Number.isFinite(e.uid)) findItems.push({ kind: 'lorebook', id: `entry:${name}:${e.uid}`, title, sub: `in lorebook ${name}`, words: keys.join(' '), text: '', loreName: name, uid: e.uid });
+            }
+        }
+        renderFindList(true);
     }
 
     async function fetchOpenCharChats(ctx) {
@@ -1097,20 +794,56 @@
         return P.chatLabels([{ file: c.chat_name, count: Number(c.chat_items) || 0, ts: parseTimeMs(c.last_mes) }], c.char_name || getCtx()?.name2, new Date(), getCtx()?.getCurrentLocale?.() || navigator.language)[0] || c.chat_name;
     }
 
+    const withWhom = c => (c.char_name ? `chat with ${c.char_name}` : 'chat');
     function chatItemsFromList(list, ctx) {
         const curChat = String(ctx?.getCurrentChatId?.() || ctx?.chatId || '');
-        return list.map(c => prepareFindItem({
+        return list.filter(c => !(c.chat_name === curChat && (c.group || c.avatar) === (ctx.groupId || ctx.characters?.[ctx.characterId]?.avatar))).map(c => ({
             kind: 'chat',
             id: `chat:${c.group || c.avatar || ''}:${c.chat_name}`,
             title: chatLabel(c),
-            sub: (c.pinned ? 'Pinned · ' : '') + (c.chat_name === curChat ? 'Current chat' : (c.char_name ? `Chat with ${c.char_name}` : 'Chat')) + (c.chat_items ? ` · ${c.chat_items} ${Number(c.chat_items) === 1 ? 'msg' : 'msgs'}` : ''),
+            sub: withWhom(c),
             words: 'chat conversation history ' + (c.char_name || '') + ' ' + c.chat_name,
             text: '',
+            who: c.group ? `group:${c.group}` : c.avatar || '',
             chatName: c.chat_name,
             avatar: c.avatar || '',
             groupId: c.group || '',
             boost: c.pinned ? 12 : 0,
         }));
+    }
+
+    // Words in every other chat: SillyTavern looks for them. After a pause in typing, and never
+    // two at once: it reads through all the files.
+    function askOtherChats() {
+        clearTimeout(otherTimer);
+        const q = findQuery.trim();
+        if (S.wordsFor(q, 3) && other.query !== q) otherTimer = setTimeout(searchOtherChats, 350);
+    }
+    async function searchOtherChats() {
+        const ctx = getCtx(), q = findQuery.trim();
+        if (!ctx || !findOpen || otherBusy || !S.wordsFor(q, 3)) return; // (busy: asked again when it is back)
+        otherBusy = true;
+        let found = [];
+        try {
+            const res = await fetch('/api/chats/search', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ query: q, all: true, max: 12 }) });
+            const got = res.ok ? await res.json() : [];
+            if (Array.isArray(got)) found = got;
+        } catch { /* SillyTavern is gone: nothing from there */ }
+        otherBusy = false;
+        if (!findOpen) return;
+        if (findQuery.trim() !== q) { askOtherChats(); return; }
+        const now = String(ctx.getCurrentChatId?.() || ''), open = ctx.groupId || ctx.characters?.[ctx.characterId]?.avatar || '';
+        other = { query: q, rows: [] };
+        for (const c of found) {
+            const ch = c.avatar ? ctx.characters?.find(x => x?.avatar === c.avatar) : null, g = c.group ? ctx.groups?.find(x => String(x?.id) === String(c.group)) : null;
+            if ((!ch && !g) || (c.file_name === now && String(c.group || c.avatar) === String(open))) continue;
+            const entry = { ...c, chat_name: String(c.file_name), chat_items: c.message_count, char_name: (ch || g).name }, [item] = chatItemsFromList([entry], ctx);
+            if (!item) continue;
+            const text = String(c.match_message || '').replace(/^\.\.\.|\.\.\.$/g, ''), at = S.firstMark(text, q);
+            if (at) { const x = S.excerpt(text, at[0], at[1]); Object.assign(item, { name: item.title, title: x.text, at: x.mark, sub: `chat with ${(ch || g).name}`, hint: item.title, jump: q }); }
+            other.rows.push(item);
+        }
+        renderFindList(true);
     }
 
     function mergeChatFindItems(charItems, recentItems) {
@@ -1124,19 +857,26 @@
         return out;
     }
 
-    function openFind() {
-        if (!on) return false;
+    // chat: opened to look for words (Ctrl+F), what the chat has comes first.
+    function openFind({ chat = false, query = '', fromShortcut = false } = {}) {
+        if (!on || !S) return false;
+        if (fromShortcut) { if (kit.editorFind?.()) return true; if (findOpen && !kit.parts.chatfind?.isOn?.()) { closeFind(); return true; } }
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
         buildFindHost();
         if (!findUi) return false;
+        // What is marked in the chat is what is looked for.
+        if (chat && !query && !findOpen) { try { const s = String(getSelection()).trim(); if (s.length <= 120 && !s.includes('\n')) query = s; } catch { /* nothing marked */ } }
+        if (kit.dialogOpen?.()) return false;
         if (kit.opening?.('plus-find') === false) return false;
-        if (!findOpen) findReturnFocus = document.activeElement;
+        findLead = chat ? 'words' : '';
+        if (findOpen) { if (query) findUi.input.value = findQuery = query; renderFindList(); findUi.input.select(); return true; }
+        findReturnFocus = document.activeElement;
         findOpen = true;
-        findQuery = '';
-        findCat = 'all';
+        findQuery = query;
         findActiveIdx = 0;
-        findUi.input.value = '';
-        updateCatButtons();
+        findUi.input.value = query;
+        findBooks = '';
+        other = { query: '', rows: [] };
         findItems = gatherSyncItems();
         const ctx = getCtx();
         const key = openCharCacheKey(ctx);
@@ -1157,13 +897,17 @@
                 if (!findOpen) return;
                 const merged = mergeChatFindItems(mappedChar, mappedRecent);
                 findItems = findItems.filter(x => x.kind !== 'chat').concat(merged);
-                renderFindList();
+                renderFindList(true);
             }).catch(() => {});
         }
         findUi.backdrop.hidden = false;
         renderFindList();
-        try { findUi.input.focus(); } catch { /* none */ }
-        requestAnimationFrame(() => { if (findOpen && findUi) { try { findUi.input.focus(); } catch { /* none */ } } });
+        const focus = () => { try { findUi.input.focus(); findUi.input.select(); } catch { /* none */ } };
+        focus();
+        requestAnimationFrame(() => { if (findOpen && findUi && findRoot.activeElement !== findUi.input) focus(); });
+        letGo?.();
+        letGo = kit.holdFocus?.(findRoot, 36e5) || null;
+        if (query) { askOtherChats(); readEntries(); }
         return true;
     }
 
@@ -1176,6 +920,9 @@
     function closeFind() {
         if (!findOpen) return;
         findOpen = false;
+        letGo?.();
+        letGo = null;
+        clearTimeout(otherTimer);
         if (findUi) findUi.backdrop.hidden = true;
         const ret = findReturnFocus;
         findReturnFocus = null;
@@ -1184,105 +931,113 @@
         }
     }
 
-    function renderFindList() {
-        if (!findUi) return;
-        const q = tokenize(findQuery);
-        const pool = findCat === 'all' ? findItems : findItems.filter(x => x.kind === findCat);
-        let scored;
-        if (!q.raw) {
-            // Empty query: show useful quick jumps (basic settings, chats, presets, characters).
-            const picked = [];
-            if (findCat === 'all') {
-                const take = (k, max) => {
-                    let n = 0;
-                    for (const it of pool) {
-                        if (it.kind !== k) continue;
-                        if (k === 'setting' && !it.boost) continue;
-                        picked.push(it);
-                        if (++n >= max) break;
-                    }
-                };
-                take('chat', 6);
-                take('setting', 14);
-                take('preset', 8);
-                take('character', 8);
-                take('lorebook', 6);
-                take('command', 6);
-            } else {
-                picked.push(...pool.slice(0, 50));
-            }
-            scored = picked;
-        } else {
-            const hits = [];
-            for (const item of pool) {
-                const s = scoreItem(item, q);
-                if (s > 0) hits.push({ item, s });
-            }
-            hits.sort((a, b) => b.s - a.s || String(a.item.title).localeCompare(String(b.item.title)));
-            scored = hits.slice(0, 60).map(h => h.item);
-        }
-        findMatches = scored;
-        if (findActiveIdx >= findMatches.length) findActiveIdx = Math.max(0, findMatches.length - 1);
-
-        findUi.list.replaceChildren();
-        if (!findMatches.length) {
-            findUi.list.append(el('div', 'empty', findQuery.trim() ? 'No matches found.' : 'Nothing here yet.'));
-        } else {
-            const frag = document.createDocumentFragment();
-            findMatches.forEach((item, idx) => {
-                const row = el('button', 'row' + (idx === findActiveIdx ? ' active' : ''));
-                row.type = 'button';
-                row.title = item.title;
-                row.dataset.idx = String(idx);
-                row.dataset.kind = item.kind;
-                row.dataset.id = item.id;
-                row.setAttribute('data-guide', 'ui-plus-find-item');
-                row.setAttribute('role', 'option');
-                row.setAttribute('aria-selected', idx === findActiveIdx ? 'true' : 'false');
-                const main = el('div', 'row-main');
-                main.append(el('div', 'row-title', item.title));
-                if (item.sub) main.append(el('div', 'row-sub', item.sub));
-                const badge = el('span', 'row-badge', CAT_BADGE[item.kind] || item.kind);
-                row.append(main, badge);
-                frag.append(row);
-            });
-            findUi.list.append(frag);
-        }
-        findUi.footCount.textContent = `${findMatches.length} shown`;
+    // The open chat has the word: one line for all of it.
+    function wordsItem(q) {
+        if (!S.wordsFor(q)) return null;
+        const hit = kit.parts.chatfind?.isOn?.() ? kit.parts.chatfind.peek?.(q) : null;
+        if (!hit?.total) return null;
+        const n = hit.total;
+        return { kind: 'words', id: 'words', title: hit.text, at: hit.mark, sub: `in this chat, ${n === 1 ? 'once' : `${n.toLocaleString()}${hit.capped ? '+' : ''} times`}`, fixed: 200, jump: q };
     }
 
-    function moveFindActive(delta) {
-        if (!findMatches.length || !findUi) return;
-        findActiveIdx = (findActiveIdx + delta + findMatches.length) % findMatches.length;
-        const rows = findUi.list.querySelectorAll('.row');
-        rows.forEach((r, i) => {
-            const active = i === findActiveIdx;
-            r.classList.toggle('active', active);
-            r.setAttribute('aria-selected', active ? 'true' : 'false');
-            if (active) {
-                try { r.scrollIntoView({ block: 'nearest' }); } catch { /* none */ }
+    const readUsed = () => { try { return JSON.parse(localStorage.getItem(USED_KEY)) || []; } catch { return []; } };
+    function useNow(id) { try { localStorage.setItem(USED_KEY, JSON.stringify(S.remember(readUsed(), id, Date.now()))); } catch { /* full or blocked */ } }
+
+    function findRows() {
+        const q = findQuery.trim(), ctx = getCtx();
+        if (!q) return S.lastUsed(readUsed(), findItems, findItems.filter(i => i.ts).map(i => [i, i.ts]), { not: ctx?.groupId ? `group:${ctx.groupId}` : ctx?.characters?.[ctx?.characterId]?.avatar || '' });
+        const words = wordsItem(q);
+        let r;
+        for (let k = 0; k < 6; k++) {
+            r = S.rank(words ? [words, ...findItems] : findItems, q, { lead: findLead });
+            // A setting without a place now (another service's field) leaves its line to the next one.
+            const gone = r.rows.filter(i => i.sels && (i.place ??= !!placeOf(i)) === false);
+            if (!gone.length) break;
+            findItems = findItems.filter(i => !gone.includes(i));
+        }
+        // Other chats come late: their place is after the best, which stay where they are.
+        const first = r.rows.slice(0, r.best), more = other.query === q ? other.rows.filter(o => !first.some(i => i.id === o.id)) : [];
+        const rest = r.rows.slice(r.best).filter(i => !more.some(o => o.id === i.id));
+        return Object.assign([...first, ...more.slice(0, 3), ...rest, ...more.slice(3)], { best: first.length });
+    }
+
+    // The words that were typed, in colour.
+    function titleOf(item) {
+        const t = el('div', 'row-title');
+        let from = 0;
+        for (const [a, b] of item.at ? [item.at] : S.marks(item.title, findQuery)) { t.append(item.title.slice(from, a), el('mark', '', item.title.slice(a, b))); from = b; }
+        t.append(item.title.slice(from));
+        return t;
+    }
+
+    function picOf(item) {
+        const icon = () => { const i = el('i', `pic fa-solid ${item.icon || KIND_ICON[item.kind]}`); i.setAttribute('aria-hidden', 'true'); return i; };
+        if (!item.pic) return icon();
+        const img = el('img', 'pic');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => img.replaceWith(icon()));
+        img.src = `/thumbnail?type=avatar&file=${encodeURIComponent(item.pic)}`;
+        return img;
+    }
+
+    // keep: something came in late, the chosen line stays the chosen one.
+    function renderFindList(keep = false) {
+        if (!findUi || !findOpen) return;
+        const q = findQuery.trim(), was = keep && (q || findActiveIdx > 0) ? findMatches[findActiveIdx]?.id : '', top = findUi.list.scrollTop, old = findMatches;
+        const rows = findRows();
+        findMatches = rows;
+        // What stands there stays there: late lines come after the best. (Empty: by time, whenever they come.)
+        if (keep && q && shown.query === q && old.length) {
+            const first = old.slice(0, shown.best).map(o => rows.find(i => i.id === o.id)).filter(Boolean);
+            findMatches = [...first, ...rows.filter(i => !first.includes(i))];
+        } else shown = { query: q, best: rows.best || 0 };
+        if (keep && old.length) { movedAt = Date.now(); stood = old; }
+        findActiveIdx = was ? Math.max(0, findMatches.findIndex(i => i.id === was)) : 0;
+        findUi.list.replaceChildren(...findMatches.map((item, idx) => {
+            const row = el('div', 'row');
+            row.id = `hit-${idx}`;
+            Object.assign(row.dataset, { idx, kind: item.kind, id: item.id });
+            row.title = [item.at ? '' : item.title, item.hint].filter(Boolean).join('\n');
+            row.setAttribute('data-guide', 'ui-plus-find-item');
+            row.setAttribute('role', 'option');
+            row.append(picOf(item), titleOf(item), el('span', 'kind', item.sub));
+            if (item.kind === 'words' && !kit.parts.chatfind.getState().readOnly) {
+                const act = el('button', 'act', 'Replace');
+                act.type = 'button';
+                act.tabIndex = -1;
+                act.title = 'Replace (Ctrl+H)';
+                act.setAttribute('data-guide', 'ui-plus-find-item');
+                row.append(act);
             }
+            return row;
+        }));
+        const empty = findQuery.trim() && !findMatches.length;
+        if (empty) findUi.list.append(el('div', 'empty', S.wordsFor(findQuery, 3) && other.query !== findQuery.trim() ? 'Looking in all chats…' : 'Nothing found'));
+        findUi.list.hidden = !empty && !findMatches.length;
+        if (keep) findUi.list.scrollTop = top;
+        findUi.said.textContent = findQuery.trim() ? `${findMatches.length} found` : '';
+        showActive(!keep);
+    }
+
+    function showActive(scroll = true) {
+        findUi.input.setAttribute('aria-activedescendant', findMatches.length ? `hit-${findActiveIdx}` : '');
+        findUi.list.querySelectorAll('.row').forEach((r, i) => {
+            r.classList.toggle('active', i === findActiveIdx);
+            r.setAttribute('aria-selected', String(i === findActiveIdx));
+            if (scroll && i === findActiveIdx) r.scrollIntoView({ block: 'nearest' });
         });
     }
 
     function onFindKeyDown(e) {
+        if (e.isComposing) return; // (Enter ends a Japanese word, not the search)
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); return; }
-        if (e.key === 'Tab' && findUi?.dialog) {
-            const focusables = [...findUi.dialog.querySelectorAll('input, button:not([disabled])')].filter(n => !n.hidden && n.offsetParent !== null);
-            if (focusables.length) {
-                const cur = findRoot?.activeElement;
-                const idx = focusables.indexOf(cur);
-                e.preventDefault();
-                const next = e.shiftKey
-                    ? focusables[(idx <= 0 ? focusables.length : idx) - 1]
-                    : focusables[(idx < 0 || idx >= focusables.length - 1) ? 0 : idx + 1];
-                try { next.focus(); } catch { /* none */ }
-            }
-            return;
-        }
-        if (e.key === 'ArrowDown') { e.preventDefault(); moveFindActive(1); return; }
-        if (e.key === 'ArrowUp') { e.preventDefault(); moveFindActive(-1); return; }
-        if (e.key === 'Enter' && e.target === findUi?.input) {
+        if (e.key === 'Tab') { e.preventDefault(); return; }
+        const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+        if (step) {
+            e.preventDefault();
+            if (findMatches.length) { findActiveIdx = (findActiveIdx + step + findMatches.length) % findMatches.length; showActive(); }
+        } else if (e.key === 'Enter' && !e.repeat) {
             e.preventDefault();
             const item = findMatches[findActiveIdx];
             if (item) activateFindItem(item);
@@ -1331,7 +1086,7 @@
     async function jumpToSetting(item) {
         const drawer = await ensureDrawerOpen(item.drawerSel);
         if (!drawer) return;
-        const target = firstMatchEl(item.sels);
+        const target = placeOf(item) || firstMatchEl(item.sels);
         if (!target) return;
         // (the Characters panel shows our list: first what SillyTavern has there)
         if (kit.people?.reveal(target)) await new Promise(r => setTimeout(r, 80));
@@ -1388,8 +1143,37 @@
         }
     }
 
-    async function activateFindItem(item) {
+    // After the box opened a chat: to the word in it.
+    async function toWords(item) {
+        for (let i = 0; i < 40; i++) {
+            const c = getCtx();
+            // (false: SillyTavern's loading screen still stands over the page)
+            if (String(c?.getCurrentChatId?.() || '') === item.chatName && document.querySelector('#chat > .mes[mesid]') && kit.parts.chatfind?.open?.({ query: item.jump, jump: true, newest: true }) !== false) return;
+            await new Promise(r => setTimeout(r, 50));
+        }
+    }
+
+    // The editor shows its entries in pages: turned until the entry is there.
+    async function toEntry(item, old) {
+        const $ = window.jQuery, find = () => document.querySelector(`#world_popup_entries_list [uid="${item.uid}"]`), wait = ms => new Promise(r => setTimeout(r, ms));
+        // (the entries of the book before stand there until this one is read)
+        for (let i = 0; i < 60 && (old?.isConnected || !document.querySelector('#world_popup_entries_list [uid]')); i++) await wait(50);
+        let pages = 1;
+        try { pages = Number($('#world_info_pagination').pagination('getTotalPage')) || 1; } catch { /* one page */ }
+        for (let p = 1; !find() && p <= Math.min(pages, 80); p++) {
+            try { $('#world_info_pagination').pagination('go', p); } catch { break; }
+            await wait(120);
+        }
+        const node = find();
+        if (!node) return;
+        node.scrollIntoView({ block: 'center' });
+        flashTarget(node);
+    }
+
+    async function activateFindItem(item, { replace = false } = {}) {
         closeFind();
+        if (item.kind === 'words') { kit.parts.chatfind?.open?.({ query: item.jump, jump: true, replace }); return; }
+        useNow(item.id);
         if (typeof item.runAction === 'function') {
             item.runAction();
             return;
@@ -1422,6 +1206,7 @@
         }
         if (item.kind === 'chat') {
             await openChatEntry({ group: item.groupId, avatar: item.avatar, chat_name: item.chatName });
+            if (item.jump) await toWords(item);
             return;
         }
         if (item.kind === 'lorebook') {
@@ -1429,7 +1214,8 @@
             const ed = document.querySelector('#world_editor_select');
             if (ed) {
                 const opt = [...ed.options].find(o => o.textContent.trim() === item.loreName);
-                if (opt) selectDomOption(ed, opt.value);
+                const old = document.querySelector('#world_popup_entries_list [uid]');
+                if (opt) { selectDomOption(ed, opt.value); if (item.uid != null) await toEntry(item, old); }
             }
             return;
         }
@@ -1899,8 +1685,8 @@
     `;
 
     const SHORTCUTS_LIST = [
-        ['Ctrl + Shift + K', 'Find anything (settings, presets, characters, chats, commands)'],
-        ['Ctrl + F / Ctrl + H', 'Chat Search & Replace (or Prompt IDE Find when editor is focused)'],
+        ['Ctrl + F', 'Search: words in the chat, characters, chats, presets, settings (Ctrl + Shift + K: names first)'],
+        ['Ctrl + H', 'Replace in this chat'],
         ['Alt + Z', 'Toggle Zen reading mode (full-screen chat)'],
         ['Shift + F1', 'Toggle Ask mode (click any control to explain it)'],
         ['Ctrl + /', 'Open this Shortcuts & Gestures reference'],
@@ -1996,7 +1782,6 @@
         };
         if (kit.parts.intuitive?.isOn?.()) addCard('Intuitive UI edges…', 'Configure Left / Right / Top hover panels & delays', () => kit.parts.intuitive.openCustomizer());
         if (kit.parts.wheel?.isOn?.()) addCard('Radial pie wheel…', 'Edit Hold-RMB slices, delay & actions', () => kit.parts.wheel.openCustomizer());
-        if (kit.parts.chatfind?.isOn?.()) addCard('Chat Search & Slop', 'Find/replace words & edit AI Slop Watchlist', () => kit.parts.chatfind.open({ replace: true }));
         if (curMode !== 'text' && kit.parts.nodestudio?.isOn?.()) addCard('Prompt Node Studio', 'Open Blender-style visual prompt & macro graph', () => kit.parts.nodestudio.open());
         if (kit.parts.layout) {
             const isZen = document.body.classList.contains('stdesk-plus-zen');
@@ -2227,8 +2012,9 @@
         disable() {
             turnOff();
         },
-        openFind() {
-            return openFind();
+        isOn: () => on,
+        openFind(opts) {
+            return openFind(opts);
         },
         toggleFind() {
             return toggleFind();
@@ -2251,10 +2037,6 @@
         // a chat got a new name or a pin: the next search reads them again
         forgetChats,
         _helpers: {
-            stemWord,
-            tokenize,
-            stripHtml,
-            scoreItem,
             pinKeyOf,
             parseTimeMs,
             sortChats,

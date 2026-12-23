@@ -1072,7 +1072,7 @@
             return b;
         };
 
-        addAct('fa-solid fa-magnifying-glass', 'Find… (Ctrl+Shift+K)', false, () => {
+        addAct('fa-solid fa-magnifying-glass', 'Search (Ctrl+F)', false, () => {
             hideEdge(true);
             kit.parts.plus?.openFind?.();
         });
@@ -1252,7 +1252,7 @@
         const findBtn = el('button', 'hud-chip');
         findBtn.type = 'button';
         findBtn.setAttribute('data-guide', 'ui-plus-int-action');
-        findBtn.append(el('i', 'fa-solid fa-magnifying-glass'), el('span', '', 'Find…'));
+        findBtn.append(el('i', 'fa-solid fa-magnifying-glass'), el('span', '', 'Search'));
         findBtn.addEventListener('click', () => { hideEdge(true); kit.parts.plus?.openFind?.(); });
         const custBtn = el('button', 'hud-chip');
         custBtn.type = 'button';

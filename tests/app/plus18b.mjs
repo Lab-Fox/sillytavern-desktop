@@ -34,7 +34,7 @@ const a = await launch({
 try {
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     const P = await a.page('localhost:8123/', 240);
-    await until(() => P.ev(`!!window.SillyTavern?.getContext && document.body.classList.contains('stdesk-plus-layout')`), 90000);
+    await until(() => P.ev(`!!window.SillyTavern?.getContext && document.body.classList.contains('stdesk-plus-layout') && !document.querySelector('dialog:modal')`), 90000); // (its loading screen is a dialog: behind it nothing opens)
     await sleep(800);
 
     // 1. By itself it follows the connection: no switch in the header, and the list of connections stays whole.
@@ -85,12 +85,15 @@ try {
         inp.value = 'instruct';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         const titles = [...(fr?.querySelectorAll('[data-guide="ui-plus-find-item"]') || [])].map(x => (x.textContent || '').trim());
-        window.__stDesktopPageKit.parts.plus.closeFind();
         const nonCmd = titles.filter(t => !t.startsWith('/'));
-        return { count: titles.length, nonCmdCount: nonCmd.length, sample: titles.slice(0, 6), hasInstructTemplate: nonCmd.some(t => /Instruct template/i.test(t)) };
+        inp.value = 'node graph';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        const hasStudio = [...fr.querySelectorAll('[data-guide="ui-plus-find-item"]')].some(x => /Prompts as a graph/i.test(x.textContent));
+        window.__stDesktopPageKit.parts.plus.closeFind();
+        return { hasStudio, count: titles.length, nonCmdCount: nonCmd.length, sample: titles.slice(0, 6), hasInstructTemplate: nonCmd.some(t => /Instruct template/i.test(t)) };
     })()`);
     check('Chat Completion mode filters Text Completion instruct templates out of Find',
-        findChat && !findChat.hasInstructTemplate, JSON.stringify(findChat));
+        findChat && !findChat.hasInstructTemplate && findChat.hasStudio, JSON.stringify(findChat));
 
     // The launcher shows the same choice.
     const launcherChat = await until(() => a.launcher.ev(`document.getElementById('plusCompletionMode')?.value`), 5000);
@@ -132,7 +135,7 @@ try {
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         const titles = [...(fr?.querySelectorAll('[data-guide="ui-plus-find-item"]') || [])].map(x => x.textContent || '');
         window.__stDesktopPageKit.parts.plus.closeFind();
-        return { hasStudio: titles.some(t => /Advanced Prompt Studio/i.test(t)) };
+        return { hasStudio: titles.some(t => /Prompts as a graph/i.test(t)) };
     })()`);
     check('Text Completion mode filters Chat-only Node Studio out of Find', findText && !findText.hasStudio, JSON.stringify(findText));
 

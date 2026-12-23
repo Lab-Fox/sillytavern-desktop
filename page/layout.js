@@ -2119,8 +2119,8 @@
         ai.append(chips.preset.btn, chips.model.btn);
         const find = el('button', 'find');
         find.type = 'button';
-        find.title = 'Find anything (Ctrl+Shift+K)';
-        find.setAttribute('aria-label', 'Find anything');
+        find.title = 'Search (Ctrl+F)';
+        find.setAttribute('aria-label', 'Search');
         find.setAttribute('data-guide', 'layout-find');
         find.append(icon('fa-solid fa-magnifying-glass'));
         quick.append(quickWho, ai, find);

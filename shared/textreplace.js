@@ -192,7 +192,8 @@ export function fingerprint(text) {
     return `${str.length.toString(36)}-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function scanChat(chat, compiled, { speaker = 'all', swipeScope = 'active', includeHidden = false, maxTotal = 20000 } = {}) {
+export function scanChat(chat, compiled, { speaker = 'all', swipeScope = 'active', includeHidden = false, maxTotal = 20000, newest = false } = {}) {
+    if (newest) return scanNewest(chat, compiled, { speaker, swipeScope, includeHidden, maxTotal });
     const matches = [];
     const messageSet = new Set();
     if (!Array.isArray(chat) || !compiled || !compiled.ok) {
@@ -256,6 +257,21 @@ export function scanChat(chat, compiled, { speaker = 'all', swipeScope = 'active
         messageCount: messageSet.size,
         capped,
     };
+}
+
+// The same, but when there are too many the oldest are left out: whole messages from the end back.
+function scanNewest(chat, compiled, opts) {
+    const parts = [];
+    let total = 0, capped = false;
+    for (let i = (Array.isArray(chat) ? chat.length : 0) - 1; i >= 0; i--) {
+        const r = scanChat([chat[i]], compiled, { ...opts, maxTotal: Infinity });
+        if (!r.totalMatches) continue;
+        if (total && total + r.totalMatches > opts.maxTotal) { capped = true; break; }
+        for (const m of r.matches) m.msgIndex = i;
+        parts.push(r.matches);
+        total += r.totalMatches;
+    }
+    return { matches: parts.reverse().flat(), totalMatches: total, messageCount: parts.length, capped };
 }
 
 // Batch-scans the open chat against every item in the AI Slop Watchlist (Batch 18D.2).

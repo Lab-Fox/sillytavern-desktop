@@ -1,9 +1,9 @@
-// page/chatfind.js — SillyTavern+ Chat Search & Replace (Batch 17D).
-// VS Code-style floating Find & Replace widget for the open SillyTavern chat:
-// Match Case (Aa), Whole Word (ab), Regex (.*), Preserve Case (AB), Speaker /
-// Swipe / Hidden scopes, editable AI Slop Watchlist, CSS Custom Highlight API
-// (zero DOM mutation), truncated-message chunked loader, 6 busy guards,
-// changes.js pre-write .jsonl safety backup, and 1-click Undo.
+// page/chatfind.js — the words of the open chat (Batch 17D, 24).
+// The one search box (page/plus.js) asks peek() for them; choosing the hit opens the
+// small bar here: older / newer, Replace, and behind ⋯ capitals, whole word, regex,
+// who, swipes, hidden messages and the word list. CSS Custom Highlight API (zero DOM
+// mutation), older messages loaded in pieces, 6 busy guards, changes.js pre-write
+// .jsonl safety backup, and 1-click Undo.
 (() => {
     const kit = window.__stDesktopPageKit;
     if (!kit || kit.parts.chatfind) return;
@@ -40,48 +40,18 @@
             position: fixed;
             top: 48px;
             right: 16px;
-            width: min(500px, calc(100vw - 32px));
+            width: min(460px, calc(100vw - 32px));
             pointer-events: auto;
             display: flex;
             flex-direction: column;
             gap: 6px;
-            padding: 8px;
-            border-radius: 10px;
-            border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 15%);
+            padding: 7px;
+            border-radius: 12px;
+            border: 1px solid var(--SmartThemeBorderColor, #555);
             background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(24, 27, 34, 0.96)) 96%, #000);
-            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
-        }
-
-        .main-grid {
-            display: flex;
-            align-items: stretch;
-            gap: 6px;
-        }
-
-        .chev {
-            width: 24px;
-            flex: 0 0 24px;
-            border-radius: 6px;
-            border: 1px solid transparent;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--SmartThemeBodyColor, #d8dce4);
-            opacity: 0.78;
-            transition: background 110ms ease, opacity 110ms ease;
-        }
-        .chev:hover { background: rgba(255, 255, 255, 0.08); opacity: 1; }
-        .chev.open svg { transform: rotate(90deg); }
-        .chev svg { width: 14px; height: 14px; transition: transform 130ms ease; }
-
-        .rows {
-            flex: 1 1 auto;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
         }
         .row {
             display: flex;
@@ -100,7 +70,7 @@
             padding: 0 4px 0 8px;
             border-radius: 6px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 75%, transparent);
-            background: rgba(0, 0, 0, 0.34);
+            background: rgba(0, 0, 0, 0.24);
             transition: border-color 110ms ease;
         }
         .inp-wrap:focus-within {
@@ -123,18 +93,14 @@
         .inp::placeholder { opacity: 0.48; }
 
         .opt {
-            height: 22px;
-            min-width: 24px;
-            padding: 0 5px;
-            border-radius: 4px;
-            border: 1px solid transparent;
+            height: 24px;
+            padding: 0 9px;
+            border-radius: 6px;
+            border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 65%, transparent);
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            font-size: 11.5px;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            opacity: 0.68;
+            font-size: 12px;
+            opacity: 0.8;
             transition: background 100ms ease, opacity 100ms ease, border-color 100ms ease;
         }
         .opt:hover { opacity: 1; background: rgba(255, 255, 255, 0.09); }
@@ -144,13 +110,12 @@
             border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 75%, transparent);
             background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 22%, transparent);
         }
-        .opt.word { text-decoration: underline; text-underline-offset: 2px; }
 
         .status {
             flex: 0 0 auto;
-            min-width: 68px;
+            min-width: 54px;
             text-align: right;
-            font-size: 11.5px;
+            font-size: 12px;
             font-variant-numeric: tabular-nums;
             opacity: 0.78;
             padding: 0 3px;
@@ -207,7 +172,7 @@
         }
         .rbtn:disabled { opacity: 0.35; cursor: default; }
 
-        /* Scope & Slop Watchlist Drawer */
+        /* Behind ⋯: how to search, whom, and the word list */
         .scope {
             border-top: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 45%, transparent);
             padding-top: 7px;
@@ -223,12 +188,7 @@
             gap: 6px;
         }
         .scope-lbl {
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            opacity: 0.62;
-            min-width: 54px;
+            opacity: 0.7;
         }
         .seg {
             display: inline-flex;
@@ -368,7 +328,7 @@
             .status { min-width: 46px; font-size: 11px; }
         }
         @media (prefers-reduced-motion: reduce) {
-            .chev, .chev svg, .inp-wrap, .opt, .ibtn, .rbtn { transition: none !important; }
+            .inp-wrap, .opt, .ibtn, .rbtn { transition: none !important; }
         }
     `;
 
@@ -397,9 +357,13 @@
     let compiled = null;
     let scanResult = { matches: [], totalMatches: 0, messageCount: 0, capped: false };
     let activeIdx = -1;
+    let anchor = Infinity; // the message to start from: what was on the screen when the bar opened
     let undoStack = [];
     let scanTimer = null;
-    let loadingEarlier = false;
+    let loadingEarlier = false, loadTarget = 0;
+    let replacing = false; // one replacement or undo at a time
+    let letGo = null; // the focus is held (kit.holdFocus)
+    let letScroll = null; // the hit is kept in sight (keepInSight)
     let stPromise = null;
     let stEventOffs = [];
     const winListeners = [];
@@ -437,14 +401,6 @@
             s.append(p);
         }
         return s;
-    }
-
-    function deepActiveElement() {
-        let cur = document.activeElement;
-        while (cur && cur.shadowRoot && cur.shadowRoot.activeElement) {
-            cur = cur.shadowRoot.activeElement;
-        }
-        return cur;
     }
 
     function positionBar() {
@@ -563,6 +519,16 @@
         }
     }
 
+    // SillyTavern goes to the end of a chat it just opened, in a later frame: the hit comes back into sight,
+    // for a moment and until the user does something.
+    function keepInSight() {
+        letScroll?.();
+        const timers = [60, 200, 450, 800, 1300].map(ms => setTimeout(() => { if (openState && !loadingEarlier) paintHighlights(true); }, ms));
+        const what = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
+        letScroll = () => { timers.forEach(clearTimeout); what.forEach(w => window.removeEventListener(w, letScroll, true)); letScroll = null; };
+        what.forEach(w => window.addEventListener(w, letScroll, { capture: true, passive: true }));
+    }
+
     function lowestLoadedMesId() {
         const first = document.querySelector('#chat > .mes[mesid]');
         if (!first) return Infinity;
@@ -578,7 +544,8 @@
             const cRect = chatEl.getBoundingClientRect();
             if (rect.height > 0 && (rect.top < cRect.top + 24 || rect.bottom > cRect.bottom - 24)) {
                 const delta = rect.top - cRect.top - Math.round(cRect.height * 0.35);
-                try { chatEl.scrollBy({ top: delta, behavior: 'smooth' }); } catch { chatEl.scrollTop += delta; }
+                // Near: a glide shows where it went. Far: straight there.
+                chatEl.scrollBy({ top: delta, behavior: Math.abs(delta) > cRect.height * 2 ? 'instant' : 'smooth' });
             }
             return;
         }
@@ -594,15 +561,15 @@
         const lowest = lowestLoadedMesId();
         if (activeMatch.msgIndex < lowest) {
             ui.truncStrip.hidden = false;
-            ui.truncText.textContent = `Message #${activeMatch.msgIndex} — above loaded window`;
+            ui.truncText.textContent = 'Further up, not loaded yet';
             ui.truncBtn.hidden = false;
             ui.truncBtn.disabled = loadingEarlier;
-            ui.truncBtn.textContent = loadingEarlier ? 'Loading…' : 'Load earlier & jump';
+            ui.truncBtn.textContent = loadingEarlier ? 'Loading…' : 'Go there';
             return;
         }
         if (!activeMatch.isActiveSwipe) {
             ui.truncStrip.hidden = false;
-            ui.truncText.textContent = `Message #${activeMatch.msgIndex} · Swipe #${activeMatch.swipeIndex + 1} (inactive swipe)`;
+            ui.truncText.textContent = `In swipe ${activeMatch.swipeIndex + 1} of message ${activeMatch.msgIndex}, not the one shown`;
             ui.truncBtn.hidden = true;
             return;
         }
@@ -611,18 +578,19 @@
     }
 
     async function loadEarlierToMessage(targetIdx) {
+        loadTarget = targetIdx; // (on the way already: further or less far now)
         if (loadingEarlier) return;
         loadingEarlier = true;
+        const where = getCtx()?.getCurrentChatId?.(), go = () => openState && getCtx()?.getCurrentChatId?.() === where && lowestLoadedMesId() > loadTarget;
         syncTruncatedNotice();
         try {
             const S = await getS();
             const showMore = typeof S?.showMoreMessages === 'function' ? S.showMoreMessages : null;
-            for (let step = 0; step < 80; step++) {
-                if (lowestLoadedMesId() <= targetIdx) break;
+            for (let step = 0; step < 400 && go(); step++) {
                 const moreBtn = document.querySelector('#show_more_messages');
                 if (!moreBtn) break;
                 if (showMore) {
-                    const remaining = Math.max(1, lowestLoadedMesId() - targetIdx);
+                    const remaining = Math.max(1, lowestLoadedMesId() - loadTarget);
                     await showMore(Math.min(25, remaining));
                 } else {
                     moreBtn.click();
@@ -650,6 +618,32 @@
     }
 
     // ---- Search & Navigation ----
+    // The last message that is on the screen (or above it).
+    function lastInSight() {
+        const chatEl = document.querySelector('#chat');
+        const bottom = chatEl ? chatEl.getBoundingClientRect().bottom : 0;
+        for (let e = chatEl?.lastElementChild; e; e = e.previousElementSibling) {
+            if (e.hasAttribute('mesid') && e.getBoundingClientRect().top < bottom - 8) return Number(e.getAttribute('mesid'));
+        }
+        return Infinity;
+    }
+    // The newest hit from there upwards; when all are further down, the first of them.
+    function startAt(matches, from) {
+        for (let i = matches.length - 1; i >= 0; i--) if (matches[i].isActiveSwipe && matches[i].msgIndex <= from) return i;
+        return 0;
+    }
+
+    // For the search box: how often the open chat has it, and the line it would jump to.
+    function peek(query) {
+        if (!on) return null;
+        const comp = TR.compileQuery({ query }), S = window.__stDesktopSearch, chat = getCtx()?.chat;
+        if (!comp.ok || !S || !Array.isArray(chat) || !chat.length) return null;
+        const res = TR.scanChat(chat, comp, { newest: true });
+        if (!res.totalMatches) return { total: 0 };
+        const m = res.matches[startAt(res.matches, lastInSight())];
+        return { total: res.totalMatches, capped: res.capped, ...S.excerpt(chat[m.msgIndex].mes, m.start, m.end) };
+    }
+
     function runScan({ keepPosition = false, scroll = false } = {}) {
         if (!ui || !TR) return;
         const query = ui.findInp.value;
@@ -676,7 +670,7 @@
 
         const ctx = getCtx();
         const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
-        scanResult = TR.scanChat(chat, compiled, { speaker, swipeScope, includeHidden });
+        scanResult = TR.scanChat(chat, compiled, { speaker, swipeScope, includeHidden, newest: true });
 
         if (!scanResult.totalMatches) {
             activeIdx = -1;
@@ -686,10 +680,7 @@
             if (keepPosition && activeIdx >= 0) {
                 activeIdx = Math.min(activeIdx, scanResult.totalMatches - 1);
             } else {
-                // Prefer the first match inside the visible chat window if one exists, else 0.
-                const lowest = lowestLoadedMesId();
-                const visIdx = scanResult.matches.findIndex(m => m.msgIndex >= lowest && m.isActiveSwipe);
-                activeIdx = visIdx >= 0 ? visIdx : 0;
+                activeIdx = startAt(scanResult.matches, anchor);
             }
             updateStatusText();
         }
@@ -718,14 +709,16 @@
         const roTip = readOnly ? 'Read-only tab: replace is disabled' : '';
         ui.repOneBtn.disabled = !has || readOnly;
         ui.repAllBtn.disabled = !has || readOnly;
-        ui.repOneBtn.title = roTip || 'Replace current match (Enter in Replace box)';
-        ui.repAllBtn.title = roTip || 'Replace all matches in chat (Ctrl+Alt+Enter)';
-        ui.repAllBtn.textContent = has ? `All (${scanResult.totalMatches}${scanResult.capped ? '+' : ''})` : 'Replace all';
+        ui.repOneBtn.title = roTip || 'Replace this one (Enter)';
+        ui.repAllBtn.title = roTip || 'Replace all of them (Ctrl+Alt+Enter)';
+        ui.repAllBtn.textContent = has ? `All ${scanResult.totalMatches}${scanResult.capped ? '+' : ''}` : 'All';
     }
 
     function stepMatch(delta) {
         if (!scanResult.totalMatches) return;
         activeIdx = (activeIdx + delta + scanResult.totalMatches) % scanResult.totalMatches;
+        anchor = scanResult.matches[activeIdx].msgIndex;
+        if (loadingEarlier) loadTarget = anchor;
         updateStatusText();
         syncTruncatedNotice();
         paintHighlights(true);
@@ -778,8 +771,15 @@
                 : ch?.avatar ? `chats/${ch.avatar.replace(/\.png$/i, '')}/${chatId}.jsonl` : null;
         } catch { /* ignore */ }
 
-        return { S, chatId, chatRel };
+        // Asked again after the copy was made: only then nothing waits any more until the text is changed.
+        const still = () => guard() || ((S.getCurrentChatId() || null) !== chatId ? 'Another chat is open now: nothing was replaced.' : '');
+        return { S, chatId, chatRel, still };
     }
+    const alone = fn => async () => {
+        if (replacing) return false;
+        replacing = true;
+        try { return await fn(); } finally { replacing = false; }
+    };
 
     let pendingSave = Promise.resolve();
     function rerenderMessages(S, touchedIndexes) {
@@ -820,24 +820,26 @@
         return { send_date: m?.send_date ?? null, name: String(m?.name || ''), is_user: !!m?.is_user };
     }
 
-    async function doReplaceOne() {
+    const doReplaceOne = alone(async () => {
         if (readOnly) { showNotice('Read-only tab: replace is disabled.', { kind: 'warn' }); return false; }
         if (!compiled || !compiled.ok || !scanResult.totalMatches || activeIdx < 0) return false;
-        const target = scanResult.matches[activeIdx];
+        const at = activeIdx, target = scanResult.matches[at];
         if (!target) return false;
 
         const env = await checkBusyAndFlush();
         if (env.error) { showNotice(env.error, { kind: 'warn' }); return false; }
-        const { S, chatId, chatRel } = env;
-        const m = S.chat[target.msgIndex];
-        if (!m) { runScan({ keepPosition: true }); return false; }
+        const { S, chatId, chatRel, still } = env;
 
         const replacement = ui.repInp.value;
         const bak = await callStore('backupBegin', {
             chatRel,
             meta: { chatId, find: compiled.query, replace: replacement, count: 1 },
         });
-        if (bak && bak.error) { showNotice(bak.error, { kind: 'warn' }); return false; }
+        const no = bak?.error || still();
+        if (no) { showNotice(no, { kind: 'warn' }); return false; }
+        // The very text that was found must still stand there.
+        const m = S.chat[target.msgIndex], there = target.isActiveSwipe ? m?.mes : m?.swipes?.[target.swipeIndex];
+        if (String(there ?? '').slice(target.start, target.end) !== target.text) { runScan({ keepPosition: true }); return false; }
 
         const rec = {
             chatId,
@@ -895,25 +897,29 @@
 
         undoStack.push(rec);
         if (undoStack.length > MAX_UNDO) undoStack.shift();
-        showNotice('Replaced 1 match in 1 message.', { kind: 'ok', undo: true });
-        runScan({ keepPosition: true, scroll: true });
+        showNotice('Replaced.', { kind: 'ok', undo: true });
+        runScan({ keepPosition: true, scroll: false });
+        // On to the next older one: also when the new word has the old one in it.
+        const next = Math.min(at, scanResult.totalMatches) - 1;
+        if (scanResult.totalMatches) { activeIdx = next < 0 ? scanResult.totalMatches - 1 : next; stepMatch(0); }
         return true;
-    }
+    });
 
-    async function doReplaceAll() {
+    const doReplaceAll = alone(async () => {
         if (readOnly) { showNotice('Read-only tab: replace is disabled.', { kind: 'warn' }); return false; }
         if (!compiled || !compiled.ok || !scanResult.totalMatches) return false;
 
         const env = await checkBusyAndFlush();
         if (env.error) { showNotice(env.error, { kind: 'warn' }); return false; }
-        const { S, chatId, chatRel } = env;
+        const { S, chatId, chatRel, still } = env;
 
         const replacement = ui.repInp.value;
         const bak = await callStore('backupBegin', {
             chatRel,
             meta: { chatId, find: compiled.query, replace: replacement, count: scanResult.totalMatches },
         });
-        if (bak && bak.error) { showNotice(bak.error, { kind: 'warn' }); return false; }
+        const no = bak?.error || still();
+        if (no) { showNotice(no, { kind: 'warn' }); return false; }
 
         const touched = [];
         const entries = [];
@@ -1008,7 +1014,7 @@
         pendingSave = pendingSave.then(() => saveJob, () => saveJob);
         await saveJob;
         return true;
-    }
+    });
 
     function locateMessageForUndo(chat, entry) {
         const matchesId = m => m && (m.send_date ?? null) === entry.identity.send_date
@@ -1075,9 +1081,7 @@
         }
 
         await rerenderAndSave(S, touched);
-        const mWord = touched.length === 1 ? 'message' : 'messages';
-        const skipNote = skipped ? ` (${skipped} edited since, left untouched)` : '';
-        showNotice(`Undid replacement (${touched.length} ${mWord} restored)${skipNote}.`, { kind: 'ok', undo: undoStack.length > 0 });
+        showNotice(skipped ? `Undone. ${skipped} edited since then ${skipped === 1 ? 'stays' : 'stay'} as ${skipped === 1 ? 'it is' : 'they are'}.` : 'Undone.', { kind: 'ok', undo: undoStack.length > 0 });
         runScan({ keepPosition: true, scroll: false });
         return true;
     }
@@ -1095,7 +1099,7 @@
         if (!ui) return;
         ui.slopList.replaceChildren();
         if (!slopItems.length) {
-            ui.slopList.append(el('span', '', 'No watchlist items yet. Type a word above and click "+ Save current".'));
+            ui.slopList.append(el('span', '', 'No words yet.'));
             return;
         }
         for (const item of slopItems) {
@@ -1117,7 +1121,7 @@
             });
             const del = el('button', 'slop-del', '×');
             del.type = 'button';
-            del.title = `Remove "${item.label || item.find}" from watchlist`;
+            del.title = `Remove "${item.label || item.find}"`;
             del.setAttribute('data-guide', 'ui-plus-chatfind-scope');
             del.addEventListener('click', async e => {
                 e.stopPropagation();
@@ -1136,7 +1140,7 @@
         const chat = getCtx()?.chat;
         if (!Array.isArray(chat) || !chat.length) {
             ui.slopScanBox.hidden = false;
-            ui.slopScanBox.replaceChildren(el('div', 'slop-scan-head', 'No open chat messages to scan.'));
+            ui.slopScanBox.replaceChildren(el('div', 'slop-scan-head', 'No chat is open'));
             return { rows: [], totalHits: 0, matchedWords: 0 };
         }
         const TR = window.__stDesktopTextReplace;
@@ -1146,7 +1150,7 @@
         ui.slopScanBox.replaceChildren();
         const hdr = el('div', 'slop-scan-head');
         hdr.append(
-            el('span', '', res.totalHits ? `Watchlist scan: ${res.totalHits} hits across ${res.matchedWords} word${res.matchedWords === 1 ? '' : 's'}` : 'Watchlist scan: clean — 0 slop hits in this chat!'),
+            el('span', '', res.totalHits ? `${res.totalHits} found, ${res.matchedWords} of ${slopItems.length} words` : 'None of them in this chat'),
         );
         const closeScan = el('button', 'mini-btn', '×');
         closeScan.type = 'button';
@@ -1158,9 +1162,9 @@
             const row = el('div', 'slop-scan-row');
             row.append(
                 el('span', 'slop-scan-word', r.item.label || r.item.find),
-                el('span', 'slop-scan-cnt', `${r.totalMatches} in ${r.messageCount}m`)
+                el('span', 'slop-scan-cnt', r.totalMatches === 1 ? 'once' : `${r.totalMatches} times`)
             );
-            const jumpBtn = el('button', 'mini-btn', 'Focus');
+            const jumpBtn = el('button', 'mini-btn', 'Show');
             jumpBtn.type = 'button';
             jumpBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
             jumpBtn.addEventListener('click', () => {
@@ -1234,6 +1238,8 @@
         ui.optRegex.setAttribute('aria-pressed', useRegex ? 'true' : 'false');
         ui.optPreserve.classList.toggle('on', preserveCaseOpt);
         ui.optPreserve.setAttribute('aria-pressed', preserveCaseOpt ? 'true' : 'false');
+        // (something behind ⋯ is on: seen without opening it)
+        ui.scopeBtn.classList.toggle('on', matchCase || wholeWord || useRegex || preserveCaseOpt || includeHidden || speaker !== 'all' || swipeScope !== 'active');
         for (const b of ui.speakerBtns) b.classList.toggle('on', b.dataset.val === speaker);
         for (const b of ui.swipeBtns) b.classList.toggle('on', b.dataset.val === swipeScope);
         ui.hiddenChk.checked = includeHidden;
@@ -1243,15 +1249,14 @@
         replaceExpanded = !!exp;
         if (!ui) return;
         ui.repRow.hidden = !replaceExpanded;
-        ui.chevBtn.classList.toggle('open', replaceExpanded);
-        ui.chevBtn.setAttribute('aria-expanded', replaceExpanded ? 'true' : 'false');
+        ui.repBtn.classList.toggle('on', replaceExpanded);
+        ui.repBtn.setAttribute('aria-expanded', replaceExpanded ? 'true' : 'false');
     }
 
     function setScopeExpanded(exp) {
         scopeExpanded = !!exp;
         if (!ui) return;
         ui.scopeBox.hidden = !scopeExpanded;
-        ui.scopeBtn.classList.toggle('on', scopeExpanded);
         ui.scopeBtn.setAttribute('aria-expanded', scopeExpanded ? 'true' : 'false');
         if (scopeExpanded) ensureSlopLoaded();
     }
@@ -1272,21 +1277,19 @@
         bar.setAttribute('role', 'search');
         bar.setAttribute('aria-label', 'Search and replace in chat');
 
-        const mainGrid = el('div', 'main-grid');
-
-        const chevBtn = el('button', 'chev');
-        chevBtn.type = 'button';
-        chevBtn.title = 'Toggle Replace (Ctrl+H)';
-        chevBtn.setAttribute('aria-label', 'Toggle Replace');
-        chevBtn.setAttribute('aria-expanded', 'false');
-        chevBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
-        chevBtn.append(svgIcon(['m9 6 6 6-6 6']));
-        chevBtn.addEventListener('click', () => {
-            setReplaceExpanded(!replaceExpanded);
-            if (replaceExpanded) ui.repInp.focus();
-        });
-
-        const rows = el('div', 'rows');
+        // How to search (behind ⋯)
+        const option = (text, title, flip) => {
+            const b = el('button', 'opt', text);
+            b.type = 'button';
+            b.title = title;
+            b.setAttribute('data-guide', 'ui-plus-chatfind-opt');
+            b.addEventListener('click', () => { flip(); syncOptionBtns(); runScan({ keepPosition: false, scroll: true }); });
+            return b;
+        };
+        const optCase = option('Match case', 'Capitals must be the same', () => { matchCase = !matchCase; });
+        const optWord = option('Whole word', 'Not inside longer words', () => { wholeWord = !wholeWord; });
+        const optRegex = option('Regex', 'The word is a regular expression', () => { useRegex = !useRegex; });
+        const optPreserve = option('Keep capitals', 'What is put in gets the capitals of what was there', () => { preserveCaseOpt = !preserveCaseOpt; });
 
         // Row 1: Find
         const findRow = el('div', 'row');
@@ -1297,63 +1300,54 @@
         findInp.setAttribute('aria-label', 'Find in chat');
         findInp.setAttribute('data-guide', 'ui-plus-chatfind-input');
 
-        const optCase = el('button', 'opt', 'Aa');
-        optCase.type = 'button';
-        optCase.title = 'Match Case';
-        optCase.setAttribute('data-guide', 'ui-plus-chatfind-opt');
-        optCase.addEventListener('click', () => { matchCase = !matchCase; syncOptionBtns(); runScan({ keepPosition: false, scroll: true }); });
-
-        const optWord = el('button', 'opt word', 'ab');
-        optWord.type = 'button';
-        optWord.title = 'Match Whole Word';
-        optWord.setAttribute('data-guide', 'ui-plus-chatfind-opt');
-        optWord.addEventListener('click', () => { wholeWord = !wholeWord; syncOptionBtns(); runScan({ keepPosition: false, scroll: true }); });
-
-        const optRegex = el('button', 'opt', '.*');
-        optRegex.type = 'button';
-        optRegex.title = 'Use Regular Expression';
-        optRegex.setAttribute('data-guide', 'ui-plus-chatfind-opt');
-        optRegex.addEventListener('click', () => { useRegex = !useRegex; syncOptionBtns(); runScan({ keepPosition: false, scroll: true }); });
-
-        findWrap.append(findInp, optCase, optWord, optRegex);
+        findWrap.append(findInp);
 
         const status = el('span', 'status', '');
         status.setAttribute('aria-live', 'polite');
 
         const prevBtn = el('button', 'ibtn');
         prevBtn.type = 'button';
-        prevBtn.title = 'Previous Match (Shift+Enter)';
-        prevBtn.setAttribute('aria-label', 'Previous Match');
+        prevBtn.title = 'Older (Enter)';
+        prevBtn.setAttribute('aria-label', 'Older');
         prevBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         prevBtn.append(svgIcon(['M12 19V5', 'm5 12 7-7 7 7']));
         prevBtn.addEventListener('click', () => stepMatch(-1));
 
         const nextBtn = el('button', 'ibtn');
         nextBtn.type = 'button';
-        nextBtn.title = 'Next Match (Enter)';
-        nextBtn.setAttribute('aria-label', 'Next Match');
+        nextBtn.title = 'Newer (Shift+Enter)';
+        nextBtn.setAttribute('aria-label', 'Newer');
         nextBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         nextBtn.append(svgIcon(['M12 5v14', 'm19 12-7 7-7-7']));
         nextBtn.addEventListener('click', () => stepMatch(1));
 
-        const scopeBtn = el('button', 'ibtn');
+        const repBtn = el('button', 'rbtn', 'Replace');
+        repBtn.type = 'button';
+        repBtn.title = 'Replace (Ctrl+H)';
+        repBtn.setAttribute('aria-expanded', 'false');
+        repBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
+        repBtn.addEventListener('click', () => {
+            setReplaceExpanded(!replaceExpanded);
+            (replaceExpanded ? ui.repInp : ui.findInp).focus();
+        });
+
+        const scopeBtn = el('button', 'ibtn', '⋯');
         scopeBtn.type = 'button';
-        scopeBtn.title = 'Scope & Slop Watchlist';
-        scopeBtn.setAttribute('aria-label', 'Scope and Slop Watchlist');
+        scopeBtn.title = 'How to search, word list';
+        scopeBtn.setAttribute('aria-label', 'How to search, word list');
         scopeBtn.setAttribute('aria-expanded', 'false');
         scopeBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
-        scopeBtn.append(svgIcon(['M3 6h18', 'M6 12h12', 'M10 18h4']));
         scopeBtn.addEventListener('click', () => setScopeExpanded(!scopeExpanded));
 
         const closeBtn = el('button', 'ibtn');
         closeBtn.type = 'button';
-        closeBtn.title = 'Close (Escape)';
-        closeBtn.setAttribute('aria-label', 'Close Search');
+        closeBtn.title = 'Close (Esc)';
+        closeBtn.setAttribute('aria-label', 'Close');
         closeBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         closeBtn.append(svgIcon(['M6 6l12 12', 'M18 6 6 18']));
         closeBtn.addEventListener('click', () => close());
 
-        findRow.append(findWrap, status, prevBtn, nextBtn, scopeBtn, closeBtn);
+        findRow.append(findWrap, status, prevBtn, nextBtn, repBtn, scopeBtn, closeBtn);
 
         // Row 2: Replace
         const repRow = el('div', 'row');
@@ -1365,38 +1359,28 @@
         repInp.setAttribute('aria-label', 'Replace with');
         repInp.setAttribute('data-guide', 'ui-plus-chatfind-input');
 
-        const optPreserve = el('button', 'opt', 'AB');
-        optPreserve.type = 'button';
-        optPreserve.title = 'Preserve Case';
-        optPreserve.setAttribute('data-guide', 'ui-plus-chatfind-opt');
-        optPreserve.addEventListener('click', () => { preserveCaseOpt = !preserveCaseOpt; syncOptionBtns(); });
+        repWrap.append(repInp);
 
-        repWrap.append(repInp, optPreserve);
-
-        const repOneBtn = el('button', 'rbtn', 'Replace');
+        const repOneBtn = el('button', 'rbtn', 'This one');
         repOneBtn.type = 'button';
         repOneBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         repOneBtn.addEventListener('click', () => { doReplaceOne(); });
 
-        const repAllBtn = el('button', 'rbtn primary', 'Replace all');
+        const repAllBtn = el('button', 'rbtn primary', 'All');
         repAllBtn.type = 'button';
         repAllBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         repAllBtn.addEventListener('click', () => { doReplaceAll(); });
 
         repRow.append(repWrap, repOneBtn, repAllBtn);
 
-        rows.append(findRow, repRow);
-        mainGrid.append(chevBtn, rows);
-
-        // Row 3: Scope & Slop Watchlist
+        // Behind ⋯
         const scopeBox = el('div', 'scope');
         scopeBox.hidden = true;
 
         const rSpeaker = el('div', 'scope-row');
-        rSpeaker.append(el('span', 'scope-lbl', 'Speaker'));
         const spSeg = el('div', 'seg');
         const speakerBtns = [];
-        for (const [val, lbl] of [['all', 'All'], ['ai', 'AI'], ['user', 'User']]) {
+        for (const [val, lbl] of [['all', 'Everybody'], ['ai', 'AI'], ['user', 'You']]) {
             const b = el('button', '', lbl);
             b.type = 'button';
             b.dataset.val = val;
@@ -1409,7 +1393,7 @@
 
         const swSeg = el('div', 'seg');
         const swipeBtns = [];
-        for (const [val, lbl] of [['active', 'Active swipe'], ['all', 'All swipes']]) {
+        for (const [val, lbl] of [['active', 'Shown swipe'], ['all', 'All swipes']]) {
             const b = el('button', '', lbl);
             b.type = 'button';
             b.dataset.val = val;
@@ -1425,22 +1409,24 @@
         hiddenChk.type = 'checkbox';
         hiddenChk.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         hiddenChk.addEventListener('change', () => { includeHidden = hiddenChk.checked; runScan({ keepPosition: false, scroll: true }); });
-        hiddenLbl.append(hiddenChk, document.createTextNode('Hidden'));
+        hiddenLbl.append(hiddenChk, document.createTextNode('Hidden messages'));
         rSpeaker.append(hiddenLbl);
 
         const slopHead = el('div', 'slop-head');
-        slopHead.append(el('span', 'scope-lbl', 'Slop watchlist'));
+        slopHead.append(el('span', 'scope-lbl', 'Word list'));
         const slopActs = el('div', 'slop-acts');
-        const scanAllSlopBtn = el('button', 'mini-btn', 'Scan all');
+        const scanAllSlopBtn = el('button', 'mini-btn', 'Look for all');
         scanAllSlopBtn.type = 'button';
-        scanAllSlopBtn.title = 'Scan the entire open chat against every word in your Slop Watchlist';
+        scanAllSlopBtn.title = 'Look for every word of the list in this chat';
         scanAllSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         scanAllSlopBtn.addEventListener('click', () => { runWatchlistBatchScan(); });
-        const addSlopBtn = el('button', 'mini-btn', '+ Save current');
+        const addSlopBtn = el('button', 'mini-btn', 'Save word');
+        addSlopBtn.title = 'Put the word above on the list, with what replaces it';
         addSlopBtn.type = 'button';
         addSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         addSlopBtn.addEventListener('click', () => { addCurrentToSlop(); });
         const resetSlopBtn = el('button', 'mini-btn', 'Reset');
+        resetSlopBtn.title = 'The list as it came with the app';
         resetSlopBtn.type = 'button';
         resetSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         resetSlopBtn.addEventListener('click', () => { resetSlopDefaults(); });
@@ -1450,13 +1436,15 @@
         const slopList = el('div', 'slop-list');
         const slopScanBox = el('div', 'slop-scan-box');
         slopScanBox.hidden = true;
-        scopeBox.append(rSpeaker, slopHead, slopList, slopScanBox);
+        const rHow = el('div', 'scope-row');
+        rHow.append(optCase, optWord, optRegex, optPreserve);
+        scopeBox.append(rHow, rSpeaker, slopHead, slopList, slopScanBox);
 
         // Truncated message banner
         const truncStrip = el('div', 'notice');
         truncStrip.hidden = true;
         const truncText = el('span', 'notice-text', '');
-        const truncBtn = el('button', 'rbtn', 'Load earlier & jump');
+        const truncBtn = el('button', 'rbtn', 'Go there');
         truncBtn.type = 'button';
         truncBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         truncBtn.addEventListener('click', () => {
@@ -1491,7 +1479,7 @@
         findInp.addEventListener('keydown', e => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                stepMatch(e.shiftKey ? -1 : 1);
+                stepMatch(e.shiftKey ? 1 : -1);
             } else if (e.key === 'Escape') {
                 e.preventDefault();
                 close();
@@ -1500,6 +1488,7 @@
         repInp.addEventListener('keydown', e => {
             if (e.key === 'Enter') {
                 e.preventDefault();
+                if (e.repeat || e.isComposing) return;
                 if (e.ctrlKey && e.altKey) doReplaceAll();
                 else doReplaceOne();
             } else if (e.key === 'Escape') {
@@ -1508,12 +1497,12 @@
             }
         });
 
-        bar.append(mainGrid, scopeBox, truncStrip, noticeStrip);
+        bar.append(findRow, repRow, scopeBox, truncStrip, noticeStrip);
         root.append(style, bar);
         document.body.append(host);
 
         ui = {
-            bar, chevBtn, findWrap, findInp, optCase, optWord, optRegex, status,
+            bar, repBtn, findWrap, findInp, optCase, optWord, optRegex, status,
             prevBtn, nextBtn, scopeBtn, closeBtn,
             repRow, repInp, optPreserve, repOneBtn, repAllBtn,
             scopeBox, speakerBtns, swipeBtns, hiddenChk, slopList, slopScanBox,
@@ -1526,34 +1515,39 @@
     }
 
     // ---- Open / Close / Toggle ----
-    function open({ replace = false, fromShortcut = false } = {}) {
+    // The search box comes first (it opens this with a query); replacing starts here.
+    function open({ replace = false, fromShortcut = false, query = '', jump = false, newest = false } = {}) {
         if (!on || !built) return false;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
 
-        // Batch 17F forward-compat: if a Prompt IDE / CodeMirror editor is focused,
-        // route Ctrl+F / Ctrl+H to its embedded Find bar instead of the chat bar.
-        if (fromShortcut) {
-            const ae = deepActiveElement();
-            const ide = ae && typeof ae.closest === 'function' ? ae.closest('.cm-editor, [data-stdesk-ide-editor]') : null;
-            if (ide) {
-                ide.dispatchEvent(new CustomEvent('stdesk:ide-find', { bubbles: true, composed: true, detail: { replace: !!replace } }));
-                return true;
-            }
-            if (document.body.classList.contains('stdesk-nodestudio-open')) {
-                window.dispatchEvent(new CustomEvent('stdesk:nodestudio-shortcut', { detail: { action: replace ? 'hideSockets' : 'search' } }));
-                return true;
-            }
-        }
+        if (fromShortcut && kit.editorFind?.(replace)) return true;
+        if (kit.dialogOpen?.()) return false;
+
+        const plus = kit.parts.plus;
+        if (!replace && !query && plus?.isOn?.()) return plus.openFind({ chat: true, query: openState ? ui.findInp.value : '' });
 
         const wasOpen = openState;
         if (kit.opening?.('chatfind') === false) return true;
         openState = true;
+        if (!wasOpen) anchor = lastInSight();
         positionBar();
         ui.bar.hidden = false;
+        if (query) {
+            // (what the box counted, not what was set behind ⋯ the last time)
+            matchCase = wholeWord = useRegex = includeHidden = false;
+            speaker = 'all';
+            swipeScope = 'active';
+            setReplaceExpanded(replace);
+            setScopeExpanded(false);
+            ui.findInp.value = query;
+            anchor = newest ? Infinity : lastInSight(); // (a chat just opened may not be scrolled to its end yet)
+            if (!undoStack.length) hideNotice(); // (Undo stays)
+            syncOptionBtns();
+        }
         if (replace) setReplaceExpanded(true);
 
         // Pre-fill from current page text selection if short & single-line.
-        if (!wasOpen) {
+        if (!wasOpen && !query) {
             try {
                 const sel = String(window.getSelection?.()?.toString?.() || '').trim();
                 if (sel && sel.length <= 120 && !sel.includes('\n')) {
@@ -1562,7 +1556,20 @@
             } catch { /* ignore */ }
         }
 
-        runScan({ keepPosition: wasOpen, scroll: true });
+        runScan({ keepPosition: wasOpen && !query, scroll: true });
+        // Several words, from another chat: SillyTavern finds them anywhere in it, here they stand together.
+        // It also looks into hidden messages.
+        const words = query.split(/\s+/).sort((a, b) => b.length - a.length);
+        for (const [w, hidden] of jump && !scanResult.totalMatches ? [[query, true], ...words.map(w => [w, false]), ...words.map(w => [w, true])] : []) {
+            includeHidden = hidden;
+            ui.findInp.value = w;
+            runScan({ scroll: true });
+            if (scanResult.totalMatches) break;
+        }
+        syncOptionBtns();
+        const first = scanResult.matches[activeIdx];
+        if (jump && first && first.msgIndex < lowestLoadedMesId()) loadEarlierToMessage(first.msgIndex);
+        if (newest && first) keepInSight();
         requestAnimationFrame(() => {
             if (!openState || !ui) return;
             if (replace && ui.findInp.value.trim()) {
@@ -1572,6 +1579,8 @@
                 ui.findInp.focus();
                 ui.findInp.select();
             }
+            letGo?.();
+            letGo = kit.holdFocus?.(root, 2500) || null;
         });
         return true;
     }
@@ -1579,6 +1588,9 @@
     function close() {
         if (!openState) return false;
         openState = false;
+        letScroll?.();
+        letGo?.();
+        letGo = null;
         clearTimeout(scanTimer);
         clearHighlights();
         if (ui) ui.bar.hidden = true;
@@ -1587,6 +1599,7 @@
 
     function toggle(opts = {}) {
         if (openState && !opts.replace) return close();
+        if (!opts.replace && kit.parts.plus?.isFindOpen?.()) { kit.parts.plus.closeFind(); return true; }
         return open(opts);
     }
 
@@ -1698,6 +1711,7 @@
         toggle,
         setReplaceExpanded,
         setScopeExpanded,
+        peek,
         scanWatchlist: () => runWatchlistBatchScan(),
         getState: () => ({
             on,

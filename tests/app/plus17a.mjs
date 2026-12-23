@@ -218,6 +218,8 @@ try {
         await S.doNewChat({ deleteCurrentChat: false });
         await new Promise(x => setTimeout(x, 600));
         await S.renameGroupOrCharacterChat({ characterId: SillyTavern.getContext().characterId, oldFileName: SillyTavern.getContext().getCurrentChatId(), newFileName: newName, loader: false });
+        await S.doNewChat({ deleteCurrentChat: false }); // (the open chat itself isn't listed: one is already there)
+        await new Promise(x => setTimeout(x, 600));
         window.__stDesktopPageKit.parts.plus.openFind();
         await new Promise(x => setTimeout(x, 300));
         const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;

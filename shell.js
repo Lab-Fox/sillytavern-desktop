@@ -522,10 +522,11 @@ export class StWindow {
         // SillyTavern+ Chat Search & Replace (Batch 17D): Ctrl+F and Ctrl+H.
         if (!input.isAutoRepeat && !input.shift && (input.code === 'KeyF' || key === 'f' || input.code === 'KeyH' || key === 'h') && this.active) {
             const wc = this.active.view.webContents;
-            if (!wc.isDestroyed() && pagekit.canToggleChatFind(wc)) {
+            const replace = input.code === 'KeyH' || key === 'h';
+            if (!wc.isDestroyed() && pagekit.canToggleChatFind(wc, { replace })) {
                 e.preventDefault();
                 wc.focus();
-                pagekit.openChatFind(wc, { replace: input.code === 'KeyH' || key === 'h', fromShortcut: true }).catch(() => {});
+                pagekit.openChatFind(wc, { replace, fromShortcut: true }).catch(() => {});
                 return;
             }
         }

@@ -126,8 +126,8 @@ export const TRACK_SOME = Object.freeze([
     },
     {
         id: 'desktop-find',
-        title: 'Find anything (Ctrl+Shift+K)',
-        body: 'With SillyTavern+ on, press Ctrl+Shift+K (or click Find… in the left strip) to jump to any setting by everyday words like "shorter replies", switch presets or characters, or insert slash commands without clearing your draft.',
+        title: 'Search everything (Ctrl+F)',
+        body: 'With SillyTavern+ on, press Ctrl+F or click the magnifier in the header: words in your chats, characters, presets, and settings by everyday words like "shorter replies".',
         mapIds: ['layout-find', 'top-settings'],
         drawer: null,
         placement: 'auto',

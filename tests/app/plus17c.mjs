@@ -172,7 +172,7 @@ try {
         await new Promise(r => setTimeout(r, 120));
         const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;
         const inp = pr.querySelector('.find-input');
-        inp.value = 'Customize radial pie wheel';
+        inp.value = 'right-click wheel';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         pr.querySelector('.row')?.click();
         await new Promise(r => setTimeout(r, 120));

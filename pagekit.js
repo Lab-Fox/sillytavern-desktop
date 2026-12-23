@@ -110,7 +110,7 @@ export function wanted(id, setting) {
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
         if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio') return parts.promptPro;
-        return parts.strip || parts.basic || parts.intuitive || parts.wheel;
+        return parts.strip || parts.basic || parts.intuitive || parts.wheel || parts.chatSearch;
     }
     return false;
 }
@@ -197,7 +197,7 @@ export function status(wc) {
 // Whether the SillyTavern+ finder (Ctrl+Shift+K) is enabled on this page.
 export function canTogglePlusFind(wc) {
     const entry = pages.get(wc);
-    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && (plusParts.strip || plusParts.intuitive || plusParts.wheel));
+    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && (plusParts.strip || plusParts.intuitive || plusParts.wheel || plusParts.chatSearch));
 }
 
 // Toggles SillyTavern+ Find (Ctrl+Shift+K, Batch 17.1) on the page if active.
@@ -207,20 +207,22 @@ export function togglePlusFind(wc) {
 }
 export const openPlusFind = togglePlusFind;
 
-// Whether SillyTavern+ Chat Search & Replace (Ctrl+F / Ctrl+H, Batch 17D) is active.
-export function canToggleChatFind(wc) {
-    const entry = pages.get(wc);
-    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.chatfind === 'on' && plusParts.chatSearch);
+// Whether there are words of the chat to search (Ctrl+F / Ctrl+H, Batch 17D). Without them
+// Ctrl+F still opens the one search box; there is nothing to replace.
+const hasChatFind = wc => { const entry = pages.get(wc); return Boolean(entry && !wc?.isDestroyed?.() && entry.status.chatfind === 'on' && plusParts.chatSearch); };
+export function canToggleChatFind(wc, { replace = false } = {}) {
+    return hasChatFind(wc) || (!replace && canTogglePlusFind(wc));
 }
 
 export function openChatFind(wc, opts = {}) {
-    if (!canToggleChatFind(wc)) return Promise.resolve(false);
+    if (!canToggleChatFind(wc, opts)) return Promise.resolve(false);
+    if (!hasChatFind(wc)) return wc.executeJavaScript(`(() => { try { return window.__stDesktopPageKit.parts.plus.openFind({ chat: true, fromShortcut: ${!!opts.fromShortcut} }) !== false; } catch { return false; } })()`, true).catch(() => false);
     const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
     return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.open !== 'function') return false; try { return p.open(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
 }
 
 export function toggleChatFind(wc, opts = {}) {
-    if (!canToggleChatFind(wc)) return Promise.resolve(false);
+    if (!hasChatFind(wc)) return togglePlusFind(wc);
     const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
     return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.toggle !== 'function') return false; try { return p.toggle(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
 }
@@ -376,8 +378,8 @@ function wrapEnable(id, code, cfg) {
     if (id === 'guide' || id === 'plus') {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
-        const cm = id === 'plus' ? readCompletionModeBundle() : null;
-        prelude = `${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}`;
+        const cm = id === 'plus' ? readCompletionModeBundle() : null, se = id === 'plus' ? readSearchBundle() : null;
+        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}`;
     } else if (id === 'presets') {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
@@ -397,6 +399,8 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
+        const se = readSearchBundle();
+        if (se != null) prelude += `if (!window.__stDesktopSearch) { ${se} }\n    `;
     } else if (id === 'promptmgr') {
         const po = readPromptOpsBundle();
         if (po != null) prelude = `if (!window.__stDesktopPromptOps) { ${po} }\n    `;
@@ -420,6 +424,9 @@ function wrapEnable(id, code, cfg) {
         parts: {},
         esc: window.__stDesktopShell.esc,
         opening: window.__stDesktopShell.opening,
+        editorFind: window.__stDesktopShell.editorFind,
+        dialogOpen: window.__stDesktopShell.dialogOpen,
+        holdFocus: window.__stDesktopShell.holdFocus,
         shadow: window.__stDesktopShell.shadow,
         isLightTheme() {
             try {
@@ -479,6 +486,17 @@ function readTextReplaceBundle() {
         textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat, scanWatchlist };\n})();`;
     } catch { textReplaceBundle = null; }
     return textReplaceBundle;
+}
+
+let searchBundle = null;
+function readSearchBundle() {
+    if (searchBundle !== null) return searchBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'search.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        searchBundle = `window.__stDesktopSearch = (() => {\n${stripped}\nreturn { stemWord, tokenize, stripHtml, wordsFor, scoreItem, rank, marks, firstMark, excerpt, remember, lastUsed };\n})();`;
+    } catch { searchBundle = null; }
+    return searchBundle;
 }
 
 let chatScreenBundle = null;

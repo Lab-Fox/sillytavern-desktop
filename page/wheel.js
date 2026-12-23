@@ -29,8 +29,8 @@
     };
 
     const ACTION_CATALOG = [
-        { id: 'find', label: 'Find…', icon: 'fa-magnifying-glass', group: 'Quick Actions' },
-        { id: 'chatSearch', label: 'Search Chat', icon: 'fa-search', group: 'Quick Actions' },
+        { id: 'find', label: 'Search', icon: 'fa-magnifying-glass', group: 'Quick Actions' },
+        { id: 'chatSearch', label: 'Words in chat', icon: 'fa-search', group: 'Quick Actions' },
         { id: 'presetPicker', label: 'Presets', icon: 'fa-sliders', group: 'Quick Actions' },
         { id: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', group: 'Quick Actions' },
         { id: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
@@ -61,7 +61,7 @@
 
     const ICON_CHOICES = [
         ['fa-magnifying-glass', 'Search'],
-        ['fa-search', 'Chat Search'],
+        ['fa-search', 'Magnifier'],
         ['fa-sliders', 'Sliders'],
         ['fa-diagram-project', 'Nodes'],
         ['fa-arrows-up-down', 'Scroll / Zen'],
@@ -91,8 +91,8 @@
         deadzonePx: 28,
         allowInInputs: false,
         slices: [
-            { action: 'find', label: 'Find…', icon: 'fa-magnifying-glass', arg: '' },
-            { action: 'chatSearch', label: 'Search Chat', icon: 'fa-search', arg: '' },
+            { action: 'find', label: 'Search', icon: 'fa-magnifying-glass', arg: '' },
+            { action: 'chatSearch', label: 'Words in chat', icon: 'fa-search', arg: '' },
             { action: 'presetPicker', label: 'Presets', icon: 'fa-sliders', arg: '' },
             { action: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', arg: '' },
             { action: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', arg: '' },
@@ -711,8 +711,8 @@
 
         if (act === 'find') { kit.parts.plus?.openFind?.(); return; }
         if (act === 'chatSearch') {
-            if (typeof kit.parts.chatfind?.open === 'function') kit.parts.chatfind.open();
-            else kit.parts.plus?.openFind?.();
+            if (kit.parts.chatfind?.isOn?.()) kit.parts.chatfind.open();
+            else kit.parts.plus?.openFind?.({ chat: true });
             return;
         }
         if (act === 'presetPicker') {

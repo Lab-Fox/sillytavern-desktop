@@ -6,6 +6,11 @@
 //                                       busy() true: something unfinished is in it.
 //   kit.opening(id)                     called before a window opens: the others go. false: one
 //                                       of them is busy, don't open
+//   kit.editorFind(replace)             Ctrl+F / Ctrl+H with the prompt editor or the graph in use: true,
+//                                       it searches there
+//   kit.dialogOpen()                    a dialog of SillyTavern stands over the page: nothing opens behind it
+//   kit.holdFocus(root, ms)             SillyTavern gives the message box the focus a moment after a chat
+//                                       opened: root keeps it, unless the user clicks. Gives stop()
 //   kit.shadow(host)                    a shadow root with the common font, scrollbars and focus ring
 (() => {
     if (window.__stDesktopShell) return;
@@ -48,6 +53,28 @@
                 const item = other !== id && entries.get(other);
                 for (let k = 0; item && k < 6; k++) { try { if (item.fn(null) !== true) break; } catch { break; } }
             }
+            return true;
+        },
+        dialogOpen: () => !!document.querySelector('dialog:modal'),
+        holdFocus(root, ms) {
+            let last = root.activeElement;
+            const stop = () => { clearTimeout(timer); root.removeEventListener('focusin', inside); document.removeEventListener('focusin', taken, true); window.removeEventListener('pointerdown', click, true); };
+            const inside = e => { last = e.target; };
+            const taken = e => { if (e.target?.id === 'send_textarea' && last?.isConnected) last.focus({ preventScroll: true }); };
+            const click = e => { if (!e.composedPath().includes(root)) stop(); };
+            const timer = setTimeout(stop, ms);
+            root.addEventListener('focusin', inside);
+            document.addEventListener('focusin', taken, true);
+            window.addEventListener('pointerdown', click, true);
+            return stop;
+        },
+        editorFind(replace = false) {
+            let at = document.activeElement;
+            while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+            const editor = at?.closest?.('.cm-editor, [data-stdesk-ide-editor]');
+            if (editor) { editor.dispatchEvent(new CustomEvent('stdesk:ide-find', { bubbles: true, composed: true, detail: { replace: !!replace } })); return true; }
+            if (!document.body.classList.contains('stdesk-nodestudio-open')) return false;
+            window.dispatchEvent(new CustomEvent('stdesk:nodestudio-shortcut', { detail: { action: replace ? 'hideSockets' : 'search' } }));
             return true;
         },
         shadow(host) {

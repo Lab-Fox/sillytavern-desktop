@@ -361,6 +361,8 @@ try {
             plusPart.openFind();
             await wait(150);
             const pr = document.querySelector('[data-stdesk-part="plus"]')?.shadowRoot;
+            const fi = pr?.querySelector('.find-input');
+            if (fi) { fi.value = 'lantern'; fi.dispatchEvent(new Event('input')); await wait(200); } // (a hit in the chat has Replace)
             if (pr) {
                 for (const el of pr.querySelectorAll(CONTROL)) {
                     if (!vis(el)) continue;

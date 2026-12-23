@@ -131,7 +131,7 @@ try {
         const inp = pr?.querySelector('.find-input');
         const open = !!bd && !bd.hidden;
         const focused = pr?.activeElement === inp;
-        pr?.querySelector('.find-close')?.click();
+        bd?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); // (a click beside it)
         return { open, focused, closedAfter: !!bd?.hidden };
     })()`);
     check('17.1 strip Find button opens finder, focuses input and closes cleanly',
@@ -184,7 +184,7 @@ try {
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         const first = pr.querySelector('.row');
         const title = first?.querySelector('.row-title')?.textContent || '';
-        const badge = first?.querySelector('.row-badge')?.textContent || '';
+        const badge = first?.querySelector('.kind')?.textContent || '';
         first?.click();
         for (let i = 0; i < 30; i++) {
             if (document.querySelector('#left-nav-panel')?.classList.contains('openDrawer') && document.querySelector('.stdesk-plus-flash')) break;
@@ -198,7 +198,7 @@ try {
         return { title, badge, drawerOpen, flashed, inView };
     })()`);
     check('17.1 everyday words ("shorter replies") finds Max reply tokens, opens drawer, scrolls and lights up',
-        everyday.title === 'Max reply tokens' && everyday.badge === 'Setting' && everyday.drawerOpen && everyday.flashed && everyday.inView,
+        everyday.title === 'Max reply tokens' && everyday.badge === 'setting in Presets' && everyday.drawerOpen && everyday.flashed && everyday.inView,
         JSON.stringify(everyday));
 
     // Setting inside a collapsed inline-drawer ("Recursive Scan" in World Info) auto-expands inline-drawer.
@@ -246,20 +246,19 @@ try {
         const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;
         const inp = pr.querySelector('.find-input');
         const queryCat = (cat, q) => {
-            pr.querySelector('[data-cat="' + cat + '"]')?.click();
             inp.value = q;
             inp.dispatchEvent(new Event('input', { bubbles: true }));
-            return [...pr.querySelectorAll('.row')].map(r => ({ kind: r.dataset.kind, title: r.querySelector('.row-title')?.textContent || '' }));
+            return [...pr.querySelectorAll('.row')].filter(r => r.dataset.kind === cat).map(r => ({ kind: r.dataset.kind, title: r.querySelector('.row-title')?.textContent || '' }));
         };
         // Wait for async chat list to populate in Find.
         for (let i = 0; i < 30; i++) {
-            if (queryCat('chat', '').length > 0) break;
+            if (queryCat('chat', 'Batch17').length > 0) break;
             await new Promise(r => setTimeout(r, 100));
         }
-        const chars = queryCat('character', '');
+        const chars = queryCat('character', 'character');
         const chats = queryCat('chat', 'Batch17 Second Chat');
-        const allChats = queryCat('chat', '');
-        const lores = queryCat('lorebook', '');
+        const allChats = queryCat('chat', 'conversation');
+        const lores = queryCat('lorebook', 'lorebook');
         const cmds = queryCat('command', 'echo');
         // Click /echo command -> inserts "/echo " in #send_textarea without sending!
         const echoRow = [...pr.querySelectorAll('.row')].find(r => r.querySelector('.row-title')?.textContent === '/echo');
@@ -282,7 +281,7 @@ try {
         // Also test clicking a lorebook in Find opens World Info and selects it in the editor.
         window.__stDesktopPageKit.parts.plus.openFind();
         const loreRows = queryCat('lorebook', lores[0]?.title || '');
-        const loreRow = pr.querySelector('.row');
+        const loreRow = pr.querySelector('.row[data-kind="lorebook"]');
         loreRow?.click();
         await new Promise(r => setTimeout(r, 350));
         const edSel = document.querySelector('#world_editor_select');
@@ -438,7 +437,7 @@ try {
         && winMenuSub.some(x => x.label === 'Preset library' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Intuitive UI (edge reveal)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Radial pie wheel (hold right-click)' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Chat search & replace (Ctrl+F)' && x.checked === true)
+        && winMenuSub.some(x => x.label === 'Words in the chat (Ctrl+F, Ctrl+H)' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Prompt Manager Pro, IDE & Node Studio' && x.checked === true)
         && winMenuSub.some(x => x.label === 'Basic settings only' && x.checked === false)
         && winMenuSub.some(x => x.label === 'Allow layout with custom CSS' && x.checked === false),
@@ -455,7 +454,7 @@ try {
 
     // Picker-only mode: strip=false, quickBar=false, picker=true, basic=false -> layout off, plus off, chats gone, picker STILL opens!
     await evA(`window.__b17NoReload = 'stay'; 'ok'`);
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, chatSearch: false, basic: false } }); 'ok'`);
     const pickerOnly = await until(async () => {
         const st = await status();
         const p = await evA(`({
@@ -481,7 +480,7 @@ try {
         !!pickerOnly && pickerWorksAlone === true, JSON.stringify({ pickerOnly, pickerWorksAlone }));
 
     // Quick-bar-only mode: strip=false, quickBar=true, picker=false -> quick bar sits below ST top bar, open drawer clears quick bar, rail hidden, preset chip opens fallback menu.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: false } }); 'ok'`);
     const quickOnly = await until(async () => {
         const st = await status();
         const p = await evA(`(() => {

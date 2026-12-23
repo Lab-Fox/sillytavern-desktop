@@ -150,3 +150,13 @@ test('pluschatfind persists slop watchlist and records durable chat .jsonl backu
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('scanChat with too many hits keeps the newest ones, whole messages, in the order of the chat', () => {
+    const chat = Array.from({ length: 10 }, () => ({ mes: 'the the the', is_user: false }));
+    const r = scanChat(chat, compileQuery({ query: 'the' }), { maxTotal: 10, newest: true });
+    assert.equal(r.capped, true);
+    assert.deepEqual(r.matches.map(m => m.msgIndex), [7, 7, 7, 8, 8, 8, 9, 9, 9]);
+    assert.deepEqual(r.matches.slice(0, 3).map(m => m.occInMsg), [0, 1, 2]);
+    const all = scanChat(chat, compileQuery({ query: 'the' }), { newest: true });
+    assert.deepEqual(all, scanChat(chat, compileQuery({ query: 'the' })));
+});

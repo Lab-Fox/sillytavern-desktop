@@ -53,7 +53,7 @@ Needs **Windows 10 or 11 (64-bit)**.
 | **Setting up** | Install Node.js and Git, clone SillyTavern, run `npm install` | The welcome screen does it for you, off `C:` if you like |
 | **Starting** | Run `Start.bat`, keep its black window open, find the browser tab | Double-click the app (or keep it ready in the background) |
 | **Long chats** | 1,000-message chats freeze when scrolling or clicking "Show all" | Smooth chunked rendering (~7 ms typing p95) |
-| **Finding settings** | Dig through 9 drawers and hundreds of controls | **Find Anything (`Ctrl+Shift+K`)**, **Ask mode (`Shift+F1`)** & **Basic mode** |
+| **Finding settings** | Dig through 9 drawers and hundreds of controls | **One search (`Ctrl+F`)**, **Ask mode (`Shift+F1`)** & **Basic mode** |
 | **Presets & prompts** | Endless scrolling, plain text boxes, copy-pasting between presets | **Preset Library with picture icons**, **Prompt Manager Pro**, **CodeMirror 6 IDE** & **Visual Node Studio** |
 | **Updating** | `git pull` and `npm install`, and hope nothing breaks | One button: back up, update, restart |
 | **Backups** | Copy the `data` folder by hand | One click, automatic before updates, scheduled backups, restore anytime |
@@ -70,12 +70,12 @@ Turn it on from **Home** or the SillyTavern window menu—every piece toggles on
 - **Only the settings you need:** SillyTavern+ shows the settings and presets of the connection you use (Chat or Text Completion) and hides the others, by itself.
 - **Edge panels:** in Zen mode, move your mouse to the left, right, or top edge of the window to slide Presets, Characters, or quick settings in. Set them up your way and they work all the time.
 - **Customizable Radial Pie Wheel:** Hold right-click anywhere for an instant 4/6/8-slice action wheel; a normal quick right-click still opens the standard menu.
-- **Chat Search & Replace (`Ctrl+F` / `Ctrl+H`):** Search and replace across the open chat (active or all swipes, speaker & hidden filters, Match Case, Whole Word, Regex, Preserve Case `AB`), with an **AI Slop Watchlist**, 1-click **Scan all**, and 1-click **Undo** backed by `.jsonl` safety copies.
+- **One search (`Ctrl+F`):** words in this chat and all others, characters, presets, settings in everyday words, lorebooks and commands, in one box. `Ctrl+H` replaces words in the chat, this one or all, with Undo and a safety copy; a word list finds what the AI says too often.
 - **Preset Library, Picture Icons & Portable Preset Cards:** Instant searchable preset picker with folders, sorting, notes, 2-preset Compare, custom **preset picture icons**, and selective Export/Import checkboxes for both **`.png` Preset Cards** and 100% vanilla-SillyTavern-compatible **`.json`** presets.
 - **Prompt Manager Pro:** Searchable & grouped Prompt Selector, `Ctrl+Click` / checkbox multi-select & multi-drag, right-click **Cross-Preset Migration** (without switching presets, with 1-click Undo), sticky filters, Quick-Jump pills, and collapsible virtual sections.
 - **Universal Prompt & Macro IDE (CodeMirror 6):** Lazy-loaded syntax-highlighted editor with `{{macro}}` autocomplete, linting, always-on embedded Find & Replace, and read-only Dry-Run Preview across Prompt Edit, Lorebooks, Persona, and Character cards.
 - **Advanced Prompt Studio (Visual Node Graph):** Blender-style node graph displaying your preset's full prompt order (`1`, `2`, `3`… with `--(1)--` flow bubbles), automatic macro variable wires, Context Coverage health checks, Mute, Frames, Snapshot Diff, and standalone SVG/PNG diagram export.
-- **Find Anything (`Ctrl+Shift+K`) & Basic Mode:** Jump to any setting, preset, character, chat, lorebook, or slash command using everyday words, or hide rarely used drawer settings while keeping changed settings and extensions visible.
+- **Basic Mode:** Hide rarely used drawer settings while keeping changed settings and extensions visible.
 
 <p align="center">
   <img src="docs/images/screenshot-nodestudio.png" width="820" alt="SillyTavern+ Advanced Prompt Studio visual node graph with prompt order numbers, macro wires and live inspector">

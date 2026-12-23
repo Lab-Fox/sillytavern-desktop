@@ -65,7 +65,7 @@ try {
         `len=${svgStr?.length || 0}`);
     await P.ev(`window.__stDesktopPageKit.parts.nodestudio.close(); 'ok'`);
 
-    // 18D.2 Chat Search "Scan all" Watchlist batch scan
+    // 18D.2 the word list: looked for all at once
     await P.ev(`(() => {
         const ctx = SillyTavern.getContext();
         if (ctx.chat && ctx.chat.length >= 2) {
@@ -78,7 +78,7 @@ try {
     await sleep(400);
     await P.ev(`(() => {
         const cr = document.querySelector('[data-stdesk-part="chatfind"]')?.shadowRoot;
-        const btn = [...cr.querySelectorAll('.mini-btn')].find(b => b.textContent.trim() === 'Scan all');
+        const btn = [...cr.querySelectorAll('.mini-btn')].find(b => b.textContent.trim() === 'Look for all');
         if (btn) btn.click();
         return !!btn;
     })()`);
@@ -88,8 +88,8 @@ try {
         if (!box || box.hidden) return null;
         return { text: box.textContent || '', rows: box.querySelectorAll('.slop-scan-row').length };
     })()`), 5000);
-    check('18D.2 Chat Search "Scan all" scans entire Slop Watchlist and ranks hits',
-        !!slopRes && slopRes.rows >= 1 && /hits across/i.test(slopRes.text), JSON.stringify(slopRes));
+    check('18D.2 the word list: all of it looked for at once, the most frequent first',
+        !!slopRes && slopRes.rows >= 1 && /^\d+ found, \d+ of \d+ words/.test(slopRes.text), JSON.stringify(slopRes));
     await P.ev(`window.__stDesktopPageKit.parts.chatfind.close(); 'ok'`);
 
     // 18D.3 The slim header and the names beside the icons, set in the SillyTavern+ window

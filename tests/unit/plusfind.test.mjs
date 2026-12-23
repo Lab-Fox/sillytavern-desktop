@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import * as S from '../../shared/search.js';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const map = JSON.parse(fs.readFileSync(path.join(APP, 'guide', 'map.json'), 'utf8'));
@@ -25,7 +26,7 @@ function loadHelpers() {
     return kit.parts.plus._helpers;
 }
 
-const H = loadHelpers();
+const H = { ...loadHelpers(), ...S };
 
 test('stemWord and tokenize normalize plurals and everyday comparatives', () => {
     assert.equal(H.stemWord('replies'), 'reply');

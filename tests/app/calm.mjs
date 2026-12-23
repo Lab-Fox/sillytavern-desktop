@@ -15,7 +15,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [24, 90], hub: [17, 108],
+    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], hub: [15, 92],
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -67,7 +67,10 @@ try {
     await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });
     await count('settings', drawer('settings'));
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
-    await count('find', { open: `${K}.plus.openFind()` });
+    await count('find', { open: `${K}.plus.openFind()`, only: '[data-stdesk-part="plus"] >> .dialog' });
+    await count('find, typed', { open: `(() => { const i = document.querySelector('[data-stdesk-part="plus"]').shadowRoot.querySelector('.find-input'); i.value = 'lantern'; i.dispatchEvent(new Event('input')); })()`, only: '[data-stdesk-part="plus"] >> .dialog', close: `${K}.plus.closeFind()` });
+    await count('bar', { open: `${K}.chatfind.open({ query: 'lantern' })`, only: '[data-stdesk-part="chatfind"] >> .bar', close: `${K}.chatfind.close()` });
+    await P.ev(`${K}.plus.openFind(); 'ok'`); await sleep(200);
 
     // One window at a time, and one Escape for each.
     const open = () => P.ev(`(() => { const vis = (p, s) => { const e = document.querySelector('[data-stdesk-part="' + p + '"]')?.shadowRoot?.querySelector(s); return !!e && !e.hidden && e.getBoundingClientRect().height > 0; }; return { find: !!${K}.plus.isFindOpen?.(), hub: !!${K}.plus.isHubOpen(), chatfind: ${K}.chatfind.getState().open, wheel: vis('wheel', '.wheel-wrap') }; })()`);

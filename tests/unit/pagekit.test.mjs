@@ -107,7 +107,7 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('plus', { plus: false }), false);
     assert.equal(pagekit.wanted('plus', { plus: true }), true);
     // Picker-only: layout off, presets on, plus off (no finder/Basic needed).
-    const pickerOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, basic: false } };
+    const pickerOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, chatSearch: false, basic: false } };
     assert.equal(pagekit.wanted('presets', pickerOnly), true);
     assert.equal(pagekit.wanted('layout', pickerOnly), false);
     assert.equal(pagekit.wanted('plus', pickerOnly), false);
@@ -117,7 +117,7 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('plus', stripOnly), true);
     assert.equal(pagekit.wanted('presets', stripOnly), false);
     // Quick-bar-only: layout on, plus off, presets off.
-    const quickOnly = { plus: true, plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, basic: false } };
+    const quickOnly = { plus: true, plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: false } };
     assert.equal(pagekit.wanted('layout', quickOnly), true);
     assert.equal(pagekit.wanted('plus', quickOnly), false);
     assert.equal(pagekit.wanted('presets', quickOnly), false);
@@ -149,6 +149,7 @@ test('wanted: layout, presets and plus follow SillyTavern+ and per-piece toggles
     assert.equal(pagekit.wanted('intuitive', wheelOnly), false);
     const chatFindOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: true, promptPro: false, basic: false } };
     assert.equal(pagekit.wanted('chatfind', chatFindOnly), true);
+    assert.equal(pagekit.wanted('plus', chatFindOnly), true); // (the search box)
     assert.equal(pagekit.wanted('wheel', chatFindOnly), false);
     const promptMgrOnly = { plus: true, plusParts: { strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, promptPro: true, basic: false } };
     assert.equal(pagekit.wanted('promptmgr', promptMgrOnly), true);
@@ -481,7 +482,7 @@ test('togglePlusFind calls the page plus part only when strip is active', async 
     assert.equal(pagekit.canTogglePlusFind(wc), false);
     assert.equal(await pagekit.togglePlusFind(wc), false);
     let toggled = 0;
-    const cfgs = [];
+    const cfgs = [], opened = [];
     page.window.__stDesktopPageKit = {
         parts: {
             layout: { enable() { return 'on'; }, configure() { return 'on'; }, disable() {} },
@@ -490,6 +491,7 @@ test('togglePlusFind calls the page plus part only when strip is active', async 
                 configure(c) { cfgs.push(['cfg', c]); return 'on'; },
                 disable() { cfgs.push(['off']); },
                 toggleFind() { toggled++; return true; },
+                openFind(o) { opened.push(o); return true; },
             },
         },
         set(id, on, c) {
@@ -517,6 +519,12 @@ test('togglePlusFind calls the page plus part only when strip is active', async 
     assert.equal(await pagekit.togglePlusFind(wc), true);
     assert.equal(await pagekit.openPlusFind(wc), true);
     assert.equal(toggled, 2);
+    // The words of the chat are off: Ctrl+F still opens the search box, Ctrl+H has nothing to do.
+    assert.equal(pagekit.canToggleChatFind(wc), true);
+    assert.equal(await pagekit.openChatFind(wc, { fromShortcut: true }), true);
+    assert.equal(JSON.stringify(opened), JSON.stringify([{ chat: true, fromShortcut: true }]));
+    assert.equal(pagekit.canToggleChatFind(wc, { replace: true }), false);
+    assert.equal(await pagekit.openChatFind(wc, { replace: true, fromShortcut: true }), false);
     // Turning only basic off reconfigures plus without adding CSS.
     const cssAfterStrip = wc.css.length;
     await pagekit.update({ performance: OFF, plus: true, plusParts: { strip: true, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: false, promptPro: false, basic: false } });

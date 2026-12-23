@@ -180,12 +180,12 @@ try {
 
     // ---- 17B.3: Customizer via Find, custom edges (Chats + Strip), autoHideChrome, persistence & Reset ----
     const customTest = await evA(`(async () => {
-        // Open Customizer via Find anything ("Configure Intuitive UI")
+        // Open Customizer via Find anything ("Edge panels")
         window.__stDesktopPageKit.parts.plus.openFind();
         await new Promise(r => setTimeout(r, 120));
         const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;
         const inp = pr.querySelector('.find-input');
-        inp.value = 'Configure Intuitive UI';
+        inp.value = 'edge panels';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         pr.querySelector('.row')?.click();
         await new Promise(r => setTimeout(r, 120));

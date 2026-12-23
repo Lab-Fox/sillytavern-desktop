@@ -32,7 +32,7 @@ let bar;
 try {
     a = await launch({
         name: 'plus17d',
-        settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } },
+        settings: { ...TEST_SETTINGS, plus: true, plusParts: { strip: false }, performance: { mode: 'off', custom: {} } },
         args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'],
     });
     await a.launcher.ev(`await D.startServer(); 'ok'`);
@@ -51,7 +51,7 @@ try {
         return wc ? pk.status(wc) : null;
     })()`);
 
-    await until(() => evA(`!!window.SillyTavern?.getContext && !document.querySelector('.splash-screen') && !!window.__stDesktopPageKit?.parts?.chatfind?.isOn?.()`), 90000, 250);
+    await until(() => evA(`!!window.SillyTavern?.getContext && !document.querySelector('.splash-screen') && !!window.__stDesktopPageKit?.parts?.chatfind?.isOn?.() && !document.querySelector('dialog:modal') && import('/script.js').then(s => s.settingsReady === true)`), 90000, 250);
     await sleep(1000);
     await openTestChat(P, 4);
     await sleep(800);
@@ -94,7 +94,7 @@ try {
     check('setup seeded deterministic 3-message test chat cleanly',
         seeded.len === 3 && seeded.domMes >= 2, JSON.stringify(seeded));
 
-    // ---- 17D.2: Top-bar #btnSearch button + Ctrl+F / Ctrl+H + IDE focus guard ----
+    // ---- 17D.2: Top-bar #btnSearch button + Ctrl+F (the one search box) / Ctrl+H (the bar) + IDE focus guard ----
     const barBtn = await bar.ev(`(() => {
         const b = document.querySelector('#btnSearch');
         const vis = !!b && !b.hidden && b.getBoundingClientRect().width > 10;
@@ -103,15 +103,13 @@ try {
     })()`);
     await sleep(300);
     const openedFromBar = await evA(`(() => {
-        const st = window.__stDesktopPageKit.parts.chatfind.getState();
-        const r = document.querySelector('[data-stdesk-part="chatfind"]')?.shadowRoot;
-        const focused = r?.activeElement === r?.querySelector('.inp');
-        return { open: st.open, replaceExpanded: st.replaceExpanded, focused };
+        const r = document.querySelector('[data-stdesk-part="plus"]')?.shadowRoot;
+        return { open: window.__stDesktopPageKit.parts.plus.isFindOpen(), focused: r?.activeElement === r?.querySelector('.find-input') };
     })()`);
     // Clicking top-bar button again toggles it closed
     await bar.ev(`document.querySelector('#btnSearch')?.click(); 'ok'`);
     await sleep(250);
-    const closedFromBar = await evA(`!window.__stDesktopPageKit.parts.chatfind.getState().open`);
+    const closedFromBar = await evA(`!window.__stDesktopPageKit.parts.plus.isFindOpen()`);
 
     // Ctrl+F & Ctrl+H via shell.js onKey (before-input-event); IDE editor focus routes stdesk:ide-find instead.
     await a.main.ev(`(() => {
@@ -119,8 +117,8 @@ try {
         if (wc) wc.emit('before-input-event', { preventDefault() {} }, { type: 'keyDown', key: 'f', code: 'KeyF', control: true, shift: false, alt: false, isAutoRepeat: false });
         return 'ok';
     })()`);
-    const ctrlF = await until(() => evA(`(() => { const st = window.__stDesktopPageKit.parts.chatfind.getState(); return st.open ? st : null; })()`), 4000, 60);
-    await evA(`window.__stDesktopPageKit.parts.chatfind.close(); 'ok'`);
+    const ctrlF = await until(() => evA(`window.__stDesktopPageKit.parts.plus.isFindOpen() && !window.__stDesktopPageKit.parts.chatfind.getState().open`), 4000, 60);
+    await evA(`window.__stDesktopPageKit.parts.plus.closeFind(); 'ok'`);
     await a.main.ev(`(() => {
         const wc = require('electron').webContents.getAllWebContents().find(w => w.getURL().includes('localhost:8123'));
         if (wc) wc.emit('before-input-event', { preventDefault() {} }, { type: 'keyDown', key: 'h', code: 'KeyH', control: true, shift: false, alt: false, isAutoRepeat: false });
@@ -139,19 +137,19 @@ try {
         wrap.addEventListener('stdesk:ide-find', e => { got = e.detail; });
         ta.focus();
         window.__stDesktopPageKit.parts.chatfind.open({ replace: false, fromShortcut: true });
-        const barOpened = window.__stDesktopPageKit.parts.chatfind.getState().open;
+        const barOpened = window.__stDesktopPageKit.parts.chatfind.getState().open || window.__stDesktopPageKit.parts.plus.isFindOpen();
         wrap.remove();
         return { routed: !!got && got.replace === false, barOpened };
     })()`);
-    check('17D.2 top-bar #btnSearch toggles bar, Ctrl+F/Ctrl+H open Find/Replace, and IDE focus routes stdesk:ide-find',
-        barBtn.vis && openedFromBar.open && !openedFromBar.replaceExpanded && closedFromBar
-        && !!ctrlF?.open && !ctrlF?.replaceExpanded && !!ctrlH?.open && !!ctrlH?.replaceExpanded && ideRoute.routed && !ideRoute.barOpened,
+    check('17D.2 top-bar #btnSearch and Ctrl+F open the search box, Ctrl+H the bar with Replace, and IDE focus routes stdesk:ide-find',
+        barBtn.vis && openedFromBar.open && openedFromBar.focused && closedFromBar
+        && !!ctrlF && !!ctrlH?.open && !!ctrlH?.replaceExpanded && ideRoute.routed && !ideRoute.barOpened,
         JSON.stringify({ barBtn, openedFromBar, closedFromBar, ctrlF, ctrlH, ideRoute }));
 
     // ---- 17D.3: Live search, CSS Highlight API (zero DOM mutation), Aa / ab / .* / Speaker / Swipes / Hidden ----
     const searchCheck = await evA(`(async () => {
         const cf = window.__stDesktopPageKit.parts.chatfind;
-        cf.open({ replace: false });
+        cf.open({ query: 'ozone' });
         const r = document.querySelector('[data-stdesk-part="chatfind"]').shadowRoot;
         const inp = r.querySelector('.inp');
         const mes0Before = document.querySelector('#chat > .mes[mesid="0"] .mes_text')?.innerHTML || '';
@@ -235,13 +233,14 @@ try {
         const miniBtns = [...r.querySelectorAll('.mini-btn')];
         const saveBtn = miniBtns.find(b => /save/i.test(b.textContent || '')) || miniBtns[1];
         const resetBtn = miniBtns.find(b => /reset/i.test(b.textContent || '')) || miniBtns[2];
-        saveBtn?.click(); // + Save current
-        await new Promise(x => setTimeout(x, 200));
+        const chips = async n => { for (let k = 0; k < 60 && r.querySelectorAll('.slop-chip').length !== n; k++) await new Promise(x => setTimeout(x, 50)); }; // (written to the disk first)
+        saveBtn?.click();
+        await chips(beforeCount + 1);
         const afterAdd = r.querySelectorAll('.slop-chip').length;
         const firstLabel = r.querySelector('.slop-pick')?.textContent || '';
         // Click Reset
         resetBtn?.click();
-        await new Promise(x => setTimeout(x, 200));
+        await chips(beforeCount);
         const afterReset = r.querySelectorAll('.slop-chip').length;
         return { beforeCount, afterAdd, firstLabel, afterReset };
     })()`);
@@ -274,7 +273,7 @@ try {
         const fakeEdit = document.createElement('textarea');
         fakeEdit.className = 'edit_textarea';
         document.querySelector('#chat').append(fakeEdit);
-        const repAllBtn = r.querySelectorAll('.rbtn')[1];
+        const repAllBtn = [...r.querySelectorAll('.rbtn')].find(b => /^All/.test(b.textContent));
         repAllBtn.click();
         await new Promise(x => setTimeout(x, 250));
         const busyNotice = r.querySelectorAll('.notice')[1]?.querySelector('.notice-text')?.textContent || '';
@@ -297,7 +296,7 @@ try {
         const undoBtn = r.querySelectorAll('.notice')[1]?.querySelector('.rbtn');
         undoBtn?.click();
         const undoing = text();
-        await said(/^Undid|^Nothing|^Cannot/);
+        await said(/^Undone|^Nothing|^Cannot/);
         const restored0 = S.chat[0].mes;
         const restored1 = S.chat[1].mes;
         const restoredSwipe0 = S.chat[0].swipes[0];
@@ -325,7 +324,7 @@ try {
         const st = await status();
         const p = await evA(`({ host: !!document.querySelector('[data-stdesk-part="chatfind"]'), stay: window.__b17dStay === 'stay' })`);
         const btnHidden = await bar.ev(`document.querySelector('#btnSearch')?.hidden === true`);
-        return st?.chatfind === 'off' && !p.host && p.stay && btnHidden ? { st, p, btnHidden } : null;
+        return st?.chatfind === 'off' && !p.host && p.stay && !btnHidden ? { st, p, btnHidden } : null; // (the button still opens the box)
     }, 10000, 100);
     await a.launcher.ev(`await D.saveSettings({ plusParts: { chatSearch: true } }); 'ok'`);
     const onSt = await until(async () => {

@@ -4,8 +4,8 @@ import fs from 'fs';
 import path from 'path';
 
 export const ACTION_CATALOG = Object.freeze([
-    { id: 'find', label: 'Find…', icon: 'fa-magnifying-glass', group: 'Quick Actions' },
-    { id: 'chatSearch', label: 'Search Chat', icon: 'fa-search', group: 'Quick Actions' },
+    { id: 'find', label: 'Search', icon: 'fa-magnifying-glass', group: 'Quick Actions' },
+    { id: 'chatSearch', label: 'Words in chat', icon: 'fa-search', group: 'Quick Actions' },
     { id: 'presetPicker', label: 'Presets', icon: 'fa-sliders', group: 'Quick Actions' },
     { id: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', group: 'Quick Actions' },
     { id: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
@@ -37,8 +37,8 @@ const ACTION_MAP = new Map(ACTION_CATALOG.map(a => [a.id, a]));
 const ICON_RE = /^fa-[a-z0-9-]+$/;
 
 export const DEFAULT_SLICES = Object.freeze([
-    Object.freeze({ action: 'find', label: 'Find…', icon: 'fa-magnifying-glass', arg: '' }),
-    Object.freeze({ action: 'chatSearch', label: 'Search Chat', icon: 'fa-search', arg: '' }),
+    Object.freeze({ action: 'find', label: 'Search', icon: 'fa-magnifying-glass', arg: '' }),
+    Object.freeze({ action: 'chatSearch', label: 'Words in chat', icon: 'fa-search', arg: '' }),
     Object.freeze({ action: 'presetPicker', label: 'Presets', icon: 'fa-sliders', arg: '' }),
     Object.freeze({ action: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', arg: '' }),
     Object.freeze({ action: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', arg: '' }),
