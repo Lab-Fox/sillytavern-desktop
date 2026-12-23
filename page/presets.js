@@ -362,7 +362,8 @@
         .pkg-checks { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
         .pkg-chk { display: flex; align-items: center; gap: 8px; padding: 4px 7px; border-radius: 6px; background: rgba(127, 127, 127, .08); cursor: pointer; }
         .pkg-chk.dis { opacity: .48; cursor: default; }
-        .pkg-chk .chk-hint { margin-left: auto; font-size: .82em; opacity: .7; }
+        .pkg-chk > :nth-child(2) { flex: none; }
+        .pkg-chk .chk-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font-size: .82em; opacity: .7; }
         .pkg-note { font-size: .82em; opacity: .76; margin-top: 6px; line-height: 1.4; }
         .pkg-raw-link { font-size: .82em; opacity: .78; text-decoration: underline; padding: 2px 4px; margin-right: auto; }
         .imp-drop { border: 2px dashed rgba(127, 127, 127, .5); border-radius: 10px; padding: 22px 14px; text-align: center; background: rgba(127, 127, 127, .08); cursor: pointer; }
@@ -2346,6 +2347,7 @@
                 if (k !== 'openai') merged.name = cleanName;
                 const curSelected = p.getSelectedPresetName?.();
                 const isReplacingActive = curSelected === cleanName;
+                if (include.keep && wantPrompts) kit.ai?.keep?.(cleanName, merged, { apply: true });
                 await internal(async () => {
                     await p.savePreset(cleanName, merged, isReplacingActive ? undefined : { skipUpdate: true });
                     if (!isReplacingActive) registerSavedInactivePreset(k, p, cleanName, merged);
@@ -2432,6 +2434,7 @@
 
         let inspected = null;
         let nameInp = null;
+        let keepBox = null;
         let checks = {};
 
         const renderInspectView = info => {
@@ -2459,6 +2462,25 @@
                 const exists = !!nm && names.includes(nm);
                 statusPill.textContent = exists ? 'Updates existing preset' : 'New preset';
                 statusPill.className = 'pkg-pill ' + (exists ? 'upd' : 'new');
+                syncKeep();
+            };
+            // One's own values of the preset's settings, from the version before
+            keepBox = el('input');
+            keepBox.type = 'checkbox';
+            keepBox.setAttribute('data-guide', 'ui-preset-import');
+            let keepTouched = false;
+            keepBox.addEventListener('change', () => { keepTouched = true; });
+            const keepRow = el('label', 'pkg-chk'), keepHint = el('span', 'chk-hint');
+            keepRow.append(keepBox, el('span', '', 'Keep my settings'), keepHint);
+            keepRow.hidden = true;
+            const syncKeep = () => {
+                const nm = sanitizeName(nameInp.value), r = nm && k === 'openai' && info.hasPrompts ? kit.ai?.keep?.(nm, structuredClone(info.cleanPreset)) : null;
+                keepRow.hidden = !r;
+                // (nobody chose this other preset yet: only for the same name it is ticked by itself)
+                keepBox.disabled = !!r && !r.any;
+                if (!keepTouched || !r?.any) keepBox.checked = !!r?.any && r.sure;
+                keepHint.textContent = r ? (r.from === nm ? r.said : `from ${r.from}: ${r.said}`) : '';
+                keepRow.title = keepHint.textContent;
             };
             nameInp.addEventListener('input', syncStatus);
             syncStatus();
@@ -2495,6 +2517,7 @@
             addChk('meta', 'Note, star & folder', mBits.join(' · '), info.hasMeta, true);
             addChk('sections', 'Prompt Manager Pro sections', `${info.sectionCount} section${info.sectionCount === 1 ? '' : 's'}`, k === 'openai' && info.hasSections, true);
             addChk('studio', 'Node Studio layout & frames', `${info.studioNodeCount} nodes`, k === 'openai' && info.hasStudio, true);
+            checksBox.append(keepRow);
             stage.append(checksBox);
 
             const note = el('div', 'pkg-note', 'SillyTavern+ strips its own metadata before saving through SillyTavern so your preset .json stays 100% clean.');
@@ -2594,6 +2617,7 @@
         try {
             const include = {};
             for (const [key, cb] of Object.entries(checks)) include[key] = !!cb.checked;
+            include.keep = !!keepBox?.checked;
             const out = await applyImportPackage(inspected, {
                 targetName: nameInp?.value || inspected.name,
                 targetKind: k,

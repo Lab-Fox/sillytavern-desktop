@@ -374,7 +374,20 @@
         .ai-switch[aria-checked="true"]::after { translate: 18px; background: #14161c; opacity: 1; }
         .ai-back { width: 24px; height: 24px; border-radius: 7px; font-size: 11.5px; opacity: 0.55; }
         .ai-back:hover, .ai-more:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
-        .ai-more { width: 100%; height: 30px; border-radius: 9px; opacity: 0.7; font-size: 13px; }
+        .ai-more { width: 100%; min-height: 30px; border-radius: 9px; opacity: 0.7; font-size: 13px; overflow-wrap: anywhere; }
+        .ai-lead { text-align: left; }
+        .ai-add > input { width: 100%; height: 32px; padding: 0 10px; margin: 2px 0 6px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; }
+        .ai-add > input:focus { border-color: var(--SmartThemeQuoteColor); }
+        .ai-offers { max-height: min(380px, 55vh); overflow-y: auto; margin: 0 -8px; }
+        .ai-offer { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border-radius: 9px; cursor: pointer; }
+        .ai-offer[hidden] { display: none; }
+        .ai-offer:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
+        .ai-offer input { appearance: none; flex: none; display: grid; place-content: center; margin: 0; width: 17px; height: 17px; border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 45%, transparent); border-radius: 5px; cursor: pointer; }
+        .ai-offer input:checked { border-color: var(--SmartThemeQuoteColor); background: var(--SmartThemeQuoteColor); }
+        .ai-offer input:checked::before { content: ""; width: 10px; height: 10px; background: #14161c; clip-path: polygon(14% 44%, 0 65%, 40% 100%, 100% 16%, 84% 4%, 38% 67%); }
+        .ai-offer input:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: 2px; }
+        .ai-offer span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-offer small { flex: 0 1 auto; max-width: 45%; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ai-note { color: var(--SmartThemeQuoteColor); opacity: 1; }
         .ai-unsaved { color: var(--SmartThemeQuoteColor); }
         .ai-what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }

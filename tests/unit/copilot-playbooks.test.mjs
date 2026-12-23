@@ -45,7 +45,8 @@ test('the right playbook for what the user types', () => {
         'make-lorebook': ['Make a lorebook about a mining town', 'Add lorebook entries for the main characters in this chat', 'Add an entry for the office where Kit and Mira work', 'Buat lorebook tentang kota'],
         'fix-lorebook': ['Why does my lighthouse entry never show up?', 'This entry keeps firing all the time', 'My lorebook isn\'t working', 'My world info isn\'t triggering'],
         'tune-preset': ['Why are the replies so long with my preset?', 'The bot writes my actions for me, fix my preset', 'Explain my preset', 'The bot keeps writing my actions', 'Why does the bot keep talking for me?', 'Responses are too long', 'Create a new preset'],
-        'set-samplers': ['What temperature should I use?', 'The replies repeat themselves, change the samplers', 'The AI keeps repeating itself'],
+        'preset-settings': ['Make the length a setting', 'Make the reply length in my preset a setting', 'Turn the tense into a setting in my preset', 'Add a switch for inner thoughts to my preset', 'Add a dropdown for the tense to my preset', 'Make a preset setting for the point of view', 'How do I make preset settings?', 'Add settings to my preset', 'I want the response length as an editable number in the panel'],
+        'set-samplers': ['Change the temperature setting', 'What temperature should I use?', 'The replies repeat themselves, change the samplers', 'The AI keeps repeating itself'],
         'make-persona': ['Make a persona for me: a tired detective', 'Improve my persona', 'Shorten the description of my persona', 'Buatkan persona untukku'],
         'tidy-chat': ['Fix the typos in the last messages', 'Clean up this chat'],
         'summarize-chat': ['Summarize this chat', 'Can you write a summary for me'],
@@ -58,7 +59,15 @@ test('the right playbook for what the user types', () => {
     const wrong = [];
     for (const [name, texts] of Object.entries(CASES)) for (const t of texts) { const got = b.pick(t)?.name || null; if (got !== name) wrong.push(`${t} -> ${got}, not ${name}`); }
     assert.deepEqual(wrong, []);
-    for (const t of ['What does Brindle do for a living?', 'Change her hair from red to black in the description', 'Hi', 'Thanks!', 'Hide messages 2 to 4', 'Suggest a new name for this town', 'Why did you write it in past tense?', 'Make the character forget the war and write why', 'What does her name mean?', 'Change the description to be shorter', '把描述改成更短的', 'Switch my model', 'Switch my persona to Anna', 'Shorten the description', 'Add character tags for elf', 'Cut off the last sentence', 'What happened to my lorebook?', 'salam, tolong ubah deskripsi kartu', 'このキャラの作品名は？', 'Write the next message for me', 'Fix typos in the description']) assert.equal(b.pick(t), null, t);
+    for (const t of ['What does Brindle do for a living?', 'Give this story a different setting', 'Make the setting darker', 'Is a desert a good setting?', 'Change her hair from red to black in the description', 'Hi', 'Thanks!', 'Hide messages 2 to 4', 'Suggest a new name for this town', 'Why did you write it in past tense?', 'Make the character forget the war and write why', 'What does her name mean?', 'Change the description to be shorter', '把描述改成更短的', 'Switch my model', 'Switch my persona to Anna', 'Shorten the description', 'Add character tags for elf', 'Cut off the last sentence', 'What happened to my lorebook?', 'salam, tolong ubah deskripsi kartu', 'このキャラの作品名は？', 'Write the next message for me', 'Fix typos in the description']) assert.equal(b.pick(t), null, t);
+});
+
+test('the settings the guide teaches are ones the app reads', async () => {
+    const S = await import('../../shared/presetsettings.js');
+    const text = fresh().get('preset-settings').text, examples = [...text.matchAll(/^    (\{\{\/\/ @setting.*)$/gm)].map(m => m[1]);
+    assert.ok(examples.length >= 3, String(examples.length));
+    const kinds = examples.map((content, i) => { const prompts = [{ identifier: 'p' + i, content }], order = [{ identifier: 'p' + i, enabled: true }]; assert.deepEqual(S.checkSettings(content), [], content); const s = S.readSettings(prompts, order); assert.equal(s.length, 1, content); return s[0].kind; });
+    for (const k of ['number', 'choice', 'switch']) assert.ok(kinds.includes(k), k);
 });
 
 test('the guide for sources fits beside the one for cards', () => {

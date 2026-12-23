@@ -520,7 +520,7 @@ function readPresetSettingsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames };\n})();`;
+        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset };\n})();`;
     } catch { presetSettingsBundle = null; }
     return presetSettingsBundle;
 }

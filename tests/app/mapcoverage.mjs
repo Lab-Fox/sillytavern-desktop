@@ -299,11 +299,13 @@ try {
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
         // The small AI panel, and what is behind ⋯ in the preset window.
         { // (a preset whose maker marked settings: seven, one of them changed)
-            const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join(''), system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true }); }
+            const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join('') + '{{setvar::mcplain::5}}{{getvar::mcplain}}', system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true }); }
         { const ai = lay.querySelector('[data-guide="layout-chip-ai"]'), tokens = document.querySelector('#openai_max_tokens'), was = tokens.value;
           const put = v => { tokens.value = v; jQuery(tokens).trigger('input'); };
           put(String(+was + 7)); await wait(1800); // (Save is there only with something to save)
-          ai.click(); await wait(200); scan(lay); ai.click(); put(was); await wait(300); }
+          ai.click(); await wait(400); scan(lay);
+          // (and the list of what could be a setting)
+          lay.querySelector('[data-guide="ai-setting-add"]').click(); await wait(200); scan(lay); lay.querySelector('[data-guide="ai-offer-done"]').click(); await wait(200); ai.click(); put(was); await wait(300); }
         { const w = document.querySelector('[data-stdesk-part="presets"]').shadowRoot, esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
           localStorage.setItem('stdesk-presets.details', '1');
           const pm = SillyTavern.getContext().getPresetManager('openai'), first = pm.getSelectedPresetName(), own = ['Coverage v1.0', 'Coverage v2.0']; // (two to sort)

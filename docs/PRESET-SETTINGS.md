@@ -26,6 +26,24 @@ The new lines go to the top of the same prompt. Do other prompts use the setting
 
 **An example to look at:** [Preset with settings.json](examples/Preset%20with%20settings.json). Download it and import it as a Chat Completion preset. It has one setting of each kind.
 
+## A preset that has variables already
+
+Many presets work like this: a prompt near the top empties a variable (`{{setvar::tense::}}`), and one of several prompts below fills it. You switch the one you want on, and the others off.
+
+**Add settings from this preset** in the small AI panel lists all of these, and short values like `{{setvar::length::300}}`. Tick the ones you want there. Then "Tense" is a list with the names of its prompts, and choosing one switches it on and the others off. With a single prompt it is a switch.
+
+A tick only writes the line described below into the preset. What the AI gets stays the same (only a value left over from an earlier reply is cleared), and without this app you switch the prompts by hand as before. Untick to take the line out again (**Change this list**).
+
+## A new version of a preset
+
+Your own values come along. A setting is found by the name of its variable, and only a value the new version allows is taken over.
+
+- **Same name:** what you changed in the small AI panel is kept, and everything that differs from the maker's `default`. A note says which. It works with SillyTavern's own import, and in the preset window, where you can untick **Keep my settings**.
+- **Another name, in the preset window:** tick **Keep my settings** to take over what it lists.
+- **Another name, with SillyTavern's own import** ("My preset 2.0" after "My preset 1.0"): the small AI panel offers **Use my settings from My preset 1.0**.
+
+**Preset makers:** a `default` in your line tells your own improvements apart from what a user changed. Prompts switched on or off that belong to no setting are not taken over: nobody can tell your change from the maker's.
+
 ## What it looks like in the prompt
 
 You can also write it yourself. A prompt near the top of the list, for example "Settings":
@@ -61,12 +79,14 @@ Response length: {{getvar::length}} words
 | `choice A, B, C` | A list | One of these goes into the prompt as it stands here (only `1.0` becomes 1 and `007` becomes 7: SillyTavern does that) |
 | `switch` | On or off | Writes `on` / `off`, `true` / `false` or `1` / `0`, whichever you started with |
 | `text` | A text field | Macros like `{{char}}` work in it. Best named: without a kind, it is only a text as long as it doesn't look like a number |
+| `prompts` | A list of prompts, or a switch when it is only one | For `{{setvar::tense::}}` with an empty value: the prompts below that fill `tense` |
 | nothing | | A number, `on` / `off` or a text, by the value |
 
 A part `default 300` adds a small arrow that puts this value back.
 
 ## Good to know
 
+- **Why an empty `{{setvar::tense::}}` at the top?** SillyTavern keeps variables in the chat, from one reply to the next. That is on purpose, but when the prompt that fills one is switched off, the value of the last reply is still there. The empty line clears it. A number, list, switch or text made with **Make a setting** doesn't need it: its line always sets the value. **Add settings from this preset** writes a missing one by itself, but not for a variable that counts, or that is read before it is filled: there the old value is wanted.
 - **Above, not below:** a value counts for the prompts after it. In a prompt before it, it is still the one from the last message.
 - **`{{trim}}` at the end** of a prompt that only has settings, or empty lines are sent.
 - **A text with `::` in it** needs the long form, `{{setvar::writer}}...{{/setvar}}`. The panel uses it by itself when it has to.

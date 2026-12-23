@@ -35,6 +35,9 @@ function describe(text, value) {
         out.kind = 'choice';
         out.choices = [...new Set(list[1].split(',').map(s => s.trim()).filter(Boolean))];
         if (!out.choices.length) return null;
+    } else if (/^prompts$/i.test(kind)) {
+        if (value) return null;
+        out.kind = 'prompts';
     } else if (/^switch$/i.test(kind) || (!kind && isSwitchWord(value))) out.kind = 'switch';
     else if (/^text$/i.test(kind) || !kind) out.kind = 'text';
     else return null;
@@ -89,7 +92,12 @@ export function readSettings(prompts, order) {
             if (first ? usual || !first.usual : byName.size < MOST) byName.set(s.name, { ...s, usual, prompt: entry.identifier });
         }
     }
-    return [...byName.values()];
+    // The choices of "prompts" are the prompts further down that fill the variable; the one that is on is chosen.
+    return [...byName.values()].flatMap(s => {
+        if (s.kind !== 'prompts') return [s];
+        const list = fillers(s.name, s.prompt, prompts, order), on = list.filter(f => f.on);
+        return list.length ? [{ ...s, choices: list.map(f => f.id), names: list.map(f => f.title), value: on.at(-1)?.id || '', several: on.length > 1 }] : [];
+    });
 }
 
 function clean(setting, value) {
@@ -114,6 +122,7 @@ function clean(setting, value) {
 export function writeSetting(text, name, value, { longForm = true } = {}) {
     const setting = find(text).filter(s => s.name === name).pop();
     if (!setting) return { error: 'This setting is not in the preset any more.' };
+    if (setting.kind === 'prompts') return { error: 'This one is chosen by switching prompts.' };
     const next = clean(setting, value);
     if (next.error) return next;
     const [from, to] = setting.at;
@@ -130,6 +139,173 @@ export function writeSetting(text, name, value, { longForm = true } = {}) {
         content = content.slice(0, start) + parts.join('|') + content.slice(start + said.length);
     }
     return { content, value: next.value };
+}
+
+// ---- presets that use {{setvar}} without our lines ----
+const usualPrompt = p => !Array.isArray(p?.injection_trigger) || !p.injection_trigger.length || p.injection_trigger.includes('normal');
+const OPEN = /\{\{#?\s*setvar\s*::([^:{}]+)(::|\}\})/y;
+const parsed = new Map(); // text -> what it sets (the same texts are asked for again and again)
+// Every {{setvar}} that isn't inside of another macro: [{ name, value, from }]
+function setvars(text) {
+    if (typeof text !== 'string' || !/setvar/i.test(text)) return [];
+    if (parsed.has(text)) return parsed.get(text);
+    const out = [];
+    let open = null;
+    for (const m of macros(text)) {
+        if (m.open) break;
+        OPEN.lastIndex = m.from;
+        const set = OPEN.exec(text);
+        if (set) {
+            open = null;
+            const name = set[1].trim();
+            if (!name) continue;
+            if (set[2] === '}}') { open = { name, from: m.from, at: m.to }; continue; }
+            const end = shortEnd(text, OPEN.lastIndex, m.to);
+            if (end >= 0) out.push({ name, value: text.slice(OPEN.lastIndex, end).trim(), from: m.from });
+        } else if (open && text.startsWith(END, m.from)) { out.push({ name: open.name, value: text.slice(open.at, m.from).trim(), from: open.from }); open = null; }
+    }
+    if (parsed.size > 3000) parsed.clear();
+    parsed.set(text, out);
+    return out;
+}
+// The prompts after this one that give the variable a value: [{ id, title, on }]
+function fillers(name, after, prompts, order) {
+    const out = [], from = order.findIndex(e => e?.identifier === after);
+    if (from < 0) return out;
+    const byId = new Map(prompts.map(p => [p?.identifier, p]));
+    for (const e of order.slice(from + 1)) {
+        const p = byId.get(e?.identifier);
+        if (usualPrompt(p) && typeof p?.content === 'string' && p.content.includes(name) && setvars(p.content).some(s => s.name === name && s.value)) out.push({ id: e.identifier, title: String(p.name || e.identifier).trim(), on: !!e.enabled });
+    }
+    return out;
+}
+// What has to be switched to choose this one (''. none): [[identifier, on]]
+export function promptChanges(setting, id) {
+    if (id && !setting.choices.includes(id)) return { error: 'This is not one of the choices.' };
+    return setting.choices.map(c => [c, c === id]);
+}
+
+const labelOf = name => { const t = name.replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2').replace(/[_\-{}|\s]+/g, ' ').trim() || name; return t[0].toUpperCase() + t.slice(1); };
+const noteFor = (name, kind) => `{{// @setting ${labelOf(name)} | ${kind} }}`;
+// Is the line in front of this setting one that showSetting wrote? Where it begins, or -1.
+function ownNote(text, s) {
+    const note = noteFor(s.name, s.kind), at = s.whole[0] - note.length;
+    return at >= 0 && text.startsWith(note, at) ? at : -1;
+}
+const always = p => !Array.isArray(p?.injection_trigger) || !p.injection_trigger.length;
+// What could be a setting: a variable that one prompt empties and others fill (one chooses the prompt), and short values
+// that are set once. [{ name, label, kind, value, names, prompt, shown, reset }]; shown: showSetting did it already;
+// reset: the emptying line is missing and comes with it.
+export function offers(prompts, order) {
+    if (!Array.isArray(prompts) || !Array.isArray(order)) return [];
+    const byId = new Map(prompts.map(p => [p?.identifier, p])), vars = new Map(), reads = new Map(), marked = new Map(), touched = new Set(), sets = new Map(), out = [];
+    let host = null; // the first prompt that is always sent and has a text: a missing {{setvar::name::}} goes there
+    order.forEach((e, i) => {
+        const p = byId.get(e?.identifier), text = p?.content;
+        if (typeof text !== 'string') return;
+        if (/var|\./i.test(text)) {
+            for (const m of text.matchAll(TOUCHES)) touched.add((m[1] || m[2]).trim());
+            for (const m of text.matchAll(EVERY_SET)) sets.set(m[1].trim(), (sets.get(m[1].trim()) || 0) + 1);
+        }
+        if (!usualPrompt(p)) return;
+        if (!host && e.enabled && always(p) && text.trim()) host = { id: e.identifier, i };
+        for (const s of setvars(text)) { if (!vars.has(s.name)) vars.set(s.name, []); vars.get(s.name).push({ ...s, id: e.identifier, title: String(p.name || e.identifier).trim(), i, on: !!e.enabled, whole: !!p.system_prompt }); }
+        if (e.enabled) for (const s of find(text)) marked.set(s.name, { own: ownNote(text, s) >= 0, prompt: e.identifier, kind: s.kind, value: s.value });
+        if (/var|\./i.test(text)) for (const m of text.matchAll(USES)) { const n = (m[1] || m[2]).trim(); if (!m[5] && !reads.has(n)) reads.set(n, { i, at: m.index }); }
+    });
+    const groups = [];
+    for (const [name, list] of vars) {
+        const mark = marked.get(name);
+        if (mark || !reads.has(name)) continue;
+        const base = { name, label: labelOf(name), shown: false }, empty = list.find(x => x.on && !x.value), fills = list.filter(x => x.value), first = fills[0], read = reads.get(name);
+        // (never emptied: the chat would keep the value of the last reply when all of them are off. Not where that is wanted.)
+        const free = !empty && host && first && list.every(x => x.value || !x.on) && (fills.length > 1 || !first.on)
+            && !touched.has(name) && sets.get(name) === list.length && (read.i > first.i || (read.i === first.i && read.at > first.from));
+        const reset = empty || (free ? host : null);
+        if (reset) {
+            const ids = [...new Set(fills.map(x => x.id))];
+            if (!fills.length || fills.some(x => x.i <= reset.i || variableNames([x.value]).has(name))) continue;
+            if (ids.length === 1 && (fills.length > 1 || first.whole)) continue; // (nothing to choose, or it would switch the main prompt)
+            groups.push({ ids, offer: { ...base, kind: 'prompts', value: fills.filter(x => x.on).at(-1)?.id || '', names: ids.map(id => fills.find(x => x.id === id).title), prompt: reset.id, reset: !empty } });
+        } else if (list.length === 1 && first?.on && first.value.length <= 60 && !/\{\{|\n/.test(first.value.replace(/\{\{(?:char|user)\}\}/gi, ''))) {
+            const { value, id } = first;
+            out.push({ ...base, kind: isNumber(value) ? 'number' : isSwitchWord(value) ? 'switch' : 'text', value, prompt: id });
+        }
+    }
+    // Two lists with a prompt in common: choosing in one would change the other. Only the one that has all of them stays.
+    const having = new Map();
+    groups.forEach((g, i) => { for (const id of g.ids) { if (!having.has(id)) having.set(id, []); having.get(id).push(i); } });
+    groups.forEach((g, i) => {
+        const near = new Set(g.ids.flatMap(id => having.get(id))), mine = new Set(g.ids);
+        for (const j of near) if (j !== i && !(groups[j].ids.every(id => mine.has(id)) && (groups[j].ids.length < g.ids.length || i < j))) return;
+        out.push(g.offer);
+    });
+    // What is shown already can be taken out again, whatever became of it.
+    for (const [name, m] of marked) if (m.own) {
+        const list = m.kind === 'prompts' ? fillers(name, m.prompt, prompts, order) : null;
+        out.push({ name, label: labelOf(name), kind: m.kind, value: list ? list.filter(f => f.on).at(-1)?.id || '' : m.value, names: list?.map(f => f.title), prompt: m.prompt, shown: true });
+    }
+    // (lists first, then as they stand in the preset: the same order whatever is ticked)
+    const place = new Map([...vars.keys(), ...marked.keys()].reverse().map((n, i) => [n, -i]));
+    return out.sort((a, b) => (b.names?.length > 1) - (a.names?.length > 1) || place.get(a.name) - place.get(b.name));
+}
+// The text of the prompt with our line in front of that {{setvar}}, or without it. SillyTavern sends the same either way.
+export function showSetting(text, { name, kind, reset }) {
+    if (reset && !setvars(text).some(s => s.name === name)) return `${noteFor(name, kind)}{{setvar::${name}::}}${text}`;
+    const set = setvars(text).find(s => s.name === name && !s.value === (kind === 'prompts'));
+    if (!set || find(text).some(s => s.name === name)) return text;
+    const next = text.slice(0, set.from) + noteFor(name, kind) + text.slice(set.from);
+    return find(next).some(s => s.name === name && s.kind === kind) ? next : text;
+}
+export function hideSetting(text, name) {
+    const s = find(text).find(x => x.name === name), at = s ? ownNote(text, s) : -1;
+    return at < 0 ? text : text.slice(0, at) + text.slice(s.whole[0]);
+}
+
+// ---- a new version of a preset ----
+// old, next: { prompts, order }. What to write into next so that one's own values stay: contents and enabled by identifier.
+// kept: [{ name, raw, label, value }]; lost: [{ label, value }], what the new version doesn't take.
+// mine(name, value): did the user choose this value? Given when nobody was asked: only such values stay then, and those that
+// differ from the maker's "default". Without it every value that differs does.
+export function carryOver(old, next, { mine = null } = {}) {
+    const out = { contents: new Map(), enabled: new Map(), kept: [], lost: [] };
+    const was = readSettings(old?.prompts, old?.order);
+    if (!was.length || !Array.isArray(next?.prompts) || !Array.isArray(next?.order)) return out;
+    const textOf = id => out.contents.get(id) ?? next.prompts.find(p => p?.identifier === id)?.content;
+    const now = () => readSettings(next.prompts.map(p => (out.contents.has(p?.identifier) ? { ...p, content: out.contents.get(p.identifier) } : p)), next.order);
+    const contentOf = s => old.prompts.find(p => p?.identifier === s.prompt)?.content || '';
+    const there = new Set(now().map(s => s.name));
+    // Lines the user had added come along, when the variable is still there.
+    const added = was.filter(s => !there.has(s.name) && ownNote(contentOf(s), s) >= 0);
+    if (added.length) for (const o of offers(next.prompts, next.order)) if (!o.shown && added.some(s => s.name === o.name && s.kind === o.kind)) { const t = textOf(o.prompt), n = showSetting(t, o); if (n !== t) out.contents.set(o.prompt, n); }
+    const byName = new Map(now().map(s => [s.name, s])), words = ['number', 'text', 'choice'];
+    for (const s of was) {
+        const to = byName.get(s.name), same = (a, b) => a === b || (s.kind === 'switch' && isOn(a) === isOn(b));
+        if (!to || s.several) continue;
+        const list = s.kind === 'prompts', start = s.initial !== undefined;
+        if ((start && same(s.value, s.initial)) || (mine && !start && !mine(s.name, s.value))) continue;
+        const shown = list ? s.names[s.choices.indexOf(s.value)] || 'None' : s.kind === 'switch' ? (isOn(s.value) ? 'On' : 'Off') : s.value;
+        const lost = () => out.lost.push({ label: to.label, value: shown }), kept = (raw, value = shown) => out.kept.push({ name: s.name, raw, label: to.label, value });
+        if (s.kind !== to.kind && !(words.includes(s.kind) && words.includes(to.kind))) { lost(); continue; }
+        if (list) {
+            const id = !s.value ? '' : to.choices.includes(s.value) ? s.value : to.choices[to.names.indexOf(shown)];
+            if (id === undefined) lost();
+            else if (id !== to.value || to.several) { for (const [c, on] of promptChanges(to, id)) out.enabled.set(c, on); kept(id, to.names[to.choices.indexOf(id)] || 'None'); }
+            continue;
+        }
+        if (to.kind === s.kind && same(s.value, to.value)) continue;
+        const outside = to.kind === 'number' && to.min !== undefined && isNumber(s.value) && (Number(s.value) < to.min || Number(s.value) > to.max);
+        const text = textOf(to.prompt), done = outside ? { error: 'range' } : writeSetting(text, s.name, s.value);
+        if (done.error) lost();
+        else if (done.content !== text) { out.contents.set(to.prompt, done.content); kept(done.value, s.kind === 'switch' ? shown : done.value); }
+    }
+    return out;
+}
+// Presets with the same name but for the version, the newest first: "Celia 4.5" -> "Celia v4.4", "Celia 4.3". (8B is the size of a model)
+export function previousPreset(name, names) {
+    const base = t => String(t).toLowerCase().replace(/(^|[^\p{L}\d])(?:v|ver|version)?\.?[ _]?\d+(?:[._]\d+)*[ac-z]?(?![\p{L}\d])/gu, '$1 ').replace(/[^\p{L}\d]+/gu, ' ').trim();
+    const mine = base(name);
+    return mine ? names.filter(n => base(n) === mine).sort((a, b) => (b === name) - (a === name) || b.replace(/\bv(?=\d)/gi, '').localeCompare(a.replace(/\bv(?=\d)/gi, ''), undefined, { numeric: true })) : [];
 }
 
 // ---- making settings (page/ide.js): from what is selected in the text of a prompt ----
@@ -334,6 +510,11 @@ export function onlyWhen(text, from, to, { name, kind = '', is, value = '', engi
 const SETS = new RegExp(`${FLAGS}(?:(?:set|add|inc|dec)var\\s*::([^:{}]+)|\\.([\\w-]+)\\s*(?:=(?!=)|[+-]=|\\?\\?=|\\|\\|=|\\+\\+|--))`, 'gi');
 const USES = new RegExp(`${FLAGS}(?:(?:getvar|hasvar)\\s*::([^:{}|]+)|(?:${IF})?\\.([A-Za-z](?:[\\w-]*\\w)?)\\s*(?:(==|!=)([^{}]*)|(=(?!=)|[+-]=|\\?\\?=|\\|\\|=|\\+\\+|--))?)`, 'gi');
 
+// Everything about a variable that an emptying line above it would change: counting, asking whether it is there, a value
+// for "not there", another way to set it. (all setvars are counted: one inside of another macro isn't in setvars())
+const TOUCHES = new RegExp(`${FLAGS}(?:(?:addvar|incvar|decvar|hasvar|varexists|deletevar|flushvar|setvarkey|setvarindex)\\s*::([^:{}|]+)|(?:${IF})?\\.([A-Za-z](?:[\\w-]*\\w)?)\\s*(?:=(?!=)|[+-]=|\\?\\?|\\|\\||\\+\\+|--))`, 'gi');
+const EVERY_SET = /\{\{[\s#!?~>]*setvar\s*::([^:{}|]+)/gi;
+
 // What can't work in the text of one prompt: [{ from, to, kind, message }].
 // id: of this prompt; prompts, order: as SillyTavern keeps them (the text there may be older than this one).
 export function checkSettings(text, { id, prompts = [], order = [], engineOff = false } = {}) {
@@ -355,6 +536,7 @@ export function checkSettings(text, { id, prompts = [], order = [], engineOff = 
         else if (other) say(...s.whole, 'twice', `${title(s)} is set twice, also in "${other.title}". Only the later one counts.`);
         seen.add(s.name);
         if (s.kind === 'choice' && !s.choices.includes(s.value)) say(...s.whole, 'choice', `"${s.value}" is not in the list of ${title(s)}.`);
+        if (s.kind === 'prompts' && me && !fillers(s.name, id, prompts, order).length) say(...s.whole, 'choice', `No prompt below this one sets "${s.name}", so ${title(s)} has nothing to choose.`);
     }
     // Lines that make no setting
     if (mine.length < MOST) {
@@ -363,7 +545,7 @@ export function checkSettings(text, { id, prompts = [], order = [], engineOff = 
             const at = m.index + m[0].length;
             if (good.has(at)) continue;
             SET.lastIndex = at;
-            const why = !m[1] ? 'it needs its }} and can\'t have other { or } in it' : !SET.test(text) ? '{{setvar::name::value}} has to follow right behind it' : 'is it a number, choice, switch or text, and does the value fit?';
+            const why = !m[1] ? 'it needs its }} and can\'t have other { or } in it' : !SET.test(text) ? '{{setvar::name::value}} has to follow right behind it' : 'is it a number, choice, switch, text or prompts, and does the value fit?';
             say(m.index, m.index + m[0].trimEnd().length, 'unknown', `The panel doesn't show this setting: ${why}`);
         }
     }

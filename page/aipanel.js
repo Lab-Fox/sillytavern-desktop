@@ -25,6 +25,9 @@
     let picked = { style: '', noTemp: [] };
     let oai = null;                          // SillyTavern's own openai.js: it has the prompts
     let allShown = false;                    // of a preset with many settings
+    let picking = null;                      // the list of settings one can add, while it stands in the place of the panel
+    const OWN = 'stdesk-ai-own';
+    let own = {};                            // { preset: { variable: mark of the value the user chose } }
 
     function read() {
         try {
@@ -37,6 +40,19 @@
         sync();
         api.changed?.();
     }
+    // What the user chose in the panel: only that stays by itself when a new version of the preset replaces this one.
+    const markOf = v => { let h = 5381; for (const ch of String(v)) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return `${String(v).length}.${h.toString(36)}`; };
+    function readOwn() {
+        try { own = JSON.parse(localStorage.getItem(OWN) || '{}') || {}; } catch { own = {}; }
+        if (typeof own !== 'object' || Array.isArray(own)) own = {};
+    }
+    function remember(preset, values) {
+        if (!preset || !values.length) return;
+        const { [preset]: was, ...rest } = own;
+        own = Object.fromEntries([...Object.entries(rest).slice(-199), [preset, { ...was, ...Object.fromEntries(values.map(([n, v]) => [n, markOf(v)])) }]]);
+        try { localStorage.setItem(OWN, JSON.stringify(own)); } catch { /* storage off */ }
+    }
+    const chosenIn = preset => (name, value) => Object.hasOwn(own, preset) && own[preset]?.[name] === markOf(value);
     const mainApi = ctx => String(ctx?.mainApi || 'openai');
     const modelOf = ctx => { try { return String((mainApi(ctx) === 'openai' && ctx.getChatCompletionModel?.()) || ''); } catch { return ''; } };
     const noTemp = ctx => { const m = modelOf(ctx); return !!m && picked.noTemp.includes(m); };
@@ -71,7 +87,7 @@
         const ctx = getCtx(), t = ctx?.eventTypes;
         if (!on || hearing || !ctx?.eventSource || !t) return;
         hearing = true;
-        for (const [name, fn] of [['GENERATION_STARTED', onStart], ['CHAT_COMPLETION_SETTINGS_READY', onChatRequest], ['GENERATE_AFTER_DATA', onReady], ['GENERATION_ENDED', onEnd], ['GENERATION_STOPPED', onStop]]) {
+        for (const [name, fn] of [['GENERATION_STARTED', onStart], ['CHAT_COMPLETION_SETTINGS_READY', onChatRequest], ['GENERATE_AFTER_DATA', onReady], ['GENERATION_ENDED', onEnd], ['GENERATION_STOPPED', onStop], ['OAI_PRESET_IMPORT_READY', onImport]]) {
             if (!t[name]) continue;
             // (an error here would stop the reply)
             const safe = (...args) => { try { fn(...args); } catch (e) { console.warn('[SillyTavern+] AI panel:', e); } };
@@ -93,10 +109,39 @@
     const engineOff = () => getCtx()?.powerUserSettings?.experimental_macro_engine === false;
     const drafts = new Map();                // what was typed and refused, until it is mended
     const draftOf = r => `${r.preset}\n${r.setting.prompt}\n${r.setting.name}`;
-    // As if it was written into the prompt by hand.
+    // As if it was written into the prompt by hand. make(text): the new text.
+    // SillyTavern has the text of a prompt in its form too, and of three in a box of their own: they would bring the old value back.
+    function put(m, id, content, make) {
+        const prompt = m.serviceSettings.prompts.find(p => p?.identifier === id);
+        if (!prompt || prompt.content === content) return;
+        prompt.content = content;
+        const form = $('#completion_prompt_manager_popup_entry_form_prompt');
+        if (form && $('#completion_prompt_manager_popup_entry_form_save')?.dataset.pmPrompt === id) {
+            const there = make(form.value);
+            if (typeof there === 'string' && there !== form.value) { form.value = there; form.dispatchEvent(new Event('input', { bubbles: true })); }
+        }
+        if ($(`#${CSS.escape(id)}_prompt_quick_edit_textarea`)) m.updateQuickEdit?.(id, prompt);
+    }
+    // changes: [[identifier, on]], as if switched in SillyTavern's list
+    function switchPrompts(m, changes) {
+        const order = m.getPromptOrderForCharacter(m.activeCharacter) || [], counts = m.tokenHandler?.getCounts?.();
+        for (const [id, enabled] of changes) {
+            const e = order.find(x => x?.identifier === id);
+            if (!e || !!e.enabled === enabled) continue;
+            e.enabled = enabled;
+            if (counts) counts[id] = null;
+        }
+    }
+    const store = m => Promise.resolve(m.saveServiceSettings()).then(() => m.renderDebounced?.()).catch(e => console.warn('[SillyTavern+] AI panel:', e));
     function change(r, value) {
         const s = r.setting;
         if (r.preset !== api.preset()) return; // (another preset came while one typed)
+        if (s.kind === 'prompts') {
+            const m = promptsNow(), to = m && S.promptChanges(s, value);
+            if (Array.isArray(to)) { switchPrompts(m, to); store(m); remember(r.preset, [[s.name, value]]); }
+            sync(true);
+            return;
+        }
         const m = promptsNow(), prompt = m?.serviceSettings.prompts.find(p => p?.identifier === s.prompt);
         const was = prompt?.content, how = { longForm: !engineOff() }, done = S.writeSetting(was, s.name, value, how);
         if (done.error) {
@@ -108,18 +153,129 @@
         }
         drafts.delete(draftOf(r));
         note(r, '');
+        remember(r.preset, [[s.name, done.value]]);
         if (done.content !== was) {
-            prompt.content = done.content;
-            // SillyTavern has the text of a prompt in its form too, and of three in a box of their own: they would bring the old value back.
-            const form = $('#completion_prompt_manager_popup_entry_form_prompt');
-            if (form && $('#completion_prompt_manager_popup_entry_form_save')?.dataset.pmPrompt === s.prompt) {
-                const there = S.writeSetting(form.value, s.name, value, how);
-                if (!there.error) { form.value = there.content; form.dispatchEvent(new Event('input', { bubbles: true })); }
-            }
-            if ($(`#${CSS.escape(s.prompt)}_prompt_quick_edit_textarea`)) m.updateQuickEdit?.(s.prompt, prompt);
-            Promise.resolve(m.saveServiceSettings()).then(() => m.renderDebounced?.()).catch(e => console.warn('[SillyTavern+] AI panel:', e));
+            put(m, s.prompt, done.content, t => S.writeSetting(t, s.name, value, how).content);
+            store(m);
         }
         sync(true);
+    }
+
+    // ---- a new version of a preset: one's own values stay ----
+    let offered = null;                      // { to, from, old }: a preset that was imported under a new name, and the one before as it was then
+    const orderIn = body => { const all = Array.isArray(body?.prompt_order) ? body.prompt_order : []; return (all.find(o => String(o?.character_id) === '100001') || all[0])?.order; };
+    const picker = () => getCtx()?.getPresetManager?.('openai');
+    // (of the preset in use: as it is now, also what isn't saved)
+    function presetNow(name) {
+        const p = picker(), m = promptsNow();
+        if (m && p?.getSelectedPresetName?.() === name) return { prompts: m.serviceSettings.prompts, order: m.getPromptOrderForCharacter(m.activeCharacter) };
+        const body = p?.getCompletionPresetByName?.(name);
+        return body ? { prompts: body.prompts, order: orderIn(body) } : null;
+    }
+    // What would stay in this preset, from the version before: { from, kept, lost, contents, enabled }, or null.
+    // The same name: it is replaced and nobody is asked, so only what the user chose. Another name: a click decides, so all that differs.
+    const worth = r => r.kept.length > 0 || r.lost.length > 0 || r.contents.size > 0;
+    function fromBefore(name, next) {
+        try {
+            const list = picker()?.getPresetList?.()?.preset_names, all = Array.isArray(list) ? list : Object.keys(list || {});
+            const from = all.includes(name) ? name : S.previousPreset(name, all).find(n => { const p = presetNow(n); return S.readSettings(p?.prompts, p?.order).length > 0; });
+            if (from === undefined) return null;
+            const old = presetNow(from), r = S.carryOver(old, next, from === name ? { mine: chosenIn(name) } : {});
+            return worth(r) ? { from, old, ...r } : null;
+        } catch (e) { console.warn('[SillyTavern+] settings of the version before:', e); return null; }
+    }
+    const short = k => `${k.label}: ${k.value.length > 30 ? `${k.value.slice(0, 29)}…` : k.value}`;
+    const some = list => list.slice(0, 4).map(short).join(', ') + (list.length > 4 ? ` and ${list.length - 4} more` : '');
+    const saidKept = r => [r.kept.length ? some(r.kept) : r.contents.size ? 'What you added to the panel' : '', r.lost.length ? `${r.kept.length || r.contents.size ? 'n' : 'N'}ot possible any more: ${some(r.lost)}` : ''].filter(Boolean).join('; ');
+    // Before a preset is saved by an import. body is changed when apply is asked for.
+    // sure: the same name, so it is kept without a question
+    function keepIn(name, body, { apply = false } = {}) {
+        const order = orderIn(body), r = Array.isArray(body?.prompts) && order ? fromBefore(name, { prompts: body.prompts, order }) : null;
+        if (!r) return null;
+        if (apply) {
+            for (const p of body.prompts) if (r.contents.has(p?.identifier)) p.content = r.contents.get(p.identifier);
+            for (const e of order) if (r.enabled.has(e?.identifier)) e.enabled = r.enabled.get(e.identifier);
+            remember(name, r.kept.map(k => [k.name, k.raw]));
+        }
+        return { from: r.from, sure: r.from === name, any: r.kept.length > 0 || r.contents.size > 0, said: saidKept(r), old: r.old };
+    }
+    // SillyTavern's own import. The same name: replaced, so one's values stay. A new name: the panel offers it.
+    function onImport(e) {
+        if (!e?.data || !e.presetName) return;
+        const r = keepIn(e.presetName, e.data);
+        if (!r) return;
+        if (!r.sure) { if (r.any) offered = { to: e.presetName, from: r.from, old: structuredClone(r.old) }; return; }
+        if (r.any) keepIn(e.presetName, e.data, { apply: true });
+        window.toastr?.info(r.said, r.any ? 'Your settings are kept' : 'Your settings');
+    }
+    function beforeNow() {
+        const now = offered && offered.to === api.preset() && promptsNow() ? presetNow(offered.to) : null;
+        try { const r = now && S.carryOver(offered.old, now); return r && (r.kept.length || r.contents.size) ? r : null; } catch { return null; }
+    }
+    function syncOffered() {
+        const r = beforeNow();
+        ui.before.hidden = !r;
+        if (r) { ui.before.textContent = `Use my settings from ${offered.from}`; ui.before.title = saidKept(r); }
+    }
+    function useBefore() {
+        const m = promptsNow(), r = m && beforeNow();
+        if (!r) return;
+        // (a prompt that is open and was changed there isn't overwritten)
+        for (const [id, content] of r.contents) { const was = m.serviceSettings.prompts.find(p => p?.identifier === id)?.content; put(m, id, content, t => (t === was ? content : t)); }
+        switchPrompts(m, r.enabled);
+        remember(offered.to, r.kept.map(k => [k.name, k.raw]));
+        offered = null;
+        store(m);
+        sync(true);
+    }
+
+    // ---- settings a preset could have: variables it uses already ----
+    let could = { mark: '', n: 0, some: false }, counting = 0;
+    const offersNow = () => { const m = promptsNow(); try { return m ? S.offers(m.serviceSettings.prompts, m.getPromptOrderForCharacter(m.activeCharacter) || []) : []; } catch { return []; } };
+    // (a big preset takes some ms the first time: after the panel is there)
+    function syncOffers() {
+        const m = promptsNow(), mark = m ? `${api.preset()}|${m.serviceSettings.prompts.reduce((n, p) => n + (p?.content?.length || 0), 0)}|${(m.getPromptOrderForCharacter(m.activeCharacter) || []).map(e => +!!e?.enabled).join('')}` : '';
+        const show = () => { if (!ui) return; const hide = !could.n, says = could.some ? 'Change this list' : 'Add settings from this preset'; if (ui.add.textContent !== says) ui.add.textContent = says; if (ui.add.hidden !== hide) { ui.add.hidden = hide; ui.group.hidden = !ui.rows.length && hide && ui.before.hidden; api.resized?.(); } };
+        if (mark === could.mark) { show(); return; }
+        clearTimeout(counting);
+        counting = setTimeout(() => { const all = on ? offersNow() : []; could = { mark, n: all.length, some: all.some(o => o.shown) }; show(); }, 30);
+    }
+    function tickOffer(o, wanted) {
+        const m = promptsNow(), p = m?.serviceSettings.prompts.find(x => x?.identifier === o.prompt);
+        if (!p) return;
+        const make = t => (wanted ? S.showSetting(t, o) : S.hideSetting(t, o.name));
+        put(m, o.prompt, make(p.content), make);
+        store(m);
+        if (wanted && o.value) remember(api.preset(), [[o.name, o.value]]);
+    }
+    // The list takes the place of the panel until "Done".
+    function openPicker() {
+        const list = offersNow(), of = api.preset(), view = el('div', 'ai-panel ai-add'), box = el('div', 'ai-offers'), menu = ui.box.parentNode;
+        const search = el('input');
+        Object.assign(search, { type: 'text', placeholder: `Search ${list.length}`, autocomplete: 'off', spellcheck: false });
+        search.setAttribute('aria-label', 'Search these settings');
+        search.setAttribute('data-guide', 'ai-offer');
+        search.hidden = list.length <= 10;
+        const rows = list.map(o => {
+            const l = el('label', 'ai-offer'), c = el('input'), what = o.names ? (o.names.length > 1 ? `${o.names.length} choices` : 'On / off') : o.value;
+            c.type = 'checkbox'; c.checked = !!o.shown;
+            c.setAttribute('data-guide', 'ai-offer');
+            c.addEventListener('change', () => { if (of !== api.preset()) { back(); return; } tickOffer(o, c.checked); });
+            l.append(c, el('span', '', o.label), el('small', '', what));
+            l.title = o.names ? o.names.join('\n').slice(0, 600) : `${o.label}: ${o.value}`;
+            l.words = [o.label, o.name, ...(o.names || [])].join('\n').toLowerCase();
+            return l;
+        });
+        search.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); for (const l of rows) l.hidden = !!q && !l.words.includes(q); });
+        const back = () => { if (!view.isConnected || !ui) return; picking = null; view.replaceWith(ui.box); sync(true); api.resized?.(); ui.add.hidden ? ui.preset.focus() : ui.add.focus(); };
+        const done = button('ai-save', 'Done', 'ai-offer-done', back), end = el('div', 'ai-row');
+        end.append(el('span'), done);
+        box.append(...rows);
+        view.append(el('div', 'ai-hint ai-lead', 'Show these in the panel:'), search, box, end);
+        menu.replaceChild(view, ui.box);
+        picking = { view, of, back };
+        api.resized?.();
+        (search.hidden ? rows[0]?.firstChild : search)?.focus();
     }
 
     // ---- the panel ----
@@ -144,7 +300,7 @@
         api.resized?.();
     }
     function settingRow(s) {
-        const r = row(s.label), box = el('div', 'ai-value'), put = value => change(r, value);
+        const r = row(s.label), box = el('div', 'ai-value'), put = value => change(r, value), one = s.kind === 'prompts' && s.choices.length === 1;
         r.classList.add('ai-setting');
         r.setting = s;
         r.preset = api.preset();
@@ -153,14 +309,15 @@
         r.note.setAttribute('role', 'status');
         r.firstChild.title = s.label;
         let c;
-        if (s.kind === 'switch') { c = button('ai-switch', '', 'ai-setting', () => put(!S.isOn(r.setting.value))); c.setAttribute('role', 'switch'); }
+        if (s.kind === 'switch' || one) { c = button('ai-switch', '', 'ai-setting', () => put(one ? (r.setting.value ? '' : r.setting.choices[0]) : !S.isOn(r.setting.value))); c.setAttribute('role', 'switch'); }
         else {
-            c = el({ choice: 'select', text: 'textarea' }[s.kind] || 'input');
+            c = el({ choice: 'select', prompts: 'select', text: 'textarea' }[s.kind] || 'input');
             c.setAttribute('data-guide', 'ai-setting');
             if (s.kind === 'number') { c.type = 'text'; c.inputMode = 'decimal'; if (s.min !== undefined) c.title = `${s.min} to ${s.max}`; }
             if (s.kind === 'text') c.rows = 1;
-            c.addEventListener('change', () => { if (c.value.trim() !== r.setting.value) put(c.value); else { drafts.delete(draftOf(r)); note(r, ''); sync(true); } });
-            if (s.kind !== 'choice') c.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); c.blur(); c.focus(); } });
+            if (s.kind === 'prompts') c.addEventListener('change', () => put(c.value));
+            else c.addEventListener('change', () => { if (c.value.trim() !== r.setting.value) put(c.value); else { drafts.delete(draftOf(r)); note(r, ''); sync(true); } });
+            if (c.tagName !== 'SELECT') c.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); c.blur(); c.focus(); } });
         }
         c.setAttribute('aria-label', s.label);
         const back = button('ai-back', '', 'ai-setting-back', () => { put(r.setting.kind === 'switch' ? S.isOn(r.setting.initial) : r.setting.initial); c.focus(); });
@@ -174,7 +331,7 @@
     }
     // Rows are made anew only when the preset has other settings: a value being typed stays.
     function syncSettings(force) {
-        const all = presetSettings(), of = api.preset(), same = all.map(s => [of, s.prompt, s.name, s.label, s.kind, s.unit, s.min, s.max, s.choices]);
+        const all = presetSettings(), of = api.preset(), same = all.map(s => [of, s.prompt, s.name, s.label, s.kind, s.unit, s.min, s.max, s.choices, s.names]);
         const names = JSON.stringify([of, all.map(s => s.name)]), mark = JSON.stringify([same, allShown && names === ui.names]);
         if (mark !== ui.mark) {
             if (ui.names !== undefined && names !== ui.names) allShown = false;
@@ -184,16 +341,23 @@
             ui.rows = (many ? all.slice(0, FIRST) : all).map(settingRow);
             ui.settings.replaceChildren(...ui.rows.flatMap(r => [r, r.note]));
             if (many) ui.settings.append(button('ai-more', `${all.length - FIRST} more`, 'ai-setting-more', () => { allShown = true; sync(); ui.rows[FIRST]?.control.focus(); }));
-            ui.group.hidden = !all.length;
+            ui.group.hidden = !all.length && ui.add.hidden && ui.before.hidden;
             api.resized?.();
         }
         const typing = !force && ui.box.getRootNode().activeElement;
         ui.rows.forEach((r, i) => {
             const s = all[i], c = r.control;
             r.setting = s;
-            r.back.hidden = s.initial === undefined || (s.kind === 'switch' ? S.isOn(s.initial) === S.isOn(s.value) : s.initial === s.value);
+            r.back.hidden = s.kind === 'prompts' || s.initial === undefined || (s.kind === 'switch' ? S.isOn(s.initial) === S.isOn(s.value) : s.initial === s.value);
             if (s.initial !== undefined) r.back.title = `Back to ${s.initial || 'nothing'}`;
             if (s.kind === 'switch') { c.setAttribute('aria-checked', String(S.isOn(s.value))); return; }
+            if (s.kind === 'prompts') {
+                if (s.choices.length === 1) { c.setAttribute('aria-checked', String(!!s.value)); return; }
+                const list = [...(s.several ? [['\n', 'Several']] : []), ['', 'None'], ...s.choices.map((id, k) => [id, s.names[k]])], now = s.several ? '\n' : s.value;
+                if (JSON.stringify([...c.options].map(o => [o.value, o.textContent])) !== JSON.stringify(list)) c.replaceChildren(...list.map(([v, t]) => { const o = el('option', '', t); o.value = v; return o; }));
+                if (c.value !== now) c.value = now;
+                return;
+            }
             if (s.kind === 'choice') {
                 const list = s.choices.includes(s.value) ? s.choices : [s.value, ...s.choices]; // (what is there stays, also when it isn't in the list)
                 if (JSON.stringify([...c.options].map(o => o.value)) !== JSON.stringify(list)) c.replaceChildren(...list.map(v => { const o = el('option', '', v || '(nothing)'); o.value = v; return o; }));
@@ -203,6 +367,9 @@
             if (c !== typing && c.value !== (draft?.text ?? s.value)) c.value = draft?.text ?? s.value;
         });
         ui.engine.hidden = !all.length || !engineOff();
+        syncOffered();
+        syncOffers();
+        ui.group.hidden = !all.length && ui.add.hidden && ui.before.hidden;
     }
     function segments(name, guide, choices, pick) {
         const box = el('div', 'ai-seg');
@@ -242,8 +409,10 @@
         };
         // (the settings come right after the preset they belong to)
         Object.assign(ui, { group: el('div', 'ai-group'), settings: el('div', 'ai-settings'), rows: [], engine: el('div', 'ai-hint', 'SillyTavern\'s "Experimental Macro Engine" is off: some of these may do nothing') });
-        ui.group.hidden = ui.engine.hidden = true;
-        ui.group.append(ui.settings, ui.engine);
+        ui.before = button('ai-more', '', 'ai-setting-before', useBefore);
+        ui.add = button('ai-more', 'Add settings from this preset', 'ai-setting-add', openPicker);
+        ui.group.hidden = ui.engine.hidden = ui.before.hidden = ui.add.hidden = true;
+        ui.group.append(ui.before, ui.settings, ui.engine, ui.add);
         ui.unsaved = el('div', 'ai-row ai-unsaved');
         ui.unsaved.append(ui.what, ui.save);
         const tokens = el('span', 'ai-limit');
@@ -256,6 +425,9 @@
     }
     // Only what differs is touched: a pressed button keeps the keyboard, a number being typed stays.
     function sync(force = false) {
+        // (while the list is open the panel is out of the page, but not gone)
+        if (picking?.view.isConnected) { if (picking.of !== api.preset()) picking.back(); return; }
+        picking = null;
         if (!ui?.box.isConnected) { ui = null; return; }
         const ctx = getCtx(), put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
         put(ui.model.firstChild, api.model()); ui.model.title = api.model();
@@ -281,14 +453,16 @@
 
     kit.ai = {
         // a: { model(), preset(): their names; pick('model'|'preset'), prompts(), all(): opens them; changed(): the button says something else }
-        enable(a) { api = a || {}; if (!on) { on = true; read(); if (!oai) import('/scripts/openai.js').then(m => { oai = m; sync(); }, () => { /* no settings then */ }); } listen(); },
+        enable(a) { api = a || {}; if (!on) { on = true; read(); readOwn(); if (!oai) import('/scripts/openai.js').then(m => { oai = m; sync(); }, () => { /* no settings then */ }); } listen(); },
         disable() {
             if (!on) return;
-            on = false; hearing = false; ui = null; onStop();
+            on = false; hearing = false; ui = picking = offered = null; onStop();
             for (const f of offs.splice(0)) { try { f(); } catch { /* gone */ } }
         },
         refresh() { if (on) { listen(); sync(); } },
         draw,
+        // For an import (page/presets.js): what stays of one's own settings, { from, said } or null.
+        keep: (name, body, o) => (on ? keepIn(name, body, o) : null),
         words: () => (on ? C.pickedWords(picked, { noTemp: noTemp(getCtx()) }) : ''),
         unsaved: () => (on ? kit.parts.presets?.unsaved?.() || [] : []),
     };

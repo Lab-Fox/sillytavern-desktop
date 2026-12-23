@@ -160,7 +160,7 @@ try {
     await closePanel(); await use(A); await setText('ps-settings', SETTINGS); 
     // (SillyTavern asks once to turn the engine on when a text has {{if}} or a comment: as if that was answered with No)
     await P.ev(`(await import('/scripts/util/AccountStorage.js')).accountStorage.setItem('slash_command_experimental_engine_warning_shown', 'true'); ${C}.powerUserSettings.experimental_macro_engine = false; ${K}.ai.refresh(); 'ok'`); await openPanel(); await shot('5-engine-off');
-    check('the macro engine is off: it says so', await P.ev(`!${L}.querySelector('.ai-group').lastChild.hidden`)); 
+    check('the macro engine is off: it says so', await P.ev(`(e => !!e && !e.hidden)([...${L}.querySelector('.ai-group').children].find(e => /Experimental Macro Engine/.test(e.textContent)))`)); 
     await type('Writer', 'like {{char}}'); await key('Enter');
     check('and then a text that needs it is refused, a plain one works', /Macro Engine/.test(await noteOf('Writer')) && await text('ps-settings') === SETTINGS, await text('ps-settings'));
     await type('Writer', 'a poet | a drunk'); await key('Enter'); const old = await P.ev(`${C}.substituteParams(${C}.chatCompletionSettings.prompts.find(p => p.identifier === 'ps-settings').content + 'W={{getvar::writer}} L={{getvar::length}}')`);
