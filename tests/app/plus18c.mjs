@@ -72,7 +72,7 @@ try {
 
     // Click Instruct tab inside Preset Library and verify live switch!
     await P.ev(`document.querySelector('[data-stdesk-part="presets"]').shadowRoot.querySelector('.kind-tab[data-kind="instruct"]').click(); 'ok'`);
-    const switchedKind = await until(() => P.ev(`document.querySelector('[data-stdesk-part="presets"]')?.shadowRoot?.querySelector('.kind')?.textContent || ''`), 4000);
+    const switchedKind = await until(() => P.ev(`document.querySelector('[data-stdesk-part="presets"]')?.shadowRoot?.querySelector('.panel')?.getAttribute('aria-label') || ''`), 4000);
     check('clicking Kind Switcher tab switches Preset Library live to Instruct templates', /instruct/i.test(switchedKind || ''), String(switchedKind));
     await P.ev(`document.querySelector('[data-stdesk-part="presets"]').shadowRoot.querySelector('.close').click(); 'ok'`);
     await sleep(200);

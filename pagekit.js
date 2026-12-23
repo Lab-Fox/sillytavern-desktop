@@ -364,10 +364,11 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
-// The chat itself (page/chatscreen.*) and the characters (page/people.*) belong to the layout: on and off with it.
-const partFiles = id => (id === 'layout' ? ['chatscreen', 'people', 'layout'] : [id]);
+// The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
+// its look is in the layout's shadow root) belong to the layout: on and off with it.
+const partFiles = (id, ext) => (id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['aipanel'] : []), 'layout'] : [id]);
 function readPart(id, ext) {
-    try { return partFiles(id).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
+    try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
 
 function wrapEnable(id, code, cfg) {
@@ -380,7 +381,8 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'presets') {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
-        prelude = `${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
+        const ai = readAiBundle();
+        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
     } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
@@ -388,6 +390,8 @@ function wrapEnable(id, code, cfg) {
         if (cs != null) prelude += `if (!window.__stDesktopChatScreen) { ${cs} }\n    `;
         const pp = id === 'layout' ? readPeopleBundle() : null;
         if (pp != null) prelude += `if (!window.__stDesktopPeople) { ${pp} }\n    `;
+        const ai = id === 'layout' ? readAiBundle() : null;
+        if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -494,6 +498,17 @@ function readPeopleBundle() {
         peopleBundle = `window.__stDesktopPeople = (() => {\n${stripped}\nreturn { personKey, peopleOf, findPeople, tagChoices, rowsOf, windowOf, agoLabel, chatLabels, lastWords };\n})();`;
     } catch { peopleBundle = null; }
     return peopleBundle;
+}
+
+let aiBundle = null;
+function readAiBundle() {
+    if (aiBundle !== null) return aiBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'ai.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        aiBundle = `window.__stDesktopAi = (() => {\n${stripped}\nreturn { styleTemp, pickedWords, cleanLimit, fingerprint, changedKeys, settled, moved };\n})();`;
+    } catch { aiBundle = null; }
+    return aiBundle;
 }
 
 let promptOpsBundle = null;

@@ -91,5 +91,5 @@ test('every data-guide tag in page scripts exists in the map, including per-pane
     for (const k of ['characters', 'persona', 'lorebooks', 'ai', 'extensions', 'settings']) assert.equal(ids.has('layout-open-' + k), true, k);
     for (const k of ['characters', 'persona', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings']) assert.equal(ids.has('layout-tab-' + k), true, k);
     const noSel = map.page.filter(e => e.sel.length === 0).map(e => e.id);
-    for (const id of noSel) assert.match(id, /^(layout-|chat-|people-|ui-preset-|ui-plus-)/, `${id}: entry without selector must be an own-UI data-guide`);
+    for (const id of noSel) assert.match(id, /^(layout-|chat-|people-|ai-|ui-preset-|ui-plus-)/, `${id}: entry without selector must be an own-UI data-guide`);
 });

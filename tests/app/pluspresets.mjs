@@ -176,6 +176,11 @@ const installHelpers = P => P.ev(`(() => {
         b.click();
         return true;
     };
+    // What stands behind ⋯ beside the search. The details stand beside the list, as somebody who wants them has it.
+    localStorage.setItem('stdesk-presets.details', '1');
+    const behind = label => { q('.top .more').click(); const b = qa('.menu-item').find(x => x.textContent.trim() === label); if (!b) q('.top .search').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })); return b; };
+    const more = label => { const b = behind(label); if (!b) throw new Error('not behind ⋯: ' + label); b.click(); };
+    const hasMore = label => { const b = behind(label); q('.top .search').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })); return !!b; };
     const details = () => {
         const body = q('.d-body');
         const stats = {};
@@ -266,7 +271,7 @@ const installHelpers = P => P.ev(`(() => {
     window.__t = {
         host, root, q, qa, allRows, names, row, folderRow, open, overlay, esc, key, search, clickRow,
         ctx, ctxRow, menu, menuClick, dialog, dlgClick, setInput, pick, bulkClick, details, hover, rowInfo,
-        sectionRows, folders, drag, selName, optCount, sections,
+        sectionRows, more, hasMore, folders, drag, selName, optCount, sections,
     };
     return 'ok';
 })()`);
@@ -338,8 +343,7 @@ try {
     const pickerLook = await P.ev(`(() => {
         const t = window.__t;
         return {
-            count: t.q('.count') ? t.q('.count').textContent : '',
-            kind: t.q('.kind') ? t.q('.kind').textContent : '',
+            kind: t.q('.panel') ? t.q('.panel').getAttribute('aria-label') : '',
             names: t.names(),
             focus: t.root() ? t.root().activeElement === t.q('.search') : false,
             overlay: t.overlay(),
@@ -348,10 +352,10 @@ try {
         };
     })()`);
     check('picker: one host with an open shadow root, kind label, 500 presets, search focused',
-        pickerLook.overlay && pickerLook.shadow && pickerLook.count === '500 presets' && pickerLook.kind === 'Chat completion presets'
+        pickerLook.overlay && pickerLook.shadow && pickerLook.kind === 'Chat completion presets'
         && pickerLook.names.length === 500 && pickerLook.names.includes(LONG) && pickerLook.focus
         && pickerLook.secs.includes('all'),
-        JSON.stringify({ count: pickerLook.count, kind: pickerLook.kind, focus: pickerLook.focus, secs: pickerLook.secs }));
+        JSON.stringify({ count: pickerLook.names.length, kind: pickerLook.kind, focus: pickerLook.focus, secs: pickerLook.secs }));
 
     // ---- search, Escape clears, ArrowDown + Enter switch ----
     const s1 = await P.ev(`window.__t.search('Writer')`);
@@ -423,7 +427,7 @@ try {
         };
         return 'ok';
     })()`);
-    await P.ev(`window.__t.q('.sort').click(); 'ok'`);
+    await P.ev(`window.__t.more('Sort for me'); 'ok'`);
     const sortDlg = await until(() => P.ev(`window.__t.dialog()`), 5000);
     const sortCols = await P.ev(`(() => {
         const t = window.__t;
@@ -450,7 +454,7 @@ try {
     check('Cancel on the sort preview leaves the current order',
         afterCancel.dialog === null && JSON.stringify(afterCancel.order) === JSON.stringify(baseOrder));
 
-    await P.ev(`window.__t.q('.sort').click(); 'ok'`);
+    await P.ev(`window.__t.more('Sort for me'); 'ok'`);
     await until(() => P.ev(`!!window.__t.dialog()`), 5000);
     await P.ev(`window.__t.dlgClick('Apply'); 'ok'`);
     const sortedLib = await until(() => {
@@ -460,8 +464,7 @@ try {
     await sleep(250);
     const sortedUi = await P.ev(`(() => {
         const t = window.__t;
-        const u = t.q('.undo');
-        return { dialog: t.dialog(), undoShown: !!u && !u.hidden, ext: window.__extFetches || [], rows: t.sectionRows('all') };
+        return { dialog: t.dialog(), undoShown: t.hasMore('Undo sort'), ext: window.__extFetches || [], rows: t.sectionRows('all') };
     })()`);
     const order = sortedLib?.order || [];
     const idxOf = n => order.indexOf(n);
@@ -482,13 +485,13 @@ try {
         sortedUi.ext.length === 0 && sortedUi.undoShown === true,
         JSON.stringify({ ext: sortedUi.ext, undoShown: sortedUi.undoShown, rawUndo: kindLib('openai')?.orderUndo }));
 
-    await P.ev(`window.__t.q('.undo').click(); 'ok'`);
+    await P.ev(`window.__t.more('Undo sort'); 'ok'`);
     const undone = await until(() => {
         const l = kindLib('openai');
         return l && l.order === null && l.orderUndo === null ? true : null;
     }, 6000);
     await sleep(200);
-    const undoUi = await P.ev(`({ rows: window.__t.sectionRows('all'), undoShown: !window.__t.q('.undo').hidden })`);
+    const undoUi = await P.ev(`({ rows: window.__t.sectionRows('all'), undoShown: window.__t.hasMore('Undo sort') })`);
     check('Undo sort puts the old order back',
         !!undone && JSON.stringify(undoUi.rows) === JSON.stringify(baseOrder) && undoUi.undoShown === false,
         JSON.stringify({ undone: !!undone, undoShown: undoUi.undoShown, rawOrder: kindLib('openai')?.order?.length, rawUndo: kindLib('openai')?.orderUndo, n: undoUi.rows.length }));
@@ -530,10 +533,10 @@ try {
     await P.ev(`window.__t.key('Escape'); 'ok'`);
     const curLabels = menuCur.map(x => x.t);
     const otherLabels = menuOther.map(x => x.t);
-    check('right-click menu: In use disabled for the current preset, other presets can switch, star, rename, duplicate, export, delete',
+    check('right-click menu: star, rename, duplicate, export, delete',
         menuClosed === true
-        && curLabels[0] === 'In use' && menuCur[0].d === true && curLabels.includes('Unstar')
-        && otherLabels[0] === 'Switch to this preset' && menuOther[0].d === false
+        && !curLabels.includes('Compare with current…') && curLabels.includes('Unstar')
+        && otherLabels.includes('Compare with current…')
         && ['Star', 'Move to folder…', 'New folder…', 'Rename…', 'Duplicate', 'Export…', 'Delete…'].every(l => otherLabels.includes(l)),
         JSON.stringify({ curLabels, otherLabels }));
 
@@ -751,7 +754,7 @@ try {
     // Import dialog includes Raw ST import (going through SillyTavern's own import button).
     await P.ev(`window.__t.open(), 'ok'`);
     await sleep(250);
-    await P.ev(`window.__t.q('.import').click(); 'ok'`);
+    await P.ev(`window.__t.more('Import…'); 'ok'`);
     await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
     await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const curImport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'import' && x.kind === 'openai') || null`), 4000);
@@ -880,7 +883,7 @@ try {
             const d = t.details();
             return {
                 visible: t.overlay(), rows: t.allRows().length, opts: t.optCount(${JSON.stringify(sel)}),
-                kind: t.q('.kind') ? t.q('.kind').textContent : '',
+                kind: t.q('.panel') ? t.q('.panel').getAttribute('aria-label') : '',
                 title: d.title, focus: t.root() ? t.root().activeElement === t.q('.search') : false,
                 promptsHidden: d.promptsHidden, promptCount: d.promptCount, names: t.names(), cur: t.selName(${JSON.stringify(sel)}),
             };
@@ -975,7 +978,7 @@ try {
     await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const tgExport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'export' && x.kind === 'textgenerationwebui') || null`), 4000);
     const tgExportUi = await P.ev(`({ open: window.__t.overlay(), blobs: window.__plusBlobs.length })`);
-    await P.ev(`window.__t.q('.import').click(); 'ok'`);
+    await P.ev(`window.__t.more('Import…'); 'ok'`);
     await until(() => P.ev(`!!window.__t.q('.pkg-raw-link')`), 4000);
     await P.ev(`window.__t.q('.pkg-raw-link').click(); 'ok'`);
     const tgImport = await until(() => P.ev(`window.__plusClicks.find(x => x.type === 'import' && x.kind === 'textgenerationwebui') || null`), 4000);

@@ -248,8 +248,8 @@
         .overlay { position: fixed; inset: 0; z-index: 30000; pointer-events: auto; }
         .panel {
             position: fixed; display: flex; flex-direction: column; overflow: hidden;
-            width: min(780px, calc(100vw - 24px));
-            height: min(580px, calc(100vh - 24px));
+            width: min(380px, calc(100vw - 16px));
+            max-height: min(580px, calc(100vh - 24px)); min-height: 200px;
             color: var(--SmartThemeBodyColor, #e8e8ea);
             background: var(--SmartThemeBlurTintColor, rgba(22, 22, 27, .97));
             background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22,22,27,.97)) 92%, #000);
@@ -274,14 +274,14 @@
         .bulk { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid rgba(127, 127, 127, .28); background: rgba(127, 127, 127, .12); flex-wrap: wrap; }
         .bulk-text { font-weight: 600; margin-right: 4px; }
         .bulk button { border-color: var(--SmartThemeBorderColor, #555); padding: 2px 8px; }
+        .more { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; line-height: 1; font-size: 17px; opacity: .7; }
+        .more:hover { opacity: 1; }
+        .row .more { width: 26px; height: 22px; visibility: hidden; }
+        .row:hover .more, .row.active .more, .row .more:focus-visible { visibility: visible; }
         .main { flex: 1 1 auto; min-height: 0; display: flex; }
-        .list { flex: 1 1 58%; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 6px 10px; outline: none; user-select: none; }
-        .details { flex: 0 0 42%; min-width: 240px; max-width: 340px; overflow-y: auto; padding: 10px 12px; border-left: 1px solid rgba(127, 127, 127, .28); }
-        .foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid rgba(127, 127, 127, .28); font-size: .9em; flex-wrap: wrap; }
-        .kind { opacity: .7; white-space: nowrap; }
-        .spacer { flex: 1 1 auto; }
-        .warn { color: var(--SmartThemeEmColor, #f0b232); font-weight: 600; }
-        .foot > button { border-color: var(--SmartThemeBorderColor, #555); padding: 3px 9px; }
+        .list { flex: 1 1 380px; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 6px 10px; outline: none; user-select: none; }
+        .details { flex: 0 0 340px; overflow-y: auto; padding: 10px 12px; border-left: 1px solid rgba(127, 127, 127, .28); }
+        .warn { padding: 7px 12px; border-top: 1px solid rgba(127, 127, 127, .28); font-size: .9em; color: var(--SmartThemeEmColor, #f0b232); font-weight: 600; }
         .section { margin-top: 4px; }
         .sec-head { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 4px 6px; font-weight: 600; opacity: .86; font-size: .86em; text-transform: uppercase; letter-spacing: .04em; }
         .sec-head .sec-count { opacity: .65; font-weight: 400; margin-left: auto; }
@@ -341,7 +341,7 @@
         .d-note { width: 100%; resize: vertical; min-height: 36px; padding: 4px 6px; display: block; }
         .d-preview { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 127, .12); font-size: .82em; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; opacity: .88; }
         .d-actions { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
-        .d-use { border-color: var(--SmartThemeBorderColor, #555); padding: 3px 10px; }
+        .d-use { font-size: .9em; border-color: var(--SmartThemeBorderColor, #555); padding: 3px 10px; }
         .cmp-ico { width: 18px; height: 18px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; vertical-align: middle; margin-right: 5px; }
         .drop-veil { position: absolute; inset: 0; z-index: 50; background: rgba(18, 22, 32, .86); border: 2px dashed var(--SmartThemeQuoteColor, #7aa2f7); border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; pointer-events: none; font-weight: 700; font-size: 1.05em; }
         .drop-veil small { font-weight: 400; opacity: .8; font-size: .84em; }
@@ -419,7 +419,8 @@
         .sort-item.changed { background: rgba(127, 162, 247, .2); }
         .sort-hint { font-size: .84em; opacity: .72; margin-top: 8px; }
         .ghost { position: fixed; z-index: 30030; pointer-events: none; padding: 4px 9px; border-radius: 6px; font-size: .86em; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .96)); border: 1px solid var(--SmartThemeQuoteColor, #7aa2f7); box-shadow: 0 6px 18px rgba(0, 0, 0, .5); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        @media (max-width: 700px) { .details { display: none; } .list { flex-basis: 100%; } }
+        .panel.wide { width: min(740px, calc(100vw - 16px)); }
+        @media (max-width: 700px) { .panel.wide .list { display: none; } .details { flex-basis: 100%; border-left: 0; } }
     `;
 
     const elRefs = {};
@@ -445,17 +446,21 @@
         const top = el('div', 'top');
         const search = el('input', 'search');
         search.type = 'search';
-        search.placeholder = 'Search presets or notes…';
+        search.placeholder = 'Search';
         search.autocomplete = 'off';
         search.spellcheck = false;
         search.setAttribute('aria-label', 'Search presets or notes');
         search.setAttribute('data-guide', 'ui-preset-search');
-        const count = el('span', 'count');
+        const more = el('button', 'more', '⋯');
+        more.type = 'button';
+        more.title = 'Import, sort, folders, details';
+        more.setAttribute('aria-label', more.title);
+        more.setAttribute('data-guide', 'ui-preset-more');
         const closeBtn = el('button', 'close', '✕');
         closeBtn.type = 'button';
         closeBtn.title = 'Close (Esc)';
         closeBtn.setAttribute('data-guide', 'ui-preset-close');
-        top.append(search, count, closeBtn);
+        top.append(search, more, closeBtn);
 
         const kindTabs = el('div', 'kind-tabs');
         kindTabs.hidden = true;
@@ -484,6 +489,7 @@
         list.setAttribute('aria-multiselectable', 'true');
 
         const details = el('aside', 'details');
+        details.hidden = true;
         details.tabIndex = -1;
         const dEmpty = el('div', 'd-empty', 'Hover or pick a preset to see its details here.');
         const dBody = el('div', 'd-body');
@@ -497,7 +503,7 @@
         const dIcoImg = el('img');
         dIcoImg.alt = '';
         dIcoImg.hidden = true;
-        const dIcoPh = el('span', 'd-ico-placeholder', 'Add\nicon');
+        const dIcoPh = el('span', 'd-ico-placeholder', 'Add\npicture');
         dIcoSlot.append(dIcoImg, dIcoPh);
         const dHeroMeta = el('div', 'd-hero-meta');
         const dHead = el('div', 'd-head');
@@ -512,11 +518,11 @@
         dSave.hidden = true;
         dHead.append(dTitle, dDot, dSave);
         const dIcoBtns = el('div', 'd-ico-btns');
-        const dSetIco = el('button', 'd-ico-btn', 'Set icon…');
+        const dSetIco = el('button', 'd-ico-btn', 'Set picture…');
         dSetIco.type = 'button';
         dSetIco.title = 'Pick a picture icon for this preset';
         dSetIco.setAttribute('data-guide', 'ui-preset-icon');
-        const dClearIco = el('button', 'd-ico-btn', 'Clear icon');
+        const dClearIco = el('button', 'd-ico-btn', 'Remove picture');
         dClearIco.type = 'button';
         dClearIco.title = 'Remove this preset\'s picture icon';
         dClearIco.setAttribute('data-guide', 'ui-preset-icon');
@@ -559,25 +565,9 @@
 
         main.append(list, details);
 
-        const foot = el('div', 'foot');
-        const kindLabel = el('span', 'kind');
-        kindLabel.setAttribute('data-guide', 'ui-preset-kind');
-        const warn = el('span', 'warn');
+        const warn = el('div', 'warn');
         warn.hidden = true;
-        const spacer = el('span', 'spacer');
-        const importBtn = el('button', 'import', 'Import…');
-        importBtn.type = 'button';
-        importBtn.title = 'Import a .json preset or .png Preset Card (with selective checkboxes)';
-        importBtn.setAttribute('data-guide', 'ui-preset-import');
-        const undo = el('button', 'undo', 'Undo sort');
-        undo.type = 'button';
-        undo.hidden = true;
-        undo.setAttribute('data-guide', 'ui-preset-undo');
-        const sortBtn = el('button', 'sort', 'Sort for me');
-        sortBtn.type = 'button';
-        sortBtn.title = 'Group presets by their names: same maker or family together, newest first';
-        sortBtn.setAttribute('data-guide', 'ui-preset-sort');
-        foot.append(kindLabel, warn, spacer, importBtn, undo, sortBtn);
+        warn.setAttribute('role', 'status');
 
         const dropVeil = el('div', 'drop-veil');
         dropVeil.hidden = true;
@@ -593,7 +583,7 @@
         importInput.accept = '.json,.png,.settings,application/json,image/png';
         importInput.hidden = true;
 
-        panel.append(top, kindTabs, bulk, main, foot, dropVeil);
+        panel.append(top, kindTabs, bulk, main, warn, dropVeil);
         overlay.append(panel);
 
         const menu = el('div', 'menu');
@@ -618,10 +608,10 @@
         root.append(style, overlay, menu, modal, ghost, iconInput, importInput);
 
         Object.assign(elRefs, {
-            overlay, panel, top, search, count, closeBtn, kindTabs, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
+            overlay, panel, top, search, more, closeBtn, kindTabs, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
             main, list, details, dEmpty, dBody, dHero, dIcoSlot, dIcoImg, dIcoPh, dSetIco, dClearIco, dHead, dTitle, dDot, dSave,
             dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, dExport,
-            foot, kindLabel, warn, importBtn, undo, sortBtn, dropVeil, iconInput, importInput,
+            warn, dropVeil, iconInput, importInput,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
         });
         ui = elRefs;
@@ -741,6 +731,13 @@
     }
 
     // ---- context menu ----
+    // A press that closed a menu does nothing else: '' none, 'again' on the ⋯ that opened it, 'beside'.
+    let menuPress = '';
+    function pressedBesideMenu(path) {
+        const from = menuState?.opts.from, more = path.find(x => x.classList?.contains('more'));
+        menuPress = from && path.includes(from) ? 'again' : !more && (path.includes(ui.list) || path[0] === ui.overlay) ? 'beside' : '';
+        if (menuPress) document.addEventListener('pointerup', () => setTimeout(() => { menuPress = ''; }, 30), { once: true, capture: true });
+    }
     function closeMenu() {
         if (menuOutside) { menuOutside(); menuOutside = null; }
         menuState = null;
@@ -759,6 +756,7 @@
                 if (it.title) { menu.append(el('div', 'menu-title', it.title)); continue; }
                 const b = el('button', 'menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : ''));
                 b.type = 'button';
+                b.setAttribute('data-guide', it.guide || 'ui-preset-row-more');
                 if (it.color) { const s = el('span', 'swatch'); s.style.background = it.color; b.append(s); }
                 b.append(el('span', '', it.label));
                 if (it.note) b.append(el('span', 'mi-note', it.note));
@@ -774,12 +772,14 @@
         build(items);
         menu.hidden = false;
         positionMenu(x, y);
+        if (opts.byKey) menu.querySelector('.menu-item:not(.disabled)')?.focus();
         // Clicking anywhere else closes the menu; the same press still reaches
         // the page so the click is not swallowed.
         const onDown = e => {
             if (!built) return;
             const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
             if (path.includes(menu) || e.target === menu) return;
+            pressedBesideMenu(path);
             closeMenu();
         };
         menuOutside = () => document.removeEventListener('pointerdown', onDown, true);
@@ -813,6 +813,7 @@
         if (set.has(key)) set.delete(key); else set.add(key);
         renderList();
         refreshRowStates();
+        onReposition();
     }
     function countInFolder(id) {
         let n = 0;
@@ -853,6 +854,13 @@
         const dot = el('span', 'dot');
         dot.hidden = true;
         row.append(dot);
+        const more = el('button', 'more', '⋯');
+        more.type = 'button';
+        more.tabIndex = -1;
+        more.title = 'More';
+        more.setAttribute('aria-label', `More for ${name}`);
+        more.setAttribute('data-guide', 'ui-preset-row-more');
+        row.append(more);
         row._star = star;
         row._dot = dot;
         let arr = rowsByName.get(name);
@@ -887,8 +895,10 @@
         const section = (key, title, count, fill) => {
             const sec = el('div', 'section');
             sec.dataset.section = key;
-            sec.append(sectionHead(key, title, count));
-            if (!isCollapsed(key)) {
+            // (all there is: a heading above it says nothing)
+            const alone = key === 'all' && !list.childElementCount;
+            if (!alone) sec.append(sectionHead(key, title, count));
+            if (alone || !isCollapsed(key)) {
                 const body = el('div', 'sec-body');
                 fill(body, sec);
                 sec.append(body);
@@ -921,7 +931,7 @@
         const recent = names.filter(n => (metaOf(n)?.lastUsed || 0) > 0)
             .sort((a, b) => (metaOf(b)?.lastUsed || 0) - (metaOf(a)?.lastUsed || 0))
             .slice(0, 6);
-        if (recent.length) {
+        if (recent.length && names.length > 10) { // (fewer: all are in sight, "Recent" would say them twice)
             section('recent', 'Recent', recent.length, body => addRows(body, recent, { chip: true }));
         }
 
@@ -990,7 +1000,8 @@
             const active = activeName === name;
             const current = currentShown && cur === name;
             const dotShown = dirty && current;
-            for (const row of rowList) {
+            for (const [i, row] of rowList.entries()) {
+                row.querySelector('.more').tabIndex = active && !i ? 0 : -1;
                 row.classList.toggle('selected', selected);
                 row.classList.toggle('active', active);
                 row.classList.toggle('current', current);
@@ -1009,8 +1020,6 @@
         ui.dDot.hidden = !showDetailsDot;
         ui.dSave.hidden = !showDetailsDot;
         ui.dSave.dataset.name = showDetailsDot ? cur : '';
-        ui.undo.hidden = !lib?.orderUndo;
-        ui.sortBtn.disabled = names.length < 2;
         if (ui.warn.hidden && !bridgeBroken) ui.warn.textContent = '';
     }
 
@@ -1025,51 +1034,85 @@
     }
 
     // ---- unsaved changes ----
-    const baselines = new Map();   // kind -> { name, json }
+    // What a preset looked like when it was chosen or saved: a fingerprint of each setting. It is
+    // kept over a restart, because SillyTavern keeps the changed settings too. What belongs to the
+    // connection (service, model) is left out. The rules are in shared/ai.js.
+    const AI = window.__stDesktopAi;
+    const BASE_KEY = 'stdesk-presets.base';
+    const baselines = new Map();   // kind -> { name, marks }
     const baselineTimers = new Map();
     const baselineJobs = new Map();
-    function liveJson(name, k) {
-        if (k === 'openai') {
-            const m = openaiMod;
-            if (!m || typeof m.getChatCompletionPreset !== 'function') return '';
-            try {
-                const settings = m.oai_settings || ctx()?.chatCompletionSettings;
-                if (!settings) return '';
-                return JSON.stringify(m.getChatCompletionPreset(settings));
-            } catch { return ''; }
-        }
-        const p = pm(k);
-        if (!p) return '';
-        try {
-            const live = p.getPresetSettings?.(name) || {};
-            const raw = p.getCompletionPresetByName?.(name);
-            if (raw && typeof raw === 'object') {
-                const out = {};
-                for (const key of Object.keys(raw)) {
-                    if (key !== 'name') out[key] = live[key];
-                }
-                return JSON.stringify(out);
-            }
-            const clone = { ...live };
-            delete clone.name;
-            return JSON.stringify(clone);
-        } catch { return ''; }
+    let unsavedNow = [];           // of the preset in use
+    let checkTimer = null;
+    function readBaselines() {
+        try { for (const [k, b] of Object.entries(JSON.parse(localStorage.getItem(BASE_KEY) || '{}') || {})) if (KIND_LABEL[k] && b?.name && b.marks) baselines.set(k, b); } catch { /* none kept */ }
     }
+    function keepBaselines() {
+        try { localStorage.setItem(BASE_KEY, JSON.stringify(Object.fromEntries(baselines))); } catch { /* storage off */ }
+    }
+    function setBaseline(k) {
+        const name = selectedNameOf(k), live = name && liveSettings(name, k);
+        if (live) baselines.set(k, { name, marks: AI.fingerprint(live) }); else baselines.delete(k);
+        keepBaselines();
+        if (kind === k) updateDirty();
+        checkUnsaved();
+    }
+    const KIND_OF_SERVICE = ['textgenerationwebui', 'novel', 'kobold'];
+    function liveSettings(name, k) {
+        try {
+            if (k === 'openai') {
+                const settings = openaiMod?.oai_settings || ctx()?.chatCompletionSettings;
+                return settings && openaiMod?.getChatCompletionPreset ? openaiMod.getChatCompletionPreset(settings) : null;
+            }
+            const p = pm(k), live = p?.getPresetSettings?.(name) || null, raw = p?.getCompletionPresetByName?.(name);
+            if (!live) return null;
+            const out = {};
+            for (const key of Object.keys(raw && typeof raw === 'object' ? raw : live)) if (key !== 'name') out[key] = live[key];
+            // (Limit is saved with a preset, but the ones that come with SillyTavern have none yet)
+            if (KIND_OF_SERVICE.includes(k)) for (const key of ['genamt', 'max_length']) if (key in live) out[key] = live[key];
+            return out;
+        } catch { return null; }
+    }
+    function liveJson(name, k) { const live = liveSettings(name, k); return live ? JSON.stringify(live) : ''; }
     function selectedNameOf(k) {
         try { return pm(k)?.getSelectedPresetName?.() || ''; } catch { return ''; }
     }
-    function isDirtyKind(k) {
-        const base = baselines.get(k);
-        if (!base) return false;
-        const cur = selectedNameOf(k);
-        if (!cur || cur !== base.name) return false;
-        const live = liveJson(cur, k);
-        return !!live && live !== base.json;
+    // (settingsToUpdate: preset name -> [control, setting, is it a tick, does it belong to the connection])
+    const ofConnection = k => key => k === 'openai' && openaiMod?.settingsToUpdate?.[key]?.[3] === true;
+    function changedIn(k) {
+        const base = baselines.get(k), cur = base && selectedNameOf(k);
+        if (!cur || cur !== base.name) return [];
+        try {
+            const live = liveSettings(cur, k), saved = pm(k)?.getCompletionPresetByName?.(cur), marks = AI.settled(base.marks, live, saved);
+            if (marks !== base.marks) { base.marks = marks; keepBaselines(); }
+            return AI.changedKeys(marks, live, saved, ofConnection(k));
+        } catch { return []; }
     }
+    function isDirtyKind(k) { return changedIn(k).length > 0; }
     function isDirty() { return kind ? isDirtyKind(kind) : false; }
     function updateDirty() {
         if (!built) return;
         refreshRowStates();
+    }
+    // The preset of the connection in use.
+    function kindInUse() {
+        const api = String(ctx()?.mainApi || 'openai');
+        return api === 'koboldhorde' ? 'kobold' : api;
+    }
+    // Tells the bar's button when there is something to save, or nothing any more.
+    function checkUnsaved() {
+        if (!on) return;
+        const k = kindInUse(), base = baselines.get(k);
+        if (base && selectedNameOf(k) && base.name !== selectedNameOf(k) && !baselineTimers.has(k)) resetBaselineFor(k, 200);
+        const now = changedIn(k);
+        if (now.join() === unsavedNow.join()) return;
+        unsavedNow = now;
+        if (open) updateDirty();
+        window.dispatchEvent(new Event('stdesk:preset-unsaved'));
+    }
+    function checkSoon() {
+        clearTimeout(checkTimer);
+        checkTimer = setTimeout(checkUnsaved, 60);
     }
     async function captureBaselineFor(k, attempt = 0) {
         if (!on) return;
@@ -1083,12 +1126,24 @@
             await waitOpenAIApplied();
         }
         if (!on) return;
-        const cur = selectedNameOf(k);
-        if (!cur) { baselines.delete(k); return; }
-        baselines.set(k, { name: cur, json: liveJson(cur, k) });
-        if (kind === k) updateDirty();
+        // The same preset as last time: what was changed since then is still not saved.
+        const base = baselines.get(k);
+        if (base && base.name === selectedNameOf(k)) { if (kind === k) updateDirty(); checkUnsaved(); return; }
+        setBaseline(k);
     }
-    function captureAllBaselines() {
+    // Its changes that aren't saved go with it.
+    function renamedStart(k, oldName, newName) {
+        const base = baselines.get(k);
+        if (base?.name === oldName) { base.name = newName; keepBaselines(); }
+        setTimeout(() => captureBaselineFor(k), 40);
+    }
+    let isRead = false; // SillyTavern has its settings
+    const settingsRead = () => import('/script.js').then(m => !!ctx() && m.settingsReady !== false, () => true);
+    async function captureAllBaselines() {
+        // SillyTavern may still be starting. (Before it has read its settings, the first preset of a list seems to be the one in use.)
+        for (let i = 0; i < 480 && on && !await settingsRead(); i++) await sleep(250);
+        if (!on) return;
+        if (!isRead) { isRead = true; onTextService(); }
         for (const k of Object.keys(KIND_LABEL)) if (pm(k)) captureBaselineFor(k);
     }
     function resetBaselineFor(k, delay = 0) {
@@ -1105,13 +1160,9 @@
                 await waitOpenAIApplied();
             }
             if (!on || baselineJobs.get(k) !== job) return;
-            const cur = selectedNameOf(k);
-            if (cur) baselines.set(k, { name: cur, json: liveJson(cur, k) });
-            else baselines.delete(k);
-            if (kind === k) updateDirty();
+            setBaseline(k);
         }, delay));
     }
-    const resetBaselinesFor = (kinds, delay = 100) => { for (const k of kinds) resetBaselineFor(k, delay); };
 
     // ---- details pane ----
     const strHash = s => {
@@ -1162,7 +1213,7 @@
     }
     function showDetails(name) {
         if (!built) return;
-        const valid = name && names.includes(name);
+        const valid = showsDetails && name && names.includes(name);
         if (!valid) {
             detailsName = null;
             ui.dEmpty.hidden = false;
@@ -1424,8 +1475,7 @@
         }
         resetBaselineFor(k, 0);
     }
-    async function saveCurrentPreset() {
-        const k = kind;
+    async function saveCurrentPreset(k = kind) {
         const p = pm(k);
         if (!p) return false;
         const name = selectedNameOf(k);
@@ -1444,19 +1494,21 @@
                     if (!okay) await sleep(200);
                     await waitOpenAIApplied();
                 } else {
-                    const btn = document.querySelector(`[data-preset-manager-update="${k}"]`);
-                    if (btn) btn.click();
-                    else await p.savePreset(name);
-                    await sleep(450);
+                    // (what its Update button does; this way one hears when it fails)
+                    if (typeof p.updatePreset === 'function') await p.updatePreset(); else await p.savePreset(name);
+                    if (p.getSelectedPreset?.() === 'gui') return false; // (KoboldAI's own: there is no preset to save into)
+                    await sleep(120);
                 }
                 await sleep(60);
                 return true;
             });
             if (!done) return false;
         } catch (e) { notify(cleanErr(e)); return false; }
-        resetBaselineFor(k, 0);
+        if (k === 'openai') await captureBaselineFor(k); // (only what really is in the preset now counts as saved)
+        else setBaseline(k);
+        checkUnsaved();
         if (built && kind === k) updateDirty();
-        return true;
+        return !changedIn(k).length;
     }
     async function activate(name) {
         if (!names.includes(name)) return;
@@ -1665,7 +1717,7 @@
             takeLib(r, k);
             moveCachedIcon(k, oldName, newName);
         });
-        resetBaselineFor(k, 0);
+        renamedStart(k, oldName, newName);
         if (open) scheduleRefresh(10);
         return newName;
     }
@@ -1733,7 +1785,7 @@
             }
             await settlePicker(k);
         });
-        resetBaselineFor(k, 0);
+        captureBaselineFor(k);
         if (open && kind === k) scheduleRefresh(10);
         notify(`Created “${made}”`);
     }
@@ -2247,7 +2299,7 @@
         if (PC.isPngBytes(buf) || /\.png$/i.test(filename)) {
             const dec = PC.decodePresetPng(buf);
             if (!dec.ok) {
-                const hint = !dec.hasChunk ? ' (Tip: to use a regular image as a preset icon, click Set icon… in Details.)' : '';
+                const hint = !dec.hasChunk ? ' (Tip: to use any image as the picture of a preset, choose Set picture… behind ⋯.)' : '';
                 return { ok: false, error: (dec.error || 'Invalid PNG preset card.') + hint };
             }
             let imageDataUrl = null;
@@ -2360,7 +2412,7 @@
             } catch { /* optional */ }
         }
 
-        resetBaselineFor(k, 0);
+        if (cleanName === selectedNameOf(k)) resetBaselineFor(k, 0); else captureBaselineFor(k);
         if (open && kind === k) {
             if (selectEl?.isConnected) names = readNames(selectEl);
             if (names.includes(cleanName)) activeName = cleanName;
@@ -2589,7 +2641,7 @@
             }
             await settlePicker(k);
         });
-        resetBaselineFor(k, 0);
+        captureBaselineFor(k);
         selection.clear();
         anchorName = null;
         if (open && kind === k) {
@@ -3003,7 +3055,7 @@
 
     // ---- list events ----
     function onListClick(e) {
-        if (performance.now() < suppressClickUntil) return;
+        if (performance.now() < suppressClickUntil || menuPress) return;
         const t = e.target;
         const starBtn = t?.closest?.('.star');
         if (starBtn) {
@@ -3011,6 +3063,8 @@
             if (name) setStar([name], !metaOf(name)?.star);
             return;
         }
+        const more = t?.closest?.('.more');
+        if (more) { const r = more.getBoundingClientRect(); menuFor(more.closest('.row').dataset.name, r.right, r.bottom + 2, { from: more, byKey: e.detail === 0 }); return; }
         const collapse = t?.closest?.('[data-collapse]');
         if (collapse) { toggleCollapsed(collapse.dataset.collapse); return; }
         const frow = t?.closest?.('.folder-row');
@@ -3055,7 +3109,7 @@
     function onListPointerDown(e) {
         if (e.button !== 0 || drag) return;
         const t = e.target;
-        if (t?.closest?.('.star')) return;
+        if (t?.closest?.('.star, .more')) return;
         const row = t?.closest?.('.row');
         if (row?.dataset.name) { startDrag(e, 'preset', row.dataset.name, null); return; }
         const frow = t?.closest?.('.folder-row[data-folder]');
@@ -3066,22 +3120,19 @@
         e.stopPropagation();
         if (drag?.active) return;
         const row = e.target?.closest?.('.row');
-        if (row?.dataset.name) {
-            const name = row.dataset.name;
-            if (!selection.has(name)) selection = new Set([name]);
-            anchorName = name;
-            activeName = name;
-            refreshRowStates();
-            showDetails(name);
-            openPresetMenu(e.clientX, e.clientY, [...selection].filter(n => names.includes(n)));
-            return;
-        }
+        if (row?.dataset.name) { menuFor(row.dataset.name, e.clientX, e.clientY); return; }
         const frow = e.target?.closest?.('.folder-row[data-folder]');
         if (frow?.dataset.folder) { openFolderMenu(e.clientX, e.clientY, frow.dataset.folder); return; }
-        openMenu([
-            { label: 'New folder…', run: () => createFolder(null) },
-            { label: 'Sort for me', run: () => openSortDialog() },
-        ], e.clientX, e.clientY);
+        openMenu(windowItems(), e.clientX, e.clientY);
+    }
+    // The menu of a preset, or of all that are marked when it is one of them.
+    function menuFor(name, x, y, opts) {
+        if (!selection.has(name)) selection = new Set([name]);
+        anchorName = name;
+        activeName = name;
+        refreshRowStates();
+        showDetails(name);
+        openPresetMenu(x, y, [...selection].filter(n => names.includes(n)), opts);
     }
     function moveSubmenu(targets) {
         const items = [];
@@ -3105,43 +3156,45 @@
         });
         return items;
     }
-    function openPresetMenu(x, y, targets) {
+    function openPresetMenu(x, y, targets, opts) {
         const one = targets.length === 1;
         const name = targets[0];
         const meta = one ? metaOf(name) : null;
         const cur = selectedNameOf(kind);
         const items = [];
         if (one) {
-            items.push({ label: name === cur ? 'In use' : 'Switch to this preset', disabled: name === cur, run: () => activate(name).catch(e => notify(cleanErr(e))) });
+            if (name === cur && isDirty()) items.push({ label: 'Save changes', guide: 'ui-preset-save', run: () => saveCurrentPreset().catch(e => notify(cleanErr(e))) });
+            if (!showsDetails) items.push({ label: 'Details', guide: 'ui-preset-details', run: () => { activeName = name; followCurrent = false; setDetails(true); refreshRowStates(); } });
         }
         const starred = targets.filter(n => metaOf(n)?.star).length;
-        if (starred < targets.length) items.push({ label: one ? 'Star' : 'Star selected', run: () => setStar(targets, true) });
-        if (starred > 0) items.push({ label: one ? 'Unstar' : 'Unstar selected', run: () => setStar(targets, false) });
+        if (starred < targets.length) items.push({ label: one ? 'Star' : 'Star selected', guide: 'ui-preset-fav', run: () => setStar(targets, true) });
+        if (starred > 0) items.push({ label: one ? 'Unstar' : 'Unstar selected', guide: 'ui-preset-fav', run: () => setStar(targets, false) });
         items.push('-');
-        items.push({ label: 'Move to folder…', submenu: () => moveSubmenu(targets) });
-        items.push({ label: 'New folder…', run: () => createFolder(null) });
+        items.push({ label: 'Move to folder…', guide: 'ui-preset-move', submenu: () => moveSubmenu(targets) });
+        items.push({ label: 'New folder…', guide: 'ui-preset-folder', run: () => createFolder(null) });
         if (one) {
             items.push('-');
             if (kind === 'openai' && names.length >= 2) {
                 items.push({
                     label: name !== cur && cur ? 'Compare with current…' : 'Compare with…',
+                    guide: 'ui-preset-compare',
                     run: () => openCompareDialog(name, name !== cur && cur ? cur : undefined).catch(e => notify(cleanErr(e))),
                 });
             }
-            items.push({ label: 'Set icon…', run: () => pickIconFileFor(name) });
+            items.push({ label: 'Set picture…', guide: 'ui-preset-icon', run: () => pickIconFileFor(name) });
             if (getIconUrl(kind, name)) {
-                items.push({ label: 'Clear icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
+                items.push({ label: 'Remove picture', guide: 'ui-preset-icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
             }
             items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
             items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
-            items.push({ label: 'Export…', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
+            items.push({ label: 'Export…', guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
             items.push('-');
             items.push({ label: 'Delete…', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
         } else {
             items.push('-');
             items.push({ label: `Delete ${targets.length} presets…`, danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
         }
-        openMenu(items, x, y);
+        openMenu(items, x, y, opts);
     }
     function openFolderMenu(x, y, id) {
         const f = folderById(id);
@@ -3198,7 +3251,10 @@
     function wireUi() {
         ui.closeBtn.addEventListener('click', () => closePicker());
         ui.search.addEventListener('input', () => {
+            // (the window keeps its size while one types)
+            if (!query) ui.panel.style.minHeight = `${ui.panel.offsetHeight}px`;
             query = ui.search.value.trim();
+            if (!query) ui.panel.style.minHeight = '';
             renderList();
             if (!activeName || !navNames.includes(activeName)) activeName = navNames[0] || null;
             followCurrent = !!activeName && activeName === selectedNameOf(kind);
@@ -3327,9 +3383,7 @@
             anchorName = null;
             refreshRowStates();
         });
-        ui.sortBtn.addEventListener('click', () => openSortDialog().catch(err => notify(cleanErr(err))));
-        ui.undo.addEventListener('click', () => undoSort().catch(err => notify(cleanErr(err))));
-        ui.importBtn.addEventListener('click', () => importPreset().catch(err => notify(cleanErr(err))));
+        ui.more.addEventListener('click', e => { if (menuPress) return; const r = ui.more.getBoundingClientRect(); openMenu(windowItems(), r.right, r.bottom + 4, { from: ui.more, byKey: e.detail === 0 }); });
         ui.modal.addEventListener('pointerdown', e => {
             if (e.target !== ui.modal) return;
             e.preventDefault();
@@ -3337,8 +3391,9 @@
         });
         ui.overlay.addEventListener('pointerdown', e => {
             if (e.target !== ui.overlay) return;
-            closeMenu();
             e.preventDefault();
+            if (menuPress) return;
+            closeMenu();
             closePicker();
         });
         ui.overlay.addEventListener('contextmenu', e => e.preventDefault());
@@ -3359,6 +3414,7 @@
         reasoning: 'Reasoning',
     };
 
+    const OF_SERVICE = ['openai', 'textgenerationwebui', 'kobold', 'novel'];
     function renderKindTabs() {
         if (!built || !ui.kindTabs) return;
         const CM = window.__stDesktopCompletionMode;
@@ -3368,9 +3424,12 @@
             const k = normalizeKind(s.dataset.presetManagerFor);
             if (!KIND_LABEL[k] || byKind.has(k)) continue;
             if (k !== kind && CM && !CM.isPresetKindAllowed(k, mode)) continue;
+            // (another service's own presets do nothing here; "All" shows them all the same)
+            if (mode !== 'all' && k !== kind && OF_SERVICE.includes(k) && k !== kindInUse()) continue;
             byKind.set(k, s);
         }
-        if (byKind.size < 2) {
+        // With a chat connection there is one kind of preset. (The reasoning templates are in Formatting.)
+        if (mode === 'chat' || byKind.size < 2) {
             ui.kindTabs.hidden = true;
             ui.kindTabs.replaceChildren();
             return;
@@ -3389,13 +3448,37 @@
         }
     }
 
+    // What is done once in a while: behind ⋯ beside the search (and a right-click beside the presets).
+    function windowItems() {
+        const run = fn => () => Promise.resolve(fn()).catch(e => notify(cleanErr(e)));
+        return [
+            { label: showsDetails ? 'Hide details' : 'Show details', guide: 'ui-preset-details', run: () => setDetails(!showsDetails) },
+            '-',
+            { label: 'Import…', guide: 'ui-preset-import', run: run(importPreset) },
+            { label: 'New folder…', guide: 'ui-preset-folder', run: run(() => createFolder(null)) },
+            { label: 'Sort for me', guide: 'ui-preset-sort', disabled: names.length < 2, run: run(openSortDialog) },
+            ...(lib?.orderUndo ? [{ label: 'Undo sort', guide: 'ui-preset-undo', run: run(undoSort) }] : []),
+        ];
+    }
+    // The details stand beside the list for those who want them; that stays until they are hidden.
+    const DETAILS_KEY = 'stdesk-presets.details';
+    let showsDetails = false;
+    function setDetails(next) {
+        showsDetails = !!next;
+        try { localStorage.setItem(DETAILS_KEY, showsDetails ? '1' : ''); } catch { /* storage off */ }
+        layOutDetails();
+        showDetails(activeName);
+    }
+    function layOutDetails() {
+        ui.details.hidden = !showsDetails;
+        ui.panel.classList.toggle('wide', showsDetails);
+        positionPanel(anchorEl?.isConnected ? anchorEl : selectEl);
+    }
+
     function renderFooter() {
         if (!built) return;
         renderKindTabs();
-        ui.kindLabel.textContent = KIND_LABEL[kind] || 'Presets';
-        ui.count.textContent = names.length ? `${names.length} preset${names.length === 1 ? '' : 's'}` : '';
-        ui.undo.hidden = !lib?.orderUndo;
-        ui.sortBtn.disabled = names.length < 2;
+        ui.panel.setAttribute('aria-label', KIND_LABEL[kind] || 'Presets');
     }
     function ensureSelectionValid() {
         for (const n of [...selection]) if (!names.includes(n)) selection.delete(n);
@@ -3411,6 +3494,7 @@
         renderFooter();
         refreshRowStates();
         showDetails(activeName);
+        if (!query) { ui.panel.style.minHeight = ''; onReposition(); }
     }
     function scheduleRefresh(delay = 30) {
         if (refreshTimer) clearTimeout(refreshTimer);
@@ -3426,12 +3510,16 @@
         if (!built || !sel) return;
         const r = sel.getBoundingClientRect();
         const vw = window.innerWidth, vh = window.innerHeight;
-        const pw = Math.max(240, Math.min(780, vw - 24));
-        const ph = Math.max(200, Math.min(580, vh - 24));
+        const pw = Math.max(240, Math.min(showsDetails ? 740 : 380, vw - 16));
+        const most = Math.max(200, Math.min(580, vh - 24));
+        ui.panel.style.maxHeight = `${most}px`;
+        // (few presets: a small window)
+        const ph = showsDetails ? most : Math.min(most, Math.max(200, ui.panel.offsetHeight));
         ui.panel.style.width = `${pw}px`;
-        ui.panel.style.height = `${ph}px`;
-        const left = Math.max(8, Math.min(r.left, vw - pw - 8));
-        let top = r.bottom + 4;
+        ui.panel.style.height = showsDetails ? `${most}px` : '';
+        const strip = !!sel.closest('.rail'); // (AI in the strip: beside it)
+        const left = Math.max(8, Math.min(strip ? r.right + 10 : r.left, vw - pw - 8));
+        let top = strip ? r.top : r.bottom + 4;
         if (top + ph > vh - 8) {
             const above = r.top - 4 - ph;
             top = above >= 8 ? above : Math.max(8, vh - ph - 8);
@@ -3470,7 +3558,8 @@
         activeName = names.includes(cur) ? cur : (names[0] || null);
         open = true;
         ui.overlay.hidden = false;
-        positionPanel(anchorEl || sel);
+        try { showsDetails = window.innerWidth > 700 && localStorage.getItem(DETAILS_KEY) === '1'; } catch { /* storage off */ }
+        layOutDetails();
         ensureIconsLoaded(k);
         render();
         try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ }
@@ -3563,7 +3652,14 @@
             return;
         }
         if (!open) return;
-        if (menuState && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+        if (menuState && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const { from, byKey } = menuState.opts; closeMenu(); if (byKey) (from?.isConnected ? from : ui.search).focus({ preventScroll: true }); return; }
+        if (menuState && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            e.stopPropagation();
+            const all = [...ui.menu.querySelectorAll('.menu-item:not(.disabled)')], i = all.indexOf(root.activeElement), step = e.key === 'ArrowDown' ? 1 : -1;
+            all[i < 0 ? (step > 0 ? 0 : all.length - 1) : (i + step + all.length) % all.length]?.focus();
+            return;
+        }
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
@@ -3719,7 +3815,7 @@
                 moveCachedIcon(k, oldName, newName);
                 if (open && kind === k) { lib = slice; scheduleRefresh(10); }
             }).catch(() => {});
-            resetBaselineFor(k, 40);
+            renamedStart(k, oldName, newName);
             if (open && k === kind) scheduleRefresh(20);
         });
         onEv('PRESET_DELETED', payload => {
@@ -3733,19 +3829,51 @@
                 libs.set(k, slice);
                 if (open && kind === k) { lib = slice; scheduleRefresh(10); }
             }).catch(() => {});
-            resetBaselineFor(k, 40);
+            setTimeout(() => captureBaselineFor(k), 40);
             if (open && k === kind) scheduleRefresh(20);
         });
         onEv('CONNECTION_PROFILE_LOADED', () => {
-            resetBaselinesFor(Object.keys(KIND_LABEL), 180);
+            setTimeout(captureAllBaselines, 180);
             if (open) scheduleRefresh(120);
         });
+        onEv('CHATCOMPLETION_MODEL_CHANGED', onLimitsMoved);
+        onEv('CHATCOMPLETION_SOURCE_CHANGED', onLimitsMoved);
+        onEv('OAI_PRESET_SAVED', checkSoon);
         onEv('MAIN_API_CHANGED', () => {
-            resetBaselinesFor(Object.keys(KIND_LABEL), 180);
+            onTextService();
+            setTimeout(captureAllBaselines, 180);
             if (open) scheduleRefresh(120);
         });
-        onEv('CHATCOMPLETION_SOURCE_CHANGED', () => resetBaselineFor('openai', 180));
-        onEv('CHATCOMPLETION_MODEL_CHANGED', () => resetBaselineFor('openai', 180));
+        onEv('SETTINGS_UPDATED', checkSoon);
+    }
+    // SillyTavern's own Save button says nothing when it is done.
+    function onOwnSave(e) {
+        if (!e.target?.closest?.('#update_oai_preset')) return;
+        for (const ms of [500, 2000]) setTimeout(() => { if (on) checkUnsaved(); }, ms);
+    }
+    // Not the user: the start of these settings moves along.
+    function moveStart(k, keys) {
+        const base = baselines.get(k), name = base && selectedNameOf(k), live = name && name === base.name && liveSettings(name, k);
+        if (!live) return;
+        const marks = AI.moved(base.marks, live, keys(live));
+        if (marks !== base.marks) { base.marks = marks; keepBaselines(); }
+        checkUnsaved();
+    }
+    // SillyTavern lowers these two to what a model takes.
+    const TOPS = { openai_max_context: '#openai_max_context', temperature: '#temp_openai' };
+    function onLimitsMoved() {
+        if (!isRead) return;
+        const already = kindInUse() === 'openai' ? unsavedNow : [];
+        moveStart('openai', live => Object.keys(TOPS).filter(x => !already.includes(x) && Number(live[x]) === Number(document.querySelector(TOPS[x])?.max)));
+    }
+    // Every text service has presets of its own, but the lengths are the same setting for all of them.
+    const SHARED_LENGTHS = ['genamt', 'max_length'];
+    let textKind = '';
+    function onTextService() {
+        const k = kindInUse();
+        if (k === 'openai' || !isRead) return;
+        if (textKind && textKind !== k) moveStart(k, () => SHARED_LENGTHS);
+        textKind = k;
     }
     // SillyTavern's own switches call $(select).trigger('change'); jQuery's
     // synthetic change does not reach native change listeners, so listen
@@ -3764,6 +3892,7 @@
     }
     function attachListeners() {
         addDoc('mousedown', onDocMouseDown, true);
+        addDoc('click', onOwnSave, true);
         addDoc('keydown', onDocKeyDown, true);
         attachChangeWatch();
         addDoc('scroll', onReposition, true);
@@ -3790,6 +3919,8 @@
         baselineTimers.clear();
         baselineJobs.clear();
         baselines.clear();
+        clearTimeout(checkTimer);
+        unsavedNow = [];
         if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
         if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
         if (posRaf) { cancelAnimationFrame(posRaf); posRaf = 0; }
@@ -3844,6 +3975,7 @@
                     else closePicker();
                     return true;
                 }, () => !!(on && open && dialogState));
+                readBaselines();
                 captureAllBaselines();
                 // The layout part opens the picker from its own chips; the
                 // host has to exist even if the picker was never opened.
@@ -3891,6 +4023,10 @@
         applyImportPackage(info, opts = {}) {
             return applyImportPackage(info, opts);
         },
+        // For the small AI panel: which settings of the preset in use aren't saved, and saving them.
+        unsaved() { return on ? unsavedNow : []; },
+        check() { checkUnsaved(); },
+        save() { return on ? saveCurrentPreset(kindInUse()) : false; },
         // Used by page/plus.js Find so preset switches honour the unsaved-
         // changes prompt and record usage without double-firing change events.
         async selectPresetByName(sel, name) {

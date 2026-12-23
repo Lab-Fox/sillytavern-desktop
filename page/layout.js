@@ -170,7 +170,7 @@
         .row-btn.foot { margin-top: auto; }
         .row-btn.foot ~ .row-btn.foot { margin-top: 0; }
         .row-btn i { width: 20px; text-align: center; font-size: 17px; opacity: 0.62; }
-        .row-btn:hover, .row-btn.active { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .row-btn:hover, .row-btn.active, .row-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .row-btn:hover i, .row-btn.active i { opacity: 1; }
         .row-btn.active i { color: var(--SmartThemeQuoteColor); }
         .row-name { display: none; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -262,6 +262,14 @@
         .chip:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .chip i { width: 14px; font-size: 13px; opacity: 0.75; flex: 0 0 auto; }
         .chip .chip-ico { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex: 0 0 auto; }
+        .chip-ai { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 100%; margin-left: -13px; padding: 0 9px 0 13px; flex: 0 0 auto; }
+        .chip-ai:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); }
+        .chip-ai + .chip-text { margin-left: -6px; }
+        .ai-words { font-size: 12.5px; color: var(--SmartThemeQuoteColor); white-space: nowrap; }
+        .ai-words:empty { display: none; }
+        .ai-dot { position: absolute; left: 25px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeQuoteColor); }
+        .row-btn.unsaved { position: relative; }
+        .row-btn.unsaved::after { content: ''; position: absolute; right: 9px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeQuoteColor); }
         .chip .chip-text { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .chip-model { opacity: 0.6; }
         .chip-model:hover { opacity: 1; }
@@ -269,7 +277,7 @@
         .find:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         /* Narrow: first the chat's name goes, then the model. */
         .quick { container-type: inline-size; }
-        @container (max-width: 620px) { .quick-chat { display: none; } .chip .chip-text { max-width: 130px; } }
+        @container (max-width: 620px) { .quick-chat, .ai-words { display: none; } .chip .chip-text { max-width: 130px; } }
         @container (max-width: 400px) { .chip-model { display: none; } .chip:first-child { padding-right: 13px; } }
 
         .menu {
@@ -329,6 +337,33 @@
         .menu-item.go::before { content: none; }
         .menu-item.go::after { content: '\\203A'; margin-left: auto; padding-left: 10px; }
         .menu-empty { padding: 8px; opacity: 0.7; font-size: 12.5px; }
+
+        .menu:has(> .ai-panel) { width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 10px 14px; border-radius: 14px; overflow-y: auto; }
+        .ai-panel { font-size: 14px; }
+        .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; }
+        .ai-name { opacity: 0.7; flex: 0 0 auto; }
+        .ai-pick { display: flex; align-items: center; gap: 10px; flex: 0 1 210px; min-width: 0; height: 32px; padding: 0 11px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; }
+        .ai-pick span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+        .ai-pick i, .ai-go i { font-size: 10.5px; opacity: 0.55; }
+        .ai-seg { display: flex; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; overflow: hidden; }
+        .ai-seg button { min-height: 30px; padding: 3px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+        .ai-seg small { font-size: 11px; opacity: 0.7; font-weight: 400; }
+        .ai-seg small:empty { display: none; }
+        .ai-hint { text-align: right; font-size: 12px; opacity: 0.65; margin: 2px 0 6px; }
+        .ai-seg button + button { border-left: 1px solid var(--SmartThemeBorderColor); }
+        .ai-seg button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor); color: #14161c; font-weight: 600; }
+        .ai-seg.none { opacity: 0.45; }
+        .ai-pick:hover, .ai-go:hover, .ai-seg button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
+        .ai-limit { display: flex; align-items: center; gap: 8px; }
+        .ai-limit span { opacity: 0.6; font-size: 13px; }
+        .ai-limit input { width: 74px; height: 30px; padding: 0 10px; text-align: right; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; }
+        .ai-limit input:focus { border-color: var(--SmartThemeQuoteColor); }
+        .ai-unsaved { color: var(--SmartThemeQuoteColor); }
+        .ai-what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+        .ai-save { height: 30px; padding: 0 14px; border: 1px solid currentColor; border-radius: 9px; font-weight: 600; }
+        .ai-save:disabled { opacity: 0.5; }
+        .ai-panel hr { border: 0; border-top: 1px solid var(--SmartThemeBorderColor); margin: 6px 0; opacity: 0.6; }
+        .ai-go { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 16px); height: 36px; margin: 0 -8px; padding: 0 8px; border-radius: 9px; }
 
         .zen-exit {
             position: fixed;
@@ -869,7 +904,7 @@
         return b;
     }
     function wireRailButton(b, label, run) {
-        b.addEventListener('click', () => { ui.tip.hidden = true; run(); });
+        b.addEventListener('click', e => { ui.tip.hidden = true; run(e); });
         const tip = () => {
             if (railNames && (window.innerWidth || 1280) >= 900) return;
             const r = b.getBoundingClientRect();
@@ -924,17 +959,21 @@
         document.querySelector(`[data-stdesk-extra="${CSS.escape(key)}"]`)?.removeAttribute('data-stdesk-extra');
         for (const list of [PANELS, STRIP]) { const i = list.findIndex(x => x.key === key); if (i >= 0) list.splice(i, 1); }
     }
-    function onRowButton(groupKey) {
+    function onRowButton(groupKey, byKey = false) {
         if (!on) return;
+        const wasAi = menuKind === 'ai' && menuChip === ui.rows.ai;
         closeMenu();
         const g = STRIP.find(x => x.key === groupKey);
         if (!g) return;
         if (g.tabs.includes(leftKey)) { openPanel(leftKey); return; }
         const free = g.tabs.filter(k => k !== pinnedKey);
-        if (!free.length) return;
         let want = lastTab[g.key];
-        // Nothing connected: that comes first.
-        if (g.key === 'ai' && document.querySelector('#send_form.no-connection')) want = 'connection';
+        if (g.key === 'ai') {
+            // Nothing connected: that comes first.
+            if (!document.querySelector('#send_form.no-connection')) { if (!wasAi) toggleAi(ui.rows.ai, byKey); return; }
+            want = 'connection';
+        }
+        if (!free.length) return;
         openPanel(free.includes(want) ? want : free[0]);
     }
     function onTitlePin(side) {
@@ -1079,7 +1118,7 @@
                 img = document.createElement('img');
                 img.className = 'chip-ico';
                 img.alt = '';
-                c.btn.insertBefore(img, c.text);
+                c.ai.prepend(img);
             }
             if (img.src !== url) img.src = url;
             img.hidden = false;
@@ -1355,11 +1394,46 @@
         updatePresetChipIcon(ctx, activePreset);
         ui.chips.preset.btn.title = `Preset: ${activePreset}`;
         ui.chips.model.btn.title = `Model: ${modelLabel(ctx)}`;
+        refreshAi();
         if (!openaiMod) loadOpenAI();
         refreshContext();
         if (showStrip) { kit.chatscreen?.refresh(); kit.people?.refresh(); }
         onChatScroll();
     }
+
+    // The AI's button: what was picked in its panel, and a dot when the preset isn't saved.
+    function refreshAi() {
+        const box = ui?.chips?.preset?.ai;
+        if (!box || !kit.ai) return;
+        kit.ai.refresh();
+        const words = kit.ai.words(), changed = kit.ai.unsaved().length > 0;
+        setQuickText(box.querySelector('.ai-words'), words);
+        box.querySelector('.ai-dot').hidden = !changed;
+        ui.rows.ai?.classList.toggle('unsaved', changed && !showQuick);
+        box.title = [`AI: ${words || 'model, replies, style'}`, changed ? 'the preset has changes that are not saved' : ''].filter(Boolean).join(' · ');
+    }
+    function toggleAi(btn, byKey = false) {
+        if (!on || !kit.ai) return;
+        openMenu('ai', btn, byKey);
+    }
+    // Where the prompts are written: the list among the presets, or for a text connection the Formatting tab.
+    async function openPromptList() {
+        closeMenu();
+        if (activeMainApi(getCtx()) !== 'openai') { ensurePanelOpen('formatting'); return; }
+        ensurePanelOpen('presets');
+        // (the panel slides in, and the list draws itself when it is seen)
+        for (let last = NaN, i = 0; on && i < 30; i++) {
+            await new Promise(r => setTimeout(r, 80));
+            const list = document.querySelector('#completion_prompt_manager'), box = list?.closest('.scrollableInner');
+            if (!box || !list.getBoundingClientRect().height) continue;
+            const y = list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8;
+            box.scrollTop = y;
+            if (Math.abs(y - last) < 2) return;
+            last = y;
+        }
+    }
+    // The lists stand where the panel stood.
+    const aiAnchor = () => (menuChip?.isConnected ? menuChip : ui.chips.preset.btn);
 
     function scheduleCtx() {
         if (!on || ctxTimer) return;
@@ -1394,15 +1468,20 @@
     }
 
     // ---- menu (searchable when >8 items, plus overflow menu) ----
-    function closeMenu() {
+    // back: by keyboard, so the focus goes back to where it was opened.
+    function closeMenu(back = false) {
+        const chip = menuChip;
         menuKind = '';
+        menuChip?.setAttribute('aria-expanded', 'false');
         menuChip = null;
         menuFilter = '';
         menuEntries = [];
         menuKbIdx = -1;
         if (ui && ui.menu) {
+            const inside = ui.menu.contains(ui.menu.getRootNode().activeElement);
             ui.menu.hidden = true;
             ui.menu.replaceChildren();
+            if (back === true && inside && chip?.isConnected) chip.closest('button')?.focus({ preventScroll: true });
         }
     }
 
@@ -1475,12 +1554,15 @@
         listEl.append(frag);
     }
 
-    function renderMenu() {
+    function renderMenu(byKey = false) {
         if (!ui) return;
         const ctx = getCtx();
-        menuEntries = collectMenuEntries(ctx);
         menuKbIdx = -1;
         ui.menu.replaceChildren();
+        ui.menu.setAttribute('role', menuKind === 'ai' ? 'dialog' : 'menu');
+        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : 'Choose');
+        if (menuKind === 'ai') { menuEntries = []; kit.ai.draw(ui.menu, { byKey }); return; }
+        menuEntries = collectMenuEntries(ctx);
         const needSearch = menuEntries.length > 8;
         let searchInput = null;
         if (needSearch) {
@@ -1514,7 +1596,7 @@
             });
             searchInput.addEventListener('keydown', e => {
                 const rows = [...listEl.querySelectorAll('.menu-item')];
-                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
                 if (e.key === 'ArrowDown' && rows.length) {
                     e.preventDefault();
                     menuKbIdx = (menuKbIdx + 1) % rows.length;
@@ -1536,7 +1618,7 @@
                 }
             });
             requestAnimationFrame(() => { if (!ui?.menu?.hidden) { try { searchInput.focus(); } catch { /* none */ } } });
-        }
+        } else if (byKey) ui.menu.querySelector('.menu-item')?.focus();
     }
 
     function positionMenu(chipEl) {
@@ -1544,22 +1626,25 @@
         const r = chipEl.getBoundingClientRect();
         const mw = ui.menu.getBoundingClientRect().width;
         const mh = ui.menu.getBoundingClientRect().height;
-        const left = clamp(r.left, 8, Math.max(8, window.innerWidth - mw - 8));
-        let top = r.bottom + 4;
+        const strip = !!chipEl.closest('.rail');
+        const left = clamp(strip ? r.right + 10 : r.left, 8, Math.max(8, window.innerWidth - mw - 8));
+        let top = strip ? r.top : r.bottom + 4;
+        if (strip && top + mh > window.innerHeight - 8) top = Math.max(8, window.innerHeight - 8 - mh);
         if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - 4 - mh);
         ui.menu.style.left = `${Math.round(left)}px`;
         ui.menu.style.top = `${Math.round(top)}px`;
     }
 
-    function openMenu(kind, chipEl) {
+    function openMenu(kind, chipEl, byKey = false) {
         if (!on || !ui) return;
         if (menuKind === kind && !ui.menu.hidden) { closeMenu(); return; }
         if (kit.opening?.('layout-menu') === false) return;
         menuKind = kind;
         menuChip = chipEl;
+        chipEl.setAttribute('aria-expanded', 'true');
         menuFilter = '';
-        renderMenu();
         ui.menu.hidden = false;
+        renderMenu(byKey);
         positionMenu(chipEl);
     }
 
@@ -1708,7 +1793,7 @@
         return true;
     }
 
-    function onChipClick(key, btn) {
+    function onChipClick(key, btn, byKey = false) {
         if (!on) return;
         const ctx = getCtx();
         if (key === 'preset') {
@@ -1729,7 +1814,7 @@
             ensurePanelOpen('connection');
             return;
         }
-        openMenu(key, btn);
+        openMenu(key, btn, byKey);
     }
 
     function applyPreset(value) {
@@ -1864,14 +1949,14 @@
         ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
         ui.inspectorClose.addEventListener('click', closeInspector);
         for (const g of STRIP) {
-            wireRailButton(ui.rows[g.key], g.label, () => onRowButton(g.key));
+            wireRailButton(ui.rows[g.key], g.label, e => onRowButton(g.key, e?.detail === 0));
         }
         for (const side of ['left', 'right']) {
             ui.titles[side].querySelector('.pin').addEventListener('click', () => onTitlePin(side));
             ui.titles[side].querySelector('.close').addEventListener('click', () => onTitleClose(side));
         }
         for (const [key, c] of Object.entries(ui.chips)) {
-            c.btn.addEventListener('click', () => onChipClick(key, c.btn));
+            c.btn.addEventListener('click', e => { if (c.ai?.contains(e.target)) toggleAi(c.btn); else onChipClick(key, c.btn); });
         }
         ui.leftHandle.addEventListener('mousedown', startDrag('left'));
         ui.rightHandle.addEventListener('mousedown', startDrag('right'));
@@ -1899,7 +1984,7 @@
             return false;
         });
         kit.esc?.register('layout-menu', 40, () => {
-            if (on && ui && !ui.menu.hidden) { closeMenu(); return true; }
+            if (on && ui && !ui.menu.hidden) { closeMenu(true); return true; }
             return false;
         });
         kit.esc?.register('layout-zen', 10, () => {
@@ -1907,6 +1992,7 @@
             return false;
         });
         addWin('stdesk:preset-icon-changed', () => { if (on) refresh(); });
+        addWin('stdesk:preset-unsaved', () => { if (on) refreshAi(); });
     }
 
     // ---- host ----
@@ -1917,9 +2003,21 @@
         btn.title = title;
         btn.setAttribute('data-guide', 'layout-chip-' + key);
         const text = el('span', 'chip-text');
-        if (icon) { const i = el('i', icon); i.setAttribute('aria-hidden', 'true'); btn.append(i); }
+        let ai = null;
+        if (icon) {
+            // The icon is a place of its own in the button: the small panel. (By the keyboard: AI in the strip.)
+            const i = el('i', icon);
+            i.setAttribute('aria-hidden', 'true');
+            ai = el('span', 'chip-ai');
+            ai.title = 'AI: model, replies, style';
+            ai.setAttribute('data-guide', 'layout-chip-ai');
+            const dot = el('span', 'ai-dot');
+            dot.hidden = true;
+            ai.append(i, dot, el('span', 'ai-words'));
+            btn.append(ai);
+        }
         btn.append(text);
-        return { btn, text };
+        return { btn, text, ai };
     }
 
     function buildHost() {
@@ -2082,6 +2180,12 @@
         }
         ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }
+        kit.ai?.enable({
+            model: () => modelLabel(getCtx()), preset: () => presetLabel(getCtx()), changed: refreshAi,
+            pick: (key, byKey) => { const at = aiAnchor(); closeMenu(); onChipClick(key, at, byKey); },
+            resized: () => { if (menuKind === 'ai') positionMenu(menuChip); },
+            prompts: openPromptList, all: () => { closeMenu(); ensurePanelOpen('presets'); },
+        });
         if (!showStrip) {
             pendingKey = null;
             pendingUntil = 0;
@@ -2129,6 +2233,7 @@
         closeInspector();
         kit.chatscreen?.disable();
         kit.people?.disable();
+        kit.ai?.disable();
         syncStay();
         pendingKey = null;
         pendingUntil = 0;

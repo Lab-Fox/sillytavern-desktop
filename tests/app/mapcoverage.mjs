@@ -297,7 +297,27 @@ try {
         const csRoot = document.querySelector('[data-stdesk-part="chatscreen"]').shadowRoot;
         await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
-        for (const k of ['ai', 'settings']) { const b = lay.querySelector('[data-guide="layout-open-' + k + '"]'); b.click(); await wait(500); scan(lay.querySelector('.ptitle.left')); b.click(); await wait(400); }
+        // The small AI panel, and what is behind ⋯ in the preset window.
+        { const ai = lay.querySelector('[data-guide="layout-chip-ai"]'), tokens = document.querySelector('#openai_max_tokens'), was = tokens.value;
+          const put = v => { tokens.value = v; jQuery(tokens).trigger('input'); };
+          put(String(+was + 7)); await wait(1800); // (Save is there only with something to save)
+          ai.click(); await wait(200); scan(lay); ai.click(); put(was); await wait(300); }
+        { const w = document.querySelector('[data-stdesk-part="presets"]').shadowRoot, esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          localStorage.setItem('stdesk-presets.details', '1');
+          const pm = SillyTavern.getContext().getPresetManager('openai'), first = pm.getSelectedPresetName(), own = ['Coverage v1.0', 'Coverage v2.0']; // (two to sort)
+          for (const n of own) await pm.savePreset(n, structuredClone(pm.getCompletionPresetByName(first)));
+          pm.selectPreset(pm.findPreset(first)); await wait(600);
+          chip.click(); await wait(500);
+          const item = t => [...w.querySelectorAll('.menu-item')].find(x => x.textContent.trim() === t);
+          w.querySelector('.row .more').click(); await wait(100); scan(w); item('Star')?.click(); await wait(400); scan(w); // (with a star there are sections)
+          w.querySelector('.top .more').click(); await wait(100); scan(w);
+          const sort = item('Sort for me'); if (sort && !sort.disabled) { sort.click(); await wait(500); [...w.querySelectorAll('.dlg button, [role=dialog] button')].find(b => b.textContent.trim() === 'Apply')?.click(); await wait(500); w.querySelector('.top .more').click(); await wait(100); scan(w); }
+          for (let i = 0; i < 4; i++) { esc(); await wait(80); }
+          localStorage.removeItem('stdesk-presets.details'); for (const n of own) await pm.deletePreset(n);
+          // The kinds are there with a text completion connection only.
+          const api = document.querySelector('#main_api'), was = api.value, to = v => { api.value = v; api.dispatchEvent(new Event('change', { bubbles: true })); };
+          to('textgenerationwebui'); await wait(900); chip.click(); await wait(500); scan(w); for (let i = 0; i < 3; i++) { esc(); await wait(80); } to(was); await wait(900); }
+        for (const k of ['ai', 'settings']) { const b = lay.querySelector('[data-guide="layout-open-' + k + '"]'); if (k === 'ai') window.__stDesktopPageKit.parts.layout.openDrawer('#left-nav-panel'); else b.click(); await wait(500); scan(lay.querySelector('.ptitle.left')); b.click(); await wait(400); }
         // The characters and chats, with more chats than are shown at first, and an extension's icon in the strip.
         const people = window.__stDesktopPageKit.people, ctx = SillyTavern.getContext(), ch = ctx.characters[ctx.characterId], many = Array.from({ length: 12 }, (_, i) => 'Coverage ' + i);
         const post = (url, body) => fetch(url, { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify(body) });

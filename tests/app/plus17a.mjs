@@ -249,6 +249,7 @@ try {
         await new Promise(x => setTimeout(x, 250));
 
         const lay = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
+        localStorage.setItem('stdesk-presets.details', '1'); // (the details beside the list, as somebody who wants them has it)
         lay.querySelector('[data-guide="layout-chip-preset"]').click();
         for (let i = 0; i < 40; i++) {
             const ov = document.querySelector('[data-stdesk-part="presets"]')?.shadowRoot?.querySelector('.overlay');
@@ -312,8 +313,9 @@ try {
             await new Promise(x => setTimeout(x, 350));
             afterOrder = allRows();
             reorderedOk = afterOrder[0] === beforeOrder[1] && afterOrder[1] === beforeOrder[0];
-            const undoBtn = sr.querySelector('[data-guide="ui-preset-undo"]');
-            if (undoBtn && !undoBtn.hidden) {
+            sr.querySelector('.top .more').click();
+            const undoBtn = sr.querySelector('.menu [data-guide="ui-preset-undo"]');
+            if (undoBtn) {
                 undoBtn.click();
                 await new Promise(x => setTimeout(x, 250));
                 const reverted = allRows();

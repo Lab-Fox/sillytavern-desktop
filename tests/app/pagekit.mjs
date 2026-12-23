@@ -21,7 +21,9 @@ try {
     await openTestChat(P, 60);
     await until(() => P.ev(`document.querySelectorAll('#chat > .mes').length >= 60`), 15000);
     await sleep(1000);
-    // SillyTavern fills token counters some time after a chat opens; wait for the page to settle.
+    // SillyTavern fills token counters some time after a chat opens, and on a busy PC the style of its last
+    // extension comes late; wait for the page to settle.
+    await until(() => P.ev(`!!document.querySelector('#assets-css')`), 10000);
     await (async () => {
         const hash = () => P.ev(`(() => { const s = document.documentElement.outerHTML; let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return s.length + ':' + (h >>> 0); })()`);
         let prev = '', same = 0; const end = Date.now() + 15000;

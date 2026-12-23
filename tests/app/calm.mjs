@@ -15,7 +15,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'preset window': [20, 68], find: [24, 90], hub: [17, 108],
+    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [24, 90], hub: [17, 108],
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -26,12 +26,13 @@ const COUNT = `(only, skipMessages) => {
     const walk = root => { for (const e of root.querySelectorAll('*')) {
         if (e.shadowRoot && !only) walk(e.shadowRoot);
         if (skipMessages && e.closest('#chat .mes')) continue;
-        if (only && !e.closest(only) && root === document) continue;
+        if (only && root === document && !e.closest(only)) continue;
         if (e.matches(CONTROL) && !e.parentElement?.closest(CONTROL) && seen(e, e.getBoundingClientRect())) { out.controls++; out.names.push((e.title || e.getAttribute('aria-label') || e.textContent.trim() || e.id || e.className).toString().slice(0, 24)); }
         if (['STYLE', 'SCRIPT', 'OPTION', 'TEXTAREA'].includes(e.tagName) || e.closest('.mes_text')) continue;
         for (const c of e.childNodes) if (c.nodeType === 3 && c.data.trim() && seen(e, e.getBoundingClientRect())) out.words += c.data.trim().split(/\\s+/).length;
     } };
-    walk(document); return out;
+    const [part, inside] = String(only).split(' >> '); // (a part of ours >> what to count in it)
+    walk(inside ? document.querySelector(part).shadowRoot.querySelector(inside) : document); return out;
 }`;
 
 let a;
@@ -63,6 +64,7 @@ try {
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 5 });
     await count('characters', drawer('characters'));
     await count('presets', { open: `${K}.layout.openDrawer('#left-nav-panel')`, close: drawer('ai').close });
+    await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });
     await count('settings', drawer('settings'));
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
     await count('find', { open: `${K}.plus.openFind()` });

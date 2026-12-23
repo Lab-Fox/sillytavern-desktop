@@ -51,6 +51,7 @@ try {
     // 1. Set a Preset Picture Icon -> verify Preset Library, Details pane, Quick Bar chip, Node Studio pill, and untouched ST preset file!
     const iconRes = await P.ev(`
         const pr = window.__stDesktopPageKit.parts.presets;
+        localStorage.setItem('stdesk-presets.details', '1');
         const ok = await pr.setIconFromDataUrl('openai', ${JSON.stringify(activePreset)}, ${JSON.stringify(SAMPLE_PNG_DATAURL)});
         await pr.openFor(document.querySelector('#settings_preset_openai'));
         await new Promise(r => setTimeout(r, 250));
