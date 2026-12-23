@@ -289,6 +289,13 @@ try {
             }
         }
         window.__ownNew = note();
+        // The menus of the chat and a panel's title.
+        const cs = window.__stDesktopPageKit.chatscreen, scan = root => { for (const el of root.querySelectorAll(CONTROL)) { if (!vis(el)) continue; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(200);
+        const csRoot = document.querySelector('[data-stdesk-part="chatscreen"]').shadowRoot;
+        await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
+        cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
+        for (const k of ['ai', 'settings']) { const b = lay.querySelector('[data-guide="layout-open-' + k + '"]'); b.click(); await wait(500); scan(lay.querySelector('.ptitle.left')); b.click(); await wait(400); }
         // Also briefly open the Model quick-bar dropdown so its search box is verified.
         const modelChip = lay?.querySelector('[data-guide="layout-chip-model"]');
         if (modelChip) {
@@ -420,7 +427,7 @@ try {
                     else out.unmapped.push(describe(el));
                 }
             };
-            const layBtn = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-open-presets"]');
+            const layBtn = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-open-ai"]') && document.querySelector('#ai-config-button .drawer-toggle');
             const leftPanel = document.querySelector('#left-nav-panel');
             const wasOpen = leftPanel?.classList.contains('openDrawer');
             if (!wasOpen && layBtn) { layBtn.click(); await wait(200); }
@@ -604,12 +611,8 @@ try {
         const out = {};
         out.topIcons = classify([...document.querySelectorAll('#top-settings-holder .drawer-icon')], 'top icons', false);
         out.sendForm = classify([...document.querySelectorAll('#send_form')].flatMap(f => [...f.querySelectorAll(CONTROL)]), 'send form');
-        const ob = document.querySelector('#options_button');
-        if (ob) ob.click();
-        for (let i = 0; i < 40; i++) { const m = document.querySelector('#options'); if (m && getComputedStyle(m).display !== 'none' && m.getBoundingClientRect().width > 2) break; await wait(100); }
-        out.options = classify([...document.querySelectorAll('#options .options-content > a, #options .options-content button')], 'options menu');
-        if (ob) ob.click();
-        await wait(400);
+        // (SillyTavern's own menu stays closed: + shows its entries)
+        out.options = classify([...document.querySelectorAll('#options .options-content > a, #options .options-content button')], 'options menu', false);
         const last = document.querySelector('#chat > .mes:last-child');
         out.message = classify(last ? [...last.querySelectorAll(CONTROL)] : [], 'last message');
         const tpl = document.querySelector('#message_template');

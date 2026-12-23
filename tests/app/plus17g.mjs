@@ -56,7 +56,7 @@ try {
 
     const openRes = await evA(`(async () => {
         const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
-        lay?.querySelector('[data-guide="layout-open-presets"]')?.click();
+        document.querySelector('#ai-config-button .drawer-toggle').click();
         await new Promise(r => setTimeout(r, 260));
         await window.__stDesktopPageKit.parts.promptmgr.sync();
         const barSr = document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot;

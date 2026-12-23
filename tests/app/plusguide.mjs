@@ -225,7 +225,7 @@ try {
     await move(P, rail.x, rail.y);
     await sleep(160);
     g = await pageGuide();
-    ok('hovering a SillyTavern+ control frames it and announces its name', !!g.frame && eqRect(g.frame, rail) && g.live?.text === 'Open Characters', JSON.stringify({ frame: g.frame, live: g.live, rail }));
+    ok('hovering a SillyTavern+ control frames it and announces its name', !!g.frame && eqRect(g.frame, rail) && g.live?.text === 'Characters', JSON.stringify({ frame: g.frame, live: g.live, rail }));
 
     await click(P, rail.x, rail.y);
     await sleep(200);
@@ -234,7 +234,7 @@ try {
     ok('clicking a mapped control explains it in a bubble, naming it and what it does', g.bubble?.title === oc.name && g.bubble?.text === oc.text && g.bubble?.role === 'dialog' && g.bubble?.ariaLabel === 'Control explanation', JSON.stringify(g.bubble));
     ok('the explained control is not pressed: Characters drawer stays closed and no probe event got through', !(await P.ev(`document.querySelector('#right-nav-panel')?.classList.contains('openDrawer')`)) && (g.probe || []).length === 0 && g.hits?.click === 0, JSON.stringify({ probe: g.probe, hits: g.hits }));
     const ocSearch = g.bubble?.links?.find(l => l.text === 'Search the documentation');
-    ok('map entry without a doc page gets a docs search link (and the co-pilot link here)', !!ocSearch && ocSearch.tag === 'A' && ocSearch.href === 'https://docs.sillytavern.app/?q=Open%20Characters' && g.bubble.links.length === 2 && g.bubble.links[1].text === 'Ask the co-pilot', JSON.stringify(g.bubble?.links));
+    ok('map entry without a doc page gets a docs search link (and the co-pilot link here)', !!ocSearch && ocSearch.tag === 'A' && ocSearch.href === 'https://docs.sillytavern.app/?q=Characters' && g.bubble.links.length === 2 && g.bubble.links[1].text === 'Ask the co-pilot', JSON.stringify(g.bubble?.links));
 
     // Hover and click in the top bar: frame in the bar, explanation bubble in the page.
     const reloadBtn = await rectIn(bar, `document.querySelector('#btnReload')`);
@@ -468,18 +468,18 @@ try {
     await move(P, zRail.x, zRail.y);
     await sleep(200);
     let zg = await pageGuide();
-    let zoomHit = zg.live?.text === 'Open Characters';
+    let zoomHit = zg.live?.text === 'Characters';
     if (!zoomHit) { // CDP mouse units at page zoom: try the scaled point.
         await move(P, Math.round(zRail.x * 1.5), Math.round(zRail.y * 1.5));
         await sleep(200);
         zg = await pageGuide();
-        zoomHit = zg.live?.text === 'Open Characters';
+        zoomHit = zg.live?.text === 'Characters';
     }
     const zView = await P.ev(`({ w: innerWidth, h: innerHeight })`);
     await click(P, zoomHit && zg.frame ? (zg.frame.left + zg.frame.width / 2) : zRail.x, zoomHit && zg.frame ? (zg.frame.top + zg.frame.height / 2) : zRail.y);
     await sleep(250);
     zg = await pageGuide();
-    ok('at 150% zoom hover and click still frame and explain a control', !!zoomed && zoomHit && zg.bubble?.title === 'Open Characters', JSON.stringify({ dpr: await P.ev(`devicePixelRatio`), zoomHit, live: zg.live?.text, bubble: zg.bubble?.title, zView }));
+    ok('at 150% zoom hover and click still frame and explain a control', !!zoomed && zoomHit && zg.bubble?.title === 'Characters', JSON.stringify({ dpr: await P.ev(`devicePixelRatio`), zoomHit, live: zg.live?.text, bubble: zg.bubble?.title, zView }));
     ok('at 150% zoom the bubble stays inside the viewport', inside(zg.bubble?.rect, zView.w, zView.h) && zg.bubble.rect.width <= zView.w - 16, JSON.stringify({ rect: zg.bubble?.rect, zView }));
     await wcCall(`wc.setZoomFactor(1); return 'ok';`);
     await until(() => P.ev(`Math.abs(window.devicePixelRatio - 1) < 0.01`), 5000, 80);
@@ -658,7 +658,7 @@ try {
         await sleep(600);
         const g2 = await P2.ev(PAGE_GUIDE);
         const optE = entry('send-options');
-        ok('without the co-pilot add-on: no side panel button, Ask works, hover names Options', panelHidden && !!on2 && !!g2h.frame && eqRect(g2h.frame, opt) && g2h.live?.text === 'Options', JSON.stringify({ panelHidden, on2, live: g2h.live?.text }));
+        ok('without the co-pilot add-on: no side panel button, Ask works, hover names the + menu', panelHidden && !!on2 && !!g2h.frame && eqRect(g2h.frame, opt) && g2h.live?.text === 'More', JSON.stringify({ panelHidden, on2, live: g2h.live?.text }));
         ok('without the co-pilot add-on: mapped explanation has only the docs link, never "Ask the co-pilot"',
             g2.bubble?.title === optE.name && g2.bubble?.text === optE.text && g2.bubble?.links?.length === 1 && g2.bubble.links[0].text === 'More in the documentation' && g2.bubble.links[0].href === optE.doc && !(await P2.ev(`document.querySelector('#options') && getComputedStyle(document.querySelector('#options')).display !== 'none'`)),
             JSON.stringify({ bubble: g2.bubble?.title, links: g2.bubble?.links }));

@@ -2,18 +2,20 @@
 // page by pagekit.js while SillyTavern+ is on; adds nothing while off.
 //
 // One host on <body> with an open shadow root holds everything of our own:
-//   .rail        left strip with SillyTavern's own drawer icons and names
-//   .quick       quick bar above the chat (character, chat, Connection,
-//                Model, Preset, Persona, Lorebooks)
-//   .menu        one small list under the chip that was clicked
+//   .rail        left strip: six icons for SillyTavern's nine drawers
+//   .ptitle      the open drawer's title: its tabs (AI: Presets, Connection,
+//                Formatting), pin and close
+//   .quick       header above the chat: character, chat, preset and model, search
+//   .menu        one small list under the button that was clicked
 //   .resize-handle.left/.right   drag a drawer's width (remembered)
 //   .scroll-end  "to the end" button while the chat is scrolled up
+// The chat itself (+, messages, text box) is page/chatscreen.js.
 // SillyTavern's drawers stay where they are; page/layout.css only moves them
 // beside the chat while the body class is on. Nothing is moved in the DOM.
 // Features that change the page layout themselves (Moonlit Echoes,
-// Guinevere UI, seeker, movable UI, native pinned panels, custom CSS, visual
-// novel mode) cannot work with it: enable() says why once and leaves the page
-// untouched.
+// Guinevere UI, seeker, movable UI, custom CSS, visual novel mode) cannot work
+// with it: enable() says why once and leaves the page untouched. Panels pinned
+// in SillyTavern itself only stop the header without the strip.
 (() => {
     const kit = window.__stDesktopPageKit;
     if (!kit || kit.parts.layout) return;
@@ -23,30 +25,42 @@
     const BODY_CLASS = 'stdesk-plus-layout';
     const STRIP_CLASS = 'stdesk-plus-strip';
     const QUICK_CLASS = 'stdesk-plus-quick';
-    const COLLAPSED_CLASS = 'stdesk-rail-collapsed';
+    const NAMES_CLASS = 'stdesk-rail-names';
+    const READ_CLASS = 'stdesk-read-page';
     const ZEN_CLASS = 'stdesk-plus-zen';
     const DOCK_KEY = 'stdesk-layout.dockWidth';
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
-    const COLLAPSE_KEY = 'stdesk-layout.railCollapsed';
+    const NAMES_KEY = 'stdesk-layout.names';
+    const TABS_KEY = 'stdesk-layout.tabs';
     const QUICK_PREFS_KEY = 'stdesk-layout.quickPrefs';
-    const ALL_QUICK_CHIPS = ['mode', 'connection', 'model', 'preset', 'persona', 'lorebooks', 'context'];
     const MIN_W = 240;
     const MAX_W = 560;
-    const DEFAULT_W = 300;
+    const DEFAULT_W = 340;
 
-    // Rail order: same order as the plan. Each panel is SillyTavern's own
-    // drawer (a .drawer-content inside a .drawer with a .drawer-toggle).
+    // Each panel is SillyTavern's own drawer (a .drawer-content inside a
+    // .drawer with a .drawer-toggle).
     const PANELS = [
-        { key: 'characters', label: 'Characters', icon: 'fa-solid fa-address-card', drawer: '#right-nav-panel' },
-        { key: 'persona', label: 'Persona', icon: 'fa-solid fa-face-smile', drawer: '#PersonaManagement' },
-        { key: 'connection', label: 'Connection', icon: 'fa-solid fa-plug-circle-exclamation', drawer: '#rm_api_block' },
-        { key: 'presets', label: 'Presets', icon: 'fa-solid fa-sliders', drawer: '#left-nav-panel' },
-        { key: 'formatting', label: 'Formatting', icon: 'fa-solid fa-font', drawer: '#AdvancedFormatting' },
-        { key: 'lorebooks', label: 'Lorebooks', icon: 'fa-solid fa-book-atlas', drawer: '#WorldInfo' },
-        { key: 'extensions', label: 'Extensions', icon: 'fa-solid fa-cubes', drawer: '#rm_extensions_block' },
-        { key: 'background', label: 'Background', icon: 'fa-solid fa-panorama', drawer: '#Backgrounds' },
-        { key: 'settings', label: 'Settings', icon: 'fa-solid fa-user-cog', drawer: '#user-settings-block' },
+        { key: 'characters', label: 'Characters', drawer: '#right-nav-panel' },
+        { key: 'persona', label: 'You', drawer: '#PersonaManagement' },
+        { key: 'connection', label: 'Connection', drawer: '#rm_api_block' },
+        { key: 'presets', label: 'Presets', drawer: '#left-nav-panel' },
+        { key: 'formatting', label: 'Formatting', drawer: '#AdvancedFormatting' },
+        { key: 'lorebooks', label: 'Lorebooks', drawer: '#WorldInfo' },
+        { key: 'extensions', label: 'Extensions', drawer: '#rm_extensions_block' },
+        { key: 'background', label: 'Background', drawer: '#Backgrounds' },
+        { key: 'settings', label: 'Settings', drawer: '#user-settings-block' },
     ];
+    // The strip: what one looks for, not what SillyTavern calls it. The panels
+    // of one icon are tabs in the panel's title.
+    const STRIP = [
+        { key: 'characters', label: 'Characters', icon: 'fa-solid fa-address-card', tabs: ['characters'] },
+        { key: 'persona', label: 'You', icon: 'fa-solid fa-face-smile', tabs: ['persona'] },
+        { key: 'lorebooks', label: 'Lorebooks', icon: 'fa-solid fa-book-atlas', tabs: ['lorebooks'] },
+        { key: 'ai', label: 'AI', icon: 'fa-solid fa-wand-magic-sparkles', tabs: ['presets', 'connection', 'formatting'] },
+        { key: 'extensions', label: 'Extensions', icon: 'fa-solid fa-cubes', tabs: ['extensions'], foot: true },
+        { key: 'settings', label: 'Settings', icon: 'fa-solid fa-gear', tabs: ['settings', 'background'], foot: true },
+    ];
+    const groupOf = key => STRIP.find(g => g.tabs.includes(key)) || null;
 
     // Chat completion source -> its model <select> (see openai.js).
     const MODEL_SELECTS = {
@@ -77,13 +91,6 @@
         workers_ai: '#model_workers_ai_select',
         zai: '#model_zai_select',
     };
-
-    // The two menus beside the text box get readable group headings (15.3).
-    const OPTION_GROUPS = [
-        { before: '#option_toggle_AN', text: 'Tools' },
-        { before: '#option_back_to_main', text: 'Chat' },
-        { before: '#option_delete_mes', text: 'Message' },
-    ];
 
     const ST_EVENTS = [
         'CHAT_CHANGED', 'CHAT_RENAMED', 'CHAT_CREATED',
@@ -135,127 +142,93 @@
             left: 0;
             top: 0;
             bottom: 0;
-            width: var(--stdesk-layout-strip, 148px);
+            width: var(--stdesk-layout-strip, 60px);
             display: flex;
             flex-direction: column;
-            gap: 2px;
-            padding: 6px;
+            gap: 6px;
+            padding: 8px;
             background-color: var(--SmartThemeBlurTintColor);
             border-right: 1px solid var(--SmartThemeBorderColor);
             overflow-y: auto;
             overflow-x: hidden;
             pointer-events: auto;
         }
-        .row { position: relative; display: flex; align-items: center; border-radius: 7px; }
         .row-btn {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            width: 100%;
-            min-height: 34px;
-            padding: 5px 8px;
-            border-radius: 7px;
-            color: var(--SmartThemeBodyColor);
-            text-align: left;
-        }
-        .row-btn:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
-        .rail-find {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-            min-height: 32px;
-            padding: 4px 8px;
-            margin-bottom: 4px;
-            border: 1px solid var(--SmartThemeBorderColor);
-            border-radius: 7px;
-            color: var(--SmartThemeBodyColor);
-            text-align: left;
-            opacity: 0.92;
-        }
-        .rail-find:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
-        .rail-find .row-name { opacity: 0.78; }
-        .rail-foot {
-            margin-top: auto;
-            padding-top: 6px;
-            border-top: 1px solid var(--SmartThemeBorderColor);
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-        }
-        .rail-util {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-            min-height: 30px;
-            padding: 4px 8px;
-            border-radius: 7px;
-            color: var(--SmartThemeBodyColor);
-            text-align: left;
-            opacity: 0.78;
-        }
-        .rail-util:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
-        .rail.collapsed .row-name { display: none; }
-        .rail.collapsed .row-btn, .rail.collapsed .rail-find, .rail.collapsed .rail-util { justify-content: center; gap: 0; padding: 5px 0; }
-        .rail.collapsed .row:hover .row-btn, .rail.collapsed .row.pinned .row-btn { padding-right: 0; }
-        .rail.collapsed .row-pin { right: -1px; }
-        .row-icon {
-            width: 20px;
-            min-width: 20px;
-            height: 20px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 15px;
-            color: var(--SmartThemeBodyColor);
-        }
-        .row-name {
-            font-size: 13px;
-            color: var(--SmartThemeBodyColor);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .row-pin {
-            position: absolute;
-            right: 2px;
-            top: 50%;
-            transform: translateY(-50%);
-            width: 20px;
-            height: 20px;
-            border-radius: 5px;
+            position: relative;
+            flex: 0 0 auto;
             display: flex;
             align-items: center;
             justify-content: center;
-            opacity: 0;
-            pointer-events: none;
-            color: var(--SmartThemeBodyColor);
+            gap: 10px;
+            width: 100%;
+            height: 40px;
+            border-radius: 10px;
+            text-align: left;
         }
-        .row-pin i { font-size: 11px; }
-        .row:hover .row-pin, .row.pinned .row-pin { opacity: 1; pointer-events: auto; }
-        .row.pinned .row-pin { color: var(--SmartThemeQuoteColor); }
-        .row:hover .row-btn, .row.pinned .row-btn { padding-right: 26px; }
-
+        .row-btn.foot { margin-top: auto; }
+        .row-btn.foot ~ .row-btn.foot { margin-top: 0; }
+        .row-btn i { width: 20px; text-align: center; font-size: 17px; opacity: 0.62; }
+        .row-btn:hover, .row-btn.active { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .row-btn:hover i, .row-btn.active i { opacity: 1; }
+        .row-btn.active i { color: var(--SmartThemeQuoteColor); }
+        .row-name { display: none; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rail.names .row-btn { justify-content: flex-start; padding: 0 9px; height: 36px; }
+        .rail.names .row-name { display: block; }
         @media (max-width: 899px) {
-            .row-name { display: none; }
-            .row-btn, .rail-util { justify-content: center; gap: 0; padding: 5px 0; }
-            .rail-find { justify-content: center; gap: 0; padding: 4px 0; }
-            .row:hover .row-btn, .row.pinned .row-btn { padding-right: 0; }
-            .row-pin { right: -1px; }
-            .rail-collapse { display: none; }
+            .rail.names .row-btn { justify-content: center; padding: 0; height: 40px; }
+            .rail.names .row-name { display: none; }
         }
+
+        /* The name of an icon, beside it, at once. */
+        .tip {
+            position: absolute;
+            left: calc(var(--stdesk-layout-strip, 60px) + 6px);
+            padding: 4px 10px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 8px;
+            background-color: var(--SmartThemeBlurTintColor);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+            font-size: 13px;
+            white-space: nowrap;
+            transform: translateY(-50%);
+            pointer-events: none;
+            z-index: 25;
+        }
+
+        .ptitle {
+            position: absolute;
+            top: 0;
+            height: var(--stdesk-quick-h, 46px);
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 0 6px 0 8px;
+            background-color: var(--SmartThemeBlurTintColor);
+            border-bottom: 1px solid var(--SmartThemeBorderColor);
+            pointer-events: auto;
+            overflow: hidden;
+        }
+        .ptitle.left { left: var(--stdesk-layout-strip, 60px); width: var(--stdesk-layout-dock, 0px); border-right: 1px solid var(--SmartThemeBorderColor); }
+        .ptitle.right { right: 0; width: var(--stdesk-layout-right, 0px); border-left: 1px solid var(--SmartThemeBorderColor); }
+        .ptabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
+        .ptab { min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.6; }
+        .ptab:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .ptab.active { opacity: 1; font-weight: 600; }
+        .ptab.active:only-child { font-size: 15px; pointer-events: none; }
+        .pbtn { flex: 0 0 auto; width: 28px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 13px; opacity: 0.55; }
+        .pbtn:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .pbtn.set { color: var(--SmartThemeQuoteColor); opacity: 1; }
 
         .quick {
             position: absolute;
             top: 0;
-            left: calc(var(--stdesk-layout-strip, 148px) + var(--stdesk-layout-dock, 0px));
+            left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px));
             right: var(--stdesk-layout-right, 0px);
-            height: 40px;
+            height: var(--stdesk-quick-h, 46px);
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding: 0 10px;
+            gap: 8px;
+            padding: 0 12px 0 16px;
             background-color: var(--SmartThemeBlurTintColor);
             border-bottom: 1px solid var(--SmartThemeBorderColor);
             pointer-events: auto;
@@ -267,84 +240,35 @@
             right: 0;
         }
         .quick.minimal {
-            height: 30px;
-            padding: 0 8px;
-            gap: 6px;
+            padding: 0 8px 0 12px;
             background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor) 78%, transparent);
             backdrop-filter: blur(8px);
         }
-        .quick.minimal .quick-char { font-size: 13px; }
         .quick.minimal .quick-chat { display: none; }
-        .quick.minimal .chip { height: 22px; padding: 0 7px; font-size: 11.5px; border-radius: 11px; }
-        .quick.minimal .chip .chip-ico { width: 14px; height: 14px; border-radius: 3px; }
-        .quick-who { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 0 1 auto; }
-        .quick-char {
-            font-weight: 600;
-            color: var(--SmartThemeBodyColor);
-            white-space: nowrap;
-            max-width: clamp(80px, 22%, 180px);
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .quick-chat {
-            color: var(--SmartThemeBodyColor);
-            opacity: 0.7;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 170px;
-        }
-        .quick-chips { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
-        .chip {
-            position: relative;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            max-width: 175px;
-            height: 26px;
-            padding: 0 9px;
-            border: 1px solid var(--SmartThemeBorderColor);
-            border-radius: 13px;
-            color: var(--SmartThemeBodyColor);
-            font-size: 12.5px;
-            white-space: nowrap;
-            flex: 0 0 auto;
-            overflow: hidden;
-        }
-        .chip.chip-overflowed { display: none !important; }
-        .chip:hover { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); }
-        .chip i { width: 13px; font-size: 11px; opacity: 0.8; flex: 0 0 auto; }
-        .chip .chip-ico { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; }
-        .chip .chip-text { overflow: hidden; text-overflow: ellipsis; }
-        .chip-context { padding-bottom: 1px; }
-        .ctx-meter {
-            position: absolute;
-            left: 8px;
-            right: 8px;
-            bottom: 1px;
-            height: 2px;
-            border-radius: 2px;
-            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 18%, transparent);
-            overflow: hidden;
-            pointer-events: none;
-        }
-        .ctx-meter-fill { height: 100%; width: 0%; background: #4ec98b; transition: width 180ms ease; }
-        .ctx-meter-fill.warn { background: #e1a824; }
-        .ctx-meter-fill.high { background: #e15241; }
-        .quick-more {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 28px;
-            height: 26px;
-            border: 1px solid var(--SmartThemeBorderColor);
-            border-radius: 13px;
-            color: var(--SmartThemeBodyColor);
-            font-size: 12px;
-            opacity: 0.88;
-        }
-        .quick-more:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
+        .quick.minimal .ai { height: 24px; }
+        .quick.minimal .find { height: 24px; }
+        .quick-who { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex: 1 1 auto; }
+        .quick-who button { padding: 0; margin: 0; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; text-align: left; }
+        .quick-who button[hidden] { display: none; }
+        .quick-who button:hover { opacity: 1; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+        .quick-char { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .quick-chat { font-size: 13.5px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .ai { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 16px; overflow: hidden; }
+        .chip { min-width: 0; height: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13.5px; }
+        .chip:first-child { padding-left: 13px; flex: 0 1 auto; }
+        .chip:last-child { padding-right: 14px; flex: 0 2 auto; }
+        .chip:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .chip i { width: 14px; font-size: 13px; opacity: 0.75; flex: 0 0 auto; }
+        .chip .chip-ico { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; flex: 0 0 auto; }
+        .chip .chip-text { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chip-model { opacity: 0.6; }
+        .chip-model:hover { opacity: 1; }
+        .find { flex: 0 0 auto; width: 34px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 14px; opacity: 0.65; }
+        .find:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        /* Narrow: first the chat's name goes, then the model. */
+        .quick { container-type: inline-size; }
+        @container (max-width: 620px) { .quick-chat { display: none; } .chip .chip-text { max-width: 130px; } }
+        @container (max-width: 400px) { .chip-model { display: none; } .chip:first-child { padding-right: 13px; } }
 
         .menu {
             position: absolute;
@@ -399,6 +323,9 @@
         .menu-item.active::before { content: '\\2713'; color: var(--SmartThemeQuoteColor); }
         .menu-item:hover, .menu-item.kb-active { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
         .menu-item.active { color: var(--SmartThemeQuoteColor); font-weight: 600; }
+        .menu-item.go { opacity: 0.75; border-bottom: 1px solid var(--SmartThemeBorderColor); border-radius: 6px 6px 0 0; margin-bottom: 4px; }
+        .menu-item.go::before { content: none; }
+        .menu-item.go::after { content: '\\203A'; margin-left: auto; padding-left: 10px; }
         .menu-empty { padding: 8px; opacity: 0.7; font-size: 12.5px; }
 
         .zen-exit {
@@ -516,21 +443,21 @@
 
         .resize-handle {
             position: absolute;
-            top: var(--stdesk-quick-h, 40px);
+            top: var(--stdesk-quick-h, 46px);
             bottom: 0;
             width: 9px;
             cursor: ew-resize;
             pointer-events: auto;
             z-index: 20;
         }
-        .resize-handle.no-quick { top: 0; }
         .resize-handle:hover { background-color: var(--SmartThemeQuoteColor); opacity: 0.35; }
-        .resize-handle.left { left: calc(var(--stdesk-layout-strip, 148px) + var(--stdesk-layout-dock, 0px) - 4px); }
+        .resize-handle.left { left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) - 4px); }
         .resize-handle.right { right: calc(var(--stdesk-layout-right, 0px) - 4px); }
 
         .scroll-end {
             position: absolute;
-            right: calc(var(--stdesk-layout-right, 0px) + 20px);
+            /* beside the text: the chat's middle + half a page, never past the window's edge */
+            left: min(calc((100vw + var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) - var(--stdesk-layout-right, 0px) + var(--stdesk-read-w, 100vw)) / 2 + 12px), calc(100vw - var(--stdesk-layout-right, 0px) - 54px));
             bottom: calc(var(--stdesk-form-h, 152px) + 16px);
             width: 34px;
             height: 34px;
@@ -553,9 +480,11 @@
     let showStrip = true;
     let showQuick = true;
     let allowCustomCss = false;
-    let railCollapsed = false;
+    let railNames = false;       // the names beside the strip's icons
+    let lastTab = {};            // the tab last used of an icon with several
     let zenMode = false;
-    let quickPrefs = { minimal: false, hiddenChips: [] };
+    let quickPrefs = { minimal: false };
+    let ctxInfo = { used: 0, maxCtx: 0, pct: 0 };
     let completionMode = 'all';  // what is shown: chat, text or all
     let modeChoice = 'auto';     // what is set: auto follows the connection
     let host = null;
@@ -581,17 +510,12 @@
     let chatEl = null;
     let formEl = null;
     let formObs = null;
-    let personasMod = null;
-    let personasLoading = null;
     let openaiMod = null;
     let openaiLoading = null;
     let stEventsAttached = false;
     let ctxTimer = null;
-    let optionsObs = null;
     let pinRetryTimer = null;
     let chatBindTimer = null;
-    let quickLayoutRaf = 0;
-    let stashedTipEl = null;
 
     const docListeners = [];
     const winListeners = [];
@@ -637,6 +561,42 @@
         }
         return !!document.querySelector('#top-settings-holder .drawer-content.pinnedOpen:not(.stdesk-layout-pinned)');
     }
+    // SillyTavern's own pins (three panels) and the strip's panels don't go
+    // together: the pins rest while the strip is on. Only the classes change, so
+    // SillyTavern's setting stays, and its checkbox says what to bring back.
+    const NATIVE_PINS = [['#right-nav-panel', '#rm_button_panel_pin'], ['#left-nav-panel', '#lm_button_panel_pin'], ['#WorldInfo', '#WI_panel_pin']];
+    let pinObs = null;
+    function restNativePins() {
+        let rested = false;
+        for (const [sel] of NATIVE_PINS) {
+            const el = document.querySelector(sel);
+            if (!el || !el.classList.contains('pinnedOpen') || el.classList.contains('stdesk-layout-pinned')) continue;
+            el.classList.remove('pinnedOpen');
+            rested = true;
+        }
+        if (!rested) return;
+        // (the icons get their class right after the panel, in the same step)
+        for (const p of PANELS) if (p.key !== pinnedKey) toggleOf(p)?.querySelectorAll('.drawerPinnedOpen').forEach(i => i.classList.remove('drawerPinnedOpen'));
+        // Pinned panels may be open together; without pins it is one at a time.
+        const open = PANELS.filter(p => p.key !== pinnedKey && drawerElOf(p)?.classList.contains('openDrawer'));
+        for (const p of open.slice(1)) internal(() => toggleOf(p)?.click());
+    }
+    function watchNativePins() {
+        restNativePins();
+        if (pinObs) return;
+        // SillyTavern puts its pins on while it starts, often after us.
+        pinObs = new MutationObserver(() => { if (on && showStrip) restNativePins(); });
+        for (const [sel] of NATIVE_PINS) { const el = document.querySelector(sel); if (el) pinObs.observe(el, { attributes: true, attributeFilter: ['class'] }); }
+    }
+    function restoreNativePins() {
+        if (!pinObs) return;
+        pinObs.disconnect(); pinObs = null;
+        for (const [sel, box] of NATIVE_PINS) {
+            if (!pinCheckboxChecked(box)) continue;
+            document.querySelector(sel)?.classList.add('pinnedOpen');
+            document.querySelector(sel)?.parentElement?.querySelector('.drawer-icon')?.classList.add('drawerPinnedOpen');
+        }
+    }
     function findConflict(cfgOverride) {
         const ctx = getCtx();
         if (!ctx) return '';
@@ -648,7 +608,8 @@
         if (ctx.extensionSettings?.['Guinevere-UI-Extension']?.enabled === true) return 'the Guinevere UI extension changes the page layout';
         if (document.body.classList.contains('seeker')) return 'seeker mode changes the page layout';
         if (pu.movingUI) return 'movable UI is on';
-        if (nativePinned()) return 'native pinned panels are in use';
+        const strip = cfgOverride && typeof cfgOverride === 'object' ? cfgOverride.strip !== false : showStrip;
+        if (!strip && nativePinned()) return 'native pinned panels are in use'; // (with the strip they rest: restNativePins)
         if (!allowCss && String(pu.custom_css || '').trim() && pu.custom_css_enabled !== false) return 'custom CSS is on';
         if (pu.waifuMode) return 'visual novel mode is on';
         return '';
@@ -670,9 +631,10 @@
     // ---- dock / pin state on <body> ----
     let autoHideChrome = false;
     let cancelActiveDrag = null;
+    const stripWidth = () => ((!showStrip || zenMode || autoHideChrome) ? 0 : (railNames && (window.innerWidth || 1280) >= 900 ? 148 : 60));
     function clampDrawerWidths() {
         const vw = window.innerWidth || 1280;
-        const stripW = (!showStrip || zenMode || autoHideChrome) ? 0 : (railCollapsed ? 48 : 148);
+        const stripW = stripWidth();
         const minChat = 280;
         const budget = Math.max(MIN_W, vw - stripW - minChat);
         if (leftKey && pinnedKey) {
@@ -697,6 +659,8 @@
         ui.leftHandle.hidden = hidden || !leftKey || !showStrip;
         ui.rightHandle.hidden = hidden || !pinnedKey || !showStrip;
         ui.zenExit.hidden = !zenMode;
+        ui.tip.hidden = true;
+        syncTitles();
         kit.parts.intuitive?.refresh?.();
     }
     function applyDock() {
@@ -704,57 +668,74 @@
         clampDrawerWidths();
         document.body.style.setProperty('--stdesk-layout-dock', Math.round(dockWidth) + 'px');
         syncChromeVisibility();
-        scheduleQuickLayout();
     }
     function clearDock() {
         document.body.style.removeProperty('--stdesk-layout-dock');
         if (ui) ui.leftHandle.hidden = true;
-        scheduleQuickLayout();
+        syncTitles();
     }
     function applyRight() {
         if (!on || !showStrip) return;
         clampDrawerWidths();
         document.body.style.setProperty('--stdesk-layout-right', Math.round(rightWidth) + 'px');
         syncChromeVisibility();
-        scheduleQuickLayout();
     }
     function clearRight() {
         document.body.style.removeProperty('--stdesk-layout-right');
         if (ui) ui.rightHandle.hidden = true;
-        scheduleQuickLayout();
+        syncTitles();
     }
-    function readCollapsed() {
-        try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+    function readNames() {
+        try { return localStorage.getItem(NAMES_KEY) === '1'; } catch { return false; }
     }
-    function setRailCollapsed(collapsed) {
-        railCollapsed = Boolean(collapsed);
-        try { localStorage.setItem(COLLAPSE_KEY, railCollapsed ? '1' : '0'); } catch { /* none */ }
-        document.body.classList.toggle(COLLAPSED_CLASS, Boolean(on && showStrip && railCollapsed));
-        if (ui) {
-            ui.rail.classList.toggle('collapsed', railCollapsed);
-            const ic = ui.railCollapse.querySelector('i');
-            if (ic) ic.className = 'row-icon fa-solid ' + (railCollapsed ? 'fa-angles-right' : 'fa-angles-left');
-            ui.railCollapse.title = railCollapsed ? 'Expand strip' : 'Collapse strip';
-            ui.railCollapse.setAttribute('aria-label', railCollapsed ? 'Expand panel strip' : 'Collapse panel strip');
-            const nm = ui.railCollapse.querySelector('.row-name');
-            if (nm) nm.textContent = railCollapsed ? 'Expand' : 'Collapse';
-        }
+    function setRailNames(next) {
+        railNames = Boolean(next);
+        document.body.classList.toggle(NAMES_CLASS, Boolean(on && showStrip && railNames));
+        if (ui) ui.rail.classList.toggle('names', railNames);
         clampDrawerWidths();
-        scheduleQuickLayout();
     }
     function setZenMode(next) {
         zenMode = Boolean(next);
         document.body.classList.toggle(ZEN_CLASS, Boolean(on && zenMode));
         syncChromeVisibility();
-        if (zenMode) closeMenu();
-        if (!zenMode && !autoHideChrome) scheduleQuickLayout();
+        if (zenMode) { closeMenu(); kit.chatscreen?.close(); }
     }
-    function updatePinButtons() {
+    // The strip shows what is open; the panel's title has its tabs, pin and close.
+    function syncTitles() {
         if (!ui) return;
-        for (const [key, row] of Object.entries(ui.rows)) {
-            row.classList.toggle('pinned', key === pinnedKey);
-            const pin = row.querySelector('.row-pin');
-            if (pin) pin.title = key === pinnedKey ? 'Unpin' : 'Pin on the right';
+        for (const g of STRIP) {
+            const act = g.tabs.includes(leftKey) || g.tabs.includes(pinnedKey);
+            ui.rows[g.key].classList.toggle('active', act);
+            ui.rows[g.key].setAttribute('aria-expanded', String(act));
+        }
+        const hidden = zenMode || autoHideChrome || !showStrip;
+        for (const side of ['left', 'right']) {
+            const key = side === 'left' ? leftKey : pinnedKey, bar = ui.titles[side];
+            bar.hidden = hidden || !key;
+            const g = key && groupOf(key);
+            if (!g) { bar.dataset.now = ''; continue; }
+            const tabs = side === 'right' ? [key] : g.tabs.filter(k => k !== pinnedKey);
+            const now = `${key}|${tabs}`;
+            if (bar.dataset.now === now) continue;
+            bar.dataset.now = now;
+            const wrap = bar.querySelector('.ptabs');
+            wrap.replaceChildren(...tabs.map(k => {
+                const p = panelByKey(k), b = el('button', 'ptab' + (k === key ? ' active' : ''), p.label);
+                b.type = 'button';
+                b.title = p.label;
+                b.setAttribute('data-guide', 'layout-tab-' + k);
+                if (k === key) b.setAttribute('aria-current', 'true');
+                b.addEventListener('click', () => { if (k !== key) openPanel(k); });
+                return b;
+            }));
+            if (side === 'left' && g.key === 'settings' && kit.parts.plus?.openHub) {
+                const b = el('button', 'ptab', 'SillyTavern+');
+                b.type = 'button';
+                b.title = 'SillyTavern+ (Ctrl+/)';
+                b.setAttribute('data-guide', 'layout-hub');
+                b.addEventListener('click', () => { if (on) kit.parts.plus?.openHub?.(); });
+                wrap.append(b);
+            }
         }
     }
 
@@ -778,6 +759,11 @@
             clearDock();
         } else {
             leftKey = key;
+            const g = groupOf(key);
+            if (g?.tabs.length > 1 && lastTab[g.key] !== key) {
+                lastTab[g.key] = key;
+                try { localStorage.setItem(TABS_KEY, JSON.stringify(lastTab)); } catch { /* storage off */ }
+            }
             // SillyTavern closes the previous drawer first and opens this one
             // 125ms later; keep the room reserved until it shows up.
             pendingKey = key;
@@ -823,7 +809,7 @@
         pinnedKey = key;
         pinnedEl = drawer;
         applyRight();
-        updatePinButtons();
+        syncTitles();
     }
 
     function unpinDrawer() {
@@ -836,7 +822,7 @@
         pinnedKey = null;
         pinnedEl = null;
         clearRight();
-        updatePinButtons();
+        syncTitles();
         if (drawer && drawer.isConnected && drawer.classList.contains('openDrawer')) {
             // One open at a time again: close any other left drawer so this
             // one can take the left side.
@@ -856,39 +842,41 @@
         }
     }
 
-    function onRowButton(key) {
+    // An icon of the strip: closes its open panel, or opens the tab used last.
+    function onRowButton(groupKey) {
         if (!on) return;
         closeMenu();
-        if (pinnedKey === key) return;
-        openPanel(key);
+        const g = STRIP.find(x => x.key === groupKey);
+        if (!g) return;
+        if (g.tabs.includes(leftKey)) { openPanel(leftKey); return; }
+        const free = g.tabs.filter(k => k !== pinnedKey);
+        if (!free.length) return;
+        let want = lastTab[g.key];
+        // Nothing connected: that comes first.
+        if (g.key === 'ai' && document.querySelector('#send_form.no-connection')) want = 'connection';
+        openPanel(free.includes(want) ? want : free[0]);
     }
-
-    function onRowPin(key) {
+    function onTitlePin(side) {
         if (!on) return;
         closeMenu();
-        if (pinnedKey === key) { unpinDrawer(); return; }
-        const panel = panelByKey(key);
-        const drawer = drawerElOf(panel);
-        if (!drawer) return;
-        if (drawer.classList.contains('openDrawer') && !(pinnedKey && pinnedEl === drawer)) {
-            pinDrawer(key, drawer);
-            return;
-        }
-        const toggle = toggleOf(panel);
-        if (!toggle) return;
-        const wasOpen = drawer.classList.contains('openDrawer');
-        internal(() => toggle.click());
-        if (drawer.classList.contains('openDrawer') && !wasOpen) {
-            pinDrawer(key, drawer);
-        } else if (!wasOpen) {
-            // SillyTavern waits for another drawer to close first.
-            if (pinRetryTimer) clearTimeout(pinRetryTimer);
-            pinRetryTimer = setTimeout(() => {
-                pinRetryTimer = null;
-                if (!on) return;
-                if (drawer.classList.contains('openDrawer')) pinDrawer(key, drawer);
-            }, 200);
-        }
+        if (side === 'right') { unpinDrawer(); return; }
+        const key = leftKey, drawer = drawerElOf(panelByKey(key));
+        if (drawer?.classList.contains('openDrawer')) { pinDrawer(key, drawer); return; }
+        // SillyTavern waits for another drawer to close first.
+        if (pinRetryTimer) clearTimeout(pinRetryTimer);
+        pinRetryTimer = setTimeout(() => {
+            pinRetryTimer = null;
+            if (on && drawer?.classList.contains('openDrawer')) pinDrawer(key, drawer);
+        }, 200);
+    }
+    function onTitleClose(side) {
+        if (!on) return;
+        closeMenu();
+        if (side === 'left') { if (leftKey) openPanel(leftKey); return; }
+        const toggle = toggleOf(panelByKey(pinnedKey));
+        if (toggle) internal(() => toggle.click());
+        syncFromDom();
+        setTimeout(() => { if (on) syncFromDom(); }, 200);
     }
 
     // Adopt what SillyTavern's own drawer code did (outside clicks auto-close
@@ -916,7 +904,7 @@
                 pinnedKey = null;
                 pinnedEl = null;
                 clearRight();
-                updatePinButtons();
+                syncTitles();
             }
         }
         let openLeft = null;
@@ -955,7 +943,7 @@
                 if (!drag || drag.side !== side) return;
                 const delta = ev.clientX - startX;
                 const vw = window.innerWidth || 1280;
-                const stripW = (!showStrip || zenMode || autoHideChrome) ? 0 : (railCollapsed ? 48 : 148);
+                const stripW = stripWidth();
                 const otherW = side === 'left' ? (pinnedKey ? rightWidth : 0) : (leftKey ? dockWidth : 0);
                 const dynMax = Math.max(MIN_W, Math.min(MAX_W, vw - stripW - otherW - 280));
                 const w = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, dynMax));
@@ -1019,20 +1007,6 @@
         if (el.textContent !== t) el.textContent = t;
     }
 
-    function loadPersonas() {
-        if (personasMod) return Promise.resolve(personasMod);
-        if (personasLoading) return personasLoading;
-        personasLoading = import('/scripts/personas.js')
-            .then(m => {
-                personasMod = m;
-                personasLoading = null;
-                if (on) refresh();
-                return m;
-            })
-            .catch(() => { personasLoading = null; return null; });
-        return personasLoading;
-    }
-
     function connectionManager(ctx) {
         const cm = ctx?.extensionSettings?.connectionManager;
         return cm && Array.isArray(cm.profiles) ? cm : null;
@@ -1055,7 +1029,7 @@
                 openaiMod = m;
                 openaiLoading = null;
                 if (on) {
-                    refreshContextChip();
+                    refreshContext();
                     if (inspectorOpen) renderInspector();
                 }
                 return m;
@@ -1072,40 +1046,23 @@
     }
 
     function readQuickPrefs() {
-        try {
-            const raw = JSON.parse(localStorage.getItem(QUICK_PREFS_KEY) || 'null');
-            const minimal = raw?.minimal === true;
-            const hiddenChips = Array.isArray(raw?.hiddenChips)
-                ? raw.hiddenChips.filter(k => ALL_QUICK_CHIPS.includes(k))
-                : [];
-            return { minimal, hiddenChips };
-        } catch {
-            return { minimal: false, hiddenChips: [] };
-        }
+        try { return { minimal: JSON.parse(localStorage.getItem(QUICK_PREFS_KEY) || 'null')?.minimal === true }; } catch { return { minimal: false }; }
     }
 
     function applyQuickPrefs() {
-        const hiddenSet = new Set(quickPrefs.hiddenChips || []);
         document.body.classList.toggle('stdesk-quick-minimal', Boolean(quickPrefs.minimal));
-        if (ui) {
-            ui.quick.classList.toggle('minimal', Boolean(quickPrefs.minimal));
-            for (const [k, c] of Object.entries(ui.chips)) {
-                c.btn.hidden = hiddenSet.has(k);
-            }
-        }
-        scheduleQuickLayout();
+        if (ui) ui.quick.classList.toggle('minimal', Boolean(quickPrefs.minimal));
     }
 
     function setQuickPrefs(patch) {
-        if (patch && typeof patch === 'object') {
-            if (typeof patch.minimal === 'boolean') quickPrefs.minimal = patch.minimal;
-            if (Array.isArray(patch.hiddenChips)) {
-                quickPrefs.hiddenChips = [...new Set(patch.hiddenChips.filter(k => ALL_QUICK_CHIPS.includes(k)))];
-            }
-            try { localStorage.setItem(QUICK_PREFS_KEY, JSON.stringify(quickPrefs)); } catch { /* ignore */ }
+        if (typeof patch?.minimal === 'boolean') quickPrefs.minimal = patch.minimal;
+        if (typeof patch?.names === 'boolean') {
+            setRailNames(patch.names);
+            try { localStorage.setItem(NAMES_KEY, railNames ? '1' : '0'); } catch { /* storage off */ }
         }
+        try { localStorage.setItem(QUICK_PREFS_KEY, JSON.stringify(quickPrefs)); } catch { /* ignore */ }
         applyQuickPrefs();
-        return { minimal: quickPrefs.minimal, hiddenChips: [...quickPrefs.hiddenChips] };
+        return { minimal: quickPrefs.minimal, names: railNames };
     }
 
     function activeMainApi(ctx) {
@@ -1175,22 +1132,15 @@
         return { used, maxCtx, maxReply, pct, counts, pmgr, oai };
     }
 
-    function refreshContextChip() {
-        if (!ui || !ui.chips.context) return;
-        const ctx = getCtx();
-        const { used, maxCtx, pct } = contextSummary(ctx);
-        const label = maxCtx > 0
-            ? (used > 0 ? `${fmtTok(used)} / ${fmtTok(maxCtx)}` : `0 / ${fmtTok(maxCtx)}`)
-            : (used > 0 ? `${fmtTok(used)} tok` : 'Context');
-        setChip('context', label);
-        ui.chips.context.btn.title = maxCtx > 0
-            ? `Context budget: ${used.toLocaleString()} / ${maxCtx.toLocaleString()} tokens (${pct}%) — click to inspect`
-            : 'Context & prompt breakdown — click to inspect';
-        if (ui.ctxFill) {
-            ui.ctxFill.style.width = `${pct}%`;
-            ui.ctxFill.classList.toggle('warn', pct >= 70 && pct < 90);
-            ui.ctxFill.classList.toggle('high', pct >= 90);
-        }
+    function refreshContext() {
+        if (!ui) return;
+        const { used, maxCtx, pct } = contextSummary(getCtx());
+        ctxInfo = { used, maxCtx, pct };
+        kit.chatscreen?.setContext(ctxInfo);
+    }
+    function contextText() {
+        const { used, maxCtx } = ctxInfo;
+        return maxCtx > 0 ? `${fmtTok(used)} / ${fmtTok(maxCtx)}` : (used > 0 ? `${fmtTok(used)} tok` : 'Context');
     }
 
     function modelSelect(ctx) {
@@ -1245,59 +1195,6 @@
         const opt = sel?.selectedOptions?.[0];
         return opt ? (opt.textContent.trim() || opt.value) : 'Preset';
     }
-    function personaLabel(ctx) {
-        let avatar = '';
-        if (personasMod) {
-            try { avatar = String(personasMod.user_avatar || ''); } catch { /* none */ }
-        }
-        if (!avatar) {
-            avatar = document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') || '';
-        }
-        if (!avatar) return 'Persona';
-        const personas = ctx.powerUserSettings?.personas || {};
-        return String(personas[avatar] || avatar);
-    }
-    function loreState() {
-        const sel = document.querySelector('#world_info');
-        if (!sel) return { active: new Set(), count: 0 };
-        const opts = [...sel.selectedOptions];
-        return { active: new Set(opts.map(o => o.textContent.trim())), count: opts.length };
-    }
-    function lorebookNames(ctx) {
-        try {
-            const names = ctx.getWorldInfoNames?.();
-            if (Array.isArray(names)) return names.map(String);
-        } catch { /* none */ }
-        const sel = document.querySelector('#world_info');
-        return sel ? [...sel.options].map(o => o.textContent.trim()).filter(Boolean) : [];
-    }
-
-    function restoreStashedTip() {
-        if (!stashedTipEl) return;
-        try {
-            const tip = stashedTipEl.getAttribute('data-stdesk-tip');
-            if (tip != null && !stashedTipEl.getAttribute('title')) stashedTipEl.setAttribute('title', tip);
-            stashedTipEl.removeAttribute('data-stdesk-tip');
-        } catch { /* gone */ }
-        stashedTipEl = null;
-    }
-    function onChatOver(e) {
-        if (!on || !showStrip) return;
-        const btn = e.target?.closest?.('.mes_button');
-        if (btn === stashedTipEl) return;
-        restoreStashedTip();
-        if (!btn) return;
-        const title = btn.getAttribute('title');
-        if (!title) return;
-        btn.setAttribute('data-stdesk-tip', title);
-        btn.removeAttribute('title');
-        stashedTipEl = btn;
-    }
-    function onChatOut(e) {
-        if (!stashedTipEl) return;
-        if (!e.relatedTarget || !stashedTipEl.contains(e.relatedTarget)) restoreStashedTip();
-    }
-
     function updateFormHeight() {
         if (!host) return;
         const f = formEl && formEl.isConnected ? formEl : document.querySelector('#form_sheld');
@@ -1326,14 +1223,10 @@
         if (c === chatEl) return;
         if (chatEl) {
             chatEl.removeEventListener('scroll', onChatScroll);
-            chatEl.removeEventListener('mouseover', onChatOver);
-            chatEl.removeEventListener('mouseout', onChatOut);
         }
         chatEl = c || null;
         if (chatEl) {
             chatEl.addEventListener('scroll', onChatScroll, { passive: true });
-            chatEl.addEventListener('mouseover', onChatOver);
-            chatEl.addEventListener('mouseout', onChatOut);
         }
     }
     function ensureChat() {
@@ -1342,35 +1235,6 @@
         bindChat();
         if (!chatEl && !chatBindTimer) {
             chatBindTimer = setTimeout(() => { chatBindTimer = null; if (on) ensureChat(); }, 300);
-        }
-    }
-
-    function scheduleQuickLayout() {
-        if (!on || !built || !showQuick || quickLayoutRaf) return;
-        quickLayoutRaf = requestAnimationFrame(() => {
-            quickLayoutRaf = 0;
-            if (on && built && showQuick && !zenMode) layoutQuickChips();
-        });
-    }
-
-    function layoutQuickChips() {
-        if (!ui || !ui.chipsWrap || !ui.quickMore) return;
-        const order = ['connection', 'model', 'preset', 'persona', 'lorebooks', 'context'];
-        for (const k of order) ui.chips[k]?.btn.classList.remove('chip-overflowed');
-        ui.quickMore.hidden = true;
-        const barW = ui.quick.clientWidth;
-        if (barW <= 0) return;
-        // Measure available width inside chipsWrap after quick-who.
-        const fits = () => ui.chipsWrap.scrollWidth <= ui.chipsWrap.clientWidth + 2
-            && ui.quick.scrollWidth <= ui.quick.clientWidth + 2;
-        if (fits()) return;
-        ui.quickMore.hidden = false;
-        // Hide chips from lowest-priority right side first until chipsWrap fits cleanly.
-        const hideOrder = ['context', 'lorebooks', 'persona', 'connection', 'model', 'preset'];
-        for (const k of hideOrder) {
-            if (fits()) break;
-            if (ui.chips[k]?.btn.hidden) continue;
-            ui.chips[k]?.btn.classList.add('chip-overflowed');
         }
     }
 
@@ -1385,28 +1249,28 @@
 
         // Character and chat name.
         let charName = '';
-        try { charName = String(ctx.name2 || ''); } catch { /* none */ }
+        // (name2 is "SillyTavern System" without a character, and in a group whoever spoke last)
+        try { charName = String((ctx.groupId ? ctx.groups?.find(g => g.id === ctx.groupId)?.name : ctx.characterId != null && ctx.name2) || ''); } catch { /* none */ }
         let chatId = '';
         try { chatId = String(ctx.getCurrentChatId?.() || ctx.chatId || ''); } catch { /* none */ }
         setQuickText(ui.quickChar, charName);
-        let chatText = chatId;
-        if (chatId && charName && !chatId.startsWith(charName + ' - ')) chatText = `${charName} - ${chatId}`;
-        setQuickText(ui.quickChat, chatText);
+        // Only a name somebody gave: "2026-5-12 @21h 32m" says nothing.
+        setQuickText(ui.quickChat, window.__stDesktopChatScreen ? window.__stDesktopChatScreen.chatTitle(chatId, charName) : chatId);
+        ui.quickChat.hidden = !ui.quickChat.textContent;
+        ui.quickChar.hidden = !charName;
+        // SillyTavern's chat width untouched: a page of about 75 letters a line (page/chatscreen.css).
+        document.body.classList.toggle(READ_CLASS, Number(ctx.powerUserSettings?.chat_width ?? 50) === 50);
 
-        setChip('connection', connectionLabel(ctx));
         setChip('model', modelLabel(ctx));
         const activePreset = presetLabel(ctx);
         setChip('preset', activePreset);
         updatePresetChipIcon(ctx, activePreset);
-        setChip('persona', personaLabel(ctx));
-        if (!personasMod) loadPersonas();
-        setChip('lorebooks', `Lorebooks (${loreState().count})`);
+        ui.chips.preset.btn.title = `Preset: ${activePreset}`;
+        ui.chips.model.btn.title = `Model: ${modelLabel(ctx)}`;
         if (!openaiMod) loadOpenAI();
-        refreshContextChip();
-
-        syncLoreMenu();
+        refreshContext();
+        if (showStrip) kit.chatscreen?.refresh();
         onChatScroll();
-        scheduleQuickLayout();
     }
 
     function scheduleCtx() {
@@ -1456,22 +1320,6 @@
 
     function collectMenuEntries(ctx) {
         const entries = [];
-        if (menuKind === 'more') {
-            const labels = {
-                connection: 'Connection',
-                model: 'Model',
-                preset: 'Preset',
-                persona: 'Persona',
-                lorebooks: 'Lorebooks',
-                context: 'Context breakdown',
-            };
-            for (const [key, c] of Object.entries(ui.chips)) {
-                if (c.btn.hidden || !c.btn.classList.contains('chip-overflowed')) continue;
-                const valText = c.text.textContent.trim();
-                entries.push({ value: key, text: valText ? `${labels[key] || key}: ${valText}` : (labels[key] || key), active: false });
-            }
-            return entries;
-        }
         if (!ctx) return entries;
         if (menuKind === 'model') {
             const select = modelSelect(ctx);
@@ -1492,11 +1340,6 @@
                 const list = [...cm.profiles].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
                 for (const p of list) entries.push({ value: String(p.id), text: String(p.name || p.id), active: p.id === activeId });
             }
-        } else if (menuKind === 'persona') {
-            const personas = ctx.powerUserSettings?.personas || {};
-            const avatar = personasMod?.user_avatar || '';
-            const list = Object.entries(personas).sort((a, b) => String(a[1] || a[0]).localeCompare(String(b[1] || b[0])));
-            for (const [file, name] of list) entries.push({ value: String(file), text: String(name || file), active: String(file) === avatar });
         } else if (menuKind === 'preset') {
             const select = activePresetSelect(ctx);
             const current = presetLabel(ctx);
@@ -1508,10 +1351,6 @@
                     entries.push({ value: o.value, text, active: text === current || o.selected });
                 }
             }
-        } else if (menuKind === 'lorebooks') {
-            const names = lorebookNames(ctx);
-            const { active } = loreState();
-            for (const name of names) entries.push({ value: String(name), text: String(name), active: active.has(name) });
         }
         return entries;
     }
@@ -1524,7 +1363,7 @@
             ? menuEntries.filter(it => it.text.toLowerCase().includes(q) || it.value.toLowerCase().includes(q))
             : menuEntries.slice();
         // Pin active items at top when list is long (>8) and unfiltered.
-        if (!q && menuEntries.length > 8 && menuKind !== 'more') {
+        if (!q && menuEntries.length > 8) {
             const active = filtered.filter(it => it.active);
             const rest = filtered.filter(it => !it.active);
             filtered = [...active, ...rest];
@@ -1541,7 +1380,7 @@
             b.type = 'button';
             b.dataset.value = it.value;
             b.setAttribute('role', 'menuitem');
-            b.setAttribute('data-guide', menuKind === 'more' ? 'layout-quick-bar' : 'layout-chip-' + menuKind);
+            b.setAttribute('data-guide', 'layout-chip-' + menuKind);
             b.textContent = it.text;
             frag.append(b);
         });
@@ -1554,7 +1393,7 @@
         menuEntries = collectMenuEntries(ctx);
         menuKbIdx = -1;
         ui.menu.replaceChildren();
-        const needSearch = menuKind !== 'more' && menuEntries.length > 8;
+        const needSearch = menuEntries.length > 8;
         let searchInput = null;
         if (needSearch) {
             const wrap = el('div', 'menu-search-wrap');
@@ -1566,6 +1405,15 @@
             searchInput.setAttribute('data-guide', 'layout-menu-search');
             wrap.append(searchInput);
             ui.menu.append(wrap);
+        }
+        if (menuKind === 'model' && connectionManager(ctx)?.profiles.length) {
+            const go = el('button', 'menu-item go', connectionLabel(ctx));
+            go.type = 'button';
+            go.dataset.go = 'connection';
+            go.title = 'Saved connections';
+            go.setAttribute('role', 'menuitem');
+            go.setAttribute('data-guide', 'layout-chip-connection');
+            ui.menu.append(go);
         }
         const listEl = el('div', 'menu-list');
         ui.menu.append(listEl);
@@ -1603,16 +1451,6 @@
         }
     }
 
-    function syncLoreMenu() {
-        if (!ui || ui.menu.hidden || menuKind !== 'lorebooks') return;
-        const ctx = getCtx();
-        const names = ctx ? lorebookNames(ctx) : [];
-        if (menuEntries.length !== names.length) { renderMenu(); return; }
-        const { active } = loreState();
-        for (const entry of menuEntries) entry.active = active.has(entry.value);
-        for (const item of ui.menu.querySelectorAll('.menu-item')) item.classList.toggle('active', active.has(item.dataset.value));
-    }
-
     function positionMenu(chipEl) {
         if (!ui || !chipEl) return;
         const r = chipEl.getBoundingClientRect();
@@ -1640,18 +1478,13 @@
     function onMenuClick(e) {
         const item = e.target?.closest?.('.menu-item');
         if (!item) return;
+        // From the models to the saved connections: the same small list.
+        if (item.dataset.go) { const chip = menuChip; closeMenu(); openMenu(item.dataset.go, chip); return; }
         const value = item.dataset.value;
-        if (menuKind === 'more') {
-            const anchor = ui.quickMore;
-            closeMenu();
-            if (ui.chips[value]) onChipClick(value, anchor);
-            return;
-        }
-        if (menuKind === 'model') { applyModel(value); closeMenu(); }
-        else if (menuKind === 'connection') { applyConnection(value); closeMenu(); }
-        else if (menuKind === 'preset') { applyPreset(value); closeMenu(); }
-        else if (menuKind === 'persona') { applyPersona(value); closeMenu(); }
-        else if (menuKind === 'lorebooks') { toggleLorebook(value); syncLoreMenu(); }
+        if (menuKind === 'model') applyModel(value);
+        else if (menuKind === 'connection') applyConnection(value);
+        else if (menuKind === 'preset') applyPreset(value);
+        closeMenu();
     }
 
     // ---- Dry-Run Context & Prompt Inspector (17A.3, read-only) ----
@@ -1688,7 +1521,7 @@
             inspectorOnlyEnabled = !inspectorOnlyEnabled;
             renderInspector();
         });
-        const activeLore = [...loreState().active];
+        const activeLore = [...(document.querySelector('#world_info')?.selectedOptions || [])].map(o => o.textContent.trim());
         controls.append(filterBtn, el('span', '', `Active lorebooks: ${activeLore.length ? activeLore.join(', ') : 'none'}`));
         ui.inspectorSummary.replaceChildren(barRow, bar, controls);
 
@@ -1789,13 +1622,10 @@
 
     function onChipClick(key, btn) {
         if (!on) return;
-        if (key === 'context') {
-            openInspector();
-            return;
-        }
+        const ctx = getCtx();
         if (key === 'preset') {
             closeMenu();
-            const select = activePresetSelect(getCtx());
+            const select = activePresetSelect(ctx);
             const presets = kit.parts.presets;
             if (select && presets && presets.isOn?.() && typeof presets.openFor === 'function') {
                 presets.openFor(select, btn);
@@ -1805,13 +1635,11 @@
             ensurePanelOpen('presets');
             return;
         }
-        if (key === 'connection') {
-            const ctx = getCtx();
-            if (ctx && !connectionManager(ctx)) {
-                closeMenu();
-                ensurePanelOpen('connection');
-                return;
-            }
+        // No list of models (not connected yet, or a service without one): that is set in Connection.
+        if (key === 'model' && !modelSelect(ctx) && !connectionManager(ctx)?.profiles.length) {
+            closeMenu();
+            ensurePanelOpen('connection');
+            return;
         }
         openMenu(key, btn);
     }
@@ -1850,56 +1678,11 @@
         }
     }
 
-    function applyPersona(value) {
-        const ctx = getCtx();
-        const personas = ctx?.powerUserSettings?.personas || {};
-        setChip('persona', String(personas[value] || value));
-        loadPersonas().then(mod => mod?.setUserAvatar?.(value)).catch(() => {});
-    }
-
-    function toggleLorebook(name) {
-        const select = document.querySelector('#world_info');
-        if (!select) return;
-        const option = [...select.options].find(o => o.textContent.trim() === name);
-        if (!option) return;
-        option.selected = !option.selected;
-        try { select.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* none */ }
-        setChip('lorebooks', `Lorebooks (${loreState().count})`);
-    }
-
     function onSelectChange(e) {
         if (!on) return;
         const target = e?.target;
         if (target && target.id === 'main_api' && modeChoice === 'auto') applyCompletionMode('auto');
         refresh();
-    }
-
-    // ---- options menu headings (15.3) ----
-    function injectOptionGroups() {
-        const content = document.querySelector('#options .options-content');
-        if (!content) return;
-        for (const g of OPTION_GROUPS) {
-            const anchor = content.querySelector(g.before);
-            if (!anchor || !anchor.parentNode) continue;
-            if (anchor.previousElementSibling?.classList?.contains('stdesk-layout-group')) continue;
-            const div = el('div', 'stdesk-layout-group', g.text);
-            anchor.parentNode.insertBefore(div, anchor);
-        }
-    }
-    function removeOptionGroups() {
-        for (const g of document.querySelectorAll('.stdesk-layout-group')) {
-            try { g.remove(); } catch { /* gone */ }
-        }
-    }
-    function watchOptions() {
-        injectOptionGroups();
-        if (optionsObs) return;
-        const menu = document.querySelector('#options');
-        if (!menu) return;
-        try {
-            optionsObs = new MutationObserver(() => { if (on) injectOptionGroups(); });
-            optionsObs.observe(menu, { childList: true, subtree: true });
-        } catch { optionsObs = null; }
     }
 
     // ---- scroll to end (15.3) ----
@@ -1961,7 +1744,6 @@
         clampDrawerWidths();
         if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
         updateFormHeight();
-        scheduleQuickLayout();
     }
     function addDoc(type, fn, opts) {
         document.addEventListener(type, fn, opts);
@@ -1977,26 +1759,31 @@
         host.addEventListener('touchstart', onHostPointer);
         ui.menu.addEventListener('click', onMenuClick);
 
-        ui.railFind.addEventListener('click', () => {
+        ui.find.addEventListener('click', () => {
             if (!on) return;
             closeMenu();
             kit.parts.plus?.openFind?.();
         });
-        ui.railHub.addEventListener('click', () => {
-            if (!on) return;
-            closeMenu();
-            kit.parts.plus?.openHub?.();
-        });
-        ui.railZen.addEventListener('click', () => { if (on) setZenMode(!zenMode); });
         ui.zenExit.addEventListener('click', () => { if (on) setZenMode(false); });
-        ui.railCollapse.addEventListener('click', () => { if (on) setRailCollapsed(!railCollapsed); });
-        ui.quickMore.addEventListener('click', () => { if (on) openMenu('more', ui.quickMore); });
         ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
         ui.inspectorClose.addEventListener('click', closeInspector);
-        for (const p of PANELS) {
-            const row = ui.rows[p.key];
-            row.querySelector('.row-btn').addEventListener('click', () => onRowButton(p.key));
-            row.querySelector('.row-pin').addEventListener('click', () => onRowPin(p.key));
+        for (const g of STRIP) {
+            const b = ui.rows[g.key];
+            b.addEventListener('click', () => { ui.tip.hidden = true; onRowButton(g.key); });
+            const tip = () => {
+                if (railNames && (window.innerWidth || 1280) >= 900) return;
+                const r = b.getBoundingClientRect();
+                ui.tip.textContent = g.label;
+                ui.tip.style.top = `${Math.round(r.top + r.height / 2)}px`;
+                ui.tip.hidden = false;
+            };
+            b.addEventListener('mouseenter', tip);
+            b.addEventListener('focus', () => { if (b.matches(':focus-visible')) tip(); });
+            for (const t of ['mouseleave', 'blur']) b.addEventListener(t, () => { ui.tip.hidden = true; });
+        }
+        for (const side of ['left', 'right']) {
+            ui.titles[side].querySelector('.pin').addEventListener('click', () => onTitlePin(side));
+            ui.titles[side].querySelector('.close').addEventListener('click', () => onTitleClose(side));
         }
         for (const [key, c] of Object.entries(ui.chips)) {
             c.btn.addEventListener('click', () => onChipClick(key, c.btn));
@@ -2039,15 +1826,14 @@
 
     // ---- host ----
     function makeChip(key, icon, title) {
-        const btn = el('button', 'chip');
+        const btn = el('button', 'chip chip-' + key);
         btn.type = 'button';
         btn.dataset.chip = key;
         btn.title = title;
         btn.setAttribute('data-guide', 'layout-chip-' + key);
-        const i = el('i', icon);
-        i.setAttribute('aria-hidden', 'true');
         const text = el('span', 'chip-text');
-        btn.append(i, text);
+        if (icon) { const i = el('i', icon); i.setAttribute('aria-hidden', 'true'); btn.append(i); }
+        btn.append(text);
         return { btn, text };
     }
 
@@ -2069,106 +1855,71 @@
         faSolid.rel = 'stylesheet';
         faSolid.href = '/css/solid.min.css';
 
+        const icon = cls => { const i = el('i', cls); i.setAttribute('aria-hidden', 'true'); return i; };
         const rail = el('div', 'rail');
         rail.setAttribute('role', 'toolbar');
+        rail.setAttribute('aria-orientation', 'vertical');
         rail.setAttribute('aria-label', 'SillyTavern panels');
         rail.setAttribute('data-guide', 'layout-rail');
-        const railFind = el('button', 'rail-find');
-        railFind.type = 'button';
-        railFind.title = 'Find anything (Ctrl+Shift+K)';
-        railFind.setAttribute('aria-label', 'Find anything (Ctrl+Shift+K)');
-        railFind.setAttribute('data-guide', 'layout-find');
-        const findIcon = el('i', 'row-icon fa-solid fa-magnifying-glass');
-        findIcon.setAttribute('aria-hidden', 'true');
-        const findName = el('span', 'row-name', 'Find…');
-        railFind.append(findIcon, findName);
-        rail.append(railFind);
         const rows = {};
-        for (const p of PANELS) {
-            const row = el('div', 'row');
-            row.dataset.panel = p.key;
-            const btn = el('button', 'row-btn');
-            btn.type = 'button';
-            btn.title = p.label;
-            btn.setAttribute('aria-label', p.label);
-            btn.setAttribute('data-guide', 'layout-open-' + p.key);
-            const icon = el('i', 'row-icon ' + p.icon);
-            icon.setAttribute('aria-hidden', 'true');
-            const name = el('span', 'row-name', p.label);
-            btn.append(icon, name);
-            const pin = el('button', 'row-pin');
-            pin.type = 'button';
-            pin.title = 'Pin on the right';
-            pin.setAttribute('aria-label', `Pin ${p.label} on the right`);
-            pin.setAttribute('data-guide', 'layout-pin-' + p.key);
-            const pinIcon = el('i', 'fa-solid fa-thumbtack');
-            pinIcon.setAttribute('aria-hidden', 'true');
-            pin.append(pinIcon);
-            row.append(btn, pin);
-            rail.append(row);
-            rows[p.key] = row;
+        for (const g of STRIP) {
+            const b = el('button', 'row-btn' + (g.foot ? ' foot' : ''));
+            b.type = 'button';
+            b.dataset.panel = g.key;
+            b.setAttribute('aria-label', g.label);
+            b.setAttribute('data-guide', 'layout-open-' + g.key);
+            b.append(icon(g.icon), el('span', 'row-name', g.label));
+            rail.append(b);
+            rows[g.key] = b;
         }
-        const railFoot = el('div', 'rail-foot');
-        const railHub = el('button', 'rail-util rail-hub');
-        railHub.type = 'button';
-        railHub.title = 'SillyTavern+ Hub & Shortcuts (Ctrl+/)';
-        railHub.setAttribute('aria-label', 'SillyTavern+ Hub and Shortcuts (Ctrl+/)');
-        railHub.setAttribute('data-guide', 'layout-hub');
-        const hubIcon = el('i', 'row-icon fa-solid fa-circle-question');
-        hubIcon.setAttribute('aria-hidden', 'true');
-        railHub.append(hubIcon, el('span', 'row-name', 'Hub & Keys'));
+        const tip = el('div', 'tip');
+        tip.hidden = true;
+        tip.setAttribute('aria-hidden', 'true');
 
-        const railZen = el('button', 'rail-util rail-zen');
-        railZen.type = 'button';
-        railZen.title = 'Zen reading mode (Alt+Z)';
-        railZen.setAttribute('aria-label', 'Zen reading mode (Alt+Z)');
-        railZen.setAttribute('data-guide', 'layout-zen');
-        const zenIcon = el('i', 'row-icon fa-solid fa-expand');
-        zenIcon.setAttribute('aria-hidden', 'true');
-        railZen.append(zenIcon, el('span', 'row-name', 'Zen mode'));
-
-        const railCollapse = el('button', 'rail-util rail-collapse');
-        railCollapse.type = 'button';
-        railCollapse.title = 'Collapse strip';
-        railCollapse.setAttribute('aria-label', 'Collapse panel strip');
-        railCollapse.setAttribute('data-guide', 'layout-rail-collapse');
-        const colIcon = el('i', 'row-icon fa-solid fa-angles-left');
-        colIcon.setAttribute('aria-hidden', 'true');
-        railCollapse.append(colIcon, el('span', 'row-name', 'Collapse'));
-        railFoot.append(railHub, railZen, railCollapse);
-        rail.append(railFoot);
+        // The title of the open panel, and of the pinned one.
+        const titles = {};
+        for (const side of ['left', 'right']) {
+            const bar = el('div', 'ptitle ' + side);
+            bar.hidden = true;
+            const pin = el('button', 'pbtn pin' + (side === 'right' ? ' set' : ''));
+            pin.type = 'button';
+            pin.title = side === 'right' ? 'Unpin' : 'Pin on the right';
+            pin.setAttribute('aria-label', pin.title);
+            pin.setAttribute('data-guide', 'layout-pin');
+            pin.append(icon('fa-solid fa-thumbtack'));
+            const shut = el('button', 'pbtn close');
+            shut.type = 'button';
+            shut.title = 'Close';
+            shut.setAttribute('aria-label', 'Close the panel');
+            shut.setAttribute('data-guide', 'layout-panel-close');
+            shut.append(icon('fa-solid fa-xmark'));
+            bar.append(el('div', 'ptabs'), pin, shut);
+            titles[side] = bar;
+        }
 
         const quick = el('div', 'quick');
         quick.setAttribute('data-guide', 'layout-quick-bar');
-        const who = el('div', 'quick-who');
-        const quickChar = el('span', 'quick-char');
-        const quickChat = el('span', 'quick-chat');
-        who.append(quickChar, quickChat);
-        const chipsWrap = el('div', 'quick-chips');
+        const quickWho = el('div', 'quick-who');
+        const quickChar = el('button', 'quick-char');
+        const quickChat = el('button', 'quick-chat');
+        for (const [b, guide, title, run] of [
+            [quickChar, 'layout-quick-char', 'Open the character', () => { ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
+            [quickChat, 'layout-quick-chat', 'All chats of this character', () => document.querySelector('#option_select_chat')?.click()],
+        ]) { b.type = 'button'; b.title = title; b.setAttribute('data-guide', guide); b.addEventListener('click', run); }
+        quickWho.append(quickChar, quickChat);
+        const ai = el('div', 'ai');
         const chips = {
-            connection: makeChip('connection', 'fa-solid fa-plug-circle-exclamation', 'Connection profile'),
-            model: makeChip('model', 'fa-solid fa-microchip', 'Chat completion model'),
-            preset: makeChip('preset', 'fa-solid fa-sliders', 'Chat completion preset'),
-            persona: makeChip('persona', 'fa-solid fa-face-smile', 'Persona'),
-            lorebooks: makeChip('lorebooks', 'fa-solid fa-book-atlas', 'Lorebooks'),
-            context: makeChip('context', 'fa-solid fa-gauge-high', 'Context budget & prompt breakdown'),
+            preset: makeChip('preset', 'fa-solid fa-wand-magic-sparkles', 'Preset'),
+            model: makeChip('model', '', 'Model'),
         };
-        chips.context.btn.classList.add('chip-context');
-        const ctxMeter = el('span', 'ctx-meter');
-        const ctxFill = el('span', 'ctx-meter-fill');
-        ctxMeter.append(ctxFill);
-        chips.context.btn.append(ctxMeter);
-        for (const c of Object.values(chips)) chipsWrap.append(c.btn);
-        const quickMore = el('button', 'quick-more');
-        quickMore.type = 'button';
-        quickMore.hidden = true;
-        quickMore.title = 'More quick controls';
-        quickMore.setAttribute('aria-label', 'More quick controls');
-        quickMore.setAttribute('data-guide', 'layout-quick-bar');
-        const moreIc = el('i', 'fa-solid fa-ellipsis');
-        moreIc.setAttribute('aria-hidden', 'true');
-        quickMore.append(moreIc);
-        quick.append(who, chipsWrap, quickMore);
+        ai.append(chips.preset.btn, chips.model.btn);
+        const find = el('button', 'find');
+        find.type = 'button';
+        find.title = 'Find anything (Ctrl+Shift+K)';
+        find.setAttribute('aria-label', 'Find anything');
+        find.setAttribute('data-guide', 'layout-find');
+        find.append(icon('fa-solid fa-magnifying-glass'));
+        quick.append(quickWho, ai, find);
 
         const zenExit = el('button', 'zen-exit');
         zenExit.type = 'button';
@@ -2227,12 +1978,11 @@
         down.setAttribute('aria-hidden', 'true');
         scrollEnd.append(down);
 
-        root.append(fa, faSolid, style, rail, quick, menu, leftHandle, rightHandle, scrollEnd, zenExit, inspectorBackdrop);
+        root.append(fa, faSolid, style, rail, titles.left, titles.right, quick, tip, menu, leftHandle, rightHandle, scrollEnd, zenExit, inspectorBackdrop);
         document.body.appendChild(host);
 
         ui = {
-            rail, railFind, railHub, railZen, railCollapse, zenExit,
-            quick, quickChar, quickChat, chipsWrap, chips, ctxFill, quickMore, rows, menu,
+            rail, rows, tip, titles, zenExit, quick, quickWho, quickChar, quickChat, chips, find, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2248,12 +1998,11 @@
         showQuick = nextQuick;
         document.body.classList.toggle(STRIP_CLASS, showStrip);
         document.body.classList.toggle(QUICK_CLASS, showQuick);
-        document.body.classList.toggle(COLLAPSED_CLASS, Boolean(showStrip && railCollapsed));
+        document.body.classList.toggle(NAMES_CLASS, Boolean(showStrip && railNames));
         document.body.classList.toggle(ZEN_CLASS, Boolean(zenMode));
         if (ui) {
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
-            ui.leftHandle.classList.toggle('no-quick', !showQuick);
-            ui.rightHandle.classList.toggle('no-quick', !showQuick);
+            ui.find.hidden = !showStrip; // (Find comes with the strip)
             syncChromeVisibility();
         }
         ensureChat();
@@ -2268,18 +2017,18 @@
             leftKey = null;
             clearDock();
             clearRight();
-            updatePinButtons();
-            if (optionsObs) { try { optionsObs.disconnect(); } catch { /* gone */ } optionsObs = null; }
-            removeOptionGroups();
+            syncTitles();
+            restoreNativePins();
+            kit.chatscreen?.disable();
             if (ui) ui.scrollEnd.hidden = true;
         } else {
-            watchOptions();
+            kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector });
+            watchNativePins();
             syncFromDom();
             onChatScroll();
         }
         if ('completionMode' in (cfg || {})) applyCompletionMode(cfg.completionMode);
         if (showQuick) refresh();
-        scheduleQuickLayout();
     }
 
     // ---- enable / disable ----
@@ -2296,13 +2045,12 @@
         kit.esc?.unregister('layout-zen');
         closeMenu();
         closeInspector();
-        restoreStashedTip();
+        kit.chatscreen?.disable();
         pendingKey = null;
         pendingUntil = 0;
         if (pinRetryTimer) { clearTimeout(pinRetryTimer); pinRetryTimer = null; }
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = null; }
         if (chatBindTimer) { clearTimeout(chatBindTimer); chatBindTimer = null; }
-        if (quickLayoutRaf) { cancelAnimationFrame(quickLayoutRaf); quickLayoutRaf = 0; }
         if (formObs) { try { formObs.disconnect(); } catch { /* gone */ } formObs = null; }
         formEl = null;
         if (host) {
@@ -2326,12 +2074,8 @@
             } catch { /* gone */ }
         }
         stEventsAttached = false;
-        if (optionsObs) { try { optionsObs.disconnect(); } catch { /* gone */ } optionsObs = null; }
-        removeOptionGroups();
         if (chatEl) {
             chatEl.removeEventListener('scroll', onChatScroll);
-            chatEl.removeEventListener('mouseover', onChatOver);
-            chatEl.removeEventListener('mouseout', onChatOut);
             chatEl = null;
         }
         // Our pinned / dock state on SillyTavern's elements goes away.
@@ -2339,20 +2083,15 @@
         else if (pinnedKey) removePinnedClasses(null, pinnedKey);
         pinnedKey = null; pinnedEl = null;
         leftKey = null;
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, COLLAPSED_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
+        restoreNativePins();
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
         completionMode = 'all';
         modeChoice = 'auto';
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
-        personaModReset();
         openaiMod = null;
         openaiLoading = null;
     }
-    function personaModReset() {
-        personasMod = null;
-        personasLoading = null;
-    }
-
     kit.parts.layout = {
         enable(cfg) {
             allowCustomCss = cfg?.allowCustomCss === true;
@@ -2370,12 +2109,13 @@
             try {
                 dockWidth = readWidth(DOCK_KEY);
                 rightWidth = readWidth(RIGHT_KEY);
-                railCollapsed = readCollapsed();
+                railNames = readNames();
+                try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }
                 autoHideChrome = document.body.classList.contains('stdesk-intuitive-clean');
                 quickPrefs = readQuickPrefs();
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
-                setRailCollapsed(railCollapsed);
+                setRailNames(railNames);
                 applyQuickPrefs();
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
@@ -2423,14 +2163,9 @@
             document.body.classList.toggle('stdesk-intuitive-clean', autoHideChrome);
             syncChromeVisibility();
             clampDrawerWidths();
-            if (!autoHideChrome && !zenMode) scheduleQuickLayout();
             return autoHideChrome;
         },
-        setRailCollapsed(next) {
-            if (!on) return false;
-            setRailCollapsed(next);
-            return railCollapsed;
-        },
+        contextText,
         openInspector() {
             return openInspector();
         },
@@ -2451,7 +2186,7 @@
             return on ? modeChoice : null;
         },
         getQuickPrefs() {
-            return { minimal: quickPrefs.minimal, hiddenChips: [...quickPrefs.hiddenChips] };
+            return { minimal: quickPrefs.minimal, names: railNames };
         },
         setQuickPrefs(patch) {
             return setQuickPrefs(patch);

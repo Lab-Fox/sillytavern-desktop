@@ -2,6 +2,7 @@
 //   Set ST_CLONE (and ST_RUNS; see tests/README.md):
 //   node tests\perf\bench.mjs --messages 1000 --name base [--switches "--x --y"] [--css file] [--all] [--node "--max-old-space-size=8192"] [--presets N] [--throttle 4] [--context 64000]
 //   node tests\perf\bench.mjs --compare base smooth     table from two saved runs
+//   (--plus: with SillyTavern+ on)
 //   node tests\perf\bench.mjs --quick                  1000 messages, checks the Batch 12 limits; exit 1 when one fails
 // Times are ms; "long" = time the page was blocked (tasks over 50 ms).
 // Results: <ST_PERF_RUNS>\perf\<name>.json (default: ST-Desktop\.test-runs, on the SSD). ST_EXE tests a built app.
@@ -66,8 +67,8 @@ const { start: fakeModel } = await import('../copilot/fake-model.mjs');
 
 const QUICK = has('quick');
 const N = +arg('messages', 1000), NAME = arg('name', QUICK ? 'quick' : 'base'), CARD = `Bench ${N}`, USER = path.join(CLONE, 'data', 'default-user');
-const SMOOTH = arg('smooth', 'on');
-const out = { name: NAME, messages: N, quick: QUICK, smooth: SMOOTH, switches: arg('switches', ''), node: arg('node', ''), css: arg('css', ''), at: new Date().toISOString() };
+const SMOOTH = arg('smooth', 'on'), PLUS = has('plus'); // --plus: with SillyTavern+ on
+const out = { name: NAME, messages: N, quick: QUICK, smooth: SMOOTH, plus: PLUS, switches: arg('switches', ''), node: arg('node', ''), css: arg('css', ''), at: new Date().toISOString() };
 const until = async (fn, ms = 60000) => { const end = Date.now() + ms; let r; while (Date.now() < end) { r = await fn().catch(() => null); if (r) return r; await sleep(100); } return r; };
 if (out.node) process.env.NODE_OPTIONS = out.node;
 
@@ -77,7 +78,7 @@ for (let i = 0; i < presets; i++) { const p = JSON.parse(fs.readFileSync(path.jo
 
 const fake = QUICK ? null : await fakeModel({ port: 20130 });
 const t0 = Date.now();
-const a = await launch({ name: `bench-${NAME}`, before: out.switches ? out.switches.split(' ') : [], settings: SMOOTH === 'off' ? { performance: { mode: 'off', custom: {} } } : {} });
+const a = await launch({ name: `bench-${NAME}`, before: out.switches ? out.switches.split(' ') : [], settings: { ...(SMOOTH === 'off' && { performance: { mode: 'off', custom: {} } }), ...(PLUS && { plus: true }) } });
 try {
     const s0 = Date.now();
     await a.launcher.ev(`await D.startServer(); 'ok'`);

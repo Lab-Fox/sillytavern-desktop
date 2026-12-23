@@ -899,7 +899,7 @@
         const persona = (avatar && personas[avatar]) ? String(personas[avatar]) : 'Persona';
         const wiSel = document.querySelector('#world_info');
         const loreCount = wiSel ? wiSel.selectedOptions.length : 0;
-        const ctxChipText = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-context"] .chip-text')?.textContent?.trim() || 'Context';
+        const ctxChipText = kit.parts.layout?.contextText?.() || 'Context';
         return { charName, chatId, profName, model, preset, presetKind, persona, loreCount, ctxChipText };
     }
 

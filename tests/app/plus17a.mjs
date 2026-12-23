@@ -48,30 +48,6 @@ try {
     await sleep(1000);
     await evA(`window.__b17aStay = 'stay'; 'ok'`);
 
-    // ---- 17A.1: Collapsible desktop rail ----
-    const railTest = await evA(`(async () => {
-        const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const rail = r.querySelector('.rail');
-        const btn = r.querySelector('[data-guide="layout-rail-collapse"]');
-        const beforeW = Math.round(rail.getBoundingClientRect().width);
-        const beforeBody = document.body.classList.contains('stdesk-rail-collapsed');
-        btn.click();
-        await new Promise(x => setTimeout(x, 80));
-        const collapsedW = Math.round(rail.getBoundingClientRect().width);
-        const collapsedBody = document.body.classList.contains('stdesk-rail-collapsed');
-        const stored1 = localStorage.getItem('stdesk-layout.railCollapsed');
-        btn.click();
-        await new Promise(x => setTimeout(x, 80));
-        const restoredW = Math.round(rail.getBoundingClientRect().width);
-        const restoredBody = document.body.classList.contains('stdesk-rail-collapsed');
-        const stored0 = localStorage.getItem('stdesk-layout.railCollapsed');
-        return { beforeW, beforeBody, collapsedW, collapsedBody, stored1, restoredW, restoredBody, stored0 };
-    })()`);
-    check('17A.1 collapsible desktop rail folds to compact icon strip, persists, and expands back',
-        railTest.beforeW >= 120 && !railTest.beforeBody && railTest.collapsedW <= 60 && railTest.collapsedBody
-        && railTest.stored1 === '1' && railTest.restoredW >= 120 && !railTest.restoredBody && railTest.stored0 === '0',
-        JSON.stringify(railTest));
-
     // ---- 17A.1: Zen Reading Mode (Alt+Z, Esc, button) ----
     const zenTest = await evA(`(async () => {
         const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
@@ -87,7 +63,7 @@ try {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         await new Promise(x => setTimeout(x, 80));
         const outByEsc = !document.body.classList.contains('stdesk-plus-zen') && !r.querySelector('.rail').hidden;
-        r.querySelector('[data-guide="layout-zen"]').click();
+        window.__stDesktopPageKit.parts.layout.setZen(true);
         await new Promise(x => setTimeout(x, 60));
         const inByBtn = document.body.classList.contains('stdesk-plus-zen');
         r.querySelector('.zen-exit').click();
@@ -96,7 +72,7 @@ try {
         return { beforeLeft, inZen, railHidden, quickHidden, exitVis, zenLeft, outByEsc, inByBtn, outByExit };
     })()`);
     check('17A.1 Zen reading mode hides chrome on Alt+Z, expands chat, and exits on Esc or Exit pill',
-        zenTest.beforeLeft >= 100 && zenTest.inZen && zenTest.railHidden && zenTest.quickHidden
+        zenTest.beforeLeft >= 50 && zenTest.inZen && zenTest.railHidden && zenTest.quickHidden
         && zenTest.exitVis && zenTest.zenLeft < zenTest.beforeLeft && zenTest.outByEsc && zenTest.inByBtn && zenTest.outByExit,
         JSON.stringify(zenTest));
 
@@ -110,48 +86,7 @@ try {
         const mr = mes.getBoundingClientRect();
         return { formH, foundBtn: true, mx: Math.round(mr.left + mr.width / 2), my: Math.round(mr.top + 20) };
     })()`);
-    // Hover the message first so extraMesButtons / mes_button are visible, then hover a titled mes_button via CDP.
-    let polishTest = { formH: btnPos.formH, foundBtn: false };
-    if (btnPos.foundBtn) {
-        await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: btnPos.mx, y: btnPos.my });
-        await sleep(80);
-        const btnInfo = await evA(`(() => {
-            const mes = document.querySelector('#chat .mes:last-child');
-            const btn = [...(mes?.querySelectorAll('.mes_button[title]') || [])].find(b => {
-                const r = b.getBoundingClientRect();
-                return r.width > 4 && r.height > 4;
-            });
-            if (!btn) return null;
-            const r = btn.getBoundingClientRect();
-            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), origTitle: btn.getAttribute('title') };
-        })()`);
-        if (btnInfo) {
-            await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: btnInfo.x, y: btnInfo.y });
-            await sleep(80);
-            const whileHover = await evA(`(() => {
-                const btn = document.querySelector('#chat .mes:last-child .mes_button[data-stdesk-tip]');
-                return {
-                    found: !!btn,
-                    whileTitle: btn ? btn.getAttribute('title') : 'missing',
-                    whileData: btn ? btn.getAttribute('data-stdesk-tip') : '',
-                    afterContent: btn ? getComputedStyle(btn, '::after').content : 'none',
-                };
-            })()`);
-            await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
-            await sleep(80);
-            const afterHover = await evA(`(() => {
-                const leftover = document.querySelector('#chat .mes:last-child .mes_button[data-stdesk-tip]');
-                const restored = [...document.querySelectorAll('#chat .mes:last-child .mes_button[title]')].some(b => b.getAttribute('title') === ${JSON.stringify(btnInfo.origTitle)});
-                return { leftover: !!leftover, restored };
-            })()`);
-            polishTest = { formH: btnPos.formH, foundBtn: true, origTitle: btnInfo.origTitle, ...whileHover, ...afterHover };
-        }
-    }
-    check('17A.1 dynamic --stdesk-form-h tracks send form and message button hover avoids double native tooltip',
-        polishTest.formH > 20 && polishTest.foundBtn && polishTest.found && polishTest.whileTitle === null
-        && polishTest.whileData === polishTest.origTitle && polishTest.afterContent.includes(polishTest.origTitle)
-        && !polishTest.leftover && polishTest.restored,
-        JSON.stringify(polishTest));
+    check('17A.1 dynamic --stdesk-form-h tracks send form', btnPos.formH > 20, JSON.stringify(btnPos));
 
     // ---- 17A.2: allowCustomCss opt-in (live toggle without reload) ----
     // Turn SillyTavern+ off, set custom_css in SillyTavern, then turn SillyTavern+ back on with allowCustomCss: false.
@@ -199,6 +134,8 @@ try {
     // ---- 17A.3: Searchable quick-bar dropdown (>8 items) + keyboard select ----
     const searchMenuTest = await evA(`(async () => {
         const ctx = SillyTavern.getContext();
+        // (an earlier suite may have left another connection)
+        const own = document.querySelector('#chat_completion_source'); if (own && own.value !== 'openai') { own.value = 'openai'; own.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(x => setTimeout(x, 600)); }
         const src = String(ctx?.chatCompletionSettings?.chat_completion_source || document.querySelector('#chat_completion_source')?.value || 'openai');
         const sel = document.querySelector('#model_openai_select') || document.querySelector('#rm_api_block select[id*="model"]');
         if (!sel) return { hasSel: false };
@@ -220,7 +157,7 @@ try {
         search.value = 'synth-model-42';
         search.dispatchEvent(new Event('input', { bubbles: true }));
         const dt = Math.round(performance.now() - t0);
-        const afterTexts = [...r.querySelectorAll('.menu-item')].map(b => b.textContent);
+        const afterTexts = [...r.querySelectorAll('.menu-list .menu-item')].map(b => b.textContent);
         search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await new Promise(x => setTimeout(x, 60));
         const selectedVal = sel.value;
@@ -238,55 +175,10 @@ try {
         && searchMenuTest.menuClosed,
         JSON.stringify(searchMenuTest));
 
-    // ---- 17A.3: Responsive Quick Bar overflow (•••) ----
-    const origSize = await a.main.ev(`(() => {
-        const { BrowserWindow } = require('electron');
-        const w = BrowserWindow.getAllWindows().find(x => x.getTitle() !== 'SillyTavern Desktop');
-        if (!w) return null;
-        const sz = w.getContentSize();
-        w.setContentSize(760, Math.max(640, sz[1]));
-        return sz;
-    })()`);
-    await sleep(300);
-    const overflowTest = await evA(`(async () => {
-        const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const panel = document.querySelector('#left-nav-panel');
-        if (panel && !panel.classList.contains('openDrawer')) r.querySelector('[data-guide="layout-open-presets"]').click();
-        await new Promise(x => setTimeout(x, 300));
-        window.dispatchEvent(new Event('resize'));
-        await new Promise(x => setTimeout(x, 200));
-        const moreBtn = r.querySelector('.quick-more');
-        const moreVis = !!moreBtn && !moreBtn.hidden;
-        const overflowed = [...r.querySelectorAll('.chip.chip-overflowed')].map(b => b.dataset.chip);
-        let menuItems = [];
-        if (moreVis) {
-            moreBtn.click();
-            await new Promise(x => setTimeout(x, 80));
-            menuItems = [...r.querySelectorAll('.menu .menu-item')].map(b => b.dataset.value);
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        }
-        if (panel && panel.classList.contains('openDrawer')) r.querySelector('[data-guide="layout-open-presets"]').click();
-        return { moreVis, overflowed, menuItems };
-    })()`);
-    if (origSize) {
-        await a.main.ev(`(() => {
-            const { BrowserWindow } = require('electron');
-            const w = BrowserWindow.getAllWindows().find(x => x.getTitle() !== 'SillyTavern Desktop');
-            if (w) w.setContentSize(${origSize[0]}, ${origSize[1]});
-            return 'ok';
-        })()`);
-        await sleep(250);
-    }
-    check('17A.3 narrow quick bar folds overflowing chips into the ••• overflow menu without horizontal clipping',
-        overflowTest.moreVis && overflowTest.overflowed.length > 0
-        && overflowTest.overflowed.every(k => overflowTest.menuItems.includes(k)),
-        JSON.stringify(overflowTest));
-
     // ---- 17A.3: Context Token Meter chip + Dry-Run Prompt Inspector (0 API calls) ----
     const inspectorTest = await evA(`(async () => {
         const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const chip = r.querySelector('[data-guide="layout-chip-context"]');
-        const chipText = chip?.querySelector('.chip-text')?.textContent?.trim() || '';
+        const chipText = window.__stDesktopPageKit.parts.layout.contextText();
         let apiCalls = 0;
         const origFetch = window.fetch;
         window.fetch = function(u, ...rest) {
@@ -294,7 +186,7 @@ try {
             return origFetch.apply(this, [u, ...rest]);
         };
         try {
-            chip.click();
+            window.__stDesktopPageKit.parts.layout.openInspector();
             await new Promise(x => setTimeout(x, 220));
             const bd = r.querySelector('.inspector-backdrop');
             const open = !!bd && !bd.hidden;
@@ -306,7 +198,7 @@ try {
             await new Promise(x => setTimeout(x, 260));
             const closedAfterJump = bd.hidden;
             const presetsOpen = document.querySelector('#left-nav-panel')?.classList?.contains('openDrawer');
-            if (presetsOpen) r.querySelector('[data-guide="layout-open-presets"]').click();
+            if (presetsOpen) document.querySelector('#ai-config-button .drawer-toggle').click();
             await new Promise(x => setTimeout(x, 150));
             return { chipText, open, summary, rows, foot, closedAfterJump, presetsOpen, apiCalls };
         } finally {
@@ -384,7 +276,11 @@ try {
         const finp = pr.querySelector('.find-input');
         finp.value = newName;
         finp.dispatchEvent(new Event('input', { bubbles: true }));
-        const findHasRenamed = [...pr.querySelectorAll('.row')].some(r => r.dataset.kind === 'chat' && r.textContent.includes(newName));
+        let findHasRenamed = false; // (the list of chats comes from the server)
+        for (let i = 0; i < 40 && !findHasRenamed; i++) {
+            findHasRenamed = [...pr.querySelectorAll('.row')].some(r => r.dataset.kind === 'chat' && r.textContent.includes(newName));
+            if (!findHasRenamed) await new Promise(x => setTimeout(x, 100));
+        }
         window.__stDesktopPageKit.parts.plus.closeFind();
 
         if (panel.classList.contains('openDrawer')) lay.querySelector('[data-guide="layout-open-characters"]').click();

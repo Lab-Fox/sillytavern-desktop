@@ -107,7 +107,7 @@ try {
         const oaiPre = document.querySelector('#openai_api-presets');
         const instCol = document.querySelector('#InstructSettingsColumn');
         const oaiOptHidden = [...api.options].find(o => o.value === 'openai')?.hidden === true;
-        const ctxChip = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-context"] .chip-text')?.textContent || '';
+        const ctxChip = window.__stDesktopPageKit.parts.layout?.contextText() || '';
         return {
             api: api.value,
             oaiSetHidden: oaiSet ? getComputedStyle(oaiSet).display === 'none' : false,

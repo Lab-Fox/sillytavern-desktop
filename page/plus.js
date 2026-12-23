@@ -2465,17 +2465,6 @@
             color: var(--SmartThemeBodyColor, #eef1f7);
             box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
         }
-        .hub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-        .hub-chip-btn {
-            height: 26px; padding: 0 10px; border-radius: 999px;
-            border: 1px solid var(--SmartThemeBorderColor, #444);
-            font-size: 12px; font-weight: 600; opacity: 0.55;
-        }
-        .hub-chip-btn.on {
-            opacity: 1;
-            border-color: var(--SmartThemeQuoteColor, #e18a24);
-            background: rgba(225, 138, 36, 0.16);
-        }
         .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
         .hub-card {
             display: flex; flex-direction: column; gap: 3px; text-align: left;
@@ -2573,43 +2562,21 @@
 
         if (kit.parts.layout?.getQuickPrefs) {
             const qp = kit.parts.layout.getQuickPrefs();
-            const hiddenSet = new Set(qp.hiddenChips || []);
-            const minRow = el('div', 'hub-row');
-            const minL = el('div', 'hub-row-l');
-            minL.append(el('b', '', 'Minimal Quick Bar header'), el('span', '', 'Ultra-slim 30 px translucent header (Tavo / Lumiverse style).'));
-            const minSeg = el('div', 'hub-seg');
-            for (const [val, lbl] of [[false, 'Standard'], [true, 'Minimal']]) {
-                const mb = el('button', (qp.minimal === val) ? 'active' : '', lbl);
-                mb.type = 'button';
-                mb.setAttribute('data-guide', 'ui-plus-hub');
-                mb.addEventListener('click', () => { kit.parts.layout.setQuickPrefs({ minimal: val }); renderHub(); });
-                minSeg.append(mb);
-            }
-            minRow.append(minL, minSeg);
-
-            const chipWrap = el('div', 'hub-chips');
-            for (const [k, lbl] of [
-                ['connection', 'Connection'],
-                ['model', 'Model'],
-                ['preset', 'Preset'],
-                ['persona', 'Persona'],
-                ['lorebooks', 'Lorebooks'],
-                ['context', 'Context meter'],
-            ]) {
-                const onChip = !hiddenSet.has(k);
-                const cb = el('button', 'hub-chip-btn' + (onChip ? ' on' : ''), `${onChip ? '✓ ' : ''}${lbl}`);
-                cb.type = 'button';
-                cb.dataset.qchip = k;
-                cb.setAttribute('data-guide', 'ui-plus-hub');
-                cb.addEventListener('click', () => {
-                    const next = new Set(kit.parts.layout.getQuickPrefs().hiddenChips || []);
-                    if (next.has(k)) next.delete(k); else next.add(k);
-                    kit.parts.layout.setQuickPrefs({ hiddenChips: [...next] });
-                    renderHub();
-                });
-                chipWrap.append(cb);
-            }
-            body.append(el('div', 'hub-sec', 'Quick Bar header & visible chips'), minRow, chipWrap);
+            const two = (key, title, choices) => {
+                const row = el('div', 'hub-row'), l = el('div', 'hub-row-l'), s = el('div', 'hub-seg');
+                l.append(el('b', '', title));
+                for (const [val, lbl] of choices) {
+                    const b = el('button', qp[key] === val ? 'active' : '', lbl);
+                    b.type = 'button';
+                    b.dataset.pref = `${key}:${val}`;
+                    b.setAttribute('data-guide', 'ui-plus-hub');
+                    b.addEventListener('click', () => { kit.parts.layout.setQuickPrefs({ [key]: val }); renderHub(); });
+                    s.append(b);
+                }
+                row.append(l, s);
+                return row;
+            };
+            body.append(two('names', 'Names beside the icons', [[false, 'Off'], [true, 'On']]), two('minimal', 'Header', [[false, 'Standard'], [true, 'Slim']]));
         }
 
         body.append(el('div', 'hub-sec', 'Quick tools & customizers'));
@@ -2630,6 +2597,7 @@
             const isZen = document.body.classList.contains('stdesk-plus-zen');
             addCard(isZen ? 'Exit Zen mode' : 'Zen reading mode', 'Full-screen distraction-free chat (Alt+Z)', () => kit.parts.layout.setZen(!isZen));
         }
+        if (kit.parts.layout) addCard('What is sent', 'The parts of the next prompt and their size', () => kit.parts.layout.openInspector?.());
         addCard('Interactive tutorial', 'Reopen the welcome question or guided walkthrough', () => kit.parts.tutorial?.open?.({ restart: true }));
         body.append(grid);
     }

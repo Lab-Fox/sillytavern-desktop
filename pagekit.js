@@ -360,8 +360,10 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
+// The chat itself (page/chatscreen.*) belongs to the layout: on and off with it.
+const partFiles = id => (id === 'layout' ? ['chatscreen', 'layout'] : [id]);
 function readPart(id, ext) {
-    try { return fs.readFileSync(path.join(PAGE_DIR, `${id}.${ext}`), 'utf8'); } catch { return null; }
+    try { return partFiles(id).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
 
 function wrapEnable(id, code, cfg) {
@@ -378,6 +380,8 @@ function wrapEnable(id, code, cfg) {
     } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
+        const cs = id === 'layout' ? readChatScreenBundle() : null;
+        if (cs != null) prelude += `if (!window.__stDesktopChatScreen) { ${cs} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -462,6 +466,17 @@ function readTextReplaceBundle() {
         textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat, scanWatchlist };\n})();`;
     } catch { textReplaceBundle = null; }
     return textReplaceBundle;
+}
+
+let chatScreenBundle = null;
+function readChatScreenBundle() {
+    if (chatScreenBundle !== null) return chatScreenBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'chatscreen.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, contextLevel, chatTitle, writingText };\n})();`;
+    } catch { chatScreenBundle = null; }
+    return chatScreenBundle;
 }
 
 let promptOpsBundle = null;

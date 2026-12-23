@@ -83,7 +83,7 @@ try {
     const setupRes = await evA(`(async () => {
         const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
         const left = document.querySelector('#left-nav-panel');
-        if (!left.classList.contains('openDrawer')) lay?.querySelector('[data-guide="layout-open-presets"]')?.click();
+        if (!left.classList.contains('openDrawer')) document.querySelector('#ai-config-button .drawer-toggle').click();
         for (let i = 0; i < 30 && !left.classList.contains('openDrawer'); i++) await new Promise(x => setTimeout(x, 60));
 
         const { promptManager } = await import('/scripts/openai.js');

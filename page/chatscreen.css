@@ -1,0 +1,507 @@
+
+/* ---- The chat (Batch 21), with page/layout.css (pagekit.js readPart). Only while the
+   strip is on. SillyTavern's own buttons, put in one quiet row; nothing is moved in the page. */
+
+/* 21.3 A page to read. Who never touched SillyTavern's chat width (50%) gets about 75
+   letters a line; any other width counts as set. (class: page/layout.js) */
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-read-page:not(.waifuMode) {
+    --stdesk-read-w: max(640px, calc(var(--mainFontSize, 15px) * 42));
+}
+
+/* One sheet: the chat's own background goes on behind the text box. */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #form_sheld {
+    position: relative;
+    margin-bottom: 0;
+    padding-bottom: 14px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #form_sheld::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: -1px;
+    bottom: 0;
+    left: 50%;
+    width: 100vw;
+    translate: -50%;
+    background-color: var(--SmartThemeChatTintColor);
+    pointer-events: none;
+}
+
+/* (SillyTavern's "no blur" doesn't reach ::before) */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode, .no-blur) #form_sheld::before {
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+}
+
+/* air between the last buttons and the text box */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #chat {
+    padding-bottom: 8px;
+}
+
+/* SillyTavern's small messages (tools, compact comments) have no buttons, and !important room. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.smallSysMes .mes_block {
+    padding-bottom: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.smallSysMes[data-stdesk-day] {
+    padding-top: 48px !important;
+}
+
+/* (the room between two messages is the row of buttons) */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.bubblechat, .documentstyle) #chat .mes {
+    padding-top: 2px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.bubblechat, .documentstyle) #chat .mes .mes_block {
+    padding-top: 5px;
+    isolation: isolate;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.bubblechat, .documentstyle) #chat .mes .mes_text {
+    padding-block: 3px;
+}
+
+/* Your own messages stand on a card. (:where: any theme's own look wins) */
+:where(body.stdesk-plus-layout.stdesk-plus-strip:not(.bubblechat, .documentstyle) #chat .mes[is_user="true"] .mes_block)::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 20px;
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 6%, transparent);
+    pointer-events: none;
+}
+
+/* The thoughts of the AI: a quiet line to open. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_reasoning_header {
+    margin: 2px 0;
+    padding: 2px 24px 2px 0;
+    background: none;
+    opacity: 0.55;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_reasoning_header:hover {
+    opacity: 1;
+}
+
+/* Where the AI's memory starts. SillyTavern dots a line there; the words come from
+   page/chatscreen.js. The first message of the chat needs none: the AI has it all. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext {
+    border-top: 0 !important;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext:not([mesid="0"]) {
+    border-top: 1px dashed color-mix(in srgb, var(--SmartThemeBodyColor) 30%, transparent) !important;
+    padding-top: 40px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext:not([mesid="0"])::after {
+    position: absolute;
+    top: 8px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: calc(var(--mainFontSize, 15px) * 0.87);
+    line-height: 1.4;
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext[data-stdesk-day]:not([mesid="0"]) {
+    padding-top: 74px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext[data-stdesk-day]:not([mesid="0"])::before {
+    top: 40px;
+}
+
+/* Who is writing, until the answer has its message. */
+#chat[data-stdesk-writing]::after {
+    content: attr(data-stdesk-writing);
+    flex: none;
+    padding: 4px 10px 14px 70px;
+    opacity: 0.6;
+    animation: stdesk-writing 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes stdesk-writing {
+    from { opacity: 0.35; }
+    to { opacity: 0.75; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #chat[data-stdesk-writing]::after { animation: none; }
+}
+
+body.reduced-motion #chat[data-stdesk-writing]::after {
+    animation: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes[data-stdesk-day] {
+    padding-top: 48px;
+}
+
+#chat .mes[data-stdesk-day]::before {
+    content: attr(data-stdesk-day);
+    position: absolute;
+    top: 14px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: calc(var(--mainFontSize, 15px) * 0.87);
+    line-height: 1.4;
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes :is(.timestamp, .timestamp-icon) {
+    opacity: 0;
+    transition: opacity 120ms;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:is(:hover, :focus-within) :is(.timestamp, .timestamp-icon) {
+    opacity: 0.6;
+}
+
+/* 21.5 The row under a message: edit, copy, (the starred one), ⋯, and the swipes. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes {
+    anchor-scope: --stdesk-row;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_block {
+    position: relative;
+    padding-bottom: 24px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons {
+    position: absolute;
+    left: 7px;
+    bottom: 0;
+    height: 24px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 0;
+    overflow: visible;
+    anchor-name: --stdesk-row;
+    transition: opacity 120ms;
+}
+
+/* Editing: SillyTavern's buttons in the same place, Confirm where the pencil was. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons {
+    position: absolute;
+    float: none;
+    left: 7px;
+    bottom: 0;
+    height: 24px;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    filter: none;
+    anchor-name: --stdesk-row;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > .menu_button {
+    order: 3;
+    width: auto;
+    min-width: 26px;
+    height: 24px;
+    margin: 0;
+    padding: 0 4px;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    filter: none;
+    opacity: 0.55;
+    font-size: calc(var(--mainFontSize, 15px) * 0.9);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > .menu_button:hover {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > :is(.mes_edit_done, .mes_edit_cancel) {
+    gap: 6px;
+    padding: 0 9px;
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > .mes_edit_done {
+    order: 1;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 28%, transparent);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > .mes_edit_cancel {
+    order: 2;
+}
+
+/* (SillyTavern's own word for it, in its language) */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_edit_buttons > :is(.mes_edit_done, .mes_edit_cancel)::after {
+    content: attr(title);
+    font-family: var(--mainFontFamily);
+    font-weight: 500;
+}
+
+/* On the last message it is always there: what only shows under the mouse isn't found. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:not(.last_mes, :hover, :focus-within) .mes_buttons {
+    opacity: 0;
+}
+
+/* (No display here: SillyTavern hides one of each pair, such as exclude and include, with it.) */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button {
+    align-content: center;
+    text-align: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 4px;
+    border-radius: 6px;
+    opacity: 0.55;
+    filter: none;
+    font-size: calc(var(--mainFontSize, 15px) * 0.9);
+    transition: opacity 120ms;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons > .mes_edit { order: 1; }
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons > .mes_copy { order: 2; }
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons > .mes_bookmark { order: 4; }
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons > .extraMesButtonsHint { order: 5; }
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes[bookmark_link=''] .mes_bookmark {
+    display: none;
+}
+
+/* The others are in ⋯. They stay "shown" (no display: none), so SillyTavern's list of
+   actions has them. "Expand message actions" in SillyTavern's settings shows them all. */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.expandMessageActions) #chat .mes .extraMesButtons {
+    display: contents !important;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.expandMessageActions) #chat .mes .extraMesButtons > *:not(.mes_copy) {
+    position: absolute;
+    visibility: hidden;
+    width: 0;
+    min-width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip:not(.expandMessageActions) #chat .mes .extraMesButtonsHint {
+    display: block !important;
+}
+
+/* Swipes beside the buttons: ‹ 2/3 ›. When the next click writes a new answer, › is ↻. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .swipe_left {
+    left: calc(anchor(--stdesk-row right, 150px) + 8px);
+    right: auto;
+    bottom: anchor(--stdesk-row bottom, 5px);
+    height: 24px;
+    z-index: 1;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .swipeRightBlock {
+    left: calc(anchor(--stdesk-row right, 150px) + 33px);
+    right: auto;
+    bottom: anchor(--stdesk-row bottom, 5px);
+    height: 24px;
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:not(.swipes_visible) .swipeRightBlock {
+    left: calc(anchor(--stdesk-row right, 150px) + 8px);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes:not(.swipes_visible) .swipes-counter {
+    display: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .swipes-counter {
+    height: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0 3px;
+    opacity: 0.7;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes :is(.swipe_left, .swipe_right) {
+    position: absolute;
+    display: flex;
+    border-radius: 6px;
+    font-size: calc(var(--mainFontSize, 15px) * 0.9);
+    opacity: 0.55;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .swipe_right {
+    position: static;
+    height: 24px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes :is(.swipe_left, .swipe_right):hover {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+/* (a button an extension put there) */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .swipeRightBlock > .menu_button {
+    border-color: transparent;
+    background: none;
+    margin: 0;
+    order: -1;
+    opacity: 0.55;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.last_swipe .swipe_right::before {
+    content: '\f2f9';
+}
+
+/* SillyTavern's document style has no names, and a row on the last message only. */
+body.stdesk-plus-layout.stdesk-plus-strip.documentstyle #chat .mes:not(.last_mes) .mes_block {
+    padding-bottom: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip.documentstyle #chat .mes:not(.last_mes) .mes_edit_buttons {
+    position: static;
+    float: right;
+    height: auto;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip.documentstyle #chat .last_mes :is(.mes_buttons, .mes_edit_buttons) {
+    left: 27px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip.documentstyle #chat .mes[data-stdesk-day] {
+    padding-top: 48px;
+}
+
+/* 21.4 + : SillyTavern's ☰ with another sign; page/chatscreen.js opens our menu. */
+body.stdesk-plus-layout.stdesk-plus-strip #options_button {
+    margin-left: 4px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #options_button::before {
+    content: '\2b';
+    font-size: 0.8em;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #send_textarea {
+    text-align: left;
+    padding-inline: 8px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #send_textarea::placeholder {
+    text-align: left;
+}
+
+/* (it can still be dragged taller) */
+body.stdesk-plus-layout.stdesk-plus-strip #send_textarea::-webkit-resizer {
+    background: transparent;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #extensionsMenuButton {
+    display: none !important;
+}
+
+#extensionsMenu[data-stdesk-plus] {
+    display: flex !important;
+    box-sizing: border-box;
+    position: fixed !important;
+    inset: var(--stdesk-y, 0) auto auto var(--stdesk-x) !important;
+    transform: none !important;
+    width: 226px;
+    max-height: var(--stdesk-h);
+    overflow-y: auto;
+    margin: 0 !important;
+    padding: 6px;
+    opacity: 1 !important;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    font-family: var(--mainFontFamily);
+    font-size: 13.5px;
+}
+
+#extensionsMenu[data-stdesk-plus] #attachFile {
+    display: none;
+}
+
+#extensionsMenu[data-stdesk-plus] > .extension_container > div,
+#extensionsMenu[data-stdesk-plus] > div:not(.extension_container) {
+    min-height: 32px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    opacity: 1 !important;
+}
+
+/* 21.6 The text box. */
+body.stdesk-plus-layout.stdesk-plus-strip #send_form {
+    border-radius: 14px;
+    padding-block: 5px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #nonQRFormItems {
+    align-items: center;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #rightSendForm {
+    align-items: center;
+    padding-right: 6px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #rightSendForm > #send_but,
+body.stdesk-plus-layout.stdesk-plus-strip #rightSendForm > #mes_stop {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-size: 15px;
+    opacity: 1;
+    background-color: var(--SmartThemeQuoteColor);
+    color: oklch(from var(--SmartThemeQuoteColor) clamp(0, (0.62 - l) * 1000, 1) 0 0);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #send_but::before {
+    content: '\f062';
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #mes_stop > i::before {
+    content: '\f04d';
+}
+
+/* (SillyTavern connects by itself while it starts: the button waits for that) */
+[data-stdesk-part="chat-connect"] {
+    display: none;
+    order: 4;
+}
+
+.no-connection [data-stdesk-part="chat-connect"] {
+    display: block;
+    animation: stdesk-connect-late 0s 2s both;
+}
+
+@keyframes stdesk-connect-late {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+}
+
+/* a row without height at the top of the box: the line lies on its edge */
+[data-stdesk-part="chat-context"] {
+    order: -1;
+    flex: 0 0 100%;
+    position: relative;
+    height: 0;
+    pointer-events: none;
+}

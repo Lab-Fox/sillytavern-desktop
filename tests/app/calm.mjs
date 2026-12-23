@@ -15,7 +15,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [22, 36], message: [9, 0], characters: [57, 92], presets: [50, 125], settings: [72, 132], 'preset window': [20, 68], find: [24, 90], hub: [21, 120],
+    chat: [13, 20], message: [6, 0], characters: [54, 84], presets: [45, 105], settings: [72, 118], 'preset window': [20, 68], find: [24, 90], hub: [17, 108],
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -62,7 +62,7 @@ try {
     await count('message', { only: '#chat .last_mes', message: true });
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 5 });
     await count('characters', drawer('characters'));
-    await count('presets', drawer('presets'));
+    await count('presets', { open: `${K}.layout.openDrawer('#left-nav-panel')`, close: drawer('ai').close });
     await count('settings', drawer('settings'));
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
     await count('find', { open: `${K}.plus.openFind()` });
@@ -97,10 +97,10 @@ try {
 
     // The same look everywhere, and a page one can read.
     const look = await P.ev(`(() => { const out = []; for (const h of document.querySelectorAll('[data-stdesk-part]')) if (h.shadowRoot) { const f = getComputedStyle(h).fontFamily; if (!/noto sans/i.test(f)) out.push(h.dataset.stdeskPart + ' ' + f); }
-        const m = document.querySelector('#chat .last_mes').getBoundingClientRect(), c = document.querySelector('#chat').getBoundingClientRect(), f = document.querySelector('#form_sheld').getBoundingClientRect(), want = Math.max(640, parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sheldWidth')) / 100 * innerWidth);
+        const m = document.querySelector('#chat .last_mes').getBoundingClientRect(), c = document.querySelector('#chat').getBoundingClientRect(), f = document.querySelector('#form_sheld').getBoundingClientRect(), want = Math.max(640, parseFloat(getComputedStyle(document.querySelector('#chat .mes_text')).fontSize) * 42);
         return { fonts: out, mes: Math.round(m.width), want: Math.round(want), middle: Math.abs((m.left + m.right) / 2 - (c.left + c.right) / 2) < 12, form: Math.abs(f.width - want) < 4, chat: Math.round(c.width) }; })()`);
     check('every part has SillyTavern\'s font', look.fonts.length === 0, look.fonts.join(' | '));
-    check('the chat is as wide as SillyTavern\'s chat width says, in the middle, the text box too', Math.abs(look.mes - look.want) < 30 && look.middle && look.form && look.chat > look.mes, JSON.stringify(look));
+    check('the chat is a page of about 75 letters a line, in the middle, the text box too', Math.abs(look.mes - look.want) < 30 && look.middle && look.form && look.chat > look.mes, JSON.stringify(look));
 
     // SillyTavern 1.20 makes its side panels full screen from a chat width of 75% on. Ours stand beside the chat.
     const wide = await P.ev(`await (async () => { const wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, was = document.documentElement.style.getPropertyValue('--sheldWidth'), b = ${L}.querySelector('[data-guide="layout-open-characters"]'), box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right].map(Math.round); };
@@ -110,7 +110,7 @@ try {
 
     // A pinned panel that is closed leaves no hole on the right.
     const hole = await P.ev(`await (async () => { const wait = ms => new Promise(r => setTimeout(r, ms)), right = () => Math.round(innerWidth - document.querySelector('#sheld').getBoundingClientRect().right), out = {};
-        ${L}.querySelector('[data-guide="layout-pin-persona"]').click(); await wait(900); out.pinned = right();
+        ${L}.querySelector('[data-guide="layout-open-persona"]').click(); await wait(700); ${L}.querySelector('.ptitle.left .pin').click(); await wait(900); out.pinned = right();
         document.querySelector('#persona-management-button .drawer-toggle').click(); await wait(900); out.closed = right(); return out; })()`);
     check('a pinned panel makes room, and gives it back when it is closed', hole.pinned > 200 && hole.closed === 0, JSON.stringify(hole));
     P.close();

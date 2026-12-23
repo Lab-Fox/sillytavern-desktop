@@ -92,41 +92,19 @@ try {
         !!slopRes && slopRes.rows >= 1 && /hits across/i.test(slopRes.text), JSON.stringify(slopRes));
     await P.ev(`window.__stDesktopPageKit.parts.chatfind.close(); 'ok'`);
 
-    // 18D.3 Customizable Quick Bar chips & Minimal Header mode via SillyTavern+ Hub
+    // 18D.3 The slim header and the names beside the icons, set in the SillyTavern+ window
     await P.ev(`window.__stDesktopPageKit.parts.plus.openHub('hub'); 'ok'`);
     await sleep(200);
-    await P.ev(`(() => {
-        const hr = document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot;
-        const minBtn = [...hr.querySelectorAll('.hub-seg button')].find(b => b.textContent.trim() === 'Minimal');
-        if (minBtn) minBtn.click();
-        const loreChip = hr.querySelector('.hub-chip-btn[data-qchip="lorebooks"]');
-        if (loreChip) loreChip.click();
-        return 'ok';
-    })()`);
-    await sleep(250);
-    const minState = await P.ev(`(() => {
-        const lr = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
-        const q = lr?.querySelector('.quick');
-        const lore = lr?.querySelector('[data-guide="layout-chip-lorebooks"]');
-        return {
-            bodyMinimal: document.body.classList.contains('stdesk-quick-minimal'),
-            quickH: Math.round(q?.getBoundingClientRect()?.height || 0),
-            loreHidden: lore?.hidden === true,
-            prefs: window.__stDesktopPageKit.parts.layout.getQuickPrefs(),
-        };
-    })()`);
-    check('18D.3 Minimal Header mode shrinks Quick Bar to 30 px and hides custom unchecked chips live',
-        minState?.bodyMinimal && minState.quickH === 30 && minState.loreHidden && minState.prefs?.minimal === true && minState.prefs?.hiddenChips?.includes('lorebooks'),
-        JSON.stringify(minState));
-
-    // Restore Standard + all chips cleanly
-    await P.ev(`window.__stDesktopPageKit.parts.layout.setQuickPrefs({ minimal: false, hiddenChips: [] }); window.__stDesktopPageKit.parts.plus.closeHub(); 'ok'`);
-    const stdState = await P.ev(`(() => {
-        const lr = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
-        return { bodyMinimal: document.body.classList.contains('stdesk-quick-minimal'), loreHidden: lr?.querySelector('[data-guide="layout-chip-lorebooks"]')?.hidden };
-    })()`);
-    check('18D.3 restoring Standard header & all chips works live with zero reload',
-        stdState?.bodyMinimal === false && stdState?.loreHidden === false, JSON.stringify(stdState));
+    const press = pref => P.ev(`(() => { document.querySelector('[data-stdesk-part="plus-hub"]').shadowRoot.querySelector('[data-pref="${pref}"]').click(); return 'ok'; })()`);
+    const look = () => P.ev(`(() => { const lr = document.querySelector('[data-stdesk-part="layout"]').shadowRoot; return { minimal: document.body.classList.contains('stdesk-quick-minimal'), quickH: Math.round(lr.querySelector('.quick').getBoundingClientRect().height), railW: Math.round(lr.querySelector('.rail').getBoundingClientRect().width), prefs: window.__stDesktopPageKit.parts.layout.getQuickPrefs() }; })()`);
+    await press('minimal:true'); await press('names:true'); await sleep(250);
+    const slim = await look();
+    check('18D.3 the slim header is 30 px, and the icons can have names, at once',
+        slim.minimal && slim.quickH === 30 && slim.railW === 148 && slim.prefs.minimal && slim.prefs.names, JSON.stringify(slim));
+    await press('minimal:false'); await press('names:false'); await sleep(250);
+    await P.ev(`window.__stDesktopPageKit.parts.plus.closeHub(); 'ok'`);
+    const std = await look();
+    check('18D.3 and back', !std.minimal && std.quickH === 46 && std.railW === 60, JSON.stringify(std));
 } finally {
     await a.quit();
 }

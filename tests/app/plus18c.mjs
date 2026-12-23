@@ -117,8 +117,9 @@ try {
     check('Chat Completion mode filters /instruct slash commands out of Find',
         findSlash && !findSlash.hasInstructCmd, JSON.stringify(findSlash));
 
-    // 5. SillyTavern+ Hub & Shortcuts Cheat Sheet (rail button + Ctrl+/ + Esc).
-    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('[data-guide="layout-hub"]').click(); 'ok'`);
+    // 5. SillyTavern+ Hub & Shortcuts Cheat Sheet (a tab of Settings + Ctrl+/ + Esc).
+    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('[data-guide="layout-open-settings"]').click(); 'ok'`);
+    await until(() => P.ev(`(() => { const b = document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.ptitle.left [data-guide="layout-hub"]'); if (!b) return false; b.click(); return true; })()`), 4000);
     const hubInfo = await until(() => P.ev(`(() => {
         const hr = document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot;
         if (!hr) return null;

@@ -1,10 +1,9 @@
-// Layout (Batch 15): left strip with SillyTavern's icons and names, quick bar
-// above the chat (Connection, Model, Preset, Persona, Lorebooks), readable
-// menus, message buttons on hover with names, "to the end", drawers beside
-// the chat (draggable remembered width, one at a time, a second pinned on the
-// right), the body class + CSS for SillyTavern's own drawers, off removes
-// everything, and each look-changing SillyTavern feature that cannot work is
-// said once and the page is left alone. Needs ST_CLONE (throwaway) and ST_RUNS.
+// Layout (Batches 15 and 21): the strip's six icons, the header (preset and
+// model), "to the end", drawers beside the chat (draggable remembered width, one
+// at a time, a second pinned on the right), the body class + CSS for
+// SillyTavern's own drawers, off removes everything, and each look-changing
+// SillyTavern feature that cannot work is said once and the page is left alone.
+// (+, messages, text box: chatscreen.mjs) Needs ST_CLONE (throwaway) and ST_RUNS.
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
@@ -116,43 +115,38 @@ try {
     const st0 = await status();
     check('layout part on for SillyTavern+ without a reload', !!ready && st0?.layout === 'on', JSON.stringify(st0));
 
-    // ---- 15.1: left strip with SillyTavern icons and names in order ----
+    // ---- the strip: six icons ----
     const strip = await evA(`(() => {
         const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const rows = [...root.querySelectorAll('.rail .row')];
+        const rows = [...root.querySelectorAll('.rail .row-btn')];
         return {
-            keys: rows.map(r => r.dataset.panel),
-            names: rows.map(r => r.querySelector('.row-name')?.textContent.trim()),
-            icons: rows.map(r => !!r.querySelector('.row-icon')),
-            namesVisible: rows.map(r => (r.querySelector('.row-name')?.getBoundingClientRect().width || 0) > 4),
+            keys: rows.map(r => r.dataset.panel), names: rows.map(r => r.getAttribute('aria-label')),
+            icons: rows.map(r => r.querySelector('i').getBoundingClientRect().width > 4),
             railW: Math.round(root.querySelector('.rail').getBoundingClientRect().width),
             topIconsHidden: getComputedStyle(document.querySelector('#top-settings-holder .drawer-toggle')).display === 'none',
         };
     })()`);
-    check('strip order and names: Characters, Persona, Connection, Presets, Formatting, Lorebooks, Extensions, Background, Settings',
-        JSON.stringify(strip.keys) === JSON.stringify(['characters', 'persona', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings'])
-        && JSON.stringify(strip.names) === JSON.stringify(['Characters', 'Persona', 'Connection', 'Presets', 'Formatting', 'Lorebooks', 'Extensions', 'Background', 'Settings']),
-        JSON.stringify({ keys: strip.keys, names: strip.names }));
-    check('strip shows SillyTavern icons and names at 1280; SillyTavern\'s own top icons are hidden',
-        strip.icons.every(Boolean) && strip.namesVisible.every(Boolean) && strip.railW >= 144 && strip.railW <= 152 && strip.topIconsHidden,
-        JSON.stringify(strip));
+    check('six icons: Characters, You, Lorebooks, AI, Extensions, Settings; SillyTavern\'s own top icons are hidden',
+        strip.keys.join() === 'characters,persona,lorebooks,ai,extensions,settings' && strip.names.join() === 'Characters,You,Lorebooks,AI,Extensions,Settings'
+        && strip.icons.every(Boolean) && strip.railW === 60 && strip.topIconsHidden, JSON.stringify(strip));
 
-    const rowClick = (panel, what = '.row-btn') => evA(`(() => { const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot; const row = root.querySelector('.rail .row[data-panel="${panel}"]'); if (!row) throw new Error('no row ${panel}'); row.querySelector('${what}').click(); return 'ok'; })()`);
+    const rowClick = panel => evA(`(() => { document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.rail .row-btn[data-panel="${panel}"]').click(); return 'ok'; })()`);
+    const pinClick = side => evA(`(() => { document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.ptitle.${side} .pin').click(); return 'ok'; })()`);
     const waitOpen = (id, on = true, ms = 4000) => until(() => evA(`document.querySelector('${id}')?.classList.contains('openDrawer') === ${on}`), ms, 30);
 
     await P.send('Emulation.setDeviceMetricsOverride', { width: 820, height: 766, deviceScaleFactor: 1, mobile: false });
     await sleep(250);
     const narrow = await evA(`(() => {
         const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const rows = [...root.querySelectorAll('.rail .row')];
+        const rows = [...root.querySelectorAll('.rail .row-btn')];
         const railB = root.querySelector('.rail').getBoundingClientRect();
-        const firstIcon = rows[0].querySelector('.row-icon').getBoundingClientRect();
+        const firstIcon = rows[0].querySelector('i').getBoundingClientRect();
         const sheldB = document.querySelector('#sheld').getBoundingClientRect();
-        return { innerW: innerWidth, innerH: innerHeight, railW: Math.round(railB.width), railH: Math.round(railB.height), iconInRail: firstIcon.width > 4 && firstIcon.top >= 0 && firstIcon.bottom <= railB.bottom, namesShown: rows.filter(r => (r.querySelector('.row-name')?.getBoundingClientRect().width || 0) > 1).length, icons: rows.filter(r => (r.querySelector('.row-icon')?.getBoundingClientRect().width || 0) > 4).length, chatX: Math.round(sheldB.x), chatW: Math.round(sheldB.width) };
+        return { innerW: innerWidth, innerH: innerHeight, railW: Math.round(railB.width), railH: Math.round(railB.height), iconInRail: firstIcon.width > 4 && firstIcon.top >= 0 && firstIcon.bottom <= railB.bottom, namesShown: rows.filter(r => (r.querySelector('.row-name')?.getBoundingClientRect().width || 0) > 1).length, icons: rows.filter(r => (r.querySelector('i')?.getBoundingClientRect().width || 0) > 4).length, chatX: Math.round(sheldB.x), chatW: Math.round(sheldB.width) };
     })()`);
-    check('below 900px the strip shows only the icons (52px wide), full height, and the chat stays beside it',
-        narrow.innerW === 820 && narrow.railW >= 48 && narrow.railW <= 56 && narrow.namesShown === 0 && narrow.icons === 9
-        && narrow.railH >= narrow.innerH - 2 && narrow.iconInRail && narrow.chatX >= narrow.railW - 2 && narrow.chatX <= narrow.railW + 2 && narrow.chatW <= 820 - narrow.railW + 2,
+    check('below 900px the strip is the same, full height, and the chat stays beside it',
+        narrow.innerW === 820 && narrow.railW === 60 && narrow.icons === 6
+        && narrow.railH >= narrow.innerH - 2 && narrow.iconInRail && narrow.chatX === narrow.railW && narrow.chatW <= 820 - narrow.railW + 2,
         JSON.stringify(narrow));
     await rowClick('characters');
     await waitOpen('#right-nav-panel');
@@ -202,7 +196,7 @@ try {
 
     await rowClick('persona');
     await waitOpen('#PersonaManagement');
-    await rowClick('persona', '.row-pin');
+    await pinClick('left');
     const pinnedNow = await until(() => evA(`(() => { const el = document.querySelector('#PersonaManagement'); return el.classList.contains('stdesk-layout-pinned') && el.classList.contains('pinnedOpen') && !document.querySelector('#WorldInfo').classList.contains('openDrawer'); })()`), 5000, 40);
     g = await geom();
     const pe = g.draws.find(d => d.sel === '#PersonaManagement');
@@ -218,7 +212,7 @@ try {
         !!bothOpen && lo2.open && !lo2.pinned && lo2.r.x >= g.rail - 1 && lo2.r.right <= g.chat.x + 1 && pe2.pinned && pe2.open && g.chat.right <= pe2.r.x + 1 && g.chat.w > 120,
         JSON.stringify({ lo2, pe2, chat: g.chat }));
 
-    await rowClick('persona', '.row-pin'); // unpin: goes back to the left, closing the left one
+    await pinClick('right'); // unpin: goes back to the left, closing the left one
     const unpinned = await until(() => evA(`(() => { const el = document.querySelector('#PersonaManagement'); return el.classList.contains('openDrawer') && !el.classList.contains('stdesk-layout-pinned') && !document.querySelector('#WorldInfo').classList.contains('openDrawer') && !document.querySelector('#top-settings-holder .drawer-content.pinnedOpen'); })()`), 5000, 40);
     g = await geom();
     const pe3 = g.draws.find(d => d.sel === '#PersonaManagement');
@@ -264,10 +258,9 @@ try {
         for (const c of root.querySelectorAll('.quick .chip')) chips[c.dataset.chip] = c.textContent.trim();
         return { char: t('.quick-char'), chat: t('.quick-chat'), chips, bar: root.querySelector('.quick').getBoundingClientRect().toJSON() };
     })()`);
-    check('quick bar above the chat shows character and chat name, then Connection, Model, Preset, Persona, Lorebooks',
-        quick.char === 'Seraphina' && quick.chat.startsWith('Seraphina - ') && ['connection', 'model', 'preset', 'persona', 'lorebooks'].every(k => k in quick.chips)
-        && quick.chips.preset === 'Default' && quick.chips.lorebooks === 'Lorebooks (0)'
-        && Math.round(quick.bar.y) === 0 && quick.bar.height >= 30,
+    check('the header shows the character, the preset and the model',
+        quick.char === 'Seraphina' && Object.keys(quick.chips).join() === 'preset,model'
+        && quick.chips.preset === 'Default' && Math.round(quick.bar.y) === 0 && quick.bar.height >= 30,
         JSON.stringify(quick));
 
     const chipClick = chip => evA(`(() => { const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot; root.querySelector('.quick .chip[data-chip="${chip}"]').click(); return 'ok'; })()`);
@@ -284,7 +277,7 @@ try {
     await evA(`(() => { const h = document.querySelector('[data-stdesk-part="presets"]'); const row = [...h.shadowRoot.querySelectorAll('.row')].find(r => r.dataset.name === '${TEST_PRESET}'); row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true })); return 'ok'; })()`);
     const presetApplied = await until(() => evA(`SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName() === '${TEST_PRESET}'`), 8000, 100);
     const presetChip = await chipText('preset');
-    check('Preset chip opens the SillyTavern+ picker and switches in 2 clicks', !!pickerOpen && !!presetApplied && presetChip === TEST_PRESET && !!presetHint.panel && Math.abs(presetHint.panel.x - presetHint.chip.x) < 300,
+    check('Preset chip opens the SillyTavern+ picker and switches in 2 clicks', !!pickerOpen && !!presetApplied && presetChip === TEST_PRESET && !!presetHint.panel && presetHint.panel.x <= presetHint.chip.x && presetHint.panel.x + presetHint.panel.w >= presetHint.chip.x && Math.abs(presetHint.panel.y - presetHint.chip.bottom) < 20,
         JSON.stringify({ pickerOpen, presetApplied, presetChip, presetHint }));
 
     // Model: list, switch in 2 clicks
@@ -299,108 +292,21 @@ try {
 
     // Connection: profiles list, switch in 2 clicks
     const cmBefore = await evA(`SillyTavern.getContext().extensionSettings.connectionManager.profiles.map(p => p.name)`);
-    await chipClick('connection');
+    const openConnections = async () => { await chipClick('model'); await evA(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.menu .menu-item.go').click(); 'ok'`); };
+    await openConnections();
     const cmMenu = await menuItems();
     await clickMenuItem('layout-test-a');
     const connA = await until(() => evA(`SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile === 'layout-test-a'`), 6000, 80);
-    const chipA = await chipText('connection');
-    await chipClick('connection');
+    await openConnections();
     await clickMenuItem('layout-test-b');
     const connB = await until(() => evA(`SillyTavern.getContext().extensionSettings.connectionManager.selectedProfile === 'layout-test-b'`), 6000, 80);
-    const chipB = await chipText('connection');
+    await sleep(300);
+    await chipClick('model');
+    const goLabel = await evA(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.menu .menu-item.go').textContent.trim()`);
+    await evA(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`);
     const connModel = await evA(`SillyTavern.getContext().getChatCompletionModel()`);
-    check('Connection chip lists Connection Manager profiles and switches in 2 clicks', cmBefore.includes('Layout test A') && cmBefore.includes('Layout test B') && !cmMenu.hidden && cmMenu.items.some(i => i.text.includes('Layout test A')) && !!connA && chipA.includes('Layout test A') && !!connB && chipB.includes('Layout test B') && connModel === 'gpt-6.1-sol',
-        JSON.stringify({ cmBefore, menu: cmMenu.items.map(i => i.text), connA, connB, chipA, chipB, connModel }));
-
-    // Persona: list, switch in 2 clicks
-    await chipClick('persona');
-    const pm = await menuItems();
-    const pickPersona = await evA(`(() => { const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot; const b = [...root.querySelectorAll('.menu .menu-item')].find(x => x.textContent.trim().includes('Layout Persona')); if (!b) throw new Error('no persona item'); b.click(); return b.dataset.value; })()`);
-    const personaChanged = await until(() => evA(`(async () => (await import('/scripts/personas.js')).user_avatar === '${TEST_AVATAR}')()`), 5000, 100);
-    const personaChip = await until(() => evA(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.quick .chip[data-chip="persona"]').textContent.trim() === 'Layout Persona'`), 3000, 80);
-    check('Persona chip lists SillyTavern personas and switches in 2 clicks', !pm.hidden && pm.items.some(i => i.text.includes('Layout Persona')) && !!personaChanged && !!personaChip,
-        JSON.stringify({ items: pm.items.map(i => i.text), pickPersona, personaChanged, personaChip }));
-
-    // Lorebooks: list with state, toggle (2 clicks), count on the chip
-    await chipClick('lorebooks');
-    const lm = await menuItems();
-    await clickMenuItem('Desktop test lore');
-    const loreOn = await until(() => evA(`(async () => { const c = SillyTavern.getContext(); const wi = await import('/scripts/world-info.js'); return [...document.querySelector('#world_info').selectedOptions].some(o => o.text === 'Desktop test lore') && (wi.selected_world_info || []).includes('Desktop test lore'); })()`), 4000, 80);
-    const loreChip1 = await chipText('lorebooks');
-    await clickMenuItem('Desktop test lore');
-    const loreOff = await until(() => evA(`(async () => { const wi = await import('/scripts/world-info.js'); return ![...document.querySelector('#world_info').selectedOptions].some(o => o.text === 'Desktop test lore') && !(wi.selected_world_info || []).includes('Desktop test lore'); })()`), 4000, 80);
-    const loreChip0 = await chipText('lorebooks');
-    await evA(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 'ok'`);
-    await sleep(100);
-    const loreMenuClosed = await evA(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.menu').hidden`);
-    check('Lorebooks chip lists lorebooks and toggles them in 2 clicks with the active count',
-        !lm.hidden && lm.items.some(i => i.text.includes('Desktop test lore')) && lm.items.some(i => i.text.includes('Eldoria')) && !!loreOn && loreChip1 === 'Lorebooks (1)' && !!loreOff && loreChip0 === 'Lorebooks (0)' && loreMenuClosed === true,
-        JSON.stringify({ items: lm.items.map(i => i.text), loreOn, loreChip1, loreOff, loreChip0, loreMenuClosed }));
-
-    // ---- 15.3: readable groups and names in the two menus beside the text box ----
-    const optBtn = await evA(`(() => { const b = document.querySelector('#options_button').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
-    await mouseMove(optBtn.x, optBtn.y);
-    await sleep(80);
-    await mousePress(optBtn.x, optBtn.y);
-    await mouseRelease(optBtn.x, optBtn.y);
-    await sleep(250);
-    const optMenu = await evA(`(() => {
-        const menu = document.querySelector('#options');
-        const groups = [...menu.querySelectorAll('.options-content .stdesk-layout-group')].map(g => g.textContent.trim());
-        const item = document.querySelector('#option_toggle_AN');
-        const itemI = document.querySelector('#option_delete_mes');
-        return { shown: getComputedStyle(menu).display !== 'none', groups, opacity: item ? getComputedStyle(item).opacity : null, opacity2: itemI ? getComputedStyle(itemI).opacity : null, font: item ? parseFloat(getComputedStyle(item).fontSize) : 0 };
-    })()`);
-    await mousePress(optBtn.x, optBtn.y);
-    await mouseRelease(optBtn.x, optBtn.y);
-    await sleep(150);
-    check('options menu has readable groups and names (Chat, Message, Tools), full opacity', optMenu.shown && JSON.stringify(optMenu.groups) === JSON.stringify(['Tools', 'Chat', 'Message']) && optMenu.opacity === '1' && optMenu.opacity2 === '1' && optMenu.font >= 13,
-        JSON.stringify(optMenu));
-    await mouseMove(2, 2);
-    await sleep(150);
-
-    await evA(`document.querySelector('#extensionsMenuButton').click(); 'ok'`);
-    await sleep(250);
-    const extMenu = await evA(`(() => {
-        const menu = document.querySelector('#extensionsMenu');
-        const item = [...menu.querySelectorAll('.extension_container > div')].find(el => getComputedStyle(el).display !== 'none');
-        return { shown: getComputedStyle(menu).display !== 'none', before: getComputedStyle(menu, '::before').content, opacity: item ? getComputedStyle(item).opacity : null, text: item ? item.textContent.trim() : '' };
-    })()`);
-    await evA(`document.querySelector('#extensionsMenuButton').click(); 'ok'`);
-    await sleep(150);
-    check('extensions menu has a readable heading and names at full opacity', extMenu.shown && /Extensions/.test(extMenu.before) && extMenu.opacity === '1' && extMenu.text.length > 0,
-        JSON.stringify(extMenu));
-
-    // ---- 15.3: message buttons on hover with their names ----
-    await mouseMove(2, 2);
-    await sleep(150);
-    const beforeHover = await evA(`(() => {
-        const mes = [...document.querySelectorAll('#chat > .mes')].find(m => { const r = m.getBoundingClientRect(); return r.top >= 40 && r.bottom <= innerHeight - 80; });
-        const b = mes.getBoundingClientRect();
-        return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2), extra: getComputedStyle(mes.querySelector('.extraMesButtons')).display, hint: getComputedStyle(mes.querySelector('.extraMesButtonsHint')).display };
-    })()`);
-    await mouseMove(beforeHover.x, beforeHover.y);
-    await sleep(200);
-    const onHover = await evA(`(() => {
-        const mes = [...document.querySelectorAll('#chat > .mes')].find(m => { const r = m.getBoundingClientRect(); return r.top >= 40 && r.bottom <= innerHeight - 80; });
-        const extra = mes.querySelector('.extraMesButtons');
-        const copy = mes.querySelector('.mes_copy');
-        const b = copy.getBoundingClientRect();
-        return { extra: getComputedStyle(extra).display, hint: getComputedStyle(mes.querySelector('.extraMesButtonsHint')).display, copy: { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } };
-    })()`);
-    await mouseMove(onHover.copy.x, onHover.copy.y);
-    await sleep(250);
-    const labelOnHover = await evA(`(() => {
-        const mes = [...document.querySelectorAll('#chat > .mes')].find(m => { const r = m.getBoundingClientRect(); return r.top >= 40 && r.bottom <= innerHeight - 80; });
-        const copy = mes.querySelector('.mes_copy');
-        const after = getComputedStyle(copy, '::after');
-        return { content: after.content, display: after.display, opacity: getComputedStyle(copy).opacity };
-    })()`);
-    await mouseMove(2, 2);
-    await sleep(120);
-    check('message buttons show on hover (in place of the ellipsis) and each button shows its name on hover',
-        beforeHover.extra === 'none' && onHover.extra !== 'none' && onHover.hint === 'none' && /Copy/.test(labelOnHover.content) && labelOnHover.opacity === '1',
-        JSON.stringify({ beforeHover, onHover, labelOnHover }));
+    check('the model list leads to the saved connections, which switch', cmBefore.includes('Layout test A') && !cmMenu.hidden && cmMenu.items.some(i => i.text.includes('Layout test A')) && !!connA && !!connB && goLabel.includes('Layout test B') && connModel === 'gpt-6.1-sol',
+        JSON.stringify({ cmBefore, menu: cmMenu.items.map(i => i.text), connA, connB, goLabel, connModel }));
 
     // ---- 15.3: "to the end" button when scrolled up ----
     const chatScroll = await evA(`(() => { const c = document.querySelector('#chat'); return { scrollH: c.scrollHeight, clientH: c.clientHeight, top: c.scrollTop }; })()`);
@@ -419,7 +325,7 @@ try {
     const offState = await evA(`(() => ({
         body: document.body.classList.contains('stdesk-plus-layout'),
         host: !!document.querySelector('[data-stdesk-part="layout"]'),
-        groups: document.querySelectorAll('.stdesk-layout-group').length,
+        groups: document.querySelectorAll('[data-stdesk-part="chatscreen"], [data-stdesk-day]').length,
         topIconsShown: getComputedStyle(document.querySelector('#top-settings-holder .drawer-toggle')).display !== 'none',
         drawerPos: getComputedStyle(document.querySelector('#PersonaManagement')).position,
         varLeft: document.body.style.getPropertyValue('--stdesk-layout-dock'),
@@ -439,7 +345,7 @@ try {
         for (let i = 0; i < 7; i++) {
             if (el.classList.contains('openDrawer')) { toggle.click(); await wait(60); while (el.classList.contains('openDrawer')) await wait(10); }
             const t0 = performance.now();
-            if ('${mode}' === 'on') root.querySelector('.rail .row[data-panel="persona"] .row-btn').click(); else toggle.click();
+            if ('${mode}' === 'on') root.querySelector('.rail .row-btn[data-panel="persona"]').click(); else toggle.click();
             let frames = 0;
             while (!el.classList.contains('openDrawer') && frames++ < 120) await new Promise(r => requestAnimationFrame(r));
             const tOpen = performance.now() - t0;
@@ -476,7 +382,7 @@ try {
         { name: 'Guinevere UI extension', set: `SillyTavern.getContext().extensionSettings['Guinevere-UI-Extension'] = { enabled: true }; 'ok'`, clear: `delete SillyTavern.getContext().extensionSettings['Guinevere-UI-Extension']; 'ok'`, reason: 'Guinevere' },
         { name: 'seeker', set: `document.body.classList.add('seeker'); 'ok'`, clear: `document.body.classList.remove('seeker'); 'ok'`, reason: 'seeker' },
         { name: 'movable UI', set: `SillyTavern.getContext().powerUserSettings.movingUI = true; 'ok'`, clear: `SillyTavern.getContext().powerUserSettings.movingUI = false; 'ok'`, reason: 'movable UI' },
-        { name: 'pinned panels', set: `document.querySelector('#lm_button_panel_pin').checked = true; 'ok'`, clear: `document.querySelector('#lm_button_panel_pin').checked = false; 'ok'`, reason: 'pinned' },
+        // (panels pinned in SillyTavern itself: nativepins.mjs)
         { name: 'custom CSS', set: `(() => { const pu = SillyTavern.getContext().powerUserSettings; pu.custom_css = 'body { outline: 1px solid red; }'; pu.custom_css_enabled = true; return 'ok'; })()`, clear: `(() => { const pu = SillyTavern.getContext().powerUserSettings; pu.custom_css = ''; return 'ok'; })()`, reason: 'custom CSS' },
         { name: 'visual novel mode', set: `SillyTavern.getContext().powerUserSettings.waifuMode = true; 'ok'`, clear: `SillyTavern.getContext().powerUserSettings.waifuMode = false; 'ok'`, reason: 'visual novel' },
     ];
@@ -488,7 +394,7 @@ try {
         await until(() => evA(`!document.body.classList.contains('stdesk-plus-layout') && !document.querySelector('[data-stdesk-part="layout"]')`), 6000, 60);
         await a.launcher.ev(`await D.saveSettings({ plus: true }); 'ok'`);
         const st = await until(async () => { const s = await status(); return s && /^not possible:/.test(s.layout || '') ? s : null; }, 8000, 120);
-        const left = await evA(`({ body: document.body.classList.contains('stdesk-plus-layout'), host: !!document.querySelector('[data-stdesk-part="layout"]'), topShown: getComputedStyle(document.querySelector('#top-settings-holder .drawer-toggle')).display !== 'none', groups: document.querySelectorAll('.stdesk-layout-group').length, pre: !!document.querySelector('[data-stdesk-part="presets"]') })`);
+        const left = await evA(`({ body: document.body.classList.contains('stdesk-plus-layout'), host: !!document.querySelector('[data-stdesk-part="layout"]'), topShown: getComputedStyle(document.querySelector('#top-settings-holder .drawer-toggle')).display !== 'none', groups: document.querySelectorAll('[data-stdesk-part="chatscreen"], [data-stdesk-day]').length, pre: !!document.querySelector('[data-stdesk-part="presets"]') })`);
         check(`${c.name}: layout says why once and leaves the page alone`, !!st && st.layout.includes(c.reason) && /^not possible:/.test(st.layout) && !left.body && !left.host && left.topShown && left.groups === 0 && left.pre,
             JSON.stringify({ status: st?.layout, left }));
         await evA(c.clear);

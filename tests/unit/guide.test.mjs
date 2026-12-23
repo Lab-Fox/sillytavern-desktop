@@ -70,7 +70,7 @@ test('the main controls of every drawer and the chat are in the map', () => {
 
 test('map has entries for drawer names and section groups', () => {
     const names = new Set(map.page.map(e => e.name.toLowerCase()));
-    for (const n of ['open characters', 'open persona', 'open connection', 'open presets', 'open formatting', 'open lorebooks', 'open extensions', 'open background', 'open settings']) {
+    for (const n of ['characters', 'you', 'ai', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings']) {
         assert.equal(names.has(n), true, `missing ${n}`);
     }
     const ids = new Set(map.page.map(e => e.id));
@@ -88,10 +88,8 @@ test('every data-guide tag in page scripts exists in the map, including per-pane
             assert.equal(ids.has(m[1]), true, `${f}: data-guide ${m[1]} not in map`);
         }
     }
-    for (const k of ['characters', 'persona', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings']) {
-        assert.equal(ids.has('layout-open-' + k), true);
-        assert.equal(ids.has('layout-pin-' + k), true);
-    }
+    for (const k of ['characters', 'persona', 'lorebooks', 'ai', 'extensions', 'settings']) assert.equal(ids.has('layout-open-' + k), true, k);
+    for (const k of ['characters', 'persona', 'connection', 'presets', 'formatting', 'lorebooks', 'extensions', 'background', 'settings']) assert.equal(ids.has('layout-tab-' + k), true, k);
     const noSel = map.page.filter(e => e.sel.length === 0).map(e => e.id);
-    for (const id of noSel) assert.match(id, /^(layout-|ui-preset-|ui-plus-)/, `${id}: entry without selector must be an own-UI data-guide`);
+    for (const id of noSel) assert.match(id, /^(layout-|chat-|ui-preset-|ui-plus-)/, `${id}: entry without selector must be an own-UI data-guide`);
 });
