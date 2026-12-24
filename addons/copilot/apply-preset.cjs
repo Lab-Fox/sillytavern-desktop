@@ -7,8 +7,8 @@
 // selected preset has unsaved edits in what it touches.
 //
 // Only settings that shape the reply can be changed: never the connection
-// (API, model, address, proxy, keys), tools, costs, pictures or the preset's
-// extensions (regex scripts). Undo puts the whole file back when nothing
+// (API, model, address, proxy, keys), tools, costs, pictures or what other
+// extensions keep in it. Its regexes (extensions.regex_scripts) only in the preset in use. Undo puts the whole file back when nothing
 // changed it since (presets are only written when someone saves them),
 // otherwise just the item.
 'use strict';
@@ -17,7 +17,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { fail, same, copy, fold, checkValue, edited, handleOf, written, hashNow, CHANGED, RESERVED, BAD_NAME, MAX_TEXT } = require('./apply-util.cjs');
 
-const OPS = new Set(['create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'set_preset_prompt_option', 'remove_preset_prompt', 'reorder_preset_prompts']);
+const X = require('./regexes.cjs');
+const OPS = new Set(['create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'add_preset_prompt', 'set_preset_prompt_option', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex']);
 const ORDER = '100001'; // the prompt order Chat Completion uses
 // Preset settings the co-pilot may change, and their kind.
 const SETTINGS = {
@@ -46,10 +47,35 @@ const promptCore = p => (p ? { identifier: p.identifier, name: p.name ?? '', rol
     injection_order: p.injection_order ?? 100, injection_trigger: p.injection_trigger ?? [], forbid_overrides: !!p.forbid_overrides } : null);
 const orderCore = e => (e?.order || []).map(x => [x.identifier, !!x.enabled]);
 
+// The regexes of a preset, and which prompt each one was attached to (the app's own list beside them).
+const LINKS = 'st_desktop_regex';
+const scriptsOf = file => (Array.isArray(file?.extensions?.regex_scripts) ? file.extensions.regex_scripts : []);
+const rxCore = ext => [scriptsOf({ extensions: ext }), ext?.[LINKS]?.links || {}];
+function withScripts(file, scripts, links) {
+    const { [LINKS]: ours, ...ext } = file.extensions || {}, { links: _was, ...rest } = ours && typeof ours === 'object' ? ours : {};
+    const next = { ...rest, ...(Object.keys(links).length ? { links } : {}) };
+    return { ...file, extensions: { ...ext, regex_scripts: scripts, ...(Object.keys(next).length ? { [LINKS]: next } : {}) } };
+}
+const linksOf = file => ({ ...(file?.extensions?.[LINKS]?.links || {}) });
+// The preset with its regexes, for the two changes to them.
+async function loadRegex(api, p) {
+    let b = await load(api, p.name, [], { prompt: p.identifier ?? null });
+    if (b.error) return b;
+    // to: the prompt a new one goes with
+    let to = p.identifier ?? null;
+    if (p.op === 'add_preset_regex' && to === null && (to = X.goesWith(p.pattern, b.file.prompts)) !== null) { b = await load(api, p.name, [], { prompt: to }); if (b.error) return b; }
+    if (!b.st.regex) return { error: 'this needs a newer version of SillyTavern Desktop: tell the user to update the app, or to add the regex themselves (Extensions, Regex)' };
+    if (!b.st.isSelected) return { error: `only regexes of the preset in use can be changed ("${b.st.selected}" is): the user has to pick "${p.name}" in SillyTavern first` };
+    const all = scriptsOf(b.file).filter(s => s?.id === p.regex);
+    if (p.op === 'edit_preset_regex' && all.length > 1) return { error: 'several regexes of this preset have the same id: they can only be changed in SillyTavern' };
+    return { ...b, to, old: p.op === 'edit_preset_regex' ? all[0] || null : null };
+}
+const sentence = t => `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}`;
+
 // The preset as it is on disk (the truth) and as the page holds it.
-async function load(api, name, keys = []) {
+async function load(api, name, keys = [], regex = null) {
     if (typeof name !== 'string' || !name) return { error: 'Name the preset.' };
-    const st = await page(api, 'presetState', { name, keys });
+    const st = await page(api, 'presetState', { name, keys, ...(regex ? { regex } : {}) });
     if (!st.ready) return { error: 'SillyTavern is still starting (is its welcome screen open?). Try again in a moment.' };
     if (!st.exists) return { error: `There is no chat completion preset called "${name}".` };
     const h = await handleOf(api);
@@ -66,7 +92,7 @@ async function load(api, name, keys = []) {
 }
 
 // Unsaved edits in the selected preset, in what this change touches (null: none).
-function unsaved(b, { settings = [], prompts = [], order = false }) {
+function unsaved(b, { settings = [], prompts = [], order = false, regex = false }) {
     if (!b.st.isSelected) return null;
     for (const k of settings) {
         if (b.file[k] !== undefined && !same(b.st.working?.[k], b.file[k])) return `SillyTavern has unsaved changes to "${k}" in this preset: save the preset or undo that change in SillyTavern first.`;
@@ -75,6 +101,7 @@ function unsaved(b, { settings = [], prompts = [], order = false }) {
         const w = (b.st.workingPrompts || []).find(p => p.identifier === id) || null;
         if (!same(promptCore(w), promptCore(promptOf(b.file, id)))) return `SillyTavern has unsaved changes to the prompt "${id}" in this preset: save the preset or undo that change in SillyTavern first.`;
     }
+    if (regex && !same(rxCore(b.st.regex?.extensions), rxCore(b.file.extensions))) return 'SillyTavern has unsaved changes to the regexes of this preset: save the preset or undo that change in SillyTavern first.';
     if (order && !same(orderCore(b.st.workingOrder), orderCore(orderOf(b.file)))) return 'SillyTavern has unsaved changes to the order of this preset\'s prompts: save the preset or undo that change in SillyTavern first.';
     return null;
 }
@@ -216,6 +243,22 @@ async function plan(api, p) {
         const next = { ...b.file, prompt_order: b.file.prompt_order.map(e => (String(e.character_id) === ORDER ? { ...e, order: after } : e)) };
         return { b, touch: { order: true }, next, item: { kind: 'order', before: ord.order, after }, working: { order: true } };
     }
+    if (/_preset_regex$/.test(p.op)) {
+        const b = await loadRegex(api, p), edits = p.op === 'edit_preset_regex';
+        if (b.error) return { error: sentence(b.error) };
+        if (edits && !b.old) return { error: `The preset "${p.name}" has no regex "${p.regex}".` };
+        const bad = X.problem(p, b.old);
+        if (bad) return { error: sentence(bad) };
+        const all = scriptsOf(b.file), links = linksOf(b.file);
+        if (edits) {
+            const after = X.change(b.old, p);
+            return { b, touch: { regex: true }, next: withScripts(b.file, all.map(s => (s === b.old ? after : s)), links), item: { kind: 'regex', regex: p.regex, before: b.old, after }, working: { regex: true } };
+        }
+        if (p.identifier !== undefined && !promptOf(b.file, p.identifier)) return { error: `The preset "${p.name}" has no prompt "${p.identifier}" (is that change applied yet?).` };
+        const after = X.make(p, crypto.randomUUID()), at = Math.min(Math.max(0, b.st.regex.place ?? all.length), all.length);
+        if (b.to !== null) links[after.id] = [b.to];
+        return { b, touch: { regex: true }, next: withScripts(b.file, [...all.slice(0, at), after, ...all.slice(at)], links), item: { kind: 'regex-add', regex: after.id, after }, working: { regex: true } };
+    }
     return { error: 'Applying this kind of change comes in the next version of the co-pilot.' };
 }
 
@@ -235,8 +278,28 @@ async function currentOf(api, p) {
         return { current: b.file[p.key] !== undefined ? b.file[p.key] : b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null };
     }
     if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: pr.content ?? '', label: String(pr.name || '') } : { absent: true }; }
+    if (/_preset_regex$/.test(p.op)) return regexNow(api, p);
     if (p.op === 'reorder_preset_prompts') { const b = await load(api, p.name); return b.error ? null : { current: (orderOf(b.file)?.order || []).map(x => x.identifier) }; }
     return null;
+}
+
+// A regex is tried on the newest replies of the open chat. problem: what the model hears instead of a card.
+async function regexNow(api, p) {
+    const b = await loadRegex(api, p), edits = p.op === 'edit_preset_regex';
+    if (b.error) return { problem: b.error.replace(/[.]$/, '') };
+    if (edits && !b.old) return { absent: true };
+    const was = edits ? { current: b.old } : {}, bad = X.problem(p, b.old);
+    if (bad) return { ...was, problem: bad };
+    const pr = b.to === null ? null : promptOf(b.file, b.to);
+    const where = { ...was, ...(pr ? { label: String(pr.name || '') } : p.identifier !== undefined ? { noPrompt: p.identifier } : {}) };
+    // (one the user made that changes the messages themselves: said on the card, and it needs its own click)
+    if (edits && X.kindOf(X.change(b.old, p)) === 'chat' && (p.pattern !== undefined || p.replacement !== undefined || p.enabled)) where.lasting = true;
+    // (only its name, or on and off: nothing to try)
+    if (edits && ['pattern', 'replacement', 'where', 'last'].every(k => p[k] === undefined)) return where;
+    const { total = 0 } = await page(api, 'chatMessages', { from: 0, to: 0 });
+    const { messages = [] } = total ? await page(api, 'chatMessages', { from: Math.max(0, total - X.LOOK * 3) }) : {};
+    const all = scriptsOf(b.file), s = edits ? X.change(b.old, p) : X.make(p, ''), at = edits ? all.indexOf(b.old) : b.st.regex.place ?? all.length;
+    return { ...where, ...X.tryOut(s, messages, { example: p.example, earlier: all.slice(0, at), old: b.old }) };
 }
 
 async function createPreset(api, p) {
@@ -275,17 +338,19 @@ async function applyPreset(api, p) {
     const busy = unsaved(b, x.touch);
     if (busy) return fail(busy);
     const folder = api.sillytavern.folder();
-    const target = { name: b.name, selected: b.st.isSelected, ...(x.item.key ? { key: x.item.key } : {}), ...(x.item.identifier ? { identifier: x.item.identifier } : {}) };
+    const target = { name: b.name, selected: b.st.isSelected, ...(x.item.key ? { key: x.item.key } : {}), ...(x.item.identifier ? { identifier: x.item.identifier } : {}), ...(x.item.regex ? { regex: x.item.regex } : {}) };
     const journal = await api.changes.record({ folder, kind: `preset-${x.item.kind}`, target, before: { item: x.item }, after: { item: x.item }, files: [b.rel] });
     const change = { journal, op: p.op, target, file: b.rel, touch: x.touch, working: x.working };
     let put = null;
-    return written(api, journal, change, async () => { put = await save(api, b.name, x.next, b.st.isSelected ? x.working : null); }, async () => {
+    const r = await written(api, journal, change, async () => { put = await save(api, b.name, x.next, b.st.isSelected ? x.working : null); }, async () => {
         if (!same(JSON.parse(fs.readFileSync(b.abs, 'utf8')), x.next)) return 'SillyTavern saved something else than proposed. Undo puts the preset back.';
         if (b.st.isSelected && put?.working) {
             for (const [k, v] of Object.entries(x.working.settings || {})) if (!same(put.working[k], v)) return `SillyTavern shows "${k}" as ${JSON.stringify(put.working[k])}. Undo puts it back.`;
         }
         return null;
     });
+    // (the user said no when SillyTavern asked whether this preset's regexes may run)
+    return r.ok && put?.regex?.allowed === false ? { ...r, note: 'The regexes of this preset are switched off, so it does nothing yet. Switch them on in SillyTavern: Extensions, Regex, Preset Scripts.' } : r;
 }
 
 // The item as it is now in a preset file, to compare with what the change left.
@@ -293,17 +358,20 @@ function itemNow(file, item) {
     if (item.kind === 'setting') return file[item.key] ?? null;
     if (item.kind === 'prompt' || item.kind === 'prompt-add') return promptOf(file, item.identifier);
     if (item.kind === 'prompt-remove') return promptOf(file, item.identifier);
+    if (item.regex) return scriptsOf(file).find(s => s?.id === item.regex) || null;
     if (item.kind === 'order') return orderOf(file)?.order || null;
     if (item.kind === 'option') return promptOf(file, item.identifier) ? optionOf(file, item) : null;
     return null;
 }
 const itemAfter = item => (item.kind === 'prompt-remove' ? null : item.after ?? null);
-const itemBefore = item => (item.kind === 'setting' ? item.before : item.kind === 'prompt-add' ? null : item.before ?? null);
-const show = v => (v == null ? '(none)' : typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? 'on' : 'off') : Array.isArray(v) ? v.map(x => x.identifier ?? x).join(', ') : JSON.stringify(v));
+const itemBefore = item => (item.kind === 'setting' ? item.before : /-add$/.test(item.kind) ? null : item.before ?? null);
+const show = v => (v == null ? '(none)' : typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? 'on' : 'off') : v.findRegex !== undefined ? `${v.scriptName ?? ''}${v.disabled ? ' (off)' : ''}\n${v.findRegex}\n→ ${v.replaceString || '(nothing)'}` : Array.isArray(v) ? v.map(x => x.identifier ?? x).join(', ') : JSON.stringify(v));
 
 // The preset file with the item put back as it was.
 function putBack(file, item) {
     if (item.kind === 'setting') { const n = { ...file }; if (item.absent) delete n[item.key]; else n[item.key] = item.before; return n; }
+    if (item.kind === 'regex-add') { const { [item.regex]: _gone, ...links } = linksOf(file); return withScripts(file, scriptsOf(file).filter(s => s?.id !== item.regex), links); }
+    if (item.kind === 'regex') return itemNow(file, item) ? withScripts(file, scriptsOf(file).map(s => (s?.id === item.regex ? item.before : s)), linksOf(file)) : null;
     if (item.kind === 'prompt') return promptOf(file, item.identifier) ? { ...file, prompts: file.prompts.map(x => (x.identifier === item.identifier ? item.before : x)) } : null;
     if (item.kind === 'prompt-add') return { ...file, prompts: file.prompts.filter(x => x.identifier !== item.identifier), prompt_order: (file.prompt_order || []).map(e => ({ ...e, order: (e.order || []).filter(x => x.identifier !== item.identifier) })) };
     if (item.kind === 'prompt-remove') {
@@ -362,7 +430,7 @@ async function undoPreset(api, change, e, { choice } = {}) {
         }
         const item = e.before.item;
         const keys = item.kind === 'setting' ? [item.key] : [];
-        const b = await load(api, t.name, keys);
+        const b = await load(api, t.name, keys, item.regex ? { prompt: null } : null);
         if (b.error) return fail(b.error);
         const touch = change.touch || (item.kind === 'setting' ? { settings: [item.key] } : item.kind === 'order' || (item.kind === 'option' && item.key === 'enabled') ? { order: true } : { prompts: [item.identifier], order: !['prompt', 'option'].includes(item.kind) });
         const working = change.working || (item.kind === 'setting' ? { settings: { [item.key]: item.before } } : { prompts: item.identifier ? [item.identifier] : [], order: !!touch.order });
@@ -382,7 +450,7 @@ async function undoPreset(api, change, e, { choice } = {}) {
         }
         if (!same(itemNow(b.file, item), itemAfter(item)) && !mine) return { conflict: { current: show(itemNow(b.file, item)), before: show(itemBefore(item)), after: show(itemAfter(item)) } };
         const next = putBack(b.file, item);
-        if (!next) return fail(`The prompt "${item.identifier}" isn't in the preset any more, so there is nothing to put back.`);
+        if (!next) return fail(`The ${item.regex ? 'regex' : `prompt "${item.identifier}"`} isn't in the preset any more, so there is nothing to put back.`);
         await save(api, t.name, next, b.st.isSelected ? backWorking(next) : null);
         const saved = JSON.parse(fs.readFileSync(b.abs, 'utf8'));
         if (!same(saved, next) || !same(itemNow(saved, item), itemBefore(item))) return fail('SillyTavern saved something else than expected.');

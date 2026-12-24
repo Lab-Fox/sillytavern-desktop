@@ -232,3 +232,15 @@ test('presetcard respects iconFromImage:false and pluspresets.rename cleans up o
         fs.rmSync(base, { recursive: true, force: true });
     }
 });
+
+test('regexes come and stay with the prompts, not with the settings', () => {
+    const P = (text, rx, more = {}) => ({ temperature: 1, prompts: [{ identifier: 'a', content: text }], prompt_order: [], extensions: { regex_scripts: [{ id: rx }], ...more } });
+    const old = P('old', 'old', { other: 1, st_desktop_regex: { links: { old: ['a'] } } }), now = P('new', 'new', { other: 2 });
+    const go = include => pc.mergePresetForImport({ existingPreset: old, incomingClean: now, kind: 'openai', include });
+    const prompts = go({ settings: false, prompts: true }), settings = go({ settings: true, prompts: false });
+    assert.deepEqual([prompts.prompts[0].content, prompts.extensions], ['new', { other: 1, regex_scripts: [{ id: 'new' }] }]);
+    assert.deepEqual([settings.prompts[0].content, settings.extensions], ['old', { other: 2, regex_scripts: [{ id: 'old' }], st_desktop_regex: { links: { old: ['a'] } } }]);
+    assert.deepEqual(go({ settings: true, prompts: true }).extensions, now.extensions);
+    // a version without any: the old ones don't stay behind
+    assert.equal('extensions' in pc.mergePresetForImport({ existingPreset: P('old', 'old'), incomingClean: { prompts: [] }, kind: 'openai', include: { settings: false, prompts: true } }), false);
+});

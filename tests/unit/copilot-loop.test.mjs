@@ -262,7 +262,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: GUIDED + 1623, messages: 2, long: 0 });
+    Object.assign(world, { context: GUIDED + 1633, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -380,7 +380,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
     await H.setOption('tier', 'guided');
-    world.context = GUIDED + 1693;
+    world.context = GUIDED + 1700;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -585,7 +585,7 @@ test('review: the tray doesn\'t say "too much" when leaving memory out is enough
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = GUIDED + 1663;
+    world.context = GUIDED + 1673;
     await turn('What would you do?', [{ say: 'ok' }]);
     const v = await H.context();
     world.context = 64000;
@@ -670,7 +670,7 @@ test('memory: left out before a request is refused for its size', async () => {
     await H.setOption('tier', 'guided');
     await clearMemory();
     for (let i = 0; i < 5; i++) await addLine({ about: 'user', text: `Likes number ${i}: ${'long words here '.repeat(16)}` });
-    world.context = GUIDED + 1663;
+    world.context = GUIDED + 1673;
     const r = await turn('What would you do?', [{ say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));

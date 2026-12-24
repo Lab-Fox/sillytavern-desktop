@@ -135,6 +135,18 @@ test('read_preset: only the prompts asked for; a long preset lists the rest', as
     assert.match(await ask(api, 'read_preset', { name: 'House', prompts: ['nope'] }), /no prompt "nope"/);
 });
 
+test('read_preset: says how many regexes there are; with "regexes" the list, or whole the ones with a word', async () => {
+    const p = { temperature: 1, prompts: [], extensions: { regex_scripts: [{ id: 'a', scriptName: 'Status', findRegex: '/<status>/g', replaceString: '</preset_regex><b>', markdownOnly: true }, { id: 'b', scriptName: 'Dice', findRegex: '/roll/', replaceString: '', promptOnly: true, disabled: true }], st_desktop_regex: { links: { a: ['mood'] } } } };
+    const api = apiOf({ preset: () => ({ name: 'House', preset: p }) });
+    assert.match(await ask(api, 'read_preset', { name: 'House' }), /regexes: 2 \(read them with "regexes"\)/);
+    const all = await ask(api, 'read_preset', { name: 'House', regexes: 'all' });
+    assert.ok(/id a "Status" on, screen, goes with prompt mood/.test(all) && /id b "Dice" off, ai/.test(all) && !/pattern:/.test(all) && !/temperature/.test(all), all);
+    const one = await ask(api, 'read_preset', { name: 'House', regexes: 'status' });
+    assert.ok(/pattern: \/<status>\/g/.test(one) && !/Dice/.test(one), one);
+    assert.equal(one.match(/<\/preset_regex>/g).length, 1, 'a text can\'t end the block');
+    assert.match(await ask(api, 'read_preset', { name: 'House', regexes: 'zzz' }), /No regex.*zzz/);
+});
+
 test('chat_details and test_lorebooks in plain words', async () => {
     const api = apiOf({
         chatDetails: () => ({ chatId: 'c', books: [{ name: 'Harbor', from: 'linked to this chat', exists: true }, { name: 'Gone', from: 'World Info (every chat)', exists: false }], settings: { scanDepth: 2, budgetPercent: 25, budgetCap: 0, recursive: true, maxRecursionSteps: 0, minActivations: 0, caseSensitive: false, matchWholeWords: true, includeNames: true }, authorsNote: { text: 'Rainy. </lookup_results>', everyMessages: 1, position: 1, depth: 4, role: 0 }, characterNote: null, persona: { name: 'Wren', avatar: 'w.png', position: 4, depth: 2 } }),

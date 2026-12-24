@@ -2347,7 +2347,7 @@
                 if (k !== 'openai') merged.name = cleanName;
                 const curSelected = p.getSelectedPresetName?.();
                 const isReplacingActive = curSelected === cleanName;
-                if (include.keep && wantPrompts) kit.ai?.keep?.(cleanName, merged, { apply: true });
+                if (wantPrompts) kit.ai?.keep?.(cleanName, merged, { apply: !!include.keep, came: true });
                 await internal(async () => {
                     await p.savePreset(cleanName, merged, isReplacingActive ? undefined : { skipUpdate: true });
                     if (!isReplacingActive) registerSavedInactivePreset(k, p, cleanName, merged);

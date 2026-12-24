@@ -332,6 +332,94 @@ export function regexChanges(before, now, links = {}) {
     return out;
 }
 
+// ---- One's own, and a new version of the preset ----
+// Makers rewrite most of their regexes from one version to the next, so what differs doesn't tell whose it is. The base does:
+// how the regexes of a preset came. { key: 'what it does|on or off|attached to' }, short marks only (page/aipanel.js keeps it).
+const mark = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return ((a ^ (b >>> 15)) >>> 0).toString(36) + ((b ^ (a >>> 13)) >>> 0).toString(36); };
+const listOf = preset => { const l = preset?.extensions?.regex_scripts; return Array.isArray(l) ? l.filter(s => s && typeof s === 'object') : []; };
+const promptsOf = preset => (Array.isArray(preset?.prompts) ? preset.prompts : []);
+const linkMark = to => (to?.length ? mark([...to].sort().join('\n')) : '');
+const partsOf = (s, to) => [mark(`${named(s)}\n${does(s)}`), s.disabled ? '0' : '1', linkMark(to)];
+
+// preset: { prompts, order, extensions }
+export function baseOf(preset) {
+    const list = listOf(preset), links = linksIn(preset?.extensions, list, promptsOf(preset)), k = keysOf(list);
+    return Object.fromEntries(list.map((s, i) => [mark(k[i]), partsOf(s, links[s.id]).join('|')]));
+}
+
+// Another version was put there while nobody looked (on the phone, in another browser, without SillyTavern+): many of
+// the regexes seen last are gone or do something else. Nobody changes that many by hand. seen, now: baseOf
+export function replacedSince(seen, now) {
+    const does_ = v => String(v).split('|')[0], there = new Set(Object.values(now || {}).map(does_)), all = Object.values(seen || {}).map(does_), gone = all.filter(d => !there.has(d)).length;
+    return gone > 3 || (gone > 1 && gone === all.length);
+}
+// How the new version came (came), with what carryRegexes noted (noted) when it was run on the version as it was then (at).
+export function baseWith(came, at, noted) {
+    const out = { ...came };
+    for (const k of new Set([...Object.keys(at), ...Object.keys(noted)])) if (at[k] !== noted[k]) { if (Object.hasOwn(noted, k)) out[k] = noted[k]; else delete out[k]; }
+    return out;
+}
+
+// The new version with what is one's own in the old one: regexes made, changed, switched and attached since the base.
+// A changed one only when the maker left it as it was, else the maker's stays (lost). Nothing is changed in place.
+// Gives { scripts, links, base (for the new version), kept, lost: names, any: something is different now }, or null without a base.
+export function carryRegexes(old, next, base, { newId }) {
+    if (!base || typeof base !== 'object') return null;
+    const was = listOf(old), wasKeys = keysOf(was), wasLinks = linksIn(old?.extensions, was, promptsOf(old)), order = Array.isArray(next?.order) ? next.order : [];
+    let scripts = listOf(next).slice();
+    const theirs = scripts.slice(), keys = keysOf(theirs), links = { ...linksIn(next?.extensions, theirs, promptsOf(next)) }, out = baseOf(next), kept = [], lost = [];
+    const marks = theirs.map(s => partsOf(s)[0]), came = new Set(Object.values(base).map(v => v.split('|')[0]));
+    let any = false;
+    const there = new Set(promptsOf(next).filter(p => p?.identifier && !p.marker).map(p => p.identifier));
+    const promptThere = id => {
+        if (there.has(id)) return id;
+        const name = String(promptsOf(old).find(p => p?.identifier === id)?.name ?? '').trim(), same = name ? promptsOf(next).filter(p => there.has(p?.identifier) && String(p.name ?? '').trim() === name) : [];
+        return same.length === 1 ? same[0].identifier : null;
+    };
+    const mapped = to => [...new Set((to || []).map(promptThere).filter(Boolean))];
+    let guess = null;
+    for (const [i, s] of was.entries()) {
+        const key = mark(wasKeys[i]), [does_, on, link] = partsOf(s, wasLinks[s.id]), first = Object.hasOwn(base, key) ? base[key].split('|') : null;
+        if (!first && came.has(does_)) continue; // (the same under another id: SillyTavern gave it one)
+        if (!first) {
+            let at = theirs.findIndex(x => sameRegex(x, s)), id = theirs[at]?.id;
+            if (at >= 0) delete out[mark(keys[at])]; // (one's own copy of the preset: it stays one's own)
+            else {
+                const to = mapped((guess ??= ties(was, promptsOf(old), { links: wasLinks })).get(s.id)), copy = structuredClone(s);
+                if (!copy.id || scripts.some(x => x.id === copy.id)) copy.id = newId();
+                at = placeFor(scripts, ties(scripts, next?.prompts, { links }), to, order);
+                scripts = [...scripts.slice(0, at), copy, ...scripts.slice(at)]; id = copy.id; any = true; kept.push(named(s));
+            }
+            const to = mapped(wasLinks[s.id]);
+            if (id && to.length && !links[id]) { links[id] = to; any = true; }
+            continue;
+        }
+        const changed = first[0] !== does_, switched = first[1] !== on, moved = first[2] !== link;
+        if (!changed && !switched && !moved) continue;
+        let at = keys.indexOf(wasKeys[i]);
+        if (at < 0) at = marks.indexOf(first[0]);
+        if (at < 0) at = marks.indexOf(does_);
+        if (at < 0) { if (changed) lost.push(named(s)); continue; }
+        const t = theirs[at], known = mark(keys[at]), mine = out[known].split('|');
+        let now = t, yes = false, no = false;
+        if (changed) {
+            if (marks[at] === does_) mine[0] = first[0];
+            else if (marks[at] === first[0]) { now = { ...structuredClone(s), id: t.id, disabled: t.disabled }; yes = true; } else no = true;
+        }
+        if (switched) { if ((t.disabled ? '0' : '1') === on) mine[1] = first[1]; else { now = { ...now, disabled: !!s.disabled }; yes = true; } }
+        if (moved && t.id) {
+            const has = linkMark(links[t.id]);
+            if (has === link) mine[2] = first[2];
+            else if (has === first[2]) { const to = mapped(wasLinks[s.id]); if (to.length) links[t.id] = to; else delete links[t.id]; yes ||= to.length > 0 || !link; }
+        }
+        out[known] = mine.join('|');
+        if (now !== t) scripts[scripts.indexOf(t)] = now;
+        if (yes) any = true;
+        if (no) lost.push(named(s)); else if (yes) kept.push(named(s));
+    }
+    return { scripts, links, base: out, kept, lost, any };
+}
+
 // What each regex went with last, by which of its marks: last is changed and given back. A regex that looks for
 // something else now starts anew.
 export function rememberTies(last, scripts, tied, prompts) {

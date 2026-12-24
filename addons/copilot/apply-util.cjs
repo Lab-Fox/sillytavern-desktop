@@ -110,9 +110,13 @@ function missingTarget(p, shown, { names = null, making = [], others = [] } = {}
     if (/^(un)?hide_messages$/.test(op) && shown?.hits && !shown.hits.length && shown.total) return `the open chat has no such messages (the last one is ${shown.total - 1})`;
     if (op === 'delete_messages' && p.from != null && p.to - p.from + 1 > 200) return 'one change can delete at most 200 messages: split it, or hide them';
     if (op === 'edit_message') return shown?.absent ? `the open chat has no message ${p.index}: look it up with read_messages` : null;
-    if (/_preset_(setting|prompt|prompts|prompt_option)$/.test(op)) {
+    if (/_preset_(setting|prompt|prompts|prompt_option|regex)$/.test(op)) {
         if (making.includes(p.name)) return null;
         if (no(names?.presets, names?.presets?.includes(p.name))) return `there is no preset "${p.name}": look it up with list_presets`;
+        if (shown?.problem) return shown.problem;
+        if (op === 'edit_preset_regex') return shown?.absent ? `the preset "${p.name}" has no regex "${p.regex}": look it up with read_preset ("regexes": "all")` : null;
+        // (its prompt may come with the same reply)
+        if (op === 'add_preset_regex') return shown?.noPrompt && !others.some(x => x.op === 'add_preset_prompt' && x.name === p.name && x.prompt?.identifier === p.identifier) ? `the preset "${p.name}" has no prompt "${p.identifier}": look it up with read_preset, or leave "identifier" out` : null;
         return shown?.absent ? `the preset "${p.name}" has no prompt "${p.identifier}": look it up with read_preset` : null;
     }
     return null;
@@ -126,6 +130,8 @@ function sameChange(a, b) {
         case 'create_card': case 'create_lorebook': case 'create_persona': case 'create_preset': return fold(a.name) === fold(b.name);
         case 'add_lorebook_entry': return eq('book') && (same(a.entry?.content, b.entry?.content) || (!!a.entry?.comment && same(a.entry.comment, b.entry?.comment)) || (!!a.entry?.keys?.length && same(a.entry.keys, b.entry?.keys)));
         case 'add_preset_prompt': return eq('name') && same(a.prompt?.name, b.prompt?.name);
+        case 'add_preset_regex': return eq('name') && eq('pattern') && eq('where');
+        case 'edit_preset_regex': return eq('name') && eq('regex');
         case 'add_message': return eq('after') && eq('isUser');
         case 'reorder_preset_prompts': return eq('name');
         // (a list change was turned into "set" before it was shown)
@@ -155,8 +161,8 @@ const CHANGED = 'It changed since the card was shown: nothing was written. Ask t
 
 // Apply all: an outlet gets its name before an entry is put there, and loses it
 // after the entry left (each change is checked on its own). The rest stays in order.
-// (a word everywhere comes after the changes to single messages: those quote the old text)
-const rank = p => (p.op === 'replace_in_chat' ? 2 : p.op === 'edit_lorebook_entry' && p.field === 'outletName' ? (String(p.set ?? '').trim() ? -1 : 1) : 0);
+// (a regex comes after the prompt it goes with, a word everywhere after the changes to single messages: those quote the old text)
+const rank = p => (p.op === 'replace_in_chat' ? 2 : p.op === 'edit_lorebook_entry' && p.field === 'outletName' ? (String(p.set ?? '').trim() ? -1 : 1) : p.op === 'add_preset_regex' ? 1 : 0);
 const inOrder = list => [...list].sort((a, b) => rank(a) - rank(b));
 
 module.exports = { inOrder, MAX_TEXT, MAX_LIST, MAX_ITEM, UNSET, RESERVED, BAD_NAME, CHANGED, fail, same, hashNow, fold, copy, checkValue, edited, fitFind, missingTarget, sameChange, handleOf, written };

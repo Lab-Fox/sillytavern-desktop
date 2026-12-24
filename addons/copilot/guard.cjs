@@ -245,7 +245,7 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
             // Preset settings and prompts. A setting's own name counts like the
             // kind (only allow-listed settings can be applied); prompt names
             // and identifiers are the model's words and don't.
-            return { kind: 'preset', names: [p.name], label: p.name, near: p.name === current.preset || isTicked('preset', p.name) || !!made.preset?.includes(p.name), words: p.op === 'edit_preset_setting' && p.key ? [p.key] : [] };
+            return { kind: 'preset', names: [p.name], label: p.name, near: p.name === current.preset || isTicked('preset', p.name) || !!made.preset?.includes(p.name), words: p.op === 'edit_preset_setting' && p.key ? [p.key] : /_preset_regex$/.test(p.op) ? W.REGEX_WORDS : [] };
     }
 }
 

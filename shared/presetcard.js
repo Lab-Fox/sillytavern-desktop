@@ -464,6 +464,14 @@ export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'js
     };
 }
 
+// The regexes of a preset belong to its prompts (the formats they draw are written there), so they come from where those do.
+function withRegexesOf(from, preset) {
+    const ext = { ...(preset.extensions && typeof preset.extensions === 'object' ? preset.extensions : {}) };
+    for (const k of ['regex_scripts', 'st_desktop_regex']) if (from?.extensions?.[k] === undefined) delete ext[k]; else ext[k] = deepClone(from.extensions[k]);
+    if (Object.keys(ext).length) preset.extensions = ext; else delete preset.extensions;
+    return preset;
+}
+
 export function mergePresetForImport({ existingPreset = null, incomingClean = {}, kind = 'openai', include = {} } = {}) {
     const incSettings = include.settings !== false;
     const incPrompts = include.prompts !== false;
@@ -477,14 +485,14 @@ export function mergePresetForImport({ existingPreset = null, incomingClean = {}
         if (incSettings && !incPrompts) {
             if (base) {
                 const { promptData: basePrompts } = splitOpenAiPreset(base);
-                return { ...deepClone(samplerData), ...deepClone(basePrompts) };
+                return withRegexesOf(base, { ...deepClone(samplerData), ...deepClone(basePrompts) });
             }
             return deepClone(samplerData);
         }
         // !incSettings && incPrompts
         if (base) {
             const { samplerData: baseSampler } = splitOpenAiPreset(base);
-            return { ...deepClone(baseSampler), ...deepClone(promptData) };
+            return withRegexesOf(clean, { ...deepClone(baseSampler), ...deepClone(promptData) });
         }
         return deepClone(promptData);
     }

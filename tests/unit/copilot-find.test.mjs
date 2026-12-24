@@ -37,6 +37,10 @@ test('a change to something that isn\'t there says what to look up', () => {
     assert.match(miss({ op: 'edit_card', avatar: 'x.png' }), /no character x\.png.*list_characters/);
     assert.match(miss({ op: 'edit_message', index: 40 }, { chatId: 'c', absent: true }), /no message 40/);
     assert.match(miss({ op: 'edit_preset_prompt', name: 'P', identifier: 'z' }, { absent: true }), /no prompt "z".*read_preset/);
+    assert.match(miss({ op: 'edit_preset_regex', name: 'P', regex: 'z' }, { absent: true }), /no regex "z".*read_preset/);
+    assert.match(miss({ op: 'add_preset_regex', name: 'P' }, { problem: 'its "pattern" finds nothing' }), /finds nothing/);
+    assert.match(miss({ op: 'add_preset_regex', name: 'P', identifier: 'mood' }, { noPrompt: 'mood' }), /no prompt "mood"/);
+    assert.equal(missingTarget({ op: 'add_preset_regex', name: 'P', identifier: 'mood' }, { noPrompt: 'mood' }, { names: { presets: ['P'] }, others: [{ op: 'add_preset_prompt', name: 'P', prompt: { identifier: 'mood' } }] }), null, 'its prompt comes with the same reply');
     assert.match(miss({ op: 'edit_preset_setting', name: 'Q', key: 'top_k' }), /no preset "Q".*list_presets/);
     assert.match(miss({ op: 'add_lorebook_entry', book: 'C' }), /no lorebook "C".*create_lorebook/);
     // made by this reply or waiting for its click: can't be read yet

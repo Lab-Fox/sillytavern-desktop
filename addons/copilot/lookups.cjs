@@ -25,7 +25,7 @@ const SUMMARY = {
     read_messages: a => `Read messages ${a.from}–${a.to}`,
     search_messages: a => `Searched the chat for "${a.text}"`,
     list_presets: () => 'Listed presets',
-    read_preset: a => `Read the preset ${a.name}${a.prompts?.length ? ` (${a.prompts.join(', ')})` : ''}`,
+    read_preset: a => `Read the preset ${a.name}${a.prompts?.length ? ` (${a.prompts.join(', ')})` : a.regexes !== undefined ? ' (its regexes)' : ''}`,
     list_personas: () => 'Listed personas',
     read_persona: a => `Read the persona ${a.avatar ?? 'in use'}`,
     list_lorebooks: () => 'Listed lorebooks',
@@ -99,6 +99,11 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'list_presets': return { presets: (await page('lists')).presets };
         case 'read_preset': {
             const p = await page('preset', { name: a.name });
+            if (a.regexes !== undefined) {
+                const parts = show.regexParts(p.preset, a.regexes), n = p.preset.extensions?.regex_scripts?.length || 0;
+                if (!parts.length) return `${n ? `No regex of the preset "${p.name}" has "${a.regexes.slice(0, 60)}" in it; it has ${n} ("all": their names).` : `The preset "${p.name}" has no regexes.`}`;
+                return { head: `name: ${p.name}\nregexes, in the order they run:`, parts, more: left => `(No room for ${left.length} more. Look for a word instead, like a part of the name.)` };
+            }
             const { head, parts } = show.presetParts(p.name, p.preset);
             if (!a.prompts?.length) return { head, parts, skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read them with "prompts".)` };
             const no = a.prompts.find(id => !parts.some(x => x[0] === id));

@@ -200,3 +200,11 @@ test('review: long texts are no work', () => {
     guard.makes('make new add write start '.repeat(8000), ['card']);
     assert.ok(Date.now() - t0 < 200, String(Date.now() - t0));
 });
+
+test('a regex for the preset in use: asked for by "regex", or by what happens to a part of the replies', () => {
+    const rx = { op: 'add_preset_regex', name: 'Default', title: 't', pattern: 'x', where: 'screen', why: 'x' };
+    for (const t of ['Make a regex for the status block.', 'Hide the <status> tag, please.', 'Put the status block in a box.', 'Sembunyikan blok status.', '正規表現を作って', '상태 블록을 숨겨줘', '帮我写一个正则']) assert.equal(guard.outside(rx, ctx(t)), null, t);
+    assert.ok(guard.outside(rx, ctx('Make Kit more cheerful.')));
+    assert.ok(guard.outside({ ...rx, name: 'Other' }, ctx('Make a regex for the status block.')));
+    assert.ok(guard.outside({ op: 'edit_preset_setting', name: 'Default', key: 'temperature', value: 2, why: 'x' }, ctx('Hide the status tag.')), 'only regexes');
+});

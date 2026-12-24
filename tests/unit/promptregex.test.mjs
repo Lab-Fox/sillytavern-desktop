@@ -1,7 +1,7 @@
 // The rules for the regexes of a preset (shared/promptregex.js): which prompt they go with, order, copying, changes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patternOf, marksOf, ties, tieKeeper, MANY, placeFor, sortLike, sameRegex, copyRegexes, regexChanges, lostTies, rememberTies, kindOf, runsOn, compareOrders, moveScripts, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks } from '../../shared/promptregex.js';
+import { replacedSince, baseWith, patternOf, marksOf, ties, tieKeeper, MANY, placeFor, sortLike, sameRegex, copyRegexes, regexChanges, lostTies, rememberTies, kindOf, runsOn, compareOrders, moveScripts, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, baseOf, carryRegexes, tiesOfEach, clearOnes, copyLinks } from '../../shared/promptregex.js';
 
 const X = (id, findRegex, more = {}) => ({ id, scriptName: id, findRegex, replaceString: '', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null, ...more });
 const P = (identifier, content, more = {}) => ({ identifier, name: identifier, content, ...more });
@@ -328,4 +328,102 @@ test('comparing two orders runs only what can matter', () => {
     assert.deepEqual(compareOrders(e, [e[1], e[0], e[2]], [{ text: 'mn', place: 2, depth: 0 }], runOne).differ, []);
     const d = compareOrders(e.slice(0, 2), [e[1], e[0]], [{ text: 'mm', place: 2, depth: 0 }], runOne).differ;
     assert.deepEqual([d[0].before, d[0].after], ['km', 'kn']);
+});
+
+// ---- One's own regexes and a new version of the preset ----
+let made = 0;
+const newId = () => `new${++made}`;
+const V = (scripts, prompts = [], links = null) => ({ prompts, order: prompts.map(p => ({ identifier: p.identifier, enabled: true })), extensions: { regex_scripts: scripts, ...(links ? { [LINKS]: { links } } : {}) } });
+const list = r => r.scripts.map(s => (s.disabled ? '-' : '') + s.id).join(' ');
+
+test('without marks, or with nothing of one\'s own, nothing is carried', () => {
+    const a = V([X('a', '/a/'), X('b', '/b/')]);
+    assert.equal(carryRegexes(a, V([X('a', '/a2/')]), null, { newId }), null);
+    const r = carryRegexes(a, V([X('a', '/a2/')]), baseOf(a), { newId });       // the maker changed one and dropped one
+    assert.equal(list(r), 'a'); assert.deepEqual([r.kept, r.lost, r.any], [[], [], false]);
+    for (const bad of [null, {}, V(null), { extensions: 5 }]) { assert.deepEqual(baseOf(bad), {}); assert.equal(carryRegexes(bad, bad, {}, { newId }).any, false); }
+});
+
+test('a regex of one\'s own goes along, behind those of the same prompt, with its prompt', () => {
+    const P1 = [P('mood', 'say <mood>'), P('st', 'write <status>')], before = V([X('m', '/<mood>/'), X('s', '/<status>/'), X('z', '/zzzzzz/')], P1);
+    const mine = X('mine', '/<status>x/', { scriptName: 'My box' }), now = V([...before.extensions.regex_scripts, mine], P1, { mine: ['st'] });
+    const next = V([X('m', '/<mood>2/'), X('s', '/<status>2/'), X('y', '/yyyyyy/')], P1), was = JSON.stringify([now, next]);
+    const r = carryRegexes(now, next, baseOf(before), { newId });
+    assert.equal(list(r), 'm s mine y'); assert.deepEqual(r.links, { mine: ['st'] }); assert.deepEqual([r.kept, r.lost, r.any], [['My box'], [], true]);
+    assert.equal(JSON.stringify([now, next]), was);                              // nothing is changed in place
+    // the prompt has another id there but the same name; or it is gone
+    assert.deepEqual(carryRegexes(now, V([X('m', '/<mood>2/')], [P('mood', ''), P('other', 'x', { name: 'st' })]), baseOf(before), { newId }).links, { mine: ['other'] });
+    assert.deepEqual(carryRegexes(now, V([], [P('mood', '')]), baseOf(before), { newId }).links, {});
+    // it is there already: not twice
+    assert.equal(list(carryRegexes(now, V([X('other', '/<status>x/')], P1), baseOf(before), { newId })), 'other');
+    // its id is taken by another one
+    assert.match(list(carryRegexes(now, V([X('mine', '/else/')], P1), baseOf(before), { newId })), /^mine new\d+$/);
+});
+
+test('one that was changed goes along only when the maker left it as it was', () => {
+    const before = V([X('a', '/a/'), X('b', '/b/'), X('c', '/c/')]), now = V([X('a', '/a mine/'), X('b', '/b mine/'), X('c', '/c mine/')]);
+    const r = carryRegexes(now, V([X('b', '/b theirs/'), X('a', '/a/')]), baseOf(before), { newId });
+    assert.deepEqual(r.scripts.map(s => s.findRegex), ['/b theirs/', '/a mine/']); assert.deepEqual([r.kept, r.lost], [['a'], ['b', 'c']]);
+    // the maker gave all of them new ids
+    const s = carryRegexes(now, V([X('n1', '/a/', { scriptName: 'a' })]), baseOf(before), { newId });
+    assert.deepEqual(s.scripts.map(x => [x.id, x.findRegex]), [['n1', '/a mine/']]);
+    // the maker has the same now: nothing to say
+    assert.deepEqual((r => [r.kept, r.lost, r.any])(carryRegexes(V([X('a', '/x/')]), V([X('a', '/x/')]), baseOf(V([X('a', '/a/')])), { newId })), [[], [], false]);
+});
+
+test('switched on or off stays so, whatever the maker did to the rest of it', () => {
+    const before = V([X('a', '/a/'), X('b', '/b/', { disabled: true }), X('c', '/c/')]), now = V([X('a', '/a/', { disabled: true }), X('b', '/b/'), X('c', '/c/', { disabled: true })]);
+    const r = carryRegexes(now, V([X('a', '/a theirs/'), X('b', '/b/', { disabled: true })]), baseOf(before), { newId });
+    assert.equal(list(r), '-a b'); assert.equal(r.scripts[0].findRegex, '/a theirs/'); assert.deepEqual([r.kept, r.lost], [['a', 'b'], []]);
+    // changed and switched
+    const both = carryRegexes(V([X('a', '/mine/', { disabled: true })]), V([X('a', '/theirs/')]), baseOf(before), { newId });
+    assert.deepEqual([list(both), both.scripts[0].findRegex, both.kept, both.lost], ['-a', '/theirs/', [], ['a']]);
+});
+
+test('attaching and detaching stay, unless the maker says something else', () => {
+    const p = [P('A', '1'), P('B', '2')], s = [X('a', '/a/'), X('b', '/b/')], before = V(s, p, { b: ['A'] }), now = V(s, p, { a: ['B'] });
+    const r = carryRegexes(now, V(s, p, { b: ['A'] }), baseOf(before), { newId });
+    assert.deepEqual([r.links, r.kept, r.any], [{ a: ['B'] }, ['a', 'b'], true]);
+    assert.deepEqual(carryRegexes(now, V(s, p, { a: ['A'], b: ['B'] }), baseOf(before), { newId }).links, { a: ['A'], b: ['B'] });
+});
+
+test('the marks of the new version still know what is one\'s own', () => {
+    const before = V([X('a', '/a/'), X('b', '/b/'), X('o', '/o/')]), now = V([X('a', '/a mine/'), X('b', '/b/', { disabled: true }), X('o', '/o/'), X('mine', '/m/')]);
+    const next = V([X('a', '/a/'), X('b', '/b/'), X('o', '/o/')]), r = carryRegexes(now, next, baseOf(before), { newId });
+    const again = carryRegexes({ ...next, extensions: { regex_scripts: r.scripts } }, V([X('a', '/a/'), X('b', '/b/')]), r.base, { newId });
+    assert.equal(list(again), 'a -b mine'); assert.deepEqual(again.kept, ['a', 'b', 'mine']);
+    // one's own export brought in again over it: they stay one's own
+    const back = carryRegexes(now, structuredClone(now), baseOf(before), { newId });
+    assert.equal(list(back), 'a -b o mine'); assert.equal(back.any, false);
+    assert.deepEqual(carryRegexes(now, V([X('a', '/a/'), X('b', '/b/')]), back.base, { newId }).kept, ['a', 'b', 'mine']);
+});
+
+test('SillyTavern gives a regex its id later: it is still the maker\'s', () => {
+    const none = V([{ ...X('', '/a/'), id: undefined }, { ...X('', '/b/'), id: undefined }]), now = V([X('i1', '/a/', { scriptName: '' }), X('i2', '/b/', { scriptName: '' })]);
+    assert.equal(carryRegexes(now, V([]), baseOf(none), { newId }).any, false);
+    // two with one id
+    const twin = V([X('d', '/a/'), X('d', '/b/')]);
+    assert.equal(carryRegexes(twin, V([]), baseOf(twin), { newId }).any, false);
+});
+
+test('replaced elsewhere: many of the regexes seen last are gone or others; one\'s own few changes are not that', () => {
+    const l = n => Array.from({ length: n }, (_, i) => X('r' + i, `/r${i}/`)), b = s => baseOf(V(s)), ten = l(10), other = (s, k) => s.map((x, i) => (i < k ? { ...x, findRegex: x.findRegex + 'g' } : x));
+    assert.equal(replacedSince(b(ten), b(ten)), false);
+    assert.equal(replacedSince(b(ten), b([...ten, ...l(20).slice(10)])), false, 'more of them: a copy of prompts brings some along');
+    assert.equal(replacedSince(b(ten), b(other(ten, 3))), false);
+    assert.equal(replacedSince(b(ten), b(other(ten, 4))), true);
+    assert.equal(replacedSince(b(ten), b(ten.slice(5))), true);
+    assert.equal(replacedSince(b(l(2)), b(other(l(2), 2))), true);
+    assert.equal(replacedSince(b(l(2)), b(other(l(2), 1))), false);
+    assert.equal(replacedSince(b(ten), b(ten.map((x, i) => ({ ...x, id: 'n' + i })))), false, 'the same under other ids');
+    assert.equal(replacedSince(b(ten), b(ten.map(x => ({ ...x, disabled: true })))), false, 'all switched off');
+    assert.equal(replacedSince({}, b(ten)), false);
+});
+
+test('taken over later: what was changed in the new version before the click stays one\'s own', () => {
+    const came = V([X('a', '/a/'), X('b', '/b/')]), old = V([X('a', '/a/', { disabled: true }), X('b', '/b/'), X('mine', '/m/')]);
+    const now = V([X('a', '/a/'), X('b', '/b/', { disabled: true }), X('later', '/l/')]);
+    const r = carryRegexes(old, now, baseOf(came), { newId }), base = baseWith(baseOf(came), baseOf(now), r.base);
+    const v3 = V([X('a', '/a/'), X('b', '/b/')]), next = carryRegexes({ ...now, extensions: { regex_scripts: r.scripts } }, v3, base, { newId });
+    assert.deepEqual(next.kept.sort(), ['a', 'b', 'later', 'mine']);
 });

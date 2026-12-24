@@ -1114,6 +1114,8 @@ async function run(s) {
                 asked.made = guard.madeHere(proposals, readSession(s.id, dir)?.messages, asked);
                 // Lorebooks and presets that wait for their click can't be read yet.
                 const making = [...(readSession(s.id, dir)?.messages || []).flatMap(m => m.proposals || []).filter(open), ...proposals].filter(x => ['create_lorebook', 'create_preset'].includes(x.op)).map(x => x.name);
+                // (and a regex may be for a prompt that waits on its card)
+                const waiting = [...proposals, ...(readSession(s.id, dir)?.messages || []).flatMap(m => m.proposals || []).filter(p => open(p) && p.op === 'add_preset_prompt')];
                 const misquoted = [];
                 const stepIds = fresh.map(f => steps.idFor(plan, earlier, f.step));
                 if (proposals.length) last.proposals = await Promise.all(proposals.map(async (x, i) => {
@@ -1127,7 +1129,7 @@ async function run(s) {
                     fields = fit.p;
                     if (fields.every && typeof shown?.current === 'string') shown.places = R.count(shown.current, fields);
                     if (x.op === 'update_story' && shown && 'covered' in shown) unfit = await story.storyOf(api).then(st => story.check(st, fields, messagesRead(messages, readSession(s.id, dir), st.chat)), e => e.message);
-                    const problem = unfit || missingTarget(fields, shown, { names: listed, making, others: proposals }) || fit.problem;
+                    const problem = unfit || missingTarget(fields, shown, { names: listed, making, others: waiting }) || fit.problem;
                     if (problem) misquoted.push({ id: ids[i], index: fresh[i].number, error: `proposals[${fresh[i].number}] (${x.op}): ${problem}.` });
                     let out;
                     try { out = guard.outside({ ...fields, shown }, asked); } catch (e) { console.error(`[copilot] ${e.name} while a change was compared with the message`); out = 'It couldn\'t be compared with what you asked.'; }
@@ -1336,7 +1338,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.outside ? 'not part of what you asked' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1353,6 +1355,7 @@ function targetKey(p) {
         case 'edit_preset_prompt': return `prompt:${p.name}:${p.identifier}${passage(p)}`;
         // (on and off live in the order; each prompt's own switch)
         case 'set_preset_prompt_option': return `option:${p.name}:${p.identifier}:${p.key}`;
+        case 'edit_preset_regex': return `regex:${p.name}:${p.regex}`;
         case 'add_preset_prompt': case 'remove_preset_prompt': case 'reorder_preset_prompts': return `order:${p.name}`;
         default: return null;
     }

@@ -399,6 +399,8 @@ function wrapEnable(id, code, cfg) {
         if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
         const ps = id === 'layout' ? readPresetSettingsBundle() : null;
         if (ps != null) prelude += `if (!window.__stDesktopPresetSettings) { ${ps} }\n    `;
+        const rx = id === 'layout' ? readPromptRegexBundle() : null; // (a new version of a preset keeps one's own regexes)
+        if (rx) prelude += `if (!window.__stDesktopPromptRegex) { ${rx} }\n    `;
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -592,7 +594,7 @@ function readPromptRegexBundle() {
         // (making new ones uses the same rules: both files in one)
         const raw = ['promptregex.js', 'regexmaker.js'].map(f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8')).join('\n');
         const stripped = raw.replace(/^import .*$/gm, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
     } catch { promptRegexBundle = null; }
     return promptRegexBundle;
 }

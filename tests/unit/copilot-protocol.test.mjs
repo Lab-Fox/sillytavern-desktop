@@ -773,3 +773,26 @@ test('a tag broken for the request is whole again in what the model writes', () 
     assert.ok(odd.ok, odd.error);
     assert.equal(odd.reply.proposals[0].set, 'Uses <memory> and C:\\docs.');
 });
+
+// ---- Regexes of a preset ----
+test('add_preset_regex and edit_preset_regex: what they take, words for where, and what is refused', () => {
+    const rx = { op: 'add_preset_regex', name: 'P', title: 'Status: box', pattern: '/<s>(.*?)<\\/s>/g', replacement: '<b>$1</b>', where: 'screen' };
+    assert.deepEqual(one(rx).reply.proposals[0], { ...rx, why: 'w' });
+    assert.equal(one({ ...rx, where: 'Display' }).reply.proposals[0].where, 'screen');
+    assert.equal(one({ ...rx, where: 'prompt', last: '3' }).reply.proposals[0].where, 'ai');
+    assert.equal(one({ ...rx, replacement: '' }).reply.proposals[0].replacement, '');
+    assert.equal(one({ ...rx, identifier: null, example: 'Hi <s>a</s>' }).ok, true);
+    assert.match(one({ ...rx, where: 'everywhere' }).error, /where/);
+    assert.match(one({ ...rx, pattern: '/(/' }).error, /isn't a regex/);
+    assert.match(one({ ...rx, replacement: '<script>x</script>' }).error, /run something/);
+    assert.match(one({ ...rx, find: 'x' }).error, /"find".*pattern/);
+    assert.equal(one({ op: 'edit_preset_regex', name: 'P', regex: 'a', enabled: 'false' }).reply.proposals[0].enabled, false);
+    assert.match(one({ op: 'edit_preset_regex', name: 'P', regex: 'a' }).error, /changes nothing/);
+    // (what stands in the regex isn't known yet: checked when its card is made)
+    assert.equal(one({ op: 'edit_preset_regex', name: 'P', regex: 'a', replacement: '<img src="https://x.example/a.png">$1' }).ok, true);
+    assert.equal(one({ op: 'edit_preset_regex', name: 'P', regex: 'a', last: 3 }).ok, true);
+    assert.match(one({ op: 'edit_preset_regex', name: 'P', regex: 'a', pattern: '/(/' }).error, /isn't a regex/);
+    // a pattern as models really write it: one backslash instead of two
+    const raw = p.parse('{"say":"ok","proposals":[{"op":"add_preset_regex","name":"P","title":"T","pattern":"/<s>([\\s\\S]*?)<\\/s>/g","replacement":"$1","where":"screen","why":"w"}]}'.replaceAll('\\\\', '\\'));
+    assert.equal(raw.reply?.proposals[0].pattern.includes('[\\s\\S]'), true, raw.error);
+});

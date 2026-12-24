@@ -71,6 +71,12 @@ const FIELDS = {
 const MAKE_WORDS = ['make', 'create', 'new', 'another', 'build', 'generate', 'add', 'write', 'start', 'buat', 'buatkan', 'buatin', 'bikin', 'bikinkan', 'bikinin', 'ciptakan', 'tulis', 'tuliskan', 'tambah', 'tambahkan'];
 const STOPS = ['the', 'this', 'that', 'these', 'those', 'my', 'his', 'her', 'their', 'its', 'your', 'our', 'to', 'into', 'in', 'from', 'for', 'of', 'ke', 'di', 'dari', 'dalam', 'untuk'];
 const AFTER = ['ini', 'itu', 'tersebut', 'saya', 'aku', 'ku']; // "kartu ini": this card
+// A regex of the preset in use: by its name, or by what should happen to a part of the replies.
+const REGEX_WORDS = flat({
+    en: ['regex', 'regexes', 'regexp', 'hide', 'box', 'fold', 'collapse', 'collapsible', 'strip', 'block', 'format'],
+    id: ['sembunyi~', 'sembunyikan~', 'kotak~', 'lipat~', 'blok~'],
+    ja: ['正規表現', '隠', '非表示', '枠', '折りたた', 'ブロック'], ko: ['정규식', '정규 표현식', '숨기', '숨겨', '접', '상자', '블록'], zh: ['正则', '正則', '隐藏', '隱藏', '折叠', '折疊', '方框', '边框', '邊框'],
+});
 const MAKE_KIND = {
     card: ['card', 'cards', 'character', 'characters', 'bot', 'bots', 'kartu', 'karakter', 'tokoh'], lorebook: ['lorebook', 'lorebooks', 'lore', 'lore book', 'world info', 'world book', 'buku lore'],
     persona: ['persona', 'personas'], preset: ['preset', 'presets'],
@@ -155,4 +161,4 @@ const STORY_KEEP = ['remember', 'remembers', 'memory', 'keep in mind', 'forget',
 const STORY_WHAT = ['chat', 'conversation', 'messages', 'what happened', 'everything', 'obrolan', 'percakapan', 'pesan', 'semuanya', 'チャット', '会話', '会话', 'これまで', '채팅', '대화', '지금까지', '聊天', '对话', '對話', '之前', '发生', '發生', '剧情', '劇情'];
 const NOT_ONLY = ['말고도', 'not only', 'not just', 'bukan hanya', 'だけでなく', '뿐만 아니라', '不只', '不仅', '不僅'];
 
-module.exports = { STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
+module.exports = { REGEX_WORDS, STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };

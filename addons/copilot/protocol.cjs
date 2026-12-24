@@ -25,7 +25,7 @@ const TOOLS = {
     read_messages: { args: { from: 'int', to: 'int' }, about: 'messages of the open chat by index' },
     search_messages: { args: { text: 'string', limit: 'int?' }, about: 'messages of the open chat containing the text' },
     list_presets: { args: {}, about: 'chat completion preset names' },
-    read_preset: { args: { name: 'string', prompts: 'string[]?' }, about: 'a chat completion preset: settings and prompts (all, or the identifiers named)' },
+    read_preset: { args: { name: 'string', prompts: 'string[]?', regexes: 'string?' }, about: 'a chat completion preset: settings and prompts (all, or the identifiers named); or its regexes ("all": id and name; a word: whole, those with it)' },
     list_personas: { args: {}, about: 'personas (avatar + name)' },
     read_persona: { args: { avatar: 'string|null' }, about: 'a persona (null = the one in use)' },
     list_lorebooks: { args: {}, about: 'lorebook names' },
@@ -79,6 +79,8 @@ const OPS = {
     add_preset_prompt: { args: { name: 'string', prompt: 'object' } },
     remove_preset_prompt: { args: { name: 'string', identifier: 'string' } },
     reorder_preset_prompts: { args: { name: 'string', order: 'string[]' } },
+    add_preset_regex: { args: { name: 'string', title: 'string', pattern: 'string', replacement: 'string?', where: 'string', last: 'int?', identifier: 'string?', example: 'string?' } },
+    edit_preset_regex: { args: { name: 'string', regex: 'string', title: 'string?', pattern: 'string?', replacement: 'string?', where: 'string?', last: 'int?', enabled: 'bool?', example: 'string?' } },
     save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?' } },
 };
 
@@ -139,6 +141,7 @@ function split(x) {
 const settingType = key => { const { SETTINGS } = require('./apply-preset.cjs'); return own(SETTINGS, key) ? { number: 'number', int: 'int', names: 'int', bool: 'bool' }[SETTINGS[key]] || 'string' : 'any'; };
 const coerceAll = (obj, types) => { for (const k of Object.keys(obj)) if (own(types, k)) obj[k] = coerce(obj[k], types[k]); return obj; };
 const SPECS = { create_card: F.CARD, add_lorebook_entry: F.ENTRY };
+const WHERE = { screen: 'screen', display: 'screen', shown: 'screen', markdown: 'screen', ai: 'ai', prompt: 'ai', sent: 'ai', model: 'ai', both: 'both' };
 const WHO = { user: 'user', me: 'user', persona: 'user', character: 'character', char: 'character', bot: 'character', ai: 'character', all: 'all', both: 'all', everyone: 'all', '': 'all' };
 // What the model wrote → a proposal as it is checked and kept: nested, "why"
 // always there, and no keys that say nothing (null or "").
@@ -185,6 +188,7 @@ function tidy(x) {
         if (out.who === 'all') delete out.who;
     }
     if (/^(delete|hide|unhide)_messages$/.test(x.op) && Array.isArray(out.indexes) && out.indexes.length) { delete out.from; delete out.to; }
+    if (/_preset_regex$/.test(x.op) && typeof out.where === 'string') out.where = WHERE[out.where.trim().toLowerCase()] ?? out.where;
     if (x.op === 'save_playbook' && typeof out.name === 'string') out.name = out.name.trim().toLowerCase().replace(/[\s_]+/g, '-');
     return out;
 }
@@ -251,6 +255,8 @@ function checkContents(x, where) {
         if (given.length !== 1) return `${where}: give either "add" (what comes after the story there is) or "text" (the whole story), ${given.length ? 'not both' : 'and not empty'}.`;
         return x.to < 0 || (x.from ?? 0) < 0 ? `${where}: "to" and "from" are message numbers, from 0 on.` : null;
     }
+    // (an edit is checked against the regex as it is when its card is made)
+    if (/_preset_regex$/.test(x.op)) { const X = require('./regexes.cjs'), bad = X.problem(x, x.op === 'edit_preset_regex' ? 'unseen' : null); return bad ? `${where}: ${bad}.` : null; }
     if (x.op === 'create_card') return checkFields(where, x.op, x.fields, F.CARD);
     if (x.op === 'add_lorebook_entry') {
         const e = x.entry;
@@ -671,6 +677,8 @@ function targetText(x) {
         case 'create_preset': return `new preset "${x.name}"`;
         case 'edit_preset_setting': return `preset "${x.name}" ${x.key}`;
         case 'add_preset_prompt': return `new prompt${called(x.prompt?.name)} in preset "${x.name}"`;
+        case 'add_preset_regex': return `new regex${called(x.title)} in preset "${x.name}"`;
+        case 'edit_preset_regex': return `regex ${x.regex} in preset "${x.name}"`;
         case 'save_playbook': return `playbook ${x.name}`;
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }

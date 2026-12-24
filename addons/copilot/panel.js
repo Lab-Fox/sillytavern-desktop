@@ -360,6 +360,7 @@ const TARGET = {
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
     edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}`, set_preset_prompt_option: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}: ${OPTION[p.key] || p.key}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
+    add_preset_regex: p => `Preset ${p.name}: new regex "${p.title}"${p.shown?.label ? ` for the prompt "${p.shown.label}"` : ''}`, edit_preset_regex: p => `Preset ${p.name}, regex "${p.shown?.current?.scriptName || p.regex}"`,
     remove_preset_prompt: p => `Preset ${p.name}: remove prompt ${p.shown?.label || p.identifier}`, reorder_preset_prompts: p => `Preset ${p.name}: prompt order`,
 };
 // A value as a person reads it. What an entry's empty value means is said.
@@ -381,6 +382,7 @@ const isOpen = p => p.state === 'pending' || (p.state === 'failed' && !p.change)
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
 const keyOf = p => ({ update_story: 'story', edit_card: `card:${p.avatar}:${p.field}${passage(p)}`, edit_lorebook_entry: `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`, delete_lorebook_entry: `entry:${p.book}:${p.uid}`,
     edit_message: `message:${p.index}${passage(p)}`, edit_persona: `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`, edit_preset_setting: `preset:${p.name}:${p.key}`,
+    edit_preset_regex: `regex:${p.name}:${p.regex}`,
     edit_preset_prompt: `prompt:${p.name}:${p.identifier}${passage(p)}`, set_preset_prompt_option: `option:${p.name}:${p.identifier}:${p.key}`, add_preset_prompt: `order:${p.name}`, remove_preset_prompt: `order:${p.name}`, reorder_preset_prompts: `order:${p.name}` }[p.op] || null);
 function applyAllRow(d, proposals) {
     const open = proposals.filter(p => p.id && isOpen(p) && APPLIES.has(p.op));
@@ -391,6 +393,7 @@ function applyAllRow(d, proposals) {
         if (DELETES.has(p.op)) why.set(p, 'a delete');
         else if (p.op === 'save_playbook') why.set(p, 'a playbook (read it first)');
         else if (p.outside) why.set(p, 'not part of what you asked');
+        else if (p.shown?.lasting) why.set(p, 'changes messages for good');
         else if (k && seen.has(k)) why.set(p, 'changes the same thing as an earlier one');
         if (k) seen.add(k);
     }
@@ -525,7 +528,7 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'save_playbook']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
@@ -570,6 +573,57 @@ function versionRow(p, key, v) {
     d.append(el('span', null, `${name}: `), go('‹', v.at - 1, 'The version before'), el('span', 'count', `${v.at + 1} of ${v.list.length}`), go('›', v.at + 1, 'The next version'));
     return d;
 }
+// A regex: what it does to a reply of this chat, in what one reads; the code only when asked for.
+const RX_WHERE = { screen: 'Changes only what you see. The AI still gets the text as it was written.', ai: 'Changes only what the AI gets. You still see it.', both: 'Changes what you see and what the AI gets. The chat itself stays as it is.', chat: 'Changes the messages for good.' };
+const rxWhere = s => (s.markdownOnly ? (s.promptOnly ? 'both' : 'screen') : s.promptOnly ? 'ai' : 'chat');
+// What the replacement looks like. Drawn anew from a list of harmless tags and looks: what a model
+// wrote never comes into this panel itself (no links, pictures, scripts, classes or positions).
+const RX_TAGS = new Set('div p span b strong i em u s small br hr ul ol li details summary table thead tbody tr td th blockquote h1 h2 h3 h4 h5 h6 code pre center sub sup'.split(' '));
+const RX_LOOKS = /^(color|background-color|(border|padding|margin)(-[a-z-]+)?|font-(size|weight|style|variant)|text-(align|transform|decoration|indent)|line-height|letter-spacing|opacity|display|gap|flex-(direction|wrap)|justify-content|align-items)$/;
+function rxDrawn(html) {
+    const box = el('div', 'add drawn');
+    (function walk(from, to) {
+        for (const n of from.childNodes) {
+            if (n.nodeType === 3) { to.append(n.data); continue; }
+            if (n.nodeType !== 1 || /^(script|style|template|noscript|iframe|object)$/i.test(n.localName)) continue;
+            let into = to;
+            if (RX_TAGS.has(n.localName)) {
+                into = document.createElement(n.localName);
+                for (const rule of String(n.getAttribute('style') || '').split(';')) {
+                    const [, name, value] = rule.match(/^\s*([a-z-]+)\s*:\s*(.+?)\s*$/i) || [];
+                    if (name && RX_LOOKS.test(name.toLowerCase()) && !/url|image|attr|expression|[\\@]/i.test(value) && value.length < 200) into.style.setProperty(name.toLowerCase(), value);
+                }
+                to.append(into);
+            }
+            walk(n, into);
+        }
+    })(new DOMParser().parseFromString(String(html).trim(), 'text/html').body, box);
+    if (!box.textContent.trim()) box.textContent = '(nothing)';
+    return box;
+}
+function regexBody(c, p) {
+    const s = p.shown || {}, old = s.current, where = p.where ?? (old ? rxWhere(old) : 'screen');
+    // (HTML as the text in it: nothing of it is drawn or loaded here)
+    const read = t => (where === 'ai' ? String(t) : new DOMParser().parseFromString(String(t), 'text/html').body.textContent).replace(/\n{3,}/g, '\n\n').trim() || '(nothing)';
+    const line = t => c.append(el('div', 'msgline', t));
+    if (old && p.title !== undefined) line(`New name: ${p.title}`);
+    if (old && p.enabled !== undefined) line(p.enabled ? 'It is switched on.' : 'It is switched off.');
+    if (!old || p.where !== undefined || p.last !== undefined) line(`${RX_WHERE[where]}${p.last ? ` The newest ${p.last === 1 ? 'reply keeps' : `${p.last} replies keep`} it.` : ''}`);
+    if (s.lasting) c.append(el('div', 'outside', 'This regex changes the messages themselves, for good: Undo gives the regex back, not messages it has changed by then.'));
+    if (s.before !== undefined) {
+        line(s.from === 'chat' ? `Found in ${s.found} of the last ${num(s.of, 'reply').replace(/ys$/, 'ies')}. For example:` : 'No reply of this chat has it yet. In a made-up one:');
+        c.append(el('div', 'del', cut(s.before, 600)));
+        if (s.was !== undefined && s.was !== s.before) line(`Until now it became: ${cut(read(s.was), 300)}`);
+        c.append(where === 'ai' ? el('div', 'add', cut(read(s.after), 600)) : rxDrawn(cut(s.after, 6000)));
+    } else if (s.untried) line('It couldn\'t be tried here: look at the chat after applying it.');
+    if (s.wide) c.append(el('div', 'outside', 'It takes away nearly a whole reply.'));
+    if (s.blocked) c.append(el('div', 'outside', `The regex "${s.blocked}" runs before it and changes this first, so this one may do nothing.`));
+    if (!old || p.pattern !== undefined || p.replacement !== undefined) {
+        const d = el('details', 'code');
+        d.append(el('summary', 'msgline', 'Code'), el('pre', null, `${p.pattern ?? old?.findRegex ?? ''}\n\n→ ${(p.replacement ?? old?.replaceString) || '(nothing)'}`));
+        c.append(d);
+    }
+}
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 function proposal(p) {
     const c = el('div', `proposal ${p.state || 'pending'}${DELETES.has(p.op) ? ' delete' : ''}`);
@@ -585,7 +639,8 @@ function proposal(p) {
     }
     // What goes (as read when the reply came) and what comes.
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
-    if ('find' in p) {
+    if (/_preset_regex$/.test(p.op)) regexBody(c, p);
+    else if ('find' in p) {
         c.append(el('div', 'del', show(p.find)), el('div', 'add', p.replace === '' ? '(nothing)' : show(p.replace)));
         if (p.every) c.append(el('div', 'msgline', `Every place in this text${p.shown?.places ? ` (${p.shown.places})` : ''}.`));
         if (p.op === 'replace_in_chat') {

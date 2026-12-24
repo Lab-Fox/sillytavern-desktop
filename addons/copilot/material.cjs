@@ -5,10 +5,11 @@
 'use strict';
 const F = require('./fields.cjs');
 const { SETTINGS } = require('./apply-preset.cjs');
+const X = require('./regexes.cjs');
 
 const ORDER = '100001'; // the prompt order Chat Completion uses
 // Our own tags inside a text are broken, so a text can't end its block or start another one.
-const TAGS = /<(\/?)(card_field|lore_entry|preset_prompt|persona_description)/gi;
+const TAGS = /<(\/?)(card_field|lore_entry|preset_prompt|preset_regex|persona_description)/gi;
 const safe = t => String(t ?? '').replace(TAGS, '<\\$1$2');
 const attr = v => String(v ?? '').replace(/["<>\r\n]/g, ' ').slice(0, 120);
 const line = v => safe(v).replace(/[\r\n]+/g, ' ');
@@ -66,6 +67,8 @@ function presetParts(name, p) {
     }
     if (empty.length) out.push(`empty: ${empty.join(', ')}`);
     const order = (p.prompt_order || []).find(e => String(e.character_id) === ORDER)?.order || [];
+    const regexes = p.extensions?.regex_scripts?.length;
+    if (regexes) out.push(`regexes: ${regexes} (read them with "regexes")`);
     if (order.length) out.push(`order: ${order.map(x => line(x.identifier)).join(', ')}`);
     const place = id => { const i = order.findIndex(x => x.identifier === id); return i < 0 ? Infinity : i; };
     const prompts = (p.prompts || []).filter(x => x?.identifier);
@@ -77,6 +80,11 @@ function presetParts(name, p) {
         parts.push([v.identifier, v.marker ? `${head} text="filled in by SillyTavern">` : `${head}>\n${safe(v.content)}\n</preset_prompt>`]);
     }
     return { head: out.join('\n'), parts };
+}
+// The regexes of a preset, one part each. word: "all" for their names, else whole the ones it is in.
+function regexParts(p, word) {
+    const all = /^(all|\*)?$/i.test(word.trim());
+    return X.lines(p.extensions?.regex_scripts, p.extensions?.st_desktop_regex?.links, word).map((t, i) => [i + 1, all ? line(t) : `<preset_regex>\n${safe(t)}\n</preset_regex>`]);
 }
 function preset(name, p) { const { head, parts } = presetParts(name, p); return [head, ...parts.map(x => x[1])].join('\n'); }
 
@@ -123,4 +131,4 @@ function scan(r, only = null) {
     return out.join('\n');
 }
 
-module.exports = { card, cardParts, entry, lorebook, message, preset, presetParts, persona, details, scan };
+module.exports = { card, cardParts, entry, lorebook, message, preset, presetParts, regexParts, persona, details, scan };

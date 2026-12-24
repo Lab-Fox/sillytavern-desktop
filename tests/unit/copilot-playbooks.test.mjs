@@ -46,6 +46,7 @@ test('the right playbook for what the user types', () => {
         'fix-lorebook': ['Why does my lighthouse entry never show up?', 'This entry keeps firing all the time', 'My lorebook isn\'t working', 'My world info isn\'t triggering'],
         'tune-preset': ['Why are the replies so long with my preset?', 'The bot writes my actions for me, fix my preset', 'Explain my preset', 'The bot keeps writing my actions', 'Why does the bot keep talking for me?', 'Responses are too long', 'Create a new preset'],
         'preset-settings': ['Make the length a setting', 'Make the reply length in my preset a setting', 'Turn the tense into a setting in my preset', 'Add a switch for inner thoughts to my preset', 'Add a dropdown for the tense to my preset', 'Make a preset setting for the point of view', 'How do I make preset settings?', 'Add settings to my preset', 'I want the response length as an editable number in the panel'],
+        'make-regex': ['Make a regex for the status block', 'Put the status block in a box', 'Hide the tags in the replies', 'My regex doesn\'t work', '正規表現を作って'],
         'set-samplers': ['Change the temperature setting', 'What temperature should I use?', 'The replies repeat themselves, change the samplers', 'The AI keeps repeating itself'],
         'make-persona': ['Make a persona for me: a tired detective', 'Improve my persona', 'Shorten the description of my persona', 'Buatkan persona untukku'],
         'tidy-chat': ['Fix the typos in the last messages', 'Clean up this chat'],

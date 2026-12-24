@@ -938,7 +938,8 @@ export const FUNCTIONS = {
     // ---- Chat completion presets: the page keeps every preset in memory
     // (openai_settings) and works on a copy of the selected one (oai_settings,
     // which may hold unsaved edits). keys: preset setting names to report.
-    presetState: `async ({ name, keys = [] } = {}) => {
+    // regex: { prompt }: also its regexes, and where one for that prompt goes.
+    presetState: `async ({ name, keys = [], regex = null } = {}) => {
         const O = await import('/scripts/openai.js'), S = await import('/script.js'), gc = await import('/scripts/group-chats.js');
         if (!O.openai_setting_names || !Array.isArray(O.openai_settings) || !O.settingsToUpdate || !O.oai_settings) throw new Error('Reload SillyTavern and try again (this version is not supported).');
         const copy = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
@@ -961,12 +962,18 @@ export const FUNCTIONS = {
             out.workingPrompts = copy(O.oai_settings.prompts || []);
             out.workingOrder = copy((O.oai_settings.prompt_order || []).find(e => String(e.character_id) === '100001') || null);
         }
+        if (regex) {
+            const ext = (out.isSelected && O.oai_settings.extensions) || {}, scripts = Array.isArray(ext.regex_scripts) ? ext.regex_scripts : [], X = window.__stDesktopPromptRegex;
+            out.regex = { place: scripts.length, extensions: out.isSelected ? copy({ regex_scripts: scripts, st_desktop_regex: ext.st_desktop_regex }) : null };
+            // (behind those of the same prompt, as the prompt editor of SillyTavern+ does it)
+            if (regex.prompt && scripts.length && X?.placeFor) try { out.regex.place = X.placeFor(scripts, X.ties(scripts, out.workingPrompts, { links: X.linksIn(ext, scripts, out.workingPrompts) }), [regex.prompt], out.workingOrder?.order); } catch { /* at the end */ }
+        }
         return out;
     }`,
     // After the server saved a preset: the page's copy of it. add: a new
     // preset (listed, not selected); remove: deleted (refused while
     // selected). working (the selected preset only): { settings: { key:
-    // value }, prompts: [identifiers], order: true } also go into the working
+    // value }, prompts: [identifiers], order: true, regex: true } also go into the working
     // copy, through SillyTavern's own controls, then settings are saved.
     presetPut: `async ({ name, preset, add = false, remove = false, working = null } = {}) => {
         const O = await import('/scripts/openai.js'), S = await import('/script.js'), U = await import('/scripts/utils.js');
@@ -1019,9 +1026,31 @@ export const FUNCTIONS = {
                 const i = po.findIndex(e => String(e.character_id) === '100001');
                 if (want) { if (i >= 0) po[i] = structuredClone(want); else po.push(structuredClone(want)); }
             }
-            if ((working.prompts || []).length || working.order) { O.promptManager?.sanitizeServiceSettings?.(); O.promptManager?.render?.(false); }
+            let redraw = null;
+            if (working.regex) {
+                const ext = { ...(O.oai_settings.extensions || {}) }, had = ext.regex_scripts?.length, E = await import('/scripts/extensions/regex/engine.js');
+                for (const k of ['regex_scripts', 'st_desktop_regex']) if (preset.extensions?.[k] === undefined) delete ext[k]; else ext[k] = structuredClone(preset.extensions[k]);
+                O.oai_settings.extensions = ext;
+                // SillyTavern asks once per preset whether its regexes may run. Without any it never asked, and this one the user just applied.
+                const has = ext.regex_scripts?.length;
+                if (!had && has) E.allowPresetScripts('openai', name); else if (had && !has) E.disallowPresetScripts('openai', name);
+                out.regex = { allowed: !has || E.isPresetScriptsAllowed('openai', name) };
+                redraw = async () => {
+                    const box = document.querySelector('#chat'), chat = SillyTavern.getContext().chat || [], busy = S.is_send_press || !!document.body.dataset.generating;
+                    // (SillyTavern's own list of regexes saves by its place in it: it must be drawn again)
+                    const fn = S.eventSource.events?.[S.event_types.CHAT_CHANGED]?.find?.(f => f?.name === 'checkCharEmbeddedRegexScripts');
+                    if (fn) await fn();
+                    if (!box || !chat.length || box.querySelector('.edit_textarea, .reasoning_edit_textarea')) return;
+                    if (!busy && box.querySelector('.mes_text iframe')) return S.reloadCurrentChat(); // (an extension drew into them: it hears only this)
+                    const all = [...box.querySelectorAll('.mes')], end = box.scrollHeight - box.clientHeight - box.scrollTop < 4;
+                    all.forEach((m, i) => { const n = Number(m.getAttribute('mesid')); if (chat[n] && !(busy && i === all.length - 1)) S.updateMessageBlock(n, chat[n]); });
+                    if (end) box.scrollTop = box.scrollHeight;
+                };
+            }
+            if ((working.prompts || []).length || working.order || working.regex) { O.promptManager?.sanitizeServiceSettings?.(); O.promptManager?.render?.(false); }
             U.cancelDebounce(S.saveSettingsDebounced);
             await S.saveSettings();
+            if (redraw) try { await redraw(); } catch { /* it is drawn with the next chat */ }
             const copy = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
             out.working = {};
             for (const k of Object.keys(working.settings || {})) { const m = O.settingsToUpdate[k]; if (m) out.working[k] = copy(O.oai_settings[m[1]]); }

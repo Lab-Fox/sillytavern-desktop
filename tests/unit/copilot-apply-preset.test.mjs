@@ -42,9 +42,9 @@ function fakePresets() {
     const write = (n, v) => fs.writeFileSync(file(n), JSON.stringify(v, null, 4));
     write('Default', preset());
     write('Story', preset({ temperature: 0.8 }));
-    const st = { selected: 'Default', memory: { Default: preset(), Story: preset({ temperature: 0.8 }) }, working: null, characters: ['Kit'], groups: ['Harbour'] };
+    const st = { selected: 'Default', memory: { Default: preset(), Story: preset({ temperature: 0.8 }) }, working: null, characters: ['Kit'], groups: ['Harbour'], chat: [{ text: 'She nods. <status>calm</status>' }, { text: 'Hello', isUser: true }] };
     // The working copy of the selected preset (keys as SillyTavern names them).
-    const select = n => { st.selected = n; const p = copy(st.memory[n]); st.working = { prompts: p.prompts, prompt_order: p.prompt_order }; for (const [k, w] of Object.entries(MAP)) st.working[w] = p[k]; };
+    const select = n => { st.selected = n; const p = copy(st.memory[n]); st.working = { prompts: p.prompts, prompt_order: p.prompt_order, extensions: p.extensions }; for (const [k, w] of Object.entries(MAP)) st.working[w] = p[k]; };
     select('Default');
     const api = {
         dir: addon, changes: openJournal(addon),
@@ -59,12 +59,14 @@ function fakePresets() {
                 if (n === 'presetState') {
                     const exists = Object.hasOwn(st.memory, a.name);
                     const out = { ready: true, names: Object.keys(st.memory), selected: st.selected, exists, isSelected: exists && st.selected === a.name, saved: exists ? copy(st.memory[a.name]) : null, characters: st.characters, groups: st.groups, controls: { temperature: { tag: 'input', type: 'range', min: 0, max: 2, options: null } } };
+                    if (a.regex && !st.oldApp) out.regex = { place: st.place ?? (st.working.extensions.regex_scripts || []).length, extensions: out.isSelected ? copy(st.working.extensions) : null };
                     if (out.isSelected) {
                         out.working = {}; for (const k of a.keys || []) if (MAP[k]) out.working[k] = copy(st.working[MAP[k]]);
                         out.workingPrompts = copy(st.working.prompts); out.workingOrder = copy(st.working.prompt_order.find(e => String(e.character_id) === '100001'));
                     }
                     return out;
                 }
+                if (n === 'chatMessages') { const to = Math.min(a.to ?? Infinity, st.chat.length - 1); return { chatId: 'c', total: st.chat.length, messages: st.chat.map((m, index) => ({ index, name: 'x', isUser: false, isSystem: false, ...m })).filter(m => m.index >= (a.from || 0) && m.index <= to) }; }
                 if (n === 'profiles') return { available: true, profiles: st.profiles || [] };
                 if (n === 'presetPut') {
                     if (a.remove) { if (st.selected === a.name) return { refused: 'selected' }; delete st.memory[a.name]; fs.rmSync(file(a.name)); return { ok: true }; }
@@ -75,6 +77,7 @@ function fakePresets() {
                         for (const [k, v] of Object.entries(a.working.settings || {})) st.working[MAP[k]] = v;
                         for (const id of a.working.prompts || []) { const p = a.preset.prompts.find(x => x.identifier === id); const i = st.working.prompts.findIndex(x => x.identifier === id); if (p && i >= 0) st.working.prompts[i] = copy(p); else if (p) st.working.prompts.push(copy(p)); else if (i >= 0) st.working.prompts.splice(i, 1); }
                         if (a.working.order) { const i = st.working.prompt_order.findIndex(e => String(e.character_id) === '100001'); st.working.prompt_order[i] = copy(a.preset.prompt_order.find(e => String(e.character_id) === '100001')); }
+                        if (a.working.regex) { st.working.extensions = copy(a.preset.extensions); st.redrawn = (st.redrawn || 0) + 1; out.regex = { allowed: st.allowed ?? true }; }
                         out.working = {}; for (const k of Object.keys(a.working.settings || {})) out.working[k] = copy(st.working[MAP[k]]);
                     }
                     return out;
@@ -318,4 +321,94 @@ test('review: a prompt that was in no order is taken out of it again', async () 
     assert.equal((await apply.undoChange(s.api, r.change)).ok, true);
     const n = JSON.parse(fs.readFileSync(s.file('Story'), 'utf8'));
     assert.deepEqual([n.prompt_order[1].order.some(x => x.identifier === 'extra'), n.temperature], [false, 0.5]);
+});
+
+// ---- Regexes of the preset in use ----
+const RX = { op: 'add_preset_regex', name: 'Default', title: 'Status: box', pattern: '/<status>([\\s\\S]*?)<\\/status>/g', replacement: '<div>$1</div>', where: 'screen', why: 'x' };
+const rxOf = p => p.extensions.regex_scripts || [];
+
+test('a regex for the preset in use: tried on the chat for the card, saved in its place, attached; Undo byte for byte', async () => {
+    const s = fakePresets();
+    const scripts = [{ id: 'a', scriptName: 'A', findRegex: 'a' }, { id: 'b', scriptName: 'B', findRegex: 'b' }];
+    s.write('Default', preset({ extensions: { regex_scripts: scripts, other: 1 } }));
+    s.st.memory.Default = s.read('Default'); s.select('Default'); s.st.place = 1;
+    const h0 = sha(s.file('Default'));
+    const p = await stamped(s, { ...RX, identifier: 'tone' });
+    assert.deepEqual([p.shown.before, p.shown.after, p.shown.found, p.shown.label, p.shown.problem], ['<status>calm</status>', '<div>calm</div>', 1, 'Tone', undefined]);
+    const r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    const now = s.read('Default');
+    assert.deepEqual(rxOf(now).map(x => x.scriptName), ['A', 'Status: box', 'B']);
+    assert.deepEqual(now.extensions.st_desktop_regex.links, { [rxOf(now)[1].id]: ['tone'] });
+    assert.equal(now.extensions.other, 1);
+    assert.deepEqual(s.st.working.extensions, now.extensions, 'SillyTavern works with it at once');
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error || JSON.stringify(u));
+    assert.equal(sha(s.file('Default')), h0);
+    assert.deepEqual(rxOf(s.st.working).length, 2);
+});
+
+test('a new regex without a prompt named finds its prompt by the format; the card says which', async () => {
+    const s = fakePresets(), f = preset({ extensions: { regex_scripts: [] } }); f.prompts.find(x => x.identifier === 'tone').content = 'End with <status>mood</status>.';
+    s.write('Default', f); s.st.memory.Default = s.read('Default'); s.select('Default');
+    const p = await stamped(s, { ...RX, identifier: undefined });
+    assert.equal(p.shown.label, 'Tone');
+    const r = await apply.applyProposal(s.api, p), now = s.read('Default');
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(now.extensions.st_desktop_regex.links, { [rxOf(now)[0].id]: ['tone'] });
+});
+
+test('Undo of a regex after another change to the preset takes out only that one, with its link', async () => {
+    const s = fakePresets();
+    const r = await apply.applyProposal(s.api, await stamped(s, { ...RX, identifier: 'tone' }));
+    assert.equal(r.ok, true, r.error);
+    const later = s.read('Default'); later.top_p = 0.9; later.extensions.regex_scripts.push({ id: 'mine', scriptName: 'Mine' }); later.extensions.st_desktop_regex.links.mine = ['main'];
+    s.write('Default', later); s.st.memory.Default = later; s.st.working.extensions = copy(later.extensions); s.st.working.top_p_openai = 0.9;
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error || JSON.stringify(u));
+    const now = s.read('Default');
+    assert.deepEqual([rxOf(now).map(x => x.id), now.extensions.st_desktop_regex.links, now.top_p], [['mine'], { mine: ['main'] }, 0.9]);
+});
+
+test('an edit of a regex: only what is named; changed meanwhile it is refused; Undo puts it back', async () => {
+    const s = fakePresets();
+    const old = { id: 'a', scriptName: 'Status', findRegex: RX.pattern, replaceString: '', placement: [2], markdownOnly: true, promptOnly: false, extra: 1 };
+    s.write('Default', preset({ extensions: { regex_scripts: [old] } })); s.st.memory.Default = s.read('Default'); s.select('Default');
+    const p = await stamped(s, { op: 'edit_preset_regex', name: 'Default', regex: 'a', replacement: '<b>$1</b>', why: 'x' });
+    assert.deepEqual([p.shown.before, p.shown.was, p.shown.after, p.shown.current.scriptName], ['<status>calm</status>', '', '<b>calm</b>', 'Status']);
+    const r = await apply.applyProposal(s.api, p);
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(rxOf(s.read('Default')), [{ ...old, replaceString: '<b>$1</b>' }]);
+    const again = await apply.applyProposal(s.api, { ...p, replacement: '<i>$1</i>' });
+    assert.match(again.error, /changed since/);
+    const u = await apply.undoChange(s.api, r.change);
+    assert.equal(u.ok, true, u.error || JSON.stringify(u));
+    assert.deepEqual(rxOf(s.read('Default')), [old]);
+    assert.equal((await stamped(s, { op: 'edit_preset_regex', name: 'Default', regex: 'zz', title: 'x' })).shown.absent, true);
+});
+
+test('a regex that changes messages for good: the card says so when what it does changes', async () => {
+    const s = fakePresets(), old = { id: 'a', scriptName: 'Status', findRegex: RX.pattern, replaceString: '', placement: [2], markdownOnly: false, promptOnly: false, disabled: true };
+    s.write('Default', preset({ extensions: { regex_scripts: [old] } })); s.st.memory.Default = s.read('Default'); s.select('Default');
+    const lasting = async more => (await stamped(s, { op: 'edit_preset_regex', name: 'Default', regex: 'a', why: 'x', ...more })).shown.lasting;
+    assert.deepEqual([await lasting({ replacement: '<b>$1</b>' }), await lasting({ enabled: true }), await lasting({ title: 'New' }), await lasting({ where: 'screen' })], [true, true, undefined, undefined]);
+});
+
+test('regexes: only in the preset in use, not over unsaved changes, not on an app that can\'t, and nothing bad gets through Apply', async () => {
+    const s = fakePresets();
+    const says = async (p, re) => { const c = await stamped(s, p); assert.match(c.shown.problem, re); const r = await apply.applyProposal(s.api, c); assert.equal(r.ok, false); assert.match(r.error, re); };
+    await says({ ...RX, name: 'Story' }, /in use/);
+    await says({ ...RX, replacement: '<img src="https://x.example/$1">' }, /internet/);
+    assert.match((await stamped(s, { ...RX, pattern: '/<mood>(.*)/g' })).shown.problem, /finds nothing/);
+    assert.equal((await stamped(s, { ...RX, identifier: 'soon' })).shown.noPrompt, 'soon');
+    assert.match((await apply.applyProposal(s.api, { ...RX, identifier: 'soon' })).error, /no prompt "soon"/);
+    s.st.working.extensions = { regex_scripts: [{ id: 'unsaved' }] };
+    assert.match((await apply.applyProposal(s.api, { ...RX })).error, /unsaved/);
+    s.select('Default'); s.st.oldApp = true;
+    await says({ ...RX }, /newer version of SillyTavern Desktop/);
+    assert.equal(s.api.changes.list({}).length, 0);
+    s.st.oldApp = false; s.st.allowed = false;
+    const r = await apply.applyProposal(s.api, { ...RX });
+    assert.equal(r.ok, true, r.error);
+    assert.match(r.note, /switched off/);
 });
