@@ -40,6 +40,7 @@ import * as addons from './addons.js';
 import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
 import * as pluspresets from './pluspresets.js';
+import * as presetorigins from './presetorigins.js';
 import * as plusintuitive from './plusintuitive.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
@@ -289,6 +290,7 @@ function logLine(line) {
 pagekit.init({ logLine });
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
+presetorigins.init({ userData: USER_DATA, logLine });
 plusintuitive.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
 pluschatfind.init({ userData: USER_DATA, logLine });
@@ -2806,6 +2808,20 @@ ipcMain.handle('plus:store', (e, op, args) => {
         return pluspresets[op](folder, ...list);
     } catch (err) {
         logLine(`ERROR: preset library: ${err && err.message || err}`);
+        return { error: String(err && err.message || err).slice(0, 200) };
+    }
+});
+// How each preset came (presetorigins.js, U1): the preset editor, the AI's small panel and the preset window use it.
+const CAME_OPS = new Set(['all', 'keep', 'body', 'rename', 'copy', 'gone', 'sync']);
+ipcMain.handle('plus:came', async (e, op, args) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (typeof op !== 'string' || !CAME_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    const folder = inst.kind === 'main' || inst.kind === 'readonly' ? stRoot() : inst.kind === 'remote' ? inst.url : inst.dir || '';
+    if (!folder) return { error: 'no folder for this page' };
+    try { return await presetorigins[op](folder, ...(Array.isArray(args) ? args : [])); } catch (err) {
+        logLine(`ERROR: presets as they came: ${err && err.message || err}`);
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });

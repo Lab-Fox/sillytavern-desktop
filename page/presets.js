@@ -1786,6 +1786,7 @@
             }
             await settlePicker(k);
         });
+        if (k === 'openai') kit.came?.copied(name, made);
         captureBaselineFor(k);
         if (open && kind === k) scheduleRefresh(10);
         notify(`Created “${made}”`);
@@ -2320,6 +2321,8 @@
         }
     }
 
+    // (page/presetcame.js remembers how it came, before one's own goes into it)
+    const cameWith = (name, body, carry, what) => (kit.came ? kit.came.imported(name, body, carry, what) : carry({}));
     async function applyImportPackage(info, { targetName, targetKind = kind, include = {} }) {
         const PC = window.__stDesktopPresetCard;
         const k = normalizeKind(targetKind);
@@ -2347,7 +2350,8 @@
                 if (k !== 'openai') merged.name = cleanName;
                 const curSelected = p.getSelectedPresetName?.();
                 const isReplacingActive = curSelected === cleanName;
-                if (wantPrompts) kit.ai?.keep?.(cleanName, merged, { apply: !!include.keep, came: true });
+                if (wantPrompts) await cameWith(cleanName, merged, note => kit.ai?.keep?.(cleanName, merged, { apply: !!include.keep, note }), { settings: wantSettings });
+                else if (k === 'openai' && exists) await cameWith(cleanName, merged, () => {}, { prompts: false });
                 await internal(async () => {
                     await p.savePreset(cleanName, merged, isReplacingActive ? undefined : { skipUpdate: true });
                     if (!isReplacingActive) registerSavedInactivePreset(k, p, cleanName, merged);
@@ -3925,6 +3929,7 @@
     function ensureBuilt() { if (!built) buildHost(); }
     function turnOff() {
         on = false;
+        kit.came?.use('presets', false);
         closePicker();
         for (const [type, fn, opts] of docListeners.splice(0)) document.removeEventListener(type, fn, opts);
         for (const [type, fn, opts] of winListeners.splice(0)) window.removeEventListener(type, fn, opts);
@@ -3987,6 +3992,7 @@
             if (on) return 'on';
             if (!document.querySelector(SELECTOR)) return 'not possible: this page has no preset pickers';
             on = true;
+                kit.came?.use('presets', true);
             try {
                 attachListeners();
                 attachEvents();

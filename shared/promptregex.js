@@ -335,7 +335,7 @@ export function regexChanges(before, now, links = {}) {
 // ---- One's own, and a new version of the preset ----
 // Makers rewrite most of their regexes from one version to the next, so what differs doesn't tell whose it is. The base does:
 // how the regexes of a preset came. { key: 'what it does|on or off|attached to' }, short marks only (page/aipanel.js keeps it).
-const mark = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return ((a ^ (b >>> 15)) >>> 0).toString(36) + ((b ^ (a >>> 13)) >>> 0).toString(36); };
+export const mark = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return ((a ^ (b >>> 15)) >>> 0).toString(36) + ((b ^ (a >>> 13)) >>> 0).toString(36); };
 const listOf = preset => { const l = preset?.extensions?.regex_scripts; return Array.isArray(l) ? l.filter(s => s && typeof s === 'object') : []; };
 const promptsOf = preset => (Array.isArray(preset?.prompts) ? preset.prompts : []);
 const linkMark = to => (to?.length ? mark([...to].sort().join('\n')) : '');
@@ -363,7 +363,8 @@ export function baseWith(came, at, noted) {
 // The new version with what is one's own in the old one: regexes made, changed, switched and attached since the base.
 // A changed one only when the maker left it as it was, else the maker's stays (lost). Nothing is changed in place.
 // Gives { scripts, links, base (for the new version), kept, lost: names, any: something is different now }, or null without a base.
-export function carryRegexes(old, next, base, { newId }) {
+// to(id): the prompt of the new version for one of the old, or null (without it: the same id, else the same name).
+export function carryRegexes(old, next, base, { newId, to: known = null }) {
     if (!base || typeof base !== 'object') return null;
     const was = listOf(old), wasKeys = keysOf(was), wasLinks = linksIn(old?.extensions, was, promptsOf(old)), order = Array.isArray(next?.order) ? next.order : [];
     let scripts = listOf(next).slice();
@@ -372,6 +373,7 @@ export function carryRegexes(old, next, base, { newId }) {
     let any = false;
     const there = new Set(promptsOf(next).filter(p => p?.identifier && !p.marker).map(p => p.identifier));
     const promptThere = id => {
+        if (known) { const x = known(id); return there.has(x) ? x : null; }
         if (there.has(id)) return id;
         const name = String(promptsOf(old).find(p => p?.identifier === id)?.name ?? '').trim(), same = name ? promptsOf(next).filter(p => there.has(p?.identifier) && String(p.name ?? '').trim() === name) : [];
         return same.length === 1 ? same[0].identifier : null;

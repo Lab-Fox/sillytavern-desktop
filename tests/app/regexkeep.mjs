@@ -27,7 +27,7 @@ const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai
 const line = id => P.ev(`(b => b && b.getBoundingClientRect().height > 5 ? b.textContent : '')(${g(id)})`);
 const live = () => P.ev(`(${S}.extensions?.regex_scripts || []).map(r => (r.disabled ? '-' : '') + r.scriptName).join('|')`), links = () => P.ev(`JSON.parse(JSON.stringify(${S}.extensions?.st_desktop_regex?.links || {}))`);
 const file = name => JSON.parse(fs.readFileSync(path.join(DIR, `${name}.json`), 'utf8')), inFile = name => (file(name).extensions?.regex_scripts || []).map(r => (r.disabled ? '-' : '') + r.scriptName).join('|');
-const chosen = () => P.ev(`${pm}.getSelectedPresetName()`), base = name => P.ev(`Object.keys((JSON.parse(localStorage.getItem('stdesk-rx-base') || '{}'))[${JSON.stringify(name)}] || {}).length`);
+const chosen = () => P.ev(`${pm}.getSelectedPresetName()`), base = name => P.ev(`Object.keys((await window.__stDesktopPlus.came('all')).presets[${JSON.stringify(name)}]?.rx || {}).length`);
 // SillyTavern asks whether a new preset's regexes may run
 const allowIt = async () => { if (await until(`!!document.querySelector('dialog[open] .popup-button-ok')`, 2500)) await P.ev(`document.querySelector('dialog[open] .popup-button-ok').click(); 'ok'`); await sleep(900); };
 const use = async n => { await P.ev(`(() => { const p = ${pm}; p.selectPreset(p.findPreset('${n}')); return 'ok'; })()`); await allowIt(); await sleep(600); };
@@ -47,7 +47,7 @@ try {
     await P.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false });
     await openTestChat(P, 4); await sleep(500);
     await P.ev(`await (async () => { const c = ${C}; c.chat.push({ name: 'Seraphina', is_user: false, is_system: false, mes: 'She waits.\\n\\n<status>calm</status>', extra: {}, send_date: Date.now() }); await c.saveChat(); await (await import('/script.js')).reloadCurrentChat(); })(); 'ok'`);
-    await P.ev(`toastr.options = { ...toastr.options, timeOut: 60000 }; localStorage.removeItem('stdesk-rx-base'); 'ok'`);
+    await P.ev(`toastr.options = { ...toastr.options, timeOut: 60000 }; 'ok'`);
 
     // ---- The maker's version, and what I do to it ----
     await raw(V1, 1); await until(`${pm}.getSelectedPresetName() === '${V1}'`); await allowIt();

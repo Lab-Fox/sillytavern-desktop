@@ -1,7 +1,7 @@
 // Versions of a prompt (shared/promptversions.js): the chosen one is the prompt itself, the others wait in the preset.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEY, FIRST, bodyOf, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, versionText, asPrompt, lostVariables, versionChange } from '../../shared/promptversions.js';
+import { KEY, FIRST, bodyOf, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, asItCame, versionText, asPrompt, lostVariables, versionChange } from '../../shared/promptversions.js';
 import { analyzePromptMacros } from '../../shared/promptgraph.js';
 
 const P = (more = {}) => ({ identifier: 'style', name: 'Writing style', role: 'system', content: 'Long text.', system_prompt: false, marker: false, injection_position: 1, injection_depth: 2, ...more });
@@ -111,6 +111,19 @@ test('there and back: the fields of the prompt stand in their old order, whereve
     // (fields only one of them has: none is lost, none stays behind)
     const more = switchTo({ ...p, injection_trigger: ['normal'] }, addVersion(p, null, { id: 'b' }), FIRST);
     assert.equal(JSON.stringify(more.prompt), JSON.stringify(p)); assert.deepEqual(switchTo(more.prompt, more.record, 'b').prompt, { ...p, injection_trigger: ['normal'] });
+});
+
+test('as it came: shown again, what there was waits as a version', () => {
+    const came = freeze({ identifier: 'style', name: 'Old name', role: 'system', content: 'As the maker wrote it.' }), same = (a, b) => a.content === b.content, now = freeze(P({ content: 'Mine.' }));
+    const r = asItCame(now, null, came, { id: 'n', same });
+    assert.equal(r.prompt.content, 'As the maker wrote it.'); assert.equal(r.prompt.name, 'Writing style'); assert.deepEqual(r.record.list.map(v => [v.name, v.body?.content]), [['Original', undefined], ['Version 2', 'Mine.']]); assert.equal(r.record.on, FIRST);
+    assert.equal(asItCame({ ...now, content: came.content }, null, came, { id: 'n', same }), null);
+    assert.equal(switchTo(r.prompt, r.record, 'n').prompt.content, 'Mine.');
+    // (it waits already: that one is chosen, no second one)
+    const rec = freeze({ on: 'b', list: [{ id: FIRST, name: 'Original', body: { role: 'system', content: 'As the maker wrote it.' } }, { id: 'b', name: 'My taste' }] }), again = asItCame(now, rec, came, { id: 'n', same });
+    assert.equal(again.record.on, FIRST); assert.equal(again.record.list.length, 2); assert.equal(again.record.list[1].body.content, 'Mine.');
+    // (the original was changed: one more)
+    const third = asItCame(now, { ...rec, list: [{ ...rec.list[0], body: { content: 'Changed' } }, rec.list[1]] }, came, { id: 'n', same }); assert.deepEqual(third.record.list.map(v => v.name), ['Original', 'My taste', 'As it came']); assert.equal(third.record.on, 'n'); assert.equal(third.record.list[1].body.content, 'Mine.');
 });
 
 test('what changed since saving, in words', () => {

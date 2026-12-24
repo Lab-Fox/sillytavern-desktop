@@ -15,7 +15,7 @@ const copy = x => JSON.parse(JSON.stringify(x));
 
 export const bodyOf = prompt => copy(without(prompt, ROW));
 // The prompt with another body: the fields of the row keep their places (the file is the same after there and back).
-function withBody(prompt, body) {
+export function withBody(prompt, body) {
     const left = Object.entries(copy(without(body, ROW)));
     return Object.fromEntries([...Object.entries(prompt).flatMap(([k, v]) => (ROW.includes(k) ? [[k, v]] : left.splice(0, 1))), ...left]);
 }
@@ -99,6 +99,17 @@ export function removeVersion(prompt, record, id) {
     if (id === record.on) { const r = switchTo(prompt, record, record.list[i > 0 ? i - 1 : 1].id); prompt = r.prompt; record = r.record; } // (the one before it is shown)
     const list = record.list.filter(v => v.id !== id);
     return { prompt, record: list.length > 1 ? { ...record, list } : null };
+}
+
+// The prompt as it came is shown, the one there was waits as a version: nothing is lost. came: the prompt then;
+// same(a, b): the same text and settings? Null: it is that already.
+export function asItCame(prompt, record, came, { id, same }) {
+    if (same(prompt, came)) return null;
+    const there = record?.list.find(v => v.id !== record.on && same(v.body, came));
+    if (there) return switchTo(prompt, record, there.id);
+    if (!record) return { prompt: withBody(prompt, came), record: { on: FIRST, list: [{ id: FIRST, name: 'Original' }, { id, name: 'Version 2', body: bodyOf(prompt) }] } };
+    const names = new Set(record.list.map(v => v.name));
+    return { prompt: withBody(prompt, came), record: { on: id, list: [...record.list.map(v => (v.id === record.on ? { ...v, body: bodyOf(prompt) } : v)), { id, name: names.has('As it came') ? nextName(record.list) : 'As it came' }] } };
 }
 
 // ---- Looking ----

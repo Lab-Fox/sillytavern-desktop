@@ -1310,13 +1310,15 @@
 
         const targetIds = selectedIds.size > 1 && selectedIds.has(id) ? [...selectedIds] : [id];
         const multi = targetIds.length > 1, n = targetIds.length, own = editorList();
-        const curOn = Boolean(orderMap.get(id)?.enabled);
+        const curOn = Boolean(orderMap.get(id)?.enabled), came = own && !multi && !p.marker ? await own.came(id).catch(() => null) : null;
+        if (!on || !ovUi) return;
         showMenu([
             { head: multi ? `${n} selected prompts` : (p.name || id) },
             !multi && ['Edit prompt', () => editPromptById(id), { off: !pm.isPromptEditAllowed?.(p) }],
             [multi ? `Enable all (${n})` : (curOn ? 'Disable prompt' : 'Enable prompt'), () => bulkSetEnabled(targetIds, multi ? 'enable' : (curOn ? 'disable' : 'enable'))],
             multi && [`Disable all (${n})`, () => bulkSetEnabled(targetIds, 'disable')],
             own && targetIds.some(x => !byId.get(x)?.marker) && [multi ? 'New versions' : 'New version', () => own.add(targetIds), { off: readOnly }],
+            came,
             own && !multi && !p.marker && ['Duplicate prompt', () => own.duplicate(id), { off: readOnly }],
             '-',
             ['Move to Top', () => bulkMoveTo(targetIds, 'top')],

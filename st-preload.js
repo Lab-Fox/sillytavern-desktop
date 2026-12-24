@@ -19,6 +19,7 @@ if (process.isMainFrame) {
     // SillyTavern+ preset library (14), Intuitive UI (17B), Radial Wheel (17C), Chat Find (17D), Prompt Manager Pro (17E), Prompt IDE (17F) & Node Studio (17G).
     contextBridge.exposeInMainWorld('__stDesktopPlus', {
         call: (op, ...args) => ipcRenderer.invoke('plus:store', String(op), args),
+        came: (op, ...args) => ipcRenderer.invoke('plus:came', String(op), args),
         intuitive: (op, ...args) => ipcRenderer.invoke('plus:intuitive', String(op), args),
         wheel: (op, ...args) => ipcRenderer.invoke('plus:wheel', String(op), args),
         chatfind: (op, ...args) => ipcRenderer.invoke('plus:chatfind', String(op), args),

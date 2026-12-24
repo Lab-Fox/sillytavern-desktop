@@ -371,7 +371,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['aipanel'] : []), 'layout'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presets'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -387,7 +387,7 @@ function wrapEnable(id, code, cfg) {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
         const ai = readAiBundle();
-        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
+        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}${cameCode()}`;
     } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
@@ -399,8 +399,7 @@ function wrapEnable(id, code, cfg) {
         if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
         const ps = id === 'layout' ? readPresetSettingsBundle() : null;
         if (ps != null) prelude += `if (!window.__stDesktopPresetSettings) { ${ps} }\n    `;
-        const rx = id === 'layout' ? readPromptRegexBundle() : null; // (a new version of a preset keeps one's own regexes)
-        if (rx) prelude += `if (!window.__stDesktopPromptRegex) { ${rx} }\n    `;
+        if (id === 'layout') prelude += cameCode(); // (a new version of a preset keeps one's own regexes)
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -419,6 +418,7 @@ function wrapEnable(id, code, cfg) {
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     } else if (id === 'prompteditor') {
         for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PromptRegex', readPromptRegexBundle()], ['PromptVersions', readPromptVersionsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
+        prelude += cameCode();
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
         if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
@@ -594,9 +594,24 @@ function readPromptRegexBundle() {
         // (making new ones uses the same rules: both files in one)
         const raw = ['promptregex.js', 'regexmaker.js'].map(f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8')).join('\n');
         const stripped = raw.replace(/^import .*$/gm, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { mark, marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
     } catch { promptRegexBundle = null; }
     return promptRegexBundle;
+}
+let presetCameBundle = null;
+// The rules for page/presetcame.js; they use a function of those for regexes.
+function readPresetCameBundle() {
+    if (presetCameBundle !== null) return presetCameBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetcame.js'), 'utf8');
+        const stripped = raw.replace(/^import (\{.*\}) from '\.\/promptregex\.js';$/m, 'const $1 = window.__stDesktopPromptRegex;').replace(/^import (\{.*\}) from '\.\/promptversions\.js';$/m, 'const $1 = window.__stDesktopPromptVersions;').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        presetCameBundle = `window.__stDesktopPresetCame = (() => {\n${stripped}\nreturn { sameText, sameValue, sameField, sameBody, fullBody, promptsIn, orderIn, isConnection, cleanBody, marksIn, textMarks, versionsOf, alike, putAnew, cameAfter };\n})();`;
+    } catch { presetCameBundle = null; }
+    return presetCameBundle;
+}
+function cameCode() {
+    const rx = readPromptRegexBundle(), pv = readPromptVersionsBundle(), pc = readPresetCameBundle();
+    return rx && pv && pc ? `if (!window.__stDesktopPromptRegex) { ${rx} }\n    if (!window.__stDesktopPromptVersions) { ${pv} }\n    if (!window.__stDesktopPresetCame) { ${pc} }\n    ` : '';
 }
 let promptVersionsBundle = null;
 function readPromptVersionsBundle() {
@@ -604,7 +619,7 @@ function readPromptVersionsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptversions.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptVersionsBundle = `window.__stDesktopPromptVersions = (() => {\n${stripped}\nreturn { KEY, FIRST, bodyOf, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, versionText, asPrompt, lostVariables, versionChange };\n})();`;
+        promptVersionsBundle = `window.__stDesktopPromptVersions = (() => {\n${stripped}\nreturn { KEY, FIRST, bodyOf, withBody, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, asItCame, versionText, asPrompt, lostVariables, versionChange };\n})();`;
     } catch { promptVersionsBundle = null; }
     return promptVersionsBundle;
 }

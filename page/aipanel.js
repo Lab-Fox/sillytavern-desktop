@@ -52,60 +52,12 @@
         own = Object.fromEntries([...Object.entries(rest).slice(-199), [preset, { ...was, ...Object.fromEntries(values.map(([n, v]) => [n, markOf(v)])) }]]);
         try { localStorage.setItem(OWN, JSON.stringify(own)); } catch { /* storage off */ }
     }
-    // How the regexes of each preset came (shared/promptregex.js baseOf): when it was imported, else when it was first used.
-    // What differs from it is one's own, whichever tool changed it. SEEN: how they were when the preset was last looked at
-    // (only when that is something else): another version can be put there by another device.
-    const BASE = 'stdesk-rx-base', SEEN = 'stdesk-rx-seen', X = window.__stDesktopPromptRegex;
-    const marks = {}; // { key of the storage: { preset: marks } }
-    function marksIn(key) {
-        if (!marks[key]) { let v = null; try { v = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* broken */ } marks[key] = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
-        return marks[key];
-    }
-    const marksFor = (key, name) => { const all = marksIn(key); return Object.hasOwn(all, name) && all[name] && typeof all[name] === 'object' ? all[name] : null; };
-    function keepMarks(key, name, v) {
-        if (!v && !marksFor(key, name)) return;
-        const { [name]: was, ...rest } = marksIn(key);
-        marks[key] = Object.fromEntries([...Object.entries(rest).slice(-199), ...(v ? [[name, v]] : [])]);
-        try { localStorage.setItem(key, JSON.stringify(marks[key])); } catch { /* storage off */ }
-    }
-    const baseFor = name => marksFor(BASE, name), seenFor = name => marksFor(SEEN, name) || baseFor(name);
-    const alike = (a, b) => { const k = Object.keys(a || {}); return !!b && k.length === Object.keys(b).length && k.every(x => a[x] === b[x]); };
-    // now: as they are; both null: the preset is gone
-    function keepBase(name, base, now = base) { keepMarks(BASE, name, base); keepMarks(SEEN, name, base && !alike(base, now) ? now : null); }
-    // looked: the preset in use when last looked at { name, of: its body, list, ours; live: as it was being worked on }
-    let looked = null;
-    function lookAtPreset() {
-        let name, body, live;
-        // (while SillyTavern starts it has no presets yet and throws: that would stop its start)
-        try { const p = X && mainApi(getCtx()) === 'openai' ? picker() : null; name = p?.getSelectedPresetName?.(); body = name ? p.getCompletionPresetByName?.(name) : null; live = body && presetNow(name); } catch { /* later */ }
-        if (!body) return;
-        const before = looked, list = body.extensions?.regex_scripts, ours = body.extensions?.[X.LINKS];
-        looked = { name, list, ours, live };
-        if (before?.name === name && before.list === list && before.ours === ours) return;
-        setTimeout(() => { if (on) try { noteBase(name, X.baseOf(asPreset(body)), before && before.name !== name ? before : null, before?.name !== name); } catch { /* it has none then */ } }, 0);
-    }
-    // other: it wasn't the one in use until now; before: the one that was
-    function noteBase(name, now, before, other) {
-        const base = baseFor(name);
-        if (base) { if (other && X.replacedSince(seenFor(name), now)) keepBase(name, now); else keepBase(name, base, now); return; }
-        // (saved under another name: what is one's own in it is known)
-        const from = before && Object.keys(now).length ? baseFor(before.name) : null;
-        keepBase(name, from && (alike(now, seenFor(before.name)) || alike(now, X.baseOf(before.live))) ? from : now, now);
-    }
-    // The base of a version that is about to be replaced, looked at first if it isn't the one in use.
-    function sureBase(name) {
-        const body = baseFor(name) && looked?.name !== name ? picker()?.getCompletionPresetByName?.(name) : null;
-        if (body) noteBase(name, X.baseOf(asPreset(body)), null, true);
-        return baseFor(name);
-    }
+    // How the regexes of each preset came: page/presetcame.js.
+    const X = window.__stDesktopPromptRegex;
     function onRenamed(e) {
         if (e?.apiId !== 'openai' || !e.oldName || !e.newName || e.oldName === e.newName) return;
-        const base = baseFor(e.oldName);
-        if (base) { const now = seenFor(e.oldName); keepBase(e.oldName, null); keepBase(e.newName, base, now); }
         if (Object.hasOwn(own, e.oldName)) { const { [e.oldName]: mine, ...rest } = own; own = { ...rest, [e.newName]: mine }; try { localStorage.setItem(OWN, JSON.stringify(own)); } catch { /* storage off */ } }
     }
-    // (renaming deletes the old one too, and says so afterwards)
-    const onDeleted = e => { if (e?.apiId === 'openai' && e.name) setTimeout(() => { if (on && !picker()?.getCompletionPresetByName?.(e.name) && baseFor(e.name)) keepBase(e.name, null); if (looked?.name === e.name) looked = null; }, 3000); };
     const chosenIn = preset => (name, value) => Object.hasOwn(own, preset) && own[preset]?.[name] === markOf(value);
     const mainApi = ctx => String(ctx?.mainApi || 'openai');
     const modelOf = ctx => { try { return String((mainApi(ctx) === 'openai' && ctx.getChatCompletionModel?.()) || ''); } catch { return ''; } };
@@ -141,7 +93,7 @@
         const ctx = getCtx(), t = ctx?.eventTypes;
         if (!on || hearing || !ctx?.eventSource || !t) return;
         hearing = true;
-        for (const [name, fn] of [['GENERATION_STARTED', onStart], ['CHAT_COMPLETION_SETTINGS_READY', onChatRequest], ['GENERATE_AFTER_DATA', onReady], ['GENERATION_ENDED', onEnd], ['GENERATION_STOPPED', onStop], ['OAI_PRESET_IMPORT_READY', onImport], ['PRESET_RENAMED', onRenamed], ['PRESET_DELETED', onDeleted]]) {
+        for (const [name, fn] of [['GENERATION_STARTED', onStart], ['CHAT_COMPLETION_SETTINGS_READY', onChatRequest], ['GENERATE_AFTER_DATA', onReady], ['GENERATION_ENDED', onEnd], ['GENERATION_STOPPED', onStop], ['PRESET_RENAMED', onRenamed]]) {
             if (!t[name]) continue;
             // (an error here would stop the reply)
             const safe = (...args) => { try { fn(...args); } catch (e) { console.warn('[SillyTavern+] AI panel:', e); } };
@@ -220,13 +172,7 @@
     const orderIn = body => { const all = Array.isArray(body?.prompt_order) ? body.prompt_order : []; return (all.find(o => String(o?.character_id) === '100001') || all[0])?.order; };
     const asPreset = body => ({ prompts: body.prompts, order: orderIn(body), extensions: body.extensions });
     const picker = () => getCtx()?.getPresetManager?.('openai');
-    // (of the preset in use: as it is now, also what isn't saved)
-    function presetNow(name) {
-        const p = picker(), m = promptsNow();
-        if (m && p?.getSelectedPresetName?.() === name) return { prompts: m.serviceSettings.prompts, order: m.getPromptOrderForCharacter(m.activeCharacter), extensions: m.serviceSettings.extensions };
-        const body = p?.getCompletionPresetByName?.(name);
-        return body ? asPreset(body) : null;
-    }
+    const presetNow = name => kit.came?.now(name) || null;    // (of the preset in use: as it is now, also what isn't saved)
     const newId = () => getCtx()?.uuidv4?.() || crypto.randomUUID();
     const ownRegexes = (old, next, base) => { try { return X?.carryRegexes(old, next, base, { newId }) || null; } catch (e) { console.warn('[SillyTavern+] regexes of the version before:', e); return null; } };
     // What would stay in this preset, from the version before: { from, kept, lost, contents, enabled, rx: the regexes }, or null.
@@ -236,7 +182,7 @@
         try {
             const list = picker()?.getPresetList?.()?.preset_names, all = Array.isArray(list) ? list : Object.keys(list || {});
             for (const from of all.includes(name) ? [name] : S.previousPreset(name, all)) {
-                const old = presetNow(from), base = sureBase(from), rx = old && base ? ownRegexes(old, next, base) : null;
+                const old = presetNow(from), base = kit.came?.sureRx(from), rx = old && base ? ownRegexes(old, next, base) : null;
                 if (from !== name && !S.readSettings(old?.prompts, old?.order).length && !rx?.any) continue;
                 return { from, old, base, ...S.carryOver(old, next, from === name ? { mine: chosenIn(name) } : {}), rx };
             }
@@ -253,28 +199,25 @@
     }
     // Before a preset is saved by an import. body is changed when apply is asked for.
     // sure: the same name, so it is kept without a question
-    // came: it is imported now, so this is how its regexes came
-    function keepIn(name, body, { apply = false, came = false } = {}) {
-        // (SillyTavern gives an id only later: then what was changed since couldn't be told)
-        if (came) for (const s of Array.isArray(body?.extensions?.regex_scripts) ? body.extensions.regex_scripts : []) if (s && typeof s === 'object' && !s.id) s.id = newId();
-        const order = orderIn(body), r = Array.isArray(body?.prompts) ? fromBefore(name, asPreset(body)) : null, noted = X && came && Array.isArray(body?.prompts);
+    // note: it is imported now; note.rx: how its regexes count from now on (page/presetcame.js keeps it)
+    function keepIn(name, body, { apply = false, note = null } = {}) {
+        const order = orderIn(body), r = Array.isArray(body?.prompts) ? fromBefore(name, asPreset(body)) : null;
         // (also with nothing to add: it can be one's own copy, and what is one's own in it stays known. Not wanted: all of it is the maker's)
-        const base = noted ? (r?.rx && (apply || !r.rx.any) ? r.rx.base : X.baseOf(asPreset(body))) : null;
-        if (!r || !worth(r)) { if (noted) keepBase(name, base, X.baseOf(asPreset(body))); return null; }
+        if (note && r?.rx && (apply || !r.rx.any)) note.rx = r.rx.base;
+        if (!r || !worth(r)) return null;
         if (apply) {
             if (r.rx?.any) body.extensions = X.withLinks({ ...(body.extensions || {}), regex_scripts: r.rx.scripts }, r.rx.links);
             for (const p of body.prompts) if (r.contents.has(p?.identifier)) p.content = r.contents.get(p.identifier);
             for (const e of order || []) if (r.enabled.has(e?.identifier)) e.enabled = r.enabled.get(e.identifier);
             remember(name, r.kept.map(k => [k.name, k.raw]));
         }
-        if (noted) keepBase(name, base, X.baseOf(asPreset(body)));
         return { from: r.from, sure: r.from === name, any: r.kept.length > 0 || r.contents.size > 0 || !!r.rx?.any, said: saidKept(r), old: r.old, base: r.base };
     }
     // SillyTavern's own import. The same name: replaced, so one's values stay. A new name: the panel offers it.
-    function onImport(e) {
-        if (!e?.data || !e.presetName) return;
+    function onImport(e, note) {
+        if (!on || !e?.data || !e.presetName) return;
         const r = keepIn(e.presetName, e.data);
-        keepIn(e.presetName, e.data, { apply: !!r?.sure && r.any, came: true });
+        keepIn(e.presetName, e.data, { apply: !!r?.sure && r.any, note });
         if (!r) return;
         if (!r.sure) { if (r.any) offered = { to: e.presetName, from: r.from, old: structuredClone(r.old), base: r.base }; return; }
         window.toastr?.info(r.said, r.any ? 'Your settings are kept' : 'Your settings');
@@ -306,7 +249,7 @@
     async function useRegexes(m, name, rx) {
         const first = !m.serviceSettings.extensions?.regex_scripts?.length, at = X.baseOf(presetNow(name));
         m.serviceSettings.extensions = X.withLinks({ ...(m.serviceSettings.extensions || {}), regex_scripts: rx.scripts }, rx.links);
-        keepBase(name, X.baseWith(baseFor(name) || at, at, rx.base), seenFor(name) || at);
+        kit.came?.keepRx(name, X.baseWith(kit.came.rx(name) || at, at, rx.base), kit.came.rxSeen(name) || at);
         try {
             // (the preset had none, so nobody was asked whether its regexes may run)
             if (first) (await import('/scripts/extensions/regex/engine.js')).allowPresetScripts('openai', name);
@@ -539,16 +482,18 @@
 
     kit.ai = {
         // a: { model(), preset(): their names; pick('model'|'preset'), prompts(), all(): opens them; changed(): the button says something else }
-        enable(a) { api = a || {}; if (!on) { on = true; read(); readOwn(); if (!oai) import('/scripts/openai.js').then(m => { oai = m; sync(); }, () => { /* no settings then */ }); } listen(); },
+        enable(a) { api = a || {}; if (!on) { on = true; kit.came?.use('ai', true); read(); readOwn(); if (!oai) import('/scripts/openai.js').then(m => { oai = m; sync(); }, () => { /* no settings then */ }); } listen(); },
         disable() {
             if (!on) return;
-            on = false; hearing = false; ui = picking = offered = looked = null; onStop();
+            on = false; hearing = false; kit.came?.use('ai', false); ui = picking = offered = null; onStop();
             for (const f of offs.splice(0)) { try { f(); } catch { /* gone */ } }
         },
-        refresh() { if (on) { listen(); lookAtPreset(); sync(); } },
+        refresh() { if (on) { listen(); kit.came?.look(); sync(); } },
         draw,
         // For an import (page/presets.js): what stays of one's own settings, { from, said } or null.
         keep: (name, body, o) => (on ? keepIn(name, body, o) : null),
+        // The same for SillyTavern's own import (page/presetcame.js calls it, before it is saved).
+        imported: onImport,
         words: () => (on ? C.pickedWords(picked, { noTemp: noTemp(getCtx()) }) : ''),
         unsaved: () => (on ? kit.parts.presets?.unsaved?.() || [] : []),
     };

@@ -85,6 +85,31 @@
             const rec = of(id), next = rec && V.renameVersion(rec, vid, name);
             if (next && nameIn(next, vid) !== nameIn(rec, vid)) api.act(() => put(id, next), api.closed() && `“${nameIn(rec, vid)}” is now called “${nameIn(next, vid)}”.`);
         }
+        // ---- As it came (page/presetcame.js has the preset of its maker) ----
+        const C = window.__stDesktopPresetCame;
+        let came = null; // { name, by: prompt id -> the prompt then }
+        async function loadCame() {
+            const name = api.preset();
+            if (!C || !kit.came || !name) { came = null; return; }
+            await kit.came.settled();
+            const body = await kit.came.load(name);
+            came = body ? { name, by: new Map(C.promptsIn(body).map(p => [p.identifier, p])) } : null;
+        }
+        const cameOf = id => {
+            const p = api.promptOf(id), c = came?.name === api.preset() ? came.by.get(id) : null;
+            return !p || p.marker || p.nemoPromptBody || !c || c.nemoPromptBody || typeof c.content !== 'string' || !api.canEdit(p) || C.sameBody(full(p), c) ? null : C.fullBody(c, p);
+        };
+        // For the menu of a prompt; nothing when it is as it came.
+        function cameItem(id) {
+            const c = cameOf(id);
+            return c && [kit.came.how(came.name) === 'import' ? 'As it came' : 'As first seen here', () => putCame(id), { off: api.readOnly(), peek: c.content }];
+        }
+        function putCame(id) {
+            const c = cameOf(id), p = c && full(api.promptOf(id)), rec = of(id), r = c && V.asItCame(p, rec, c, { id: api.newId(), same: C.sameBody });
+            if (!r) return;
+            const mine = nameIn(r.record, rec ? rec.on : r.record.list.at(-1).id);
+            api.act(() => show(id, r), [`${api.closed() ? `“${api.plainName(p)}” is` : 'It is'} as it came. What you had is “${mine}”.`, lost(id, c.content)].filter(Boolean).join(' '));
+        }
         const remove = (id, vid) => withText([id], () => removeNow(id, vid));
         function removeNow(id, vid) {
             const rec = of(id), r = V.removeVersion(full(api.promptOf(id)), rec, vid);
@@ -164,6 +189,6 @@
             return out;
         }
 
-        return { LOOK, all, of, shot, restore, add, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => warned.clear() };
+        return { LOOK, all, of, shot, restore, add, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
     };
 })();

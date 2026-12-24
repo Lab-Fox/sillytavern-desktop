@@ -399,7 +399,7 @@
     function promptItems(ids) {
         const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), at = visibleIds().indexOf(ids[0]);
         return [
-            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], one && !p?.marker && ['Duplicate', () => duplicate(ids[0])],
+            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), one && !p?.marker && ['Duplicate', () => duplicate(ids[0])],
             at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 }], at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓' }],
             ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
             ['New section', () => newSection(ids)],
@@ -869,7 +869,7 @@
     async function follow() {
         const name = nameNow();
         if (!isOpen || !await loadManager()) return;
-        presetName = name; noUndo(); rx?.start(); edFor = null; picked.clear(); naming = ''; folded = new Set();
+        presetName = name; noUndo(); rx?.start(); vs?.loadCame(); edFor = null; picked.clear(); naming = ''; folded = new Set();
         await loadSections();
         if (!isOpen) return;
         if (!promptOf(current)) current = order().map(o => o.identifier).find(promptOf) || '';
@@ -922,6 +922,8 @@
             const ours = list => list.map(x => (Array.isArray(x) ? [x[0], () => fromOutside(x[1]), x[2]] : x.done ? { ...x, done: (...a) => fromOutside(() => x.done(...a)) } : x));
             return ours(vs.items(id, list => show(ours(list))));
         },
+        // (the preset of its maker is fetched first: it can be large)
+        async came(id) { await vs?.loadCame(); const x = vs?.cameItem(id); return x && [x[0], () => fromOutside(x[1]), x[2]]; },
         add: ids => fromOutside(() => vs.add(ids)), duplicate: id => fromOutside(() => duplicate(id)), remove: ids => fromOutside(() => takeOut(ids, true)),
     };
     function fromList(e) {
@@ -1022,9 +1024,10 @@
             }) || null;
             vs = kit.promptVersions?.({
                 el, btn, icon, act, say, select, prompts, promptOf, insert, body: bodyOf, plainName: R.plainName, canEdit: can.edit, readOnly: () => readOnly,
-                settings: () => mgr?.serviceSettings, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
+                settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
                 doubled: (id, to) => rx?.doubled(id, to), fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: () => ed?.view.focus(), undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
             }) || null;
+            kit.came?.use('prompteditor', true);
             window.addEventListener('click', fromList, true);
             kit.esc?.register('prompteditor', 79, back);
             kit.parts.promptmgr?.sync?.(); // (the branches in SillyTavern's own list)
@@ -1035,6 +1038,7 @@
             if (!on) return;
             close();
             on = false;
+            kit.came?.use('prompteditor', false);
             window.removeEventListener('click', fromList, true);
             kit.esc?.unregister('prompteditor');
             for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);
