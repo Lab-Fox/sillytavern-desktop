@@ -1,7 +1,7 @@
 // A new version of a preset put into the one that is there (shared/presetupdate.js): each row of the plan's table, and odd files.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairPrompts, inCommon, planUpdate, applyUpdate, checkResult } from '../../shared/presetupdate.js';
+import { pairPrompts, inCommon, planUpdate, applyUpdate, checkResult, compareVersions, olderOnes, summary, settingName, mapSections, mapStudio } from '../../shared/presetupdate.js';
 import { versionsIn, addVersion, switchTo, withVersion, FIRST, KEY } from '../../shared/promptversions.js';
 import { baseOf, linksIn, withLinks } from '../../shared/promptregex.js';
 import { orderIn } from '../../shared/presetcame.js';
@@ -191,6 +191,26 @@ test('damaged and odd files: no crash, a whole preset or a problem that is named
 test('the check finds what is missing', () => {
     const now = change(V1, (p, at, o) => { at('a').content = 'A mine'; p.prompts.push(pr('x', 'X')); o.push({ identifier: 'x', enabled: true }); }), r = run(V1, now, V1), bad = fn => { const b = copy(r.body); fn(b); return checkResult({ body: b, ids: r.ids }, { came: V1, now }).join(); };
     assert.match(bad(b => { b.prompts[0].content = 'A one'; }), /text of the user/); assert.match(bad(b => { b.prompts = b.prompts.filter(p => p.identifier !== 'x'); }), /not there|text of the user/); assert.match(bad(b => { b.prompts.push(b.prompts[0]); }), /twice/); assert.match(bad(b => { b.prompt_order[0].order.pop(); }), /not in the list/); assert.match(bad(b => { b.prompt_order[0].order = []; }), /empty/);
+});
+
+test('which preset a file is a new version of', () => {
+    const T = (v, n = 6) => preset(Array.from({ length: n }, (_, i) => pr(`p${i}`, `Text ${i} of ${i < 4 ? 'all' : v} with some words to tell them apart ${i * 7}`))), other = preset(Array.from({ length: 6 }, (_, i) => pr(`q${i}`, `Something else entirely ${i}`, { name: `Q${i}` })));
+    const all = [{ name: 'Default', body: preset([]) }, { name: 'Celia 4.4', body: T(44) }, { name: 'Celia v4.5', body: T(45) }, { name: 'Other 4.5', body: other }], names = (n, b = T(46), l = all) => olderOnes(n, b, l).map(x => (x.newer ? '!' : '') + x.name).join();
+    assert.equal(names('Celia 4.6'), 'Celia v4.5,Celia 4.4'); assert.equal(names('Celia 4.4'), 'Celia 4.4,!Celia v4.5'); assert.equal(names('Celia 4.3'), '!Celia v4.5,!Celia 4.4'); assert.equal(names('Celia 4.6', other), 'Other 4.5');
+    assert.match(names('A new name of it'), /^Celia/); assert.deepEqual([olderOnes('A new name of it', T(46), all)[0].family, olderOnes('Celia 4.6', T(46), all)[0].family], [false, true]); assert.equal(names('Celia 4.6', preset([pr('z', 'Nothing like that at all')])), ''); assert.equal(names('x', preset([])), '');
+    assert.ok(compareVersions('A 4.10', 'A 4.9') > 0 && compareVersions('A 1.2c', 'A 1.2a') > 0 && compareVersions('GLM 5.2 v1.3', 'GLM 5.2 v1.4') < 0 && compareVersions('A 8B', 'A') === 0 && compareVersions('A 2', 'A 2.0') === 0);
+});
+
+test('what it does, in words', () => {
+    const it = (kind, who = 'maker', more = {}) => ({ kind, who, ...more }), w = l => { const s = summary(l); return [s.news, s.yours, s.both].join(' | '); };
+    assert.equal(w([it('changed'), it('changed'), it('new'), it('gone'), it('both', 'both'), it('kept', 'you')]), '3 prompts changed, 1 new, 1 gone. | Your 2 changes stay. | 1'); assert.equal(w([]), 'Nothing new in it. |  | 0'); assert.equal(w([it('setting'), it('setting', 'you')]), '1 setting changed. | Your change stays. | 0');
+    assert.equal(w([it('regexes', 'you', { kept: ['a', 'b'], lost: [] }), it('order', 'you', { switched: ['x'], moved: [] }), it('values', 'you', { n: 2 })]), 'Nothing new in it. | Your 5 changes stay. | 0'); assert.deepEqual([settingName('top_p'), settingName('openai_max_tokens'), settingName('wi_format')], ['Top P', 'Reply length', 'Wi format']);
+});
+
+test('sections and the graph go along to new ids', () => {
+    const ids = new Map([['a', 'A1'], ['b', 'B1'], ['gone', undefined], ['longer-id', 'L1']]), order = ['A1', 'new', 'B1', 'other', 'L1'].map(identifier => ({ identifier })), sec = [{ id: 's', name: 'One', promptIds: ['b', 'a', 'gone'] }, { id: 't', name: 'Two', promptIds: ['longer-id'] }, { id: 'u', name: 'Empty', promptIds: ['gone'] }];
+    assert.deepEqual(mapSections(sec, ids, order), [{ id: 's', name: 'One', promptIds: ['A1', 'new', 'B1'] }, { id: 't', name: 'Two', promptIds: ['L1'] }]);
+    const s = mapStudio({ positions: { a: { x: 1 }, gone: { x: 2 }, same: { x: 3 } }, collapsed: { b: true }, frames: [{ id: 'f', nodeIds: ['a', 'gone', 'same'] }], reroutes: [{ id: 'r', edgeId: 'flow:longer-id->same' }], viewport: { zoom: 1 } }, ids); assert.deepEqual(s, { positions: { A1: { x: 1 }, same: { x: 3 } }, collapsed: { B1: true }, frames: [{ id: 'f', nodeIds: ['A1', 'same'] }], reroutes: [{ id: 'r', edgeId: 'flow:L1->same' }], viewport: { zoom: 1 } });
 });
 
 test('which is which, and how much two presets have in common', () => {

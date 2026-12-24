@@ -121,11 +121,22 @@
 
     // ---- bridge to the app (pluspresets.js in the main process) ----
     let bridgeWarned = false;
-    function notify(text, ms = 4500) {
+    // undo: what a button "Undo" beside it does
+    let warnTimer = 0, undoTimer = 0;
+    function notify(text, ms = 4500, undo = null) {
         if (!ui?.warn) return;
+        clearTimeout(undoTimer); clearTimeout(warnTimer);
         setText(ui.warn, text || '');
         ui.warn.hidden = !text;
-        if (ms) setTimeout(() => { if (ui?.warn && ui.warn.textContent === text) { ui.warn.hidden = true; ui.warn.textContent = ''; } }, ms);
+        for (const b of ui.warnUndo.parentNode ? [ui.warnUndo] : []) b.remove();
+        if (text && undo) { ui.warnUndo.onclick = () => { ui.warn.hidden = true; ui.warnUndo.remove(); undo(); }; ui.warn.after(ui.warnUndo); undoTimer = setTimeout(() => ui?.warnUndo.remove(), ms); }
+        if (ms) warnTimer = setTimeout(() => { if (ui?.warn && ui.warn.textContent === text) { ui.warn.hidden = true; ui.warn.textContent = ''; } }, ms);
+    }
+    // In the window of presets when it is open, else as SillyTavern's own notices.
+    function tell(text, undo = null) {
+        if (open) { notify(text, undo ? 15000 : 6000, undo); return; }
+        const t = window.toastr;
+        if (undo) t?.success('Click here to undo.', text, { timeOut: 15000, extendedTimeOut: 8000, onclick: undo, escapeHtml: true }); else t?.info(text, '', { escapeHtml: true });
     }
     function warnBridge(reason) {
         bridgeBroken = true;
@@ -345,6 +356,8 @@
         .cmp-ico { width: 18px; height: 18px; border-radius: 4px; object-fit: cover; flex: 0 0 auto; vertical-align: middle; margin-right: 5px; }
         .drop-veil { position: absolute; inset: 0; z-index: 50; background: rgba(18, 22, 32, .86); border: 2px dashed var(--SmartThemeQuoteColor, #7aa2f7); border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; pointer-events: none; font-weight: 700; font-size: 1.05em; }
         .drop-veil small { font-weight: 400; opacity: .8; font-size: .84em; }
+        .pkg-file { font-weight: 600; margin: 0 2px 10px; overflow-wrap: anywhere; }
+        .warn-undo { align-self: flex-start; margin: 0 12px 8px; padding: 3px 12px; border-radius: 7px; border: 1px solid var(--SmartThemeBorderColor, #555); }
         .pkg-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; border-radius: 8px; background: rgba(127, 127, 127, .12); border: 1px solid rgba(127, 127, 127, .25); }
         .pkg-thumb { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid var(--SmartThemeBorderColor, #555); background: rgba(0, 0, 0, .25); }
         .pkg-meta { flex: 1 1 auto; min-width: 0; }
@@ -435,7 +448,7 @@
         host.setAttribute(HOST_ATTR, PART);
         root = kit.shadow && host.attachShadow ? kit.shadow(host) : host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
         const style = document.createElement('style');
-        style.textContent = CSS;
+        style.textContent = CSS + (update()?.LOOK || '');
 
         // Overlay + panel
         const overlay = el('div', 'overlay');
@@ -569,6 +582,9 @@
         const warn = el('div', 'warn');
         warn.hidden = true;
         warn.setAttribute('role', 'status');
+        const warnUndo = el('button', 'warn-undo', 'Undo');
+        warnUndo.type = 'button';
+        warnUndo.setAttribute('data-guide', 'ui-preset-update');
 
         const dropVeil = el('div', 'drop-veil');
         dropVeil.hidden = true;
@@ -612,7 +628,7 @@
             overlay, panel, top, search, more, closeBtn, kindTabs, bulk, bulkText, bulkStar, bulkUnstar, bulkMove, bulkClear,
             main, list, details, dEmpty, dBody, dHero, dIcoSlot, dIcoImg, dIcoPh, dSetIco, dClearIco, dHead, dTitle, dDot, dSave,
             dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dNote, dActions, dUse, dCompare, dStudio, dExport,
-            warn, dropVeil, iconInput, importInput,
+            warn, warnUndo, dropVeil, iconInput, importInput,
             menu, modal, dlg, dlgTitle, dlgBody, dlgErr, dlgButtons, ghost,
         });
         ui = elRefs;
@@ -1672,6 +1688,8 @@
         newName = sanitizeName(newName);
         if (!newName || newName === oldName) return null;
         if (names.includes(newName)) { notify('A preset with that name already exists.'); return null; }
+        // (one file for Windows: the new one would be deleted with the old one)
+        if (names.some(n => sameFile(n, newName))) { notify(sameFile(oldName, newName) ? 'Windows can\'t tell these two names apart. Choose one that differs in more than capitals.' : 'A preset with that name already exists.'); return null; }
         const before = p.getSelectedPresetName();
         const selected = before === oldName;
         const prevValue = p.getSelectedPreset();
@@ -1718,10 +1736,57 @@
             takeLib(r, k);
             moveCachedIcon(k, oldName, newName);
         });
+        await followRename(k, oldName, newName);
         renamedStart(k, oldName, newName);
         if (open) scheduleRefresh(10);
         return newName;
     }
+    // (one file on Windows: capitals don't count, nor dots and spaces at the end)
+    const fileKey = n => String(n ?? '').normalize('NFC').toLowerCase().replace(/[. ]+$/, ''), sameFile = (a, b) => fileKey(a) === fileKey(b);
+    // SillyTavern's connection profiles that use this preset. (it calls everything but chat completion "tc")
+    function profilesOf(k, name) {
+        const mode = { openai: 'cc', textgenerationwebui: 'tc' }[k], l = ctx()?.extensionSettings?.connectionManager?.profiles;
+        return mode && Array.isArray(l) ? l.filter(p => p?.preset === name && (p.mode || 'cc') === mode && !(mode === 'tc' && /^(novel|kobold|koboldhorde)$/.test(p.api || ''))) : [];
+    }
+    // What knows a preset by its name goes along: its sections, its graph, SillyTavern's connection profiles.
+    async function followRename(k, oldName, newName) {
+        if (k === 'openai') {
+            await plusStore('promptmgr', 'renameGroups', oldName, newName);
+            await plusStore('studio', 'renameStudio', oldName, newName);
+            try { await kit.parts.promptmgr?.reloadGroups?.(); } catch { /* with the next drawing */ }
+        }
+        const mine = profilesOf(k, oldName);
+        for (const p of mine) p.preset = newName;
+        if (mine.length) ctx()?.saveSettingsDebounced?.();
+    }
+    const plusStore = async (part, op, ...args) => { try { const r = await window.__stDesktopPlus?.[part]?.(op, ...args); return r?.error ? null : r; } catch { return null; } };
+
+    // ---- Updating (page/presetupdate.js) ----
+    const openaiSelect = () => document.querySelector('select[data-preset-manager-for="openai"]');
+    let updater = null;
+    const update = () => {
+        const k = 'openai', p = () => { const x = pm(k); if (!x) throw new Error('SillyTavern preset manager not found'); return x; };
+        return updater ??= kit.presetUpdate?.({
+            el, showDialog, CANCEL, tell, parse: parseImportFile, store: plusStore, internal,
+            sanitize: sanitizeName, same: sameFile, names: () => readNames(openaiSelect()), body: n => pm(k)?.getCompletionPresetByName?.(n), selected: () => pm(k)?.getSelectedPresetName?.() || '',
+            realName: async n => { const u = await getUtils(); return typeof u?.getSanitizedFilename === 'function' ? u.getSanitizedFilename(n) : n; },
+            primary(can) { const b = ui.dlgButtons.querySelector('.dlg-btn.primary'); if (b) b.disabled = !can; },
+            // SillyTavern's own steps
+            async save(name, body, inUse) { await p().savePreset(name, body, inUse ? undefined : { skipUpdate: true }); if (inUse) await waitOpenAIApplied(); else registerSavedInactivePreset(k, p(), name, body); },
+            erase: name => p().deletePreset(name), emit: (type, oldName, newName) => emitEvent(type, { apiId: k, oldName, newName }), settle: () => settlePicker(k),
+            async select(name) { await internal(async () => { await p().selectPreset(p().findPreset(name)); await waitOpenAIApplied(); }); },
+            async remove(name) { await internal(async () => { await p().deletePreset(p().getSelectedPresetName() === name ? undefined : name); await emitEvent('PRESET_DELETED', { apiId: k, name }); takeLib(await storeOp('deleted', k, name), k); await settlePicker(k); }); },
+            async renamed(oldName, newName) { takeLib(await storeOp('rename', k, oldName, newName), k); moveCachedIcon(k, oldName, newName); await followRename(k, oldName, newName); },
+            saved(oldName, name) { if (oldName) renamedStart(k, oldName, name); captureBaselineFor(k); },
+            async drawn() { try { await kit.parts.promptmgr?.reloadGroups?.(); } catch { /* with the next drawing */ } },
+            // beside a preset
+            async ready() { if (!libs.has(k)) { const r = await storeOp('load'); if (r?.kinds) libs.set(k, kindSlice(r, k)); } await ensureIconsLoaded(k); return libs.has(k); },
+            meta: n => libs.get(k)?.presets?.[n] || null, setMeta: async (n, patch) => takeLib(await storeOp('meta', k, n, patch), k),
+            icon: n => getIconUrl(k, n), setIcon: (n, url) => (url ? setPresetIconFromDataUrl(n, url, k) : clearPresetIcon(n, k)),
+            profiles: n => profilesOf(k, n).map(x => x.id), setProfiles(ids, n) { const l = ctx()?.extensionSettings?.connectionManager?.profiles; let any = false; for (const x of Array.isArray(l) ? l : []) if (ids.includes(x?.id) && x.preset !== n) { x.preset = n; any = true; } if (any) ctx()?.saveSettingsDebounced?.(); },
+            refresh(name) { if (open && kind === k) { names = readNames(openaiSelect()); activeName = name; render(); scheduleRefresh(10); } },
+        }) || null;
+    };
     async function promptRenamePreset(oldName) {
         if (!names.includes(oldName)) return;
         const input = await promptDialog({
@@ -2430,7 +2495,8 @@
     async function openImportDialog(preloadedFile = null) {
         const PC = window.__stDesktopPresetCard;
         if (!PC) { return rawImportPreset(); }
-        const k = kind;
+        if (!open) names = readNames(openaiSelect()); // (without the list of presets behind it)
+        const k = kind || 'openai';
 
         const wrap = el('div', 'pkg-wrap');
         const stage = el('div');
@@ -2440,12 +2506,23 @@
         let nameInp = null;
         let keepBox = null;
         let checks = {};
+        let either = null; // update one or add a new one (page/presetupdate.js)
 
+        // (what the button does stands on it)
+        const syncButton = () => {
+            const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
+            if (!pri) return;
+            const upd = either?.mode === 'update';
+            pri.textContent = !either ? 'Import' : upd ? 'Update' : names.some(n => sameFile(n, sanitizeName(nameInp?.value || ''))) ? 'Replace' : 'Add';
+            pri.disabled = !inspected || (upd && (!either.view.target || either.view.busy || !!either.view.error));
+        };
         const renderInspectView = info => {
             inspected = info;
             ui.dlgErr.textContent = '';
             stage.replaceChildren();
 
+            // (what "Add as a new preset" has under Details)
+            const form = el('div'), canUpdate = k === 'openai' && info.hasPrompts && Array.isArray(info.cleanPreset?.prompts) && !!kit.came && !!update();
             const head = el('div', 'pkg-head');
             const thumb = el('img', 'pkg-thumb');
             thumb.alt = '';
@@ -2457,6 +2534,8 @@
             nameInp = el('input', 'prompt-input');
             nameInp.type = 'text';
             nameInp.value = sanitizeName(info.name) || 'Imported Preset';
+            // (new is new: over the one there only when somebody types its name)
+            if (canUpdate) for (let i = 2, n = nameInp.value; names.some(x => sameFile(x, nameInp.value)); i++) nameInp.value = `${n} (${i})`;
             nameInp.setAttribute('data-guide', 'ui-preset-import');
             const sub = el('div', 'pkg-sub');
             const statusPill = el('span', 'pkg-pill');
@@ -2464,9 +2543,10 @@
             const syncStatus = () => {
                 const nm = sanitizeName(nameInp.value);
                 const exists = !!nm && names.includes(nm);
-                statusPill.textContent = exists ? 'Updates existing preset' : 'New preset';
+                statusPill.textContent = exists ? (canUpdate ? 'Replaces the one there' : 'Updates existing preset') : 'New preset';
                 statusPill.className = 'pkg-pill ' + (exists ? 'upd' : 'new');
                 syncKeep();
+                if (either) { either.as(nm && nm !== sanitizeName(info.name) && !exists ? nm : ''); syncButton(); }
             };
             // One's own values of the preset's settings, from the version before
             keepBox = el('input');
@@ -2495,7 +2575,7 @@
             }
             metaBox.append(nLabel, nameInp, sub);
             head.append(thumb, metaBox);
-            stage.append(head);
+            form.append(head);
 
             const checksBox = el('div', 'pkg-checks');
             checks = {};
@@ -2522,13 +2602,16 @@
             addChk('sections', 'Prompt Manager Pro sections', `${info.sectionCount} section${info.sectionCount === 1 ? '' : 's'}`, k === 'openai' && info.hasSections, true);
             addChk('studio', 'Node Studio layout & frames', `${info.studioNodeCount} nodes`, k === 'openai' && info.hasStudio, true);
             checksBox.append(keepRow);
-            stage.append(checksBox);
-
-            const note = el('div', 'pkg-note', 'SillyTavern+ strips its own metadata before saving through SillyTavern so your preset .json stays 100% clean.');
-            stage.append(note);
-
-            const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
-            if (pri) pri.disabled = false;
+            form.append(checksBox);
+            either = null;
+            if (canUpdate) {
+                const title = el('div', 'pkg-file', info.name);
+                stage.append(title);
+                either = update().choice(info, form, () => syncButton());
+                stage.append(either.box);
+                syncStatus();
+            } else stage.append(form);
+            syncButton();
         };
 
         const loadFile = async file => {
@@ -2591,8 +2674,7 @@
             body: wrap,
             onOpen: () => {
                 ui.dlgButtons.prepend(rawLink);
-                const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
-                if (pri && !inspected) pri.disabled = true;
+                syncButton();
             },
             buttons: [
                 {
@@ -2601,6 +2683,7 @@
                     primary: true,
                     validate: () => {
                         if (!inspected) return 'Choose a .json or .png file first.';
+                        if (either?.mode === 'update') return either.view.problem();
                         const nm = sanitizeName(nameInp?.value || '');
                         if (!nm) return 'Please enter a preset name.';
                         const any = Object.values(checks).some(cb => cb && cb.checked);
@@ -2619,6 +2702,10 @@
         if (res !== 'import' || !inspected) return;
 
         try {
+            if (either?.mode === 'update') {
+                await update().run(either.view.plan, { to: sanitizeName(either.view.name.value), choices: either.view.choices, card: { icon: inspected.iconDataUrl, sections: inspected.sections, studio: inspected.studio } });
+                return;
+            }
             const include = {};
             for (const [key, cb] of Object.entries(checks)) include[key] = !!cb.checked;
             include.keep = !!keepBox?.checked;
@@ -3215,6 +3302,11 @@
             }
             items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
             items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
+            if (kind === 'openai' && kit.came && update()) {
+                const was = update().before(name);
+                if (names.length >= 2) items.push({ label: 'Update from another preset…', guide: 'ui-preset-update', run: () => update().openBetween({ target: name }).catch(e => notify(cleanErr(e))) });
+                if (was) items.push({ label: `Back to “${was}”`, guide: 'ui-preset-update', run: () => update().back(name) });
+            }
             items.push({ label: 'Export…', guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
             items.push('-');
             items.push({ label: 'Delete…', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
@@ -3824,6 +3916,20 @@
             if (!key) return;
             try { es.on(key, fn); eventSubs.push({ es, key, fn }); } catch { /* not this version */ }
         };
+        // (SillyTavern's own import: a preset that looks like a new version of one that is there)
+        let came = '';
+        onEv('OAI_PRESET_IMPORT_READY', e => { came = e?.presetName && !readNames(openaiSelect()).includes(e.presetName) ? e.presetName : ''; });
+        onEv('PRESET_CHANGED', payload => {
+            if (!came || payload?.name !== came || !kit.came || !update()) return;
+            const name = came;
+            came = '';
+            setTimeout(() => {
+                const o = on && update().imported(name);
+                if (!o) return;
+                kit.ai?.refresh?.();
+                window.toastr?.info(`Click here to update “${o.from}” with it. Your changes stay.`, `“${name}” looks like a new version`, { timeOut: 15000, extendedTimeOut: 8000, escapeHtml: true, onclick: () => update().openBetween({ source: name, target: o.from }) });
+            }, 300);
+        });
         onEv('PRESET_CHANGED', payload => {
             if (internalOps > 0) return;
             const k = normalizeKind(payload?.apiId || '');
@@ -3843,6 +3949,7 @@
                 moveCachedIcon(k, oldName, newName);
                 if (open && kind === k) { lib = slice; scheduleRefresh(10); }
             }).catch(() => {});
+            followRename(k, oldName, newName);
             renamedStart(k, oldName, newName);
             if (open && k === kind) scheduleRefresh(20);
         });
@@ -3998,13 +4105,13 @@
                 attachEvents();
                 // One step back: dialog, menu, what was searched for, the window. (No key: another window opens.)
                 kit.esc?.register('presets', 96, e => {
-                    if (!on || !open) return false;
+                    if (!on || (!open && !dialogState)) return false;
                     if (dialogState) closeDialog(CANCEL);
                     else if (menuState) closeMenu();
                     else if (e && query) { query = ''; ui.search.value = ''; render(); try { ui.search.focus({ preventScroll: true }); } catch { /* older engine */ } }
                     else closePicker();
                     return true;
-                }, () => !!(on && open && dialogState));
+                }, () => !!(on && dialogState));
                 readBaselines();
                 captureAllBaselines();
                 // The layout part opens the picker from its own chips; the
@@ -4044,6 +4151,10 @@
         openImportDialog(file = null) {
             return openImportDialog(file);
         },
+        // For the small AI panel: the preset that could be updated with the one in use, and the window for it.
+        updates: name => (on && updater ? updater.offered(name) : ''),
+        openUpdate: o => (on ? update()?.openBetween(o) : null),
+        back: name => (on ? update()?.back(name) : null),
         exportPresetPackage(name, k, opts = {}) {
             return buildExportArtifact(name, k || kind || 'openai', opts);
         },

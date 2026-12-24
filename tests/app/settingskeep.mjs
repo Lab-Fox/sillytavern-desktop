@@ -60,7 +60,7 @@ try {
     a = await launch({ name: 'settingskeep', settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } }, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     P = await a.page('localhost:8123/', 240);
-    await ready(); await size(); await openTestChat(P, 4); await sleep(500);
+    await ready(); await size(); await P.ev(`${K}.parts.presets.updates = () => ''; 'ok'`); /* as with the preset window switched off: it would offer the update instead (tests/app/presetupdate.mjs) */ await openTestChat(P, 4); await sleep(500);
     await addProfile(P, `http://127.0.0.1:${PORT}/v1`);
     await P.ev(`await ${C}.executeSlashCommandsWithOptions('/profile await=true timeout=8000 Desktop test (fake model)'); 'ok'`);
     check('(connected to the made-up AI)', await until(`!document.querySelector('#send_form.no-connection')`));
@@ -118,7 +118,7 @@ try {
     const dialog = async (v, ticked) => {
         await P.ev(`(() => { window.skDone = false; ${K}.parts.presets.openFor(document.querySelector('#settings_preset_openai')); setTimeout(() => ${K}.parts.presets.openImportDialog(new File([${JSON.stringify(JSON.stringify(body(v)))}], '${V3}.json', { type: 'application/json' })).finally(() => { window.skDone = true; }), 400); return 'ok'; })()`);
         const W = `document.querySelector('[data-stdesk-part="presets"]').shadowRoot`, R = `[...${W}.querySelectorAll('.pkg-chk')].find(r => /Keep my settings/.test(r.textContent))`;
-        await until(`!!${R}`); await sleep(300); const said = await P.ev(`(r => r.hidden ? '' : r.title)(${R})`); if (ticked) await shot('6-import');
+        await until(`!!${R}`); await P.ev(`(() => { const r = ${W}.querySelector('.up-one input[value=new]'), i = ${W}.querySelector('.pkg-meta input'); r?.click(); i.value = '${V3}'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`); await sleep(300); const said = await P.ev(`(r => r.hidden ? '' : r.title)(${R})`); if (ticked) await shot('6-import');
         const byItself = await P.ev(`${R}.querySelector('input').checked`); if (byItself !== ticked) await P.ev(`${R}.querySelector('input').click(); 'ok'`);
         await P.ev(`${W}.querySelector('.dlg-btn.primary').click(); 'ok'`); await until('window.skDone === true', 12000); await sleep(600);
         return { said, byItself, text: fs.readFileSync(path.join(DIR, V3 + '.json'), 'utf8') };

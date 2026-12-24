@@ -91,7 +91,7 @@ export const TRACK_NEW = Object.freeze([
     {
         id: 'presets',
         title: 'Presets and prompts',
-        body: 'Presets control reply length, creativity (temperature), and the system instructions sent to the AI. With SillyTavern+ on, one window has all prompts and their regexes (what makes a status block look nice), and a new version of a preset keeps what you changed.',
+        body: 'Presets control reply length, creativity (temperature), and the system instructions sent to the AI. With SillyTavern+ on, one window has all prompts and their regexes (what makes a status block look nice), and Import puts a new version of a preset into the one you have: what you changed stays.',
         mapIds: ['layout-open-ai', 'top-config'],
         drawer: '#left-nav-panel',
         placement: 'auto',

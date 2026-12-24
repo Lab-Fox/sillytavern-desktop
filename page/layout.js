@@ -2218,7 +2218,7 @@
             model: () => modelLabel(getCtx()), preset: () => presetLabel(getCtx()), changed: refreshAi,
             pick: (key, byKey) => { const at = aiAnchor(); closeMenu(); onChipClick(key, at, byKey); },
             resized: () => { if (menuKind === 'ai') positionMenu(menuChip); },
-            prompts: openPromptList, all: () => { closeMenu(); ensurePanelOpen('presets'); },
+            close: () => closeMenu(), prompts: openPromptList, all: () => { closeMenu(); ensurePanelOpen('presets'); },
         });
         if (!showStrip) {
             pendingKey = null;

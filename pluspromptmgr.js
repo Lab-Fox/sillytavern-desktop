@@ -108,6 +108,16 @@ export function saveGroups(presetName, rawState) {
     return { state };
 }
 
+// The preset has another name now: what belongs to it goes along.
+export function renameGroups(oldName, newName) {
+    const [from, to] = [oldName, newName].map(n => String(n || '').trim().slice(0, 160)), file = groupsFile();
+    if (!from || !to || from === to || !file) return { ok: true };
+    const all = readAll();
+    if (!Object.hasOwn(all.byPreset, from)) return { ok: true };
+    all.byPreset[to] = all.byPreset[from]; delete all.byPreset[from];
+    try { writeAtomic(file, all); return { ok: true }; } catch (err) { logLine(`ERROR: renameGroups: ${err && err.message || err}`); return { error: String(err && err.message || err).slice(0, 180) }; }
+}
+
 // Resolves OpenAI Settings/<presetName>.json inside <stFolder>/data/<user>/.
 export function resolvePresetFile(stFolder, presetName, userHandle = 'default-user') {
     if (!stFolder || typeof presetName !== 'string') return null;

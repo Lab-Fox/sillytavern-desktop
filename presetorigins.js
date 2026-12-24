@@ -6,6 +6,8 @@
 // record: { how: 'import' | 'seen', at, file, rx, rxSeen, seen, base, own, missingSince }
 //   how: imported while the app looked on, or already there when it was first used
 //   rx, rxSeen, seen: short marks of its regexes and texts (page/presetcame.js); base: of the texts it came with; own: of the user's
+//   before: how it was before its last update, for the way back (one, not a history):
+//     { name, at, file, was: its record then, extra: what the app had beside it, other: { name, file, was }: a preset that went into it }
 // They go when the preset is deleted; one that is only missing (SillyTavern's folder was moved) after 30 days.
 import fs from 'fs';
 import path from 'path';
@@ -26,9 +28,18 @@ function marks(raw) {
     return Object.fromEntries(Object.entries(raw).filter(([k, v]) => k !== '__proto__' && k.length <= 200 && typeof v === 'string' && v.length <= 80).slice(0, MAX_MARKS));
 }
 const time = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+const fileOf = f => (typeof f === 'string' && SAFE_FILE.test(f) ? f : null);
+const MAX_EXTRA = 2 * 1024 * 1024;
+const extraOf = x => (isObject(x) && JSON.stringify(x).length <= MAX_EXTRA ? x : null);
+function cleanBefore(raw) {
+    if (!isObject(raw) || !nameOf(raw.name) || !fileOf(raw.file)) return null;
+    const o = isObject(raw.other) && nameOf(raw.other.name) && fileOf(raw.other.file) ? raw.other : null, was = r => (isObject(r) ? { ...clean(r), before: null, prior: null, held: null } : null);
+    return { name: raw.name, at: time(raw.at), file: raw.file, was: was(raw.was), extra: extraOf(raw.extra), other: o && { name: o.name, file: o.file, was: was(o.was), extra: extraOf(o.extra) } };
+}
+const filesOf = r => [r?.file, ...[r?.before, r?.prior, r?.held].flatMap(b => [b?.file, b?.was?.file, b?.other?.file, b?.other?.was?.file])].filter(Boolean);
 function clean(raw) {
     const r = isObject(raw) ? raw : {};
-    return { how: r.how === 'import' ? 'import' : 'seen', at: time(r.at), file: typeof r.file === 'string' && SAFE_FILE.test(r.file) ? r.file : null, rx: marks(r.rx), rxSeen: marks(r.rxSeen), seen: marks(r.seen), base: marks(r.base), own: marks(r.own), missingSince: time(r.missingSince) };
+    return { how: r.how === 'import' ? 'import' : 'seen', at: time(r.at), file: fileOf(r.file), rx: marks(r.rx), rxSeen: marks(r.rxSeen), seen: marks(r.seen), base: marks(r.base), own: marks(r.own), missingSince: time(r.missingSince), before: cleanBefore(r.before), prior: cleanBefore(r.prior), held: cleanBefore(r.held) };
 }
 
 export function init(opts = {}) {
@@ -60,12 +71,25 @@ function write() {
 }
 const libOf = folder => { const key = folderKey(folder); return Object.hasOwn(store.libraries, key) ? store.libraries[key] : (store.libraries[key] = {}); };
 const recordOf = (lib, name) => (Object.hasOwn(lib, name) ? lib[name] : null);
-const shown = ({ file: f, ...r }) => ({ ...r, body: !!f });
+const shown = ({ file: f, before, prior, held, ...r }) => ({ ...r, body: !!f, before: before ? { name: before.name, at: before.at } : null, ...(held ? { held: true } : {}) });
 function dropFile(name) {
-    if (!name || broken || !SAFE_FILE.test(name) || Object.values(store.libraries).some(l => Object.values(l).some(r => r.file === name))) return;
+    if (!name || broken || !SAFE_FILE.test(name) || Object.values(store.libraries).some(l => Object.values(l).some(r => filesOf(r).includes(name)))) return;
     try { fs.unlinkSync(path.join(dir(), name)); } catch { /* gone already */ }
 }
 const done = ok => (ok ? { ok: true } : { error: 'could not save' });
+// Packs a preset into a file of its own: { file } or { error }
+async function pack(text) {
+    if (typeof text !== 'string' || text.length > MAX_TEXT) return { error: 'this preset is too large to keep' };
+    try { if (!isObject(JSON.parse(text))) return { error: 'not a preset' }; } catch { return { error: 'not a preset' }; }
+    if (!dir()) return { error: 'no folder' };
+    const name = `${crypto.createHash('sha256').update(text).digest('hex').slice(0, 32)}.json.gz`, at = path.join(dir(), name);
+    try {
+        fs.mkdirSync(dir(), { recursive: true });
+        if (!fs.existsSync(at)) { const tmp = `${at}.${crypto.randomBytes(4).toString('hex')}.tmp`; fs.writeFileSync(tmp, await gzip(text)); fs.renameSync(tmp, at); }
+    } catch (e) { logLine(`ERROR: could not keep a preset: ${e?.message || e}`); return { error: 'could not save' }; }
+    return { file: name };
+}
+const unpack = async f => (await gunzip(fs.readFileSync(path.join(dir(), f)), { maxOutputLength: MAX_TEXT * 4 })).toString('utf8');
 
 // Everything but the presets themselves: { name: record }
 export function all(folder) { return { presets: Object.fromEntries(Object.entries(libOf(folder)).map(([n, r]) => [n, shown(r)])) }; }
@@ -75,17 +99,7 @@ export async function keep(folder, name, what = {}) {
     if (!nameOf(name)) return { error: 'name missing' };
     if (!isObject(what)) return { error: 'nothing to keep' };
     let made = null;
-    if (typeof what.text === 'string') {
-        if (what.text.length > MAX_TEXT) return { error: 'this preset is too large to keep' };
-        try { if (!isObject(JSON.parse(what.text))) return { error: 'not a preset' }; } catch { return { error: 'not a preset' }; }
-        made = `${crypto.createHash('sha256').update(what.text).digest('hex').slice(0, 32)}.json.gz`;
-        const at = path.join(dir() || '', made);
-        if (!dir()) return { error: 'no folder' };
-        try {
-            fs.mkdirSync(dir(), { recursive: true });
-            if (!fs.existsSync(at)) { const tmp = `${at}.${crypto.randomBytes(4).toString('hex')}.tmp`; fs.writeFileSync(tmp, await gzip(what.text)); fs.renameSync(tmp, at); }
-        } catch (e) { logLine(`ERROR: could not keep a preset as it came: ${e?.message || e}`); return { error: 'could not save' }; }
-    }
+    if (typeof what.text === 'string') { const p = await pack(what.text); if (p.error) return p; made = p.file; }
     // (read again: something else can have happened while it was packed)
     const lib = libOf(folder), old = recordOf(lib, name), was = old?.file;
     if (!old && Object.keys(lib).length >= MAX_PRESETS) return { error: 'too many presets' };
@@ -99,12 +113,12 @@ export async function keep(folder, name, what = {}) {
 export async function body(folder, name) {
     const r = recordOf(libOf(folder), name);
     if (!r?.file) return { text: null };
-    try { return { text: (await gunzip(fs.readFileSync(path.join(dir(), r.file)), { maxOutputLength: MAX_TEXT * 4 })).toString('utf8'), how: r.how, at: r.at }; } catch (e) {
+    try { return { text: await unpack(r.file), how: r.how, at: r.at }; } catch (e) {
         logLine(`WARN: a preset as it came could not be read: ${e?.message || e}`);
         // (damaged: it goes, so that it can be kept anew. Only busy: it stays)
         if (e?.code && e.code !== 'ENOENT' && !/^(Z_|ERR_)/.test(e.code)) return { text: null };
         const bad = r.file;
-        for (const l of Object.values(store.libraries)) for (const x of Object.values(l)) if (x.file === bad) x.file = null;
+        for (const l of Object.values(store.libraries)) for (const x of Object.values(l)) { if (x.file === bad) x.file = null; for (const k of ['before', 'prior', 'held']) if (x[k]?.file === bad) x[k] = null; }
         write(); dropFile(bad);
         return { text: null, broken: true };
     }
@@ -112,25 +126,73 @@ export async function body(folder, name) {
 export function rename(folder, from, to) {
     const lib = libOf(folder), r = recordOf(lib, from);
     if (!r || !nameOf(to) || from === to) return { ok: true };
-    const was = recordOf(lib, to)?.file;
+    const was = recordOf(lib, to);
     delete lib[from]; lib[to] = { ...r, missingSince: 0 };
-    const ok = write(); dropFile(was);
+    const ok = write(); filesOf(was).forEach(dropFile);
     return done(ok);
 }
 export function copy(folder, from, to) {
     const lib = libOf(folder), r = recordOf(lib, from);
     if (!r || !nameOf(to) || from === to) return { ok: true };
-    const was = recordOf(lib, to)?.file;
-    lib[to] = { ...clean(r), missingSince: 0 };
-    const ok = write(); if (was !== r.file) dropFile(was);
+    const was = recordOf(lib, to);
+    lib[to] = { ...clean(r), missingSince: 0, before: null, prior: null, held: null };
+    const ok = write(); filesOf(was).forEach(dropFile);
     return { ...done(ok), record: shown(lib[to]) };
 }
 export function gone(folder, name) {
     const lib = libOf(folder), r = recordOf(lib, name);
     if (!r) return { ok: true };
     delete lib[name];
-    const ok = write(); dropFile(r.file);
+    const ok = write(); filesOf(r).forEach(dropFile);
     return done(ok);
+}
+
+// ---- The way back ----
+// A record changes only when the list is written, and only then files go that nobody needs any more.
+function put(lib, name, next, more = {}) {
+    const names = [name, ...Object.keys(more)], was = names.map(n => [n, recordOf(lib, n)]);
+    for (const [n, r] of [[name, next], ...Object.entries(more)]) lib[n] = clean(r);
+    if (write()) { was.flatMap(([, r]) => filesOf(r)).forEach(dropFile); return true; }
+    for (const [n, r] of was) if (r) lib[n] = r; else delete lib[n];
+    return false;
+}
+// Before an update is written. what: { text: the preset as it is now, extra, other: { name, text, extra } }. The way back there was
+// stays as "prior" until settle() says that the new version is saved; undo: it was not saved.
+export async function before(folder, name, what = {}) {
+    if (!nameOf(name) || !isObject(what)) return { error: 'name missing' };
+    const p = await pack(what.text), o = isObject(what.other) && nameOf(what.other.name) ? { name: what.other.name, extra: what.other.extra, ...await pack(what.other.text) } : null;
+    if (p.error || o?.error) return { error: p.error || o.error };
+    const lib = libOf(folder), r = recordOf(lib, name), { before: prior, prior: older, ...was } = clean(r || { at: clock() });
+    return done(put(lib, name, { ...was, prior: older || prior, before: { name, at: clock(), file: p.file, was: r ? was : null, extra: what.extra, other: o && { ...o, was: recordOf(lib, o.name) } } }));
+}
+export function settle(folder, name, undo = false) {
+    const lib = libOf(folder), r = recordOf(lib, name);
+    if (!r) return { ok: true };
+    return done(put(lib, name, { ...r, before: undo ? r.prior : r.before, prior: null }));
+}
+
+// What stands there: { name, at, text, extra, other: { name, text } }, or null
+export async function beforeOf(folder, name) {
+    const b = recordOf(libOf(folder), name)?.before;
+    if (!b) return { before: null };
+    try { return { before: { name: b.name, at: b.at, text: await unpack(b.file), extra: b.extra, other: b.other ? { name: b.other.name, text: await unpack(b.other.file), extra: b.other.extra } : null } }; } catch (e) { logLine(`WARN: a preset as it was before its update could not be read: ${e?.message || e}`); return { before: null, broken: true }; }
+}
+// It goes back. First hold(): what is there now is kept; then, when the old one is saved again, back(): the two change places.
+// what: { text, extra }
+export async function hold(folder, name, what = {}) {
+    const p = await pack(what?.text);
+    if (p.error) return p;
+    const lib = libOf(folder), r = recordOf(lib, name);
+    if (!r?.before) return { error: 'nothing to go back to' };
+    return done(put(lib, name, { ...r, held: { name, at: clock(), file: p.file, was: { ...r, before: null, prior: null, held: null }, extra: what.extra, other: null } }));
+}
+// drop: the old one was not saved
+export function back(folder, name, drop = false) {
+    const lib = libOf(folder), r = recordOf(lib, name), b = r?.before;
+    if (!b || !r.held) return { error: 'nothing to go back to' };
+    if (drop) return done(put(lib, name, { ...r, held: null }));
+    const o = b.other && b.other.name !== name && !recordOf(lib, b.other.name) && b.other.was ? { [b.other.name]: b.other.was } : {};
+    return done(put(lib, name, { ...(b.was || { how: 'seen', at: b.at, file: b.file }), before: r.held }, o));
 }
 // names: the presets SillyTavern has. (an empty list is a SillyTavern that isn't ready)
 export function sync(folder, names) {
@@ -138,7 +200,7 @@ export function sync(folder, names) {
     if (!there.size) return { ok: true };
     let changed = false;
     for (const [name, r] of Object.entries(lib)) {
-        if (there.has(name)) { if (r.missingSince) { r.missingSince = 0; changed = true; } } else if (!r.missingSince) { r.missingSince = clock(); changed = true; } else if (clock() - r.missingSince > VANISHED_MS) { delete lib[name]; files.push(r.file); changed = true; }
+        if (there.has(name)) { if (r.missingSince) { r.missingSince = 0; changed = true; } } else if (!r.missingSince) { r.missingSince = clock(); changed = true; } else if (clock() - r.missingSince > VANISHED_MS) { delete lib[name]; files.push(...filesOf(r)); changed = true; }
     }
     if (changed) write();
     files.forEach(dropFile);

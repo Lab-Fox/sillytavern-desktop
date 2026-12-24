@@ -371,7 +371,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presets'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -387,7 +387,7 @@ function wrapEnable(id, code, cfg) {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
         const ai = readAiBundle();
-        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}${cameCode()}`;
+        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}${updateCode()}`;
     } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
@@ -605,13 +605,29 @@ function readPresetCameBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetcame.js'), 'utf8');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/promptregex\.js';$/m, 'const $1 = window.__stDesktopPromptRegex;').replace(/^import (\{.*\}) from '\.\/promptversions\.js';$/m, 'const $1 = window.__stDesktopPromptVersions;').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        presetCameBundle = `window.__stDesktopPresetCame = (() => {\n${stripped}\nreturn { sameText, sameValue, sameField, sameBody, fullBody, promptsIn, orderIn, isConnection, cleanBody, marksIn, textMarks, versionsOf, alike, putAnew, cameAfter };\n})();`;
+        presetCameBundle = `window.__stDesktopPresetCame = (() => {\n${stripped}\nreturn { sameText, sameValue, sameField, sameBody, fullBody, promptsIn, orderIn, isConnection, cleanBody, marksIn, textMarks, versionsOf, alike, putAnew, cameAfter, FIXED, fieldsOf, isStock };\n})();`;
     } catch { presetCameBundle = null; }
     return presetCameBundle;
 }
 function cameCode() {
     const rx = readPromptRegexBundle(), pv = readPromptVersionsBundle(), pc = readPresetCameBundle();
     return rx && pv && pc ? `if (!window.__stDesktopPromptRegex) { ${rx} }\n    if (!window.__stDesktopPromptVersions) { ${pv} }\n    if (!window.__stDesktopPresetCame) { ${pc} }\n    ` : '';
+}
+let presetUpdateBundle = null;
+// The rules for page/presetupdate.js; they use those of four other files.
+function readPresetUpdateBundle() {
+    if (presetUpdateBundle !== null) return presetUpdateBundle;
+    try {
+        const from = { promptversions: 'PromptVersions', presetsettings: 'PresetSettings', promptregex: 'PromptRegex', prompteditor: 'PromptEditor', presetcame: 'PresetCame' };
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetupdate.js'), 'utf8');
+        const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        presetUpdateBundle = `window.__stDesktopPresetUpdate = (() => {\n${stripped}\nreturn { pairPrompts, inCommon, compareVersions, sameFamily, olderOnes, summary, settingName, mapSections, mapStudio, planUpdate, applyUpdate };\n})();`;
+    } catch { presetUpdateBundle = null; }
+    return presetUpdateBundle;
+}
+function updateCode() {
+    const ps = readPresetSettingsBundle(), pe = readPromptEditorBundle(), pu = readPresetUpdateBundle();
+    return cameCode() + (ps && pe && pu ? `if (!window.__stDesktopPresetSettings) { ${ps} }\n    if (!window.__stDesktopPromptEditor) { ${pe} }\n    if (!window.__stDesktopPresetUpdate) { ${pu} }\n    ` : '');
 }
 let promptVersionsBundle = null;
 function readPromptVersionsBundle() {

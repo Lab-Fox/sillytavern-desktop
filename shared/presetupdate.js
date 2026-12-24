@@ -2,7 +2,7 @@
 // Three are compared, as Git does it: how the preset came, how it is now, and the new file. What only one side changed is that
 // side's; a text both changed stays as the user has it, and the maker's new one is a version behind it. Nothing is changed in place.
 import { FIRST, KEY, versionsIn, withBody, withVersion } from './promptversions.js';
-import { carryOver, isOn, readSettings, writeSetting } from './presetsettings.js';
+import { carryOver, isOn, previousPreset, readSettings, writeSetting } from './presetsettings.js';
 import { LINKS, baseOf, carryRegexes, withLinks } from './promptregex.js';
 import { movedIds } from './prompteditor.js';
 import { FIXED, cleanBody, fieldsOf, isConnection, isStock, orderIn, promptsIn, sameBody, sameField, sameText, sameValue, versionsOf } from './presetcame.js';
@@ -63,6 +63,58 @@ export function inCommon(old, next, pairs = pairPrompts(old, next)) {
     const A = promptsIn(old).filter(own), B = promptsIn(next).filter(own), mine = new Set(A.map(p => p.identifier));
     if (!A.length || !B.length) return 0;
     return [...pairs.keys()].filter(id => mine.has(id)).length / Math.max(1, Math.min(A.length, B.length));
+}
+
+// ---- Which preset it is a new version of ----
+// The numbers in a name: "Celia v4.5" -> [[4, 5, 0]]; the size of a model (8B) is none.
+const NUMBER = /(?:^|[^\p{L}\d])(?:v|ver|version)?\.?[ _]?(\d+(?:[._]\d+)*)([ac-z]?)(?![\p{L}\d])/giu;
+const versionOf = name => [...String(name).matchAll(NUMBER)].map(m => [...m[1].split(/[._]/).map(Number), m[2] ? m[2].toLowerCase().charCodeAt(0) - 96 : 0]);
+// Below 0: a is older. 0: the same, or nobody can tell.
+export function compareVersions(a, b) {
+    const A = versionOf(a), B = versionOf(b);
+    if (!A.length || !B.length) return 0;
+    for (let i = 0; i < Math.max(A.length, B.length); i++) for (let k = 0; k < Math.max(A[i]?.length || 0, B[i]?.length || 0); k++) { const d = (A[i]?.[k] || 0) - (B[i]?.[k] || 0); if (d) return d; }
+    return 0;
+}
+// Two names that are the same but for the version
+export const sameFamily = (a, b) => previousPreset(a, [b]).length > 0;
+// all: [{ name, body }]. Those it can be a new version of, the likeliest first: [{ name, common, newer: the installed one has a higher number,
+// family: the same name but for the number. Without it they can be two variants of one preset: nothing to put together unasked }]
+export function olderOnes(name, next, all) {
+    const names = all.map(x => x.name), body = new Map(all.map(x => [x.name, x.body])), rate = n => ({ name: n, common: inCommon(body.get(n), next), newer: compareVersions(n, name) > 0, family: sameFamily(name, n) }), good = l => l.map(rate).filter(x => x.common >= 0.3);
+    const family = good(previousPreset(name, names));
+    if (family.length) return family.sort((a, b) => (b.name === name) - (a.name === name) || a.newer - b.newer || compareVersions(b.name, a.name) || b.common - a.common);
+    // (another name altogether: a quick look at all of them, a close one at the best)
+    const key = p => `${p.identifier}\n${nameKey(p)}`, mine = promptsIn(next).filter(own), keys = new Set(mine.flatMap(p => [key(p), String(p.content ?? '').trim()].filter(x => x.length > 8)));
+    const quick = all.map(x => { const list = promptsIn(x.body).filter(own); return { name: x.name, n: list.filter(p => keys.has(key(p)) || keys.has(String(p.content ?? '').trim())).length / Math.max(1, Math.min(list.length, mine.length)) }; }).filter(x => x.n >= 0.15).sort((a, b) => b.n - a.n).slice(0, 3);
+    return good(quick.map(x => x.name)).sort((a, b) => a.newer - b.newer || b.common - a.common);
+}
+
+// ---- In words ----
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+// What it does, in a line or two. seen: { both: how many texts both changed }
+export function summary(items) {
+    const n = k => items.filter(i => i.kind === k).length, of = (k, f) => items.filter(i => i.kind === k).reduce((s, i) => s + f(i), 0), set = who => items.filter(i => i.kind === 'setting' && i.who === who).length;
+    const both = n('both'), changed = n('changed') + both, news = [changed && `${many(changed, 'prompt')} changed`, n('new') && `${n('new')} new`, n('gone') + n('left') && `${n('gone') + n('left')} gone`].filter(Boolean);
+    if (!news.length && set('maker')) news.push(`${many(set('maker'), 'setting')} changed`);
+    const mine = ['kept', 'both', 'own', 'left', 'out'].reduce((s, k) => s + n(k), 0) + set('you') + of('values', i => i.n) + of('regexes', i => i.kept.length) + of('order', i => i.switched.length + i.moved.length);
+    return { news: news.length ? `${news.join(', ')}.` : 'Nothing new in it.', any: news.length > 0, mine, yours: mine ? `Your ${mine === 1 ? 'change stays' : `${mine} changes stay`}.` : '', both };
+}
+const NAMES = { temperature: 'Temperature', top_p: 'Top P', top_k: 'Top K', top_a: 'Top A', min_p: 'Min P', frequency_penalty: 'Frequency penalty', presence_penalty: 'Presence penalty', repetition_penalty: 'Repetition penalty', openai_max_context: 'Context', openai_max_tokens: 'Reply length', stream_openai: 'Streaming', seed: 'Seed', n: 'Replies at once', reasoning_effort: 'Reasoning effort' };
+export const settingName = key => NAMES[key] || String(key).replace(/^openai_|_openai$/g, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+
+// ---- What the app keeps beside a preset, for new ids ----
+// ids: old id -> new id. order: the new list; a new prompt between two of a section belongs to it.
+export function mapSections(sections, ids, order) {
+    const list = (order || []).map(e => e.identifier), old = new Set(ids.values()), out = (sections || []).map(s => ({ ...s, promptIds: [...new Set((s.promptIds || []).map(id => ids.get(id)).filter(Boolean))] })), at = id => out.find(s => s.promptIds.includes(id));
+    for (const [i, id] of list.entries()) if (!old.has(id) && !at(id)) { let k = i + 1; while (k < list.length && !at(list[k]) && !old.has(list[k])) k++; const s = i && at(list[i - 1]); if (s && k < list.length && at(list[k]) === s) s.promptIds.push(id); }
+    return out.filter(s => s.promptIds.length).map(s => ({ ...s, promptIds: s.promptIds.sort((a, b) => list.indexOf(a) - list.indexOf(b)) }));
+}
+export function mapStudio(studio, ids) {
+    const to = id => ids.get(id) || (ids.has(id) ? null : id), keys = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [to(k), v]).filter(([k]) => k)), long = [...ids].filter(([a, b]) => b && a !== b).sort((a, b) => b[0].length - a[0].length);
+    // (the id of a line has those of its prompts in it)
+    const line = t => { let out = t; const wait = []; for (const [a, b] of long) if (a.length > 3 && out.includes(a)) { out = out.split(a).join(`\u0001${wait.length}\u0001`); wait.push(b); } return out.replace(/\u0001(\d+)\u0001/g, (m, i) => wait[i]); };
+    return { ...studio, positions: keys(studio?.positions), collapsed: keys(studio?.collapsed), frames: (studio?.frames || []).map(f => ({ ...f, nodeIds: (f.nodeIds || []).map(to).filter(Boolean) })), reroutes: (studio?.reroutes || []).map(r => ({ ...r, edgeId: line(r.edgeId) })) };
 }
 
 // ---- One prompt ----
@@ -150,7 +202,8 @@ export function planUpdate(came, now, next, { newId = () => crypto.randomUUID(),
         if (q) { pairs.set(p.identifier, q.identifier); taken.add(q.identifier); }
     }
     const plan = { from, pairs, common: inCommon(from.came, from.next, pairs), unknown: !came };
-    return { ...plan, items: applyUpdate(plan).items };
+    const first = applyUpdate(plan);
+    return { ...plan, items: first.items, first };
 }
 
 // choices: { [key of an item]: 'mine' | 'theirs' }

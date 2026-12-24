@@ -45,6 +45,7 @@ try {
     P = await a.page('localhost:8123/', 240);
     await until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${K}?.ai && !!${K}?.parts?.prompteditor?.isOn?.() && !!${K}?.parts?.presets && ${C}.characters.length > 0`, 90000);
     await P.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false });
+    await P.ev(`${K}.parts.presets.updates = () => ''; 'ok'`); /* as with the preset window switched off: it would offer the update instead (tests/app/presetupdate.mjs) */
     await openTestChat(P, 4); await sleep(500);
     await P.ev(`await (async () => { const c = ${C}; c.chat.push({ name: 'Seraphina', is_user: false, is_system: false, mes: 'She waits.\\n\\n<status>calm</status>', extra: {}, send_date: Date.now() }); await c.saveChat(); await (await import('/script.js')).reloadCurrentChat(); })(); 'ok'`);
     await P.ev(`toastr.options = { ...toastr.options, timeOut: 60000 }; 'ok'`);
@@ -87,7 +88,7 @@ try {
     // ---- SillyTavern+'s import window ----
     const dialog = async (name, v, { keep, only } = {}) => {
         await P.ev(`(() => { window.rkDone = false; ${K}.parts.presets.openFor(document.querySelector('#settings_preset_openai')); setTimeout(() => ${K}.parts.presets.openImportDialog(new File([${JSON.stringify(JSON.stringify(body(v)))}], '${name}.json', { type: 'application/json' })).finally(() => { window.rkDone = true; }), 400); return 'ok'; })()`);
-        const R = re_ => `[...${W}.querySelectorAll('.pkg-chk')].find(r => ${re_}.test(r.textContent))`, KEEP = R('/Keep my settings/'); await until(`!!${KEEP}`); await sleep(300);
+        const R = re_ => `[...${W}.querySelectorAll('.pkg-chk')].find(r => ${re_}.test(r.textContent))`, KEEP = R('/Keep my settings/'); await until(`!!${KEEP}`); await P.ev(`(() => { const r = ${W}.querySelector('.up-one input[value=new]'), i = ${W}.querySelector('.pkg-meta input'); r?.click(); i.value = '${name}'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`); await sleep(300);
         const said = await P.ev(`(r => r.hidden ? '' : r.title)(${KEEP})`), byItself = await P.ev(`${KEEP}.querySelector('input').checked`);
         if (keep !== undefined && byItself !== keep) await P.ev(`${KEEP}.querySelector('input').click(); 'ok'`);
         if (only) await P.ev(`${R(only)}.querySelector('input').click(); 'ok'`);
@@ -110,7 +111,7 @@ try {
     await over(COPY, 12); check('saved under another name: mine are known there too', await names() === sorted('Dashes|-Mood line|New in 12|Status: box|From the panel'), await live());
     // (another version put there by another device: nothing of that is mine)
     const theirs = body(13); theirs.extensions.regex_scripts = [1, 2, 3, 4, 5].map(i => re(`rk-t${i}`, `Theirs ${i}`, `/tttt${i}/g`, '')); await use('Default'); fs.writeFileSync(path.join(DIR, `${COPY}.json`), JSON.stringify(theirs)); await P.send('Page.reload'); await sleep(2500);
-    await until(READY, 90000); await P.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false }); await use(COPY); await sleep(800);
+    await until(READY, 90000); await P.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 860, deviceScaleFactor: 1, mobile: false }); await P.ev(`${K}.parts.presets.updates = () => ''; 'ok'`); /* as with the preset window switched off: it would offer the update instead (tests/app/presetupdate.mjs) */ await use(COPY); await sleep(800);
     await over(COPY, 14); check('replaced on another device: nothing of that counts as mine', await names() === 'Dashes|Mood line|New in 14', await live());
 
     // ---- A new name for the preset ----

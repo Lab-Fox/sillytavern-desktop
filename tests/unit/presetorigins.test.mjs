@@ -16,7 +16,7 @@ const T = x => JSON.stringify({ prompts: [{ identifier: 'a', content: x }] });
 test('kept packed, given back to the letter, also after a restart; the same content is there once', async () => {
     const d = fresh(); O.init({ userData: d, now: () => 1000 });
     const text = T('ä “quotes” \r\n 日本 '.repeat(500)), r = await O.keep(ST, 'Celia 4.5', { text, how: 'import', rx: { k: 'm|1|' }, rxSeen: null, seen: { a: 'x' } });
-    assert.ok(r.ok); assert.deepEqual(r.record, { how: 'import', at: 1000, rx: { k: 'm|1|' }, rxSeen: null, seen: { a: 'x' }, base: null, own: null, missingSince: 0, body: true });
+    assert.ok(r.ok); assert.deepEqual(r.record, { how: 'import', at: 1000, rx: { k: 'm|1|' }, rxSeen: null, seen: { a: 'x' }, base: null, own: null, missingSince: 0, before: null, body: true });
     await O.keep(ST, 'Other', { text }); assert.equal(files(d).length, 1); assert.ok(fs.statSync(path.join(d, 'plus', 'origins', files(d)[0])).size < text.length / 10);
     O.init({ userData: d }); assert.equal((await O.body('f:/some/sillytavern/', 'Celia 4.5')).text, text); assert.deepEqual(Object.keys(O.all(ST).presets), ['Celia 4.5', 'Other']);
     assert.deepEqual(O.all('F:\\Another').presets, {}); assert.equal((await O.body(ST, 'nobody')).text, null);
@@ -56,6 +56,23 @@ test('a damaged file: it is said, and can be kept anew', async () => {
     const d = fresh(); O.init({ userData: d }); await O.keep(ST, 'A', { text: T('1'), base: { m: '1' }, own: { n: '1' } }); assert.deepEqual([O.all(ST).presets.A.base, O.all(ST).presets.A.own], [{ m: '1' }, { n: '1' }]);
     fs.writeFileSync(path.join(d, 'plus', 'origins', files(d)[0]), ''); const r = await O.body(ST, 'A'); assert.equal(r.text, null); assert.equal(r.broken, true); assert.equal(O.all(ST).presets.A.body, false);
     await O.keep(ST, 'A', { text: T('1') }); assert.equal((await O.body(ST, 'A')).text, T('1'));
+});
+
+test('the way back: once there and once again, with what went into it', async () => {
+    const d = fresh(); O.init({ userData: d, now: () => 7 }); await O.keep(ST, 'A 1', { text: T('came 1'), how: 'import', own: { m: '1' } }); await O.keep(ST, 'A 2', { text: T('came 2'), how: 'import' });
+    assert.ok((await O.before(ST, 'A 1', { text: T('mine 1'), extra: { sections: [1] }, other: { name: 'A 2', text: T('two'), extra: { star: true } } })).ok); O.settle(ST, 'A 1'); assert.deepEqual(O.all(ST).presets['A 1'].before, { name: 'A 1', at: 7 }); assert.equal(O.all(ST).presets['A 1'].how, 'import');
+    await O.rename(ST, 'A 1', 'A 2'); await O.keep(ST, 'A 2', { text: T('came 2'), how: 'import', own: {} }); O.init({ userData: d, now: () => 9 }); let b = (await O.beforeOf(ST, 'A 2')).before; assert.deepEqual(b, { name: 'A 1', at: 7, text: T('mine 1'), extra: { sections: [1] }, other: { name: 'A 2', text: T('two'), extra: { star: true } } });
+    // back: renamed first, then told
+    assert.ok((await O.hold(ST, 'A 2', { text: T('updated'), extra: { sections: [2] } })).ok); await O.rename(ST, 'A 2', 'A 1'); assert.ok(O.back(ST, 'A 1').ok); const r = O.all(ST).presets; assert.equal((await O.body(ST, 'A 1')).text, T('came 1')); assert.deepEqual(r['A 1'].own, { m: '1' }); assert.deepEqual(r['A 1'].before, { name: 'A 2', at: 9 }); assert.equal((await O.body(ST, 'A 2')).text, T('came 2'));
+    b = (await O.beforeOf(ST, 'A 1')).before; assert.equal(b.text, T('updated')); assert.deepEqual(b.extra, { sections: [2] }); await O.hold(ST, 'A 1', { text: T('mine 1') }); O.back(ST, 'A 1'); assert.equal((await O.body(ST, 'A 1')).text, T('came 2'));
+    // files: none that nobody needs, none missing; a copy has no way back
+    O.copy(ST, 'A 1', 'C'); assert.equal(O.all(ST).presets.C.before, null); O.gone(ST, 'A 1'); O.gone(ST, 'A 2'); O.gone(ST, 'C'); assert.equal(files(d).length, 0); assert.deepEqual(await O.beforeOf(ST, 'A 1'), { before: null }); assert.ok((await O.hold(ST, 'A 1', { text: T('x') })).error); assert.ok(O.back(ST, 'A 1').error);
+});
+
+test('not saved: the way back there was is there again; not written: nothing changes, no file goes', async () => {
+    const d = fresh(); O.init({ userData: d }); await O.keep(ST, 'A', { text: T('came') }); await O.before(ST, 'A', { text: T('oldest') }); O.settle(ST, 'A'); await O.before(ST, 'A', { text: T('older') }); O.settle(ST, 'A', true); assert.equal((await O.beforeOf(ST, 'A')).before.text, T('oldest'));
+    await O.hold(ST, 'A', { text: T('now') }); O.back(ST, 'A', true); assert.equal((await O.beforeOf(ST, 'A')).before.text, T('oldest'));
+    const list = path.join(d, 'plus', 'origins.json'); fs.rmSync(list); fs.mkdirSync(path.join(list, 'in the way'), { recursive: true }); assert.ok((await O.before(ST, 'A', { text: T('lost?') })).error); assert.equal((await O.beforeOf(ST, 'A')).before.text, T('oldest')); assert.ok((await O.hold(ST, 'A', { text: T('x') })).error);
 });
 
 test('two at once: the last one counts, nothing is left over', async () => {

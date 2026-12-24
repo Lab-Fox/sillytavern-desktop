@@ -16,7 +16,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
     chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], hub: [15, 90],
-    'prompt editor': [16, 60], 'large editor': [6, 30], // (a row of the list or a word of the text isn't counted)
+    'prompt editor': [16, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -74,6 +74,9 @@ try {
     await count('prompt editor', { only: '[data-stdesk-part="prompteditor"] >> .win', close: `${K}.prompteditor.close()` });
     await P.ev(`await ${K}.ide.openModalForTextarea(document.querySelector('#description_textarea'), 'Description'); 'ok'`);
     await count('large editor', { only: '[data-stdesk-part="ide-modal"] >> .modal-card', close: `${K}.ide.closeModalIde()` });
+    // (a new version of a preset that is there)
+    await P.ev(`await (async () => { const p = SillyTavern.getContext().getPresetManager('openai'), b = structuredClone(p.getCompletionPresetByName('Default')); b.prompts.push(...[1, 2, 3].map(i => ({ identifier: 'calm-' + i, name: 'Prompt ' + i, role: 'system', content: 'Text of prompt number ' + i, system_prompt: false, marker: false }))); await p.savePreset('Calm 1.0', b, { skipUpdate: true }); const l = p.getPresetList(); l.presets.push(b); l.preset_names['Calm 1.0'] = l.presets.length - 1; const o = document.createElement('option'); o.value = String(l.presets.length - 1); o.textContent = 'Calm 1.0'; document.querySelector('#settings_preset_openai').append(o); const n = structuredClone(b); n.prompts.at(-1).content = 'Another text of prompt number 3'; ${K}.presets.openImportDialog(new File([JSON.stringify(n)], 'Calm 1.1.json', { type: 'application/json' })); })(); 'ok'`); await sleep(1500);
+    await count('import window', { only: '[data-stdesk-part="presets"] >> .dlg', close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))` }); await P.ev(`await SillyTavern.getContext().getPresetManager('openai').deletePreset('Calm 1.0'); 'ok'`);
     await count('find', { open: `${K}.plus.openFind()`, only: '[data-stdesk-part="plus"] >> .dialog' });
     await count('find, typed', { open: `(() => { const i = document.querySelector('[data-stdesk-part="plus"]').shadowRoot.querySelector('.find-input'); i.value = 'lantern'; i.dispatchEvent(new Event('input')); })()`, only: '[data-stdesk-part="plus"] >> .dialog', close: `${K}.plus.closeFind()` });
     await count('bar', { open: `${K}.chatfind.open({ query: 'lantern' })`, only: '[data-stdesk-part="chatfind"] >> .bar', close: `${K}.chatfind.close()` });

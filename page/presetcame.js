@@ -21,11 +21,13 @@
     // ---- What was kept before (in this page's storage, until U1) ----
     const OLD = ['stdesk-rx-base', 'stdesk-rx-seen'];
     function old() { try { const [base, seen] = OLD.map(k => JSON.parse(localStorage.getItem(k) || '{}') || {}); return Object.entries(base).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)).map(([n, rx]) => [n, { rx, rxSeen: Object.hasOwn(seen, n) ? seen[n] : null }]); } catch { return []; } }
+    const left = new Set(); // the page was closed while one of these went back to the version before
     async function read() {
         const r = await op('all');
         // (without an answer nothing is known, and nothing may be kept: it could replace a good original)
         if (r.error || !r.presets) { ready = null; return; }
         recs = Object.assign(Object.create(null), r.presets);
+        for (const n of Object.keys(recs)) if (recs[n].held) left.add(n);
         let all = true;
         for (const [name, marks] of old()) if (!rec(name)?.rx) all = !!(await set(name, { how: 'seen', ...marks }))?.ok && all;
         if (all) for (const k of OLD) localStorage.removeItem(k);
@@ -54,7 +56,9 @@
         return body ? asPreset(body) : null;
     }
     function bodyNow(name) {
-        try { if (chosen() === name && oai?.oai_settings && typeof oai.getChatCompletionPreset === 'function') return oai.getChatCompletionPreset(oai.oai_settings); } catch { /* the saved one */ }
+        // (also while another kind of API is in use: what isn't saved is there all the same)
+        let sel = ''; try { sel = picker()?.getSelectedPresetName?.() || ''; } catch { /* starting */ }
+        try { if (sel === name && oai?.oai_settings && typeof oai.getChatCompletionPreset === 'function') return oai.getChatCompletionPreset(oai.oai_settings); } catch { /* the saved one */ }
         return saved(name);
     }
     // NemoPresetExt can keep long texts in files of its own: they are fetched, a hint alone would be nothing.
@@ -92,6 +96,7 @@
         await start();
         if (!on() || !recs) return;
         if (!synced) { synced = true; const l = picker()?.getPresetList?.()?.preset_names; await op('sync', Array.isArray(l) ? l : Object.keys(l || {})); }
+        if (left.delete(name)) { await write('back', name, R.alike(rec(name)?.seen, R.marksIn(await filled(body)))); await again(); }
         const whole = await filled(body), r = rec(name), rx = X.baseOf(asPreset(body)), seen = R.marksIn(whole);
         if (r && !(first && (X.replacedSince(rxSeenOf(name), rx) || R.putAnew(r.seen, seen)))) {
             const what = { rx: r.rx || rx, rxSeen: other(r.rx || rx, rx), seen };
@@ -118,7 +123,7 @@
         if (!marks) await settled(); // (from here it is one step of looking)
         const r = rec(from);
         if (!on() || !r || from === to) return;
-        recs[to] = { ...r }; bodies.delete(to);
+        recs[to] = { ...r, before: null }; bodies.delete(to);
         await write('copy', from, to);
         if (rx) { const own = wrote(r, whole, r.base); await set(to, { rxSeen: other(r.rx, rx), seen, ...(own ? { own } : {}) }); }
     }
@@ -178,6 +183,8 @@
         }
     }
 
+    async function again() { const all = await write('all'); if (all.presets) recs = Object.assign(Object.create(null), all.presets); bodies.clear(); }
+
     // ---- Reading ----
     // The preset as it came, or null. (one or two are held: they can be large)
     function load(name) {
@@ -198,7 +205,22 @@
             const again = n => { trying = 0; if (!on() || looked) return; look(); if (!looked && n) trying = setTimeout(again, 1000, n - 1); };
             if (!trying) again(120);
         },
-        look, now, imported, copied, load, filled,
+        look, now, imported, copied, load, filled, bodyNow,
+        // ---- For an update (page/presetupdate.js) ----
+        since: name => rec(name)?.at || Date.now(),
+        beforeName: name => rec(name)?.before?.name || '',
+        async before(name, what) { await settled(); if (!recs) return { error: 'not read yet' }; const r = await write('before', name, what); if (r.ok) recs[name] = { how: 'seen', rx: null, rxSeen: null, seen: null, base: null, own: null, body: false, ...(rec(name) || {}), before: { name, at: Date.now() } }; return r; },
+        beforeOf: async name => (await start(), await line.then(() => op('beforeOf', name)))?.before || null,
+        // (saved: the way back there was before goes; else it is there again)
+        async settle(name, undo) { const r = await write('settle', name, !!undo); if (undo) await again(); return r; },
+        async hold(name, what) { await settled(); return write('hold', name, what); },
+        async back(name, drop) { await settled(); const r = await write('back', name, !!drop); await again(); return r; },
+        // It is another version now: came: how that one came; rx: how its regexes count; body: what was saved
+        async updated(name, { came, rx, body }) {
+            await settled();
+            const whole = await filled(body);
+            return set(name, { how: 'import', text: JSON.stringify(came), rx, rxSeen: other(rx, X.baseOf(asPreset(body))), seen: R.marksIn(whole), base: R.textMarks(came), own: { ...(rec(name)?.own || {}), ...R.textMarks(whole, came) } });
+        },
         settled,
         how: name => rec(name)?.how || '',
         rx: rxOf, rxSeen: rxSeenOf,

@@ -230,11 +230,16 @@
         try { const r = now && { ...S.carryOver(offered.old, now), rx: offered.base ? offered.rx.r : null }; return r && (r.kept.length || r.contents.size || r.rx?.any) ? r : null; } catch { return null; }
     }
     function syncOffered() {
+        // (it can go into the one before: page/presetupdate.js)
+        const older = kit.parts?.presets?.updates?.(api.preset()) || '';
+        if (older) { ui.before.hidden = false; ui.before.textContent = `Update “${older}” with it`; ui.before.title = 'What you changed there stays'; return; }
         const r = beforeNow();
         ui.before.hidden = !r;
         if (r) { ui.before.textContent = `Use my ${r.kept.length || r.contents.size ? 'settings' : 'regexes'} from ${offered.from}`; ui.before.title = saidKept(r); }
     }
     function useBefore() {
+        const older = kit.parts?.presets?.updates?.(api.preset()) || '';
+        if (older) { const source = api.preset(); api.close?.(); kit.parts.presets.openUpdate({ target: older, source }); return; }
         const m = promptsNow(), r = m && beforeNow();
         if (!r) return;
         // (a prompt that is open and was changed there isn't overwritten)

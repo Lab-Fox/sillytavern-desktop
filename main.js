@@ -2812,7 +2812,7 @@ ipcMain.handle('plus:store', (e, op, args) => {
     }
 });
 // How each preset came (presetorigins.js, U1): the preset editor, the AI's small panel and the preset window use it.
-const CAME_OPS = new Set(['all', 'keep', 'body', 'rename', 'copy', 'gone', 'sync']);
+const CAME_OPS = new Set(['all', 'keep', 'body', 'rename', 'copy', 'gone', 'sync', 'before', 'settle', 'beforeOf', 'hold', 'back']);
 ipcMain.handle('plus:came', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
     if (typeof op !== 'string' || !CAME_OPS.has(op)) return { error: 'unknown operation' };
@@ -2903,7 +2903,7 @@ ipcMain.handle('plus:chatfind', async (e, op, args) => {
     }
 });
 // SillyTavern+ Prompt Manager Pro (pluspromptmgr.js, Batch 17E): virtual sections & migration backups.
-const PROMPTMGR_OPS = new Set(['loadGroups', 'saveGroups', 'backupPreset', 'finishPresetBackup', 'restorePresetBackup']);
+const PROMPTMGR_OPS = new Set(['loadGroups', 'saveGroups', 'renameGroups', 'backupPreset', 'finishPresetBackup', 'restorePresetBackup']);
 ipcMain.handle('plus:promptmgr', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
     if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Prompt Manager Pro is off' };
@@ -2956,7 +2956,7 @@ ipcMain.handle('plus:ide', async (e, op) => {
     return { error: 'unknown operation' };
 });
 // SillyTavern+ Advanced Prompt Studio (plusstudio.js, Batch 17G): visual node layout persistence.
-const STUDIO_OPS = new Set(['loadStudio', 'saveStudio', 'resetStudio']);
+const STUDIO_OPS = new Set(['loadStudio', 'saveStudio', 'renameStudio', 'resetStudio']);
 ipcMain.handle('plus:studio', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
     if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Advanced Prompt Studio is off' };

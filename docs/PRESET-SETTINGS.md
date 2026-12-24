@@ -39,8 +39,8 @@ A tick only writes the line described below into the preset. What the AI gets st
 Your own values come along. A setting is found by the name of its variable, and only a value the new version allows is taken over.
 
 - **Same name:** what you changed in the small AI panel is kept, and everything that differs from the maker's `default`. A note says which. It works with SillyTavern's own import, and in the preset window, where you can untick **Keep my settings**.
-- **Another name, in the preset window:** tick **Keep my settings** to take over what it lists.
-- **Another name, with SillyTavern's own import** ("My preset 2.0" after "My preset 1.0"): the small AI panel offers **Use my settings from My preset 1.0**.
+- **Another name, in the preset window:** choose **Update**. Or add it as a new preset and tick **Keep my settings** under Details.
+- **Another name, with SillyTavern's own import** ("My preset 2.0" after "My preset 1.0"): a notice and the small AI panel offer to **update "My preset 1.0" with it**; the values stay.
 
 **Preset makers:** a `default` in your line tells your own improvements apart from what a user changed. Prompts switched on or off that belong to no setting are not taken over: nobody can tell your change from the maker's.
 
