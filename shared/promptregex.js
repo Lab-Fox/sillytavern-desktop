@@ -8,7 +8,7 @@
 // deleted because of it. Only a regex the user attached to a prompt (linksIn) follows it.
 
 // Tags of the page itself say nothing about a prompt.
-const PAGE_TAGS = new Set('a abbr b big blockquote body br button center code dd del details div dl dt em font footer h1 h2 h3 h4 h5 h6 head header hr html i img input ins kbd label li main mark ol option p pre q s samp script section select small span strike strong style sub summary sup svg table tbody td textarea tfoot th thead tr tt u ul'.split(' '));
+export const PAGE_TAGS = new Set('a abbr b big blockquote body br button center code dd del details div dl dt em font footer h1 h2 h3 h4 h5 h6 head header hr html i img input ins kbd label li main mark ol option p pre q s samp script section select small span strike strong style sub summary sup svg table tbody td textarea tfoot th thead tr tt u ul'.split(' '));
 
 // The find field of SillyTavern: /pattern/flags, or a bare pattern.
 export function patternOf(find) {

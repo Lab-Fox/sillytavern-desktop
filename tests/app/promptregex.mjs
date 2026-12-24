@@ -83,7 +83,7 @@ try {
 
     // ---- At a prompt ----
     await open('rx-status');
-    check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes Attach', await text(AT)); await shot('1-line');
+    check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes Attach + Regex', await text(AT)); await shot('1-line');
     await on(`${AT}.querySelector('.fold')`);
     check('a click shows them, and what they change', /Status box On screen Hide status What the AI gets/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
     await on(`${rx(AT, 'r-box')}.querySelector('.name')`);

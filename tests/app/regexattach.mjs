@@ -67,7 +67,7 @@ try {
     await open('rx-status'); const free = await whole();
     await on(button(AT, 'Attach'));
     check('"Attach" at a prompt ties them to it, and says what that means', await links() === 'r-box:rx-status r-hide:rx-status' && /^Attached\. They now move, copy and get deleted with “Status”\.Undo$/.test(await toast()), `${await links()} ${await toast()}`); await shot('a1-attached');
-    check('the button is gone, a small sign says it', await text(AT) === '2 regexes' && await P.ev(`!!${AT}.querySelector('.fold .linked')`), await text(AT));
+    check('the button is gone, a small sign says it', await text(AT) === '2 regexes + Regex' && await P.ev(`!!${AT}.querySelector('.fold .linked')`), await text(AT));
     check('the list of SillyTavern itself is the same', await exact() === start && await until(`!${E}.querySelector('.save').disabled`, 4000));
     await on(`${E}.querySelector('.head .more')`); await item(/^What changed/); check('"What changed" names it', /Regexes: Status box attached Hide status attached/.test((await P.ev(`${E}.querySelector('.changes').innerText`)).replace(/\s+/g, ' '))); await pick('rx-status');
     await key('z', 2); check('Ctrl+Z takes it back to the letter', await whole() === free, await links()); await key('y', 2); check('Ctrl+Y again', await links() === 'r-box:rx-status r-hide:rx-status');
@@ -146,7 +146,7 @@ try {
     await key('z', 2); await key('z', 2); check('(back)', await whole() === all4);
 
     // ---- One that no prompt was found for; all at once ----
-    await list(); await on(`${rx(ALL, 'r-dash')}.querySelector('.name')`); const sel = `${rx(ALL, 'r-dash')}.querySelector('select')`;
+    await list(); await on(`${rx(ALL, 'r-dash')}.querySelector('.name')`); const sel = `${rx(ALL, 'r-dash')}.querySelector('select[aria-label="Attached to"]')`;
     check('any regex can be attached in the list of all', await P.ev(`${sel}.value`) === ''); await P.ev(`(s => { s.value = 'rx-plain'; s.dispatchEvent(new Event('change')); return 'ok'; })(${sel})`); await sleep(200); await shot('a5-list');
     check('by choosing its prompt', (await links()).includes('r-dash:rx-plain') && /Attached to “Style”/.test(await toast()) && /No dashes Style/.test(await text(ALL)), `${await links()} ${await toast()}`);
     await pick('rx-plain'); check('now its prompt shows it', await text(AT) === '1 regex' || (await text(AT)).startsWith('1 regex '), await text(AT)); await menu(/^Delete/); check('and takes it along', await live() === 'Weather line|Status box|Hide status' && /“Style” and its regex deleted\./.test(await toast()), `${await live()} ${await toast()}`); await key('z', 2); await key('z', 2);

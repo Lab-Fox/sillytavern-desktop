@@ -589,9 +589,10 @@ let promptRegexBundle = null;
 function readPromptRegexBundle() {
     if (promptRegexBundle !== null) return promptRegexBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptregex.js'), 'utf8');
-        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
+        // (making new ones uses the same rules: both files in one)
+        const raw = ['promptregex.js', 'regexmaker.js'].map(f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8')).join('\n');
+        const stripped = raw.replace(/^import .*$/gm, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
     } catch { promptRegexBundle = null; }
     return promptRegexBundle;
 }

@@ -377,7 +377,7 @@
     function ownMenu(e) {
         const p = promptOf(current), own = p && !p.marker && mgr.configuration?.defaultPrompts?.[current];
         const text = ed && !p?.marker ? ed.tools() : [];
-        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && ["SillyTavern's own text", () => { act(() => { p.content = own; edFor = null; }, 'The text is as SillyTavern has it.'); }], ...promptItems([current])], null, e.currentTarget);
+        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && ["SillyTavern's own text", () => { act(() => { p.content = own; edFor = null; }, 'The text is as SillyTavern has it.'); }], rx?.canMake(p) && ['New regex', () => rx.make(current)], ...promptItems([current])], null, e.currentTarget);
     }
     function moreMenu(e) {
         const list = view === 'list', graph = view === 'graph' ? kit.parts.nodestudio?.tools?.() || [] : [];
@@ -701,7 +701,7 @@
     async function save() {
         // (a name or number that is still being typed counts)
         const at = root.activeElement;
-        if (at?.matches?.('.title, .where input')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (!pressed) drawHead(); }
+        if (at?.matches?.('.title, .where input, .rxform [data-f]')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (saveTimer) flush(); if (!pressed) drawHead(); }
         if (readOnly || ui.save.disabled) return;
         ui.save.disabled = true;
         const name = presetName;
@@ -786,6 +786,7 @@
     function warmSoon() { clearTimeout(regexTimer); regexTimer = setTimeout(() => { if (!isOpen || !rx) return; rx.warm(); if (view === 'list' && side === 'text') drawPane(); }, 60); }
     function close() {
         if (!isOpen) return;
+        if (root.activeElement?.matches?.('.rxform [data-f]')) root.activeElement.blur(); // (a field of a regex counts when it is left)
         const typedOrMoved = saveTimer || countTimer || view === 'graph';
         if (naming) { ui.list.querySelector('.sec input')?.blur(); naming = ''; }
         if (view === 'graph') { const was = graphFrom; graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); if (was?.preset === presetName) rx?.follow(R.movedIds(was.order, order()), was.order); }
@@ -942,6 +943,10 @@
                 el, btn, icon, swap, act, say, select, openMenu, closeMenu, draw, prompts, order, promptOf, body: bodyOf, plainName: R.plainName,
                 settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
                 along,
+                undo: () => undoLast(), typed: () => { if (ui) ui.save.disabled = readOnly; },
+                hold: () => setTimeout(() => { if (countTimer) { clearTimeout(countTimer); countTimer = setTimeout(count, 1500); } }, 0), // (a new pattern is tried before the prompt is counted with it)
+                // the side of the regexes: as it is; all of them, one opened; back to the text
+                side: () => { setSide('regex'); drawPane(); }, all: id => { rx.show(id); setSide('regex'); drawPane(); ui.rxall.querySelector('.rx.open')?.scrollIntoView({ block: 'nearest' }); }, text: () => { setSide('text'); drawPane(); },
                 chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
             }) || null;
             window.addEventListener('click', fromList, true);
