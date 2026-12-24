@@ -334,6 +334,9 @@ try {
         const pRoot = document.querySelector('[data-stdesk-part="people"]').shadowRoot;
         scan(pRoot); scan(lay.querySelector('.rail'));
         for (const id of ['people-add', 'people-filter']) { pRoot.querySelector('[data-guide="' + id + '"]').click(); await wait(150); scan(csRoot); cs.close(); }
+        // a chat deleted, "Deleted lately", and back; an error with its button
+        { const bin = [...pRoot.querySelectorAll('.row.chat')].find(r => !r.classList.contains('now'))?.querySelector('[data-guide="people-delete"]'); bin?.click(); for (let i = 0; i < 60 && !pRoot.querySelector('.row.gone'); i++) await wait(100); pRoot.querySelector('.row.gone .open')?.click(); await wait(300); scan(pRoot); pRoot.querySelector('.row.back .put')?.click(); await wait(1500);
+          window.toastr?.error('Unauthorized', 'Chat Completion API'); await wait(400); if (document.querySelector('.stdesk-steps')) scan(document.querySelector('.stdesk-steps')); window.toastr?.remove(); }
         people.show('card'); await wait(300); scan(pRoot);
         document.querySelector('#cov-extra').remove();
         for (const f of many) await post('/api/chats/delete', { avatar_url: ch.avatar, chatfile: f + '.jsonl' });

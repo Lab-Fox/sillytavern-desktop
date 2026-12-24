@@ -19,8 +19,8 @@
         .row { display: flex; align-items: center; gap: 10px; min-height: 42px; }
         label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 42px; cursor: pointer; }
         label > span { flex: 1 1 auto; min-width: 0; }
-        .tip { flex: 0 0 auto; width: 17px; height: 17px; border: 1px solid currentColor; border-radius: 50%; font: italic 600 11px/15px Georgia, serif; text-align: center; opacity: 0.45; cursor: help; }
-        .tip:hover { opacity: 0.9; }
+        .tip { flex: 0 0 auto; width: 17px; height: 17px; border: 1px solid currentColor; border-radius: 50%; font: italic 600 11px/15px Georgia, serif; text-align: center; opacity: 0.8; cursor: help; }
+        .tip:hover { opacity: 1; }
         input { appearance: none; flex: 0 0 auto; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 22%, transparent); cursor: pointer; }
         input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--SmartThemeBodyColor, #e8ebf0); transition: transform 120ms ease; }
         input:checked { background: var(--SmartThemeQuoteColor, #e18a24); }

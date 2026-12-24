@@ -180,7 +180,7 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             z-index: 5095;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -312,7 +312,7 @@
         /* Modal Backdrop & Dialog (Migrate, Inline Group Prompt) */
         .backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             pointer-events: auto;
             background: rgba(0, 0, 0, 0.54);
             display: flex;

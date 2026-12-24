@@ -32,7 +32,7 @@ async function socket(url) {
     return { send, ev, close: () => s.close() };
 }
 
-export const TEST_SETTINGS = { port: 8123, host: 'localhost', autoStart: false, checkUpdatesOnLaunch: false, checkAppUpdates: false, confirmBeforeQuit: false, tutorial: { answered: true, track: 'experienced', step: 0, done: true } };
+export const TEST_SETTINGS = { port: 8123, host: 'localhost', autoStart: false, checkUpdatesOnLaunch: false, checkAppUpdates: false, confirmBeforeQuit: false, plusNews: false, tutorial: { answered: true, track: 'experienced', step: 0, done: true } };
 
 // { name, settings, exe, app, args, appData } -> { launcher, main, page(endsWith), quit, reconnect }
 // ST_EXE tests a built app instead of the source. appData: run without
@@ -68,6 +68,8 @@ export async function launch({ name, settings = {}, exe = process.env.ST_EXE, ap
     a.reconnect = async () => {
         a.launcher = await page('launcher.html', 120);
         await sleep(3000);
+        // (on a busy PC its script takes longer)
+        for (let i = 0; i < 80 && !await a.launcher.ev(`typeof D !== 'undefined'`).catch(() => false); i++) await sleep(250);
         const t = await (await fetch(`http://127.0.0.1:${ins}/json/list`)).json();
         a.main = await socket(t[0].webSocketDebuggerUrl);
         return a;

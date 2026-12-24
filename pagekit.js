@@ -63,7 +63,9 @@ export function movePlusParts(settings) {
     const s = settings && typeof settings === 'object' ? settings : {};
     const old = s.plus && typeof s.plus === 'object' ? s.plus : null, on = old ? old.on === true : s.plus === true, raw = { ...(old || s.plusParts || {}) };
     if (s.plusMoved !== 26) raw.wheel = on && raw.wheel !== false;
-    return { plus: on, plusParts: cleanPlusParts(raw), plusMoved: 26 };
+    // (who had it on finds things in other places now: page/tutorial.js says so once)
+    const news = 'plusNews' in s ? s.plusNews === true : on && s.plusMoved !== 26;
+    return { plus: on, plusParts: cleanPlusParts(raw), plusMoved: 26, plusNews: news };
 }
 
 function readPlus(setting) {
@@ -371,7 +373,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -382,7 +384,7 @@ function wrapEnable(id, code, cfg) {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
         const cm = id === 'plus' ? readCompletionModeBundle() : null, se = id === 'plus' ? readSearchBundle() : null;
-        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${id === 'plus' ? listKeysCode() + usualCode() : ''}`;
+        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${id === 'plus' ? listKeysCode() + usualCode() + calmCode() : ''}`;
     } else if (id === 'presets') {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
@@ -657,6 +659,15 @@ function usualCode() {
     } catch { usualBundle = ''; }
     return usualBundle ? `if (!window.__stDesktopUsual) { ${usualBundle} }\n    ` : '';
 }
+let calmBundle = null;
+// The notices and the unsent texts (page/notices.js, page/drafts.js)
+function calmCode() {
+    if (calmBundle === null) try {
+        const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();`;
+    } catch { calmBundle = ''; }
+    return calmBundle ? `if (!window.__stDesktopDrafts) { ${calmBundle} }\n    ` : '';
+}
 function versionsCode() {
     const rx = readPromptRegexBundle(), pv = readPromptVersionsBundle(), vr = readVersionRegexBundle();
     return rx && pv && vr ? `if (!window.__stDesktopPromptRegex) { ${rx} }\n    if (!window.__stDesktopPromptVersions) { ${pv} }\n    if (!window.__stDesktopVersionRegex) { ${vr} }\n    ` : '';
@@ -703,7 +714,7 @@ function readTutorialStepsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'tutorialsteps.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        tutorialStepsBundle = `window.__stDesktopTutorialSteps = (() => {\n${stripped}\nreturn { DEFAULT_TUTORIAL_STATE, TRACK_NEW, TRACK_SOME, cleanTutorialState, getTrackSteps, shouldAutoPrompt, evaluateStepDone };\n})();`;
+        tutorialStepsBundle = `window.__stDesktopTutorialSteps = (() => {\n${stripped}\nreturn { DEFAULT_TUTORIAL_STATE, TRACK_NEW, MOVED, cleanTutorialState, getTrackSteps, shouldAutoPrompt, evaluateStepDone };\n})();`;
     } catch { tutorialStepsBundle = null; }
     return tutorialStepsBundle;
 }

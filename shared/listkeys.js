@@ -5,7 +5,7 @@
 
 export const KEYS = [
     { id: 'rename', keys: 'F2', says: 'Rename' },
-    { id: 'delete', keys: 'Delete', short: 'Del', says: 'Delete (prompts and regexes with Undo, presets and chats after a question)' },
+    { id: 'delete', keys: 'Delete', short: 'Del', says: 'Delete, with Undo' },
     { id: 'copy', keys: 'Ctrl + C / X / V', short: 'Ctrl+C', says: 'Copy, cut and paste prompts, also into another preset' },
     { id: 'duplicate', keys: 'Ctrl + D', short: 'Ctrl+D', says: 'Duplicate (prompts, regexes, presets)' },
     { id: 'all', keys: 'Ctrl + A', short: 'Ctrl+A', says: 'Choose all (prompts, presets)' },

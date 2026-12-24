@@ -52,8 +52,8 @@ try {
         const hasChk = !!r.querySelector('.plus-lbl input[type="checkbox"]');
         return { choices, hasSvg, hasChk };
     })()`);
-    check('welcome card has 3 experience choices, SVG preview & Try SillyTavern+ switch',
-        JSON.stringify(welcomeInfo?.choices) === JSON.stringify(['experienced', 'some', 'new']) && welcomeInfo?.hasSvg && welcomeInfo?.hasChk,
+    check('welcome card has two answers, SVG preview & Try SillyTavern+ switch',
+        JSON.stringify(welcomeInfo?.choices) === JSON.stringify(['new', 'experienced']) && welcomeInfo?.hasSvg && welcomeInfo?.hasChk,
         JSON.stringify(welcomeInfo));
 
     // 2. Toggle Try SillyTavern+ live inside welcome question.
@@ -65,7 +65,7 @@ try {
     const plusLive = await until(() => P.ev(`document.body.classList.contains('stdesk-plus-layout')`), 6000);
     check('Try SillyTavern+ switch turns SillyTavern+ on live without reload', !!plusLive);
 
-    // 3. Choose "No, I'm new" -> starts 8-step tour (the usual settings come first for everybody: panels.mjs).
+    // 3. Choose "No, I'm new" -> starts the tour (the usual settings come first for everybody: panels.mjs).
     await P.ev(`(() => {
         const btn = document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.choice[data-track="new"]');
         btn.click();
@@ -77,55 +77,27 @@ try {
         if (!st || st.mode !== 'tour') return null;
         return { step: st.state.step, label: r?.querySelector('.tour-step')?.textContent, title: r?.querySelector('.tour-title')?.textContent };
     })()`), 6000);
-    check('choosing "No, I\'m new" starts the tour of 8 steps',
-        step1?.step === 0 && step1?.label === 'Step 1 of 8', JSON.stringify(step1));
+    check('choosing "No, I\'m new" starts the tour of 4 steps',
+        step1?.step === 0 && step1?.label === 'Step 1 of 4', JSON.stringify(step1));
 
-    // Step 2 (Connect an AI): opens #rm_api_block and lights up a real target with ST+ ON.
-    await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.btn.primary').click(); 'ok'`);
-    const step2 = await until(() => P.ev(`(() => {
-        const r = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
-        const sf = r?.querySelector('.spot-frame');
-        const lbl = r?.querySelector('.tour-step')?.textContent;
-        const open = !!document.querySelector('#rm_api_block.openDrawer');
-        if (lbl !== 'Step 2 of 8' || !sf || sf.hidden || !open) return null;
-        return { lbl, spotW: parseInt(sf.style.width, 10), drawerOpen: open };
-    })()`), 6000);
-    check('step 2 spotlights Connect an AI (ST+ ON) and opens Connection drawer',
-        step2?.lbl === 'Step 2 of 8' && step2?.spotW > 16 && step2?.drawerOpen, JSON.stringify(step2));
+    // Step 1 (Connect an AI): opens its panel and lights up a real target with SillyTavern+ on.
+    const T = `document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot`, spot = (n, extra = '') => until(() => P.ev(`(() => { const r = ${T}, sf = r?.querySelector('.spot-frame'), lbl = r?.querySelector('.tour-step')?.textContent; if (lbl !== 'Step ${n} of 4' || !sf || sf.hidden) return null; return { w: parseInt(sf.style.width, 10), note: r.querySelector('.tour-note')?.textContent || '', badge: r.querySelector('.tour-done')?.textContent || '' ${extra} }; })()`), 6000), next = () => P.ev(`${T}.querySelector('.btn.primary').click(); 'ok'`);
+    const s1 = await spot(1, `, open: !!document.querySelector('#rm_api_block.openDrawer')`);
+    check('step 1 shows the connection and opens its panel', s1?.w > 16 && s1.open, JSON.stringify(s1));
+    await openTestChat(P, 2); await next();
+    const s2 = await spot(2); check('step 2 sees that a character is open', /Character open/.test(s2?.badge || ''), JSON.stringify(s2));
+    await next(); const s3 = await spot(3); check('step 3 shows the text box and says that nothing is sent', s3?.w > 100 && /nothing is sent/.test(s3.note), JSON.stringify(s3));
 
-    // Open a character so Step 3 shows the live "Character open ✓" badge.
-    await openTestChat(P, 2);
-    await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.btn.primary').click(); 'ok'`);
-    const step3 = await until(() => P.ev(`(() => {
-        const r = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
-        const lbl = r?.querySelector('.tour-step')?.textContent;
-        if (lbl !== 'Step 3 of 8') return null;
-        return { lbl, doneBadge: r?.querySelector('.tour-done')?.textContent || '' };
-    })()`), 5000);
-    check('step 3 detects already-open character and shows Done badge',
-        step3?.lbl === 'Step 3 of 8' && /Character open/.test(step3?.doneBadge || ''), JSON.stringify(step3));
-
-    // Jump to Step 5 (Write and send): check offline note & zero AI call.
-    await P.ev(`window.__stDesktopPageKit.parts.tutorial.goStep(4); 'ok'`);
-    const step5 = await until(() => P.ev(`(() => {
-        const r = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
-        const lbl = r?.querySelector('.tour-step')?.textContent;
-        if (lbl !== 'Step 5 of 8') return null;
-        return { lbl, note: r?.querySelector('.tour-note')?.textContent || '', spotVis: !r?.querySelector('.spot-frame')?.hidden };
-    })()`), 5000);
-    check('step 5 shows offline note without AI connection and spotlights chat box',
-        step5?.lbl === 'Step 5 of 8' && /No AI connected/.test(step5?.note || '') && step5?.spotVis, JSON.stringify(step5));
-
-    // 4. Pause (×) at Step 5 -> closes cleanly & persists step 4, done: false.
+    // 4. Pause (×) at step 3 -> closes cleanly & persists step 2, done: false.
     await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.tour-card .w-close').click(); 'ok'`);
     const paused = await until(() => P.ev(`(() => {
         const st = window.__stDesktopPageKit?.parts?.tutorial?.getState?.();
         return st && !st.domMounted && st.mode === 'idle' ? st : null;
     })()`), 5000);
     check('pausing closes DOM cleanly and saves current step for resume',
-        !!paused && paused.state.step === 4 && paused.state.done === false, JSON.stringify(paused));
+        !!paused && paused.state.step === 2 && paused.state.done === false, JSON.stringify(paused));
 
-    // 5. Turn SillyTavern+ OFF live and resume via manual open() -> resumes at Step 5 & works with ST+ OFF!
+    // 5. Turn SillyTavern+ OFF live and resume via manual open() -> resumes at step 3 & works with ST+ OFF!
     await a.launcher.ev(`await D.saveSettings({ plus: false }); 'ok'`);
     await until(() => P.ev(`!document.body.classList.contains('stdesk-plus-layout')`), 6000);
     await P.ev(`window.__stDesktopPageKit.parts.tutorial.open(); 'ok'`);
@@ -134,20 +106,11 @@ try {
         const lbl = r?.querySelector('.tour-step')?.textContent;
         return lbl ? { lbl } : null;
     })()`), 5000);
-    check('reopening resumes right at Step 5 of 8', resumed?.lbl === 'Step 5 of 8', JSON.stringify(resumed));
+    check('reopening resumes right at step 3 of 4', resumed?.lbl === 'Step 3 of 4', JSON.stringify(resumed));
 
-    // Go to Step 7 (Presets) with SillyTavern+ OFF -> still resolves native ST target!
-    await P.ev(`window.__stDesktopPageKit.parts.tutorial.goStep(6); 'ok'`);
-    const step7Off = await until(() => P.ev(`(() => {
-        const r = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
-        const sf = r?.querySelector('.spot-frame');
-        const lbl = r?.querySelector('.tour-step')?.textContent;
-        const open = !!document.querySelector('#left-nav-panel.openDrawer');
-        if (lbl !== 'Step 7 of 8' || !sf || sf.hidden || !open) return null;
-        return { lbl, spotW: parseInt(sf.style.width, 10), drawerOpen: open };
-    })()`), 6000);
-    check('tour spotlights native SillyTavern controls cleanly when SillyTavern+ is OFF',
-        step7Off?.lbl === 'Step 7 of 8' && step7Off?.spotW > 16 && step7Off?.drawerOpen, JSON.stringify(step7Off));
+    // The connection with SillyTavern+ off -> finds SillyTavern's own button.
+    await P.ev(`window.__stDesktopPageKit.parts.tutorial.goStep(0); 'ok'`); const off1 = await spot(1, `, open: !!document.querySelector('#rm_api_block.openDrawer')`); check('the tour finds SillyTavern\'s own controls with SillyTavern+ off', off1?.w > 16 && off1.open, JSON.stringify(off1));
+    await P.ev(`window.__stDesktopPageKit.parts.tutorial.goStep(3); 'ok'`); await spot(4); check('and the last step speaks of what is there then', await P.ev(`/^Shift\\+F1, or the \\?/.test(${T}.querySelector('.tour-body').textContent)`));
 
     // 6. Skip tour -> marks done and leaves zero tutorial DOM.
     await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.btn.link').click(); 'ok'`);
@@ -172,16 +135,12 @@ try {
     check('after reload, SillyTavern finishes loading', !!loaded, `${Date.now() - t0} ms`);
     if (!process.exitCode) console.log(`(loaded ${Date.now() - t0} ms later)`);
 
-    // 8. Reopen from Launcher Settings ("Show the tutorial" IPC) -> welcome question appears; choose "A little" (4 steps).
+    // 8. Reopen from Launcher Settings ("Show the tutorial" IPC) -> welcome question appears.
     await a.launcher.ev(`await D.showTutorial(); 'ok'`);
     const reopened = await until(() => P.ev(`window.__stDesktopPageKit?.parts?.tutorial?.getState?.()?.mode === 'question'`), 6000);
     check('Settings "Show the tutorial" reopens welcome question cleanly', !!reopened);
 
-    await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.choice[data-track="some"]').click(); 'ok'`);
-    const some1 = await until(() => P.ev(`document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot?.querySelector('.tour-step')?.textContent`), 5000);
-    check('"A little" starts 4-step desktop track', some1 === 'Step 1 of 4', String(some1));
-    await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.btn.link').click(); 'ok'`);
-    await until(() => P.ev(`!window.__stDesktopPageKit.parts.tutorial.getState().domMounted`), 5000);
+    await P.ev(`window.__stDesktopPageKit.parts.tutorial.close(); 'ok'`);
 
     // 9. "Yes, I know my way" shows the Ask-mode pointer hint and closes cleanly.
     await a.launcher.ev(`await D.showTutorial(); 'ok'`);
@@ -191,6 +150,7 @@ try {
     check('"Yes, I know my way" shows Ask-button pointer hint', !!hintMode);
     await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.ask-hint .btn').click(); 'ok'`);
     await until(() => P.ev(`!window.__stDesktopPageKit.parts.tutorial.getState().domMounted`), 5000);
+
 
     // 10. ST welcome dialog guard: tutorial waits while ST's own onboarding dialog is open,
     // then appears automatically as soon as it closes.

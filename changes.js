@@ -169,6 +169,13 @@ export function openJournal(addonDir) {
             const { before = null, after = null } = readJson(path.join(dirOf(id), 'item.json'), {});
             return { ...view(e), before, after };
         },
+        // The entry is about another file now (deletedchats.js: a character got another file name). file: the new path of its only file
+        async retarget(id, { target, file }) {
+            const e = read(id);
+            if (!e || e.files.length !== 1) throw new Error('No such change.');
+            const { rel } = checkFile(e.folder, file);
+            await writeDurable(path.join(dirOf(id), 'entry.json'), JSON.stringify({ ...e, target, files: [{ ...e.files[0], rel }] }));
+        },
         // SillyTavern was moved by the app: its changes are about the new folder now.
         moved(from, to) {
             let n = 0;

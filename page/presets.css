@@ -3,7 +3,10 @@
    page/presets.js). Only the host itself is styled from the page. */
 div[data-stdesk-part="presets"] {
     position: fixed;
-    inset: 0;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100dvh;
     z-index: 30000;
     pointer-events: none;
 }

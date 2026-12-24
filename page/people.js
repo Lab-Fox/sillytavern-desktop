@@ -43,6 +43,7 @@
     let stale = new Set();                    // whose chats have to be read again
     let newestAt = 0, soon = 0, raf = 0, wordsTimer = 0, asking = new Set();
     let resumed = false, removing = false;    // removing: a chat is being deleted
+    let gone = new Map(), showGone = false;   // chats deleted lately, by character: the app can put them back
     const LK = window.__stDesktopListKeys, typer = LK?.makeTyper();
 
     const CSS = `
@@ -59,7 +60,7 @@
         .search { position: relative; flex: 1 1 auto; min-width: 0; }
         .search i { position: absolute; left: 11px; top: 50%; translate: 0 -50%; font-size: 12px; opacity: 0.5; pointer-events: none; }
         input { width: 100%; height: 34px; padding: 0 10px 0 31px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent); outline: none; }
-        input::placeholder { color: inherit; opacity: 0.5; }
+        input::placeholder { color: inherit; opacity: 0.75; }
         input:focus { border-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 70%, transparent); }
         input::-webkit-search-cancel-button { display: none; }
         .tool { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; text-align: center; opacity: 0.7; }
@@ -84,15 +85,15 @@
         .text { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
         .name, .words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .name { font-weight: 600; }
-        .when { font-size: 12px; opacity: 0.55; align-self: center; }
+        .when { font-size: 12px; opacity: 0.8; align-self: center; }
         .when i { font-size: 10px; margin-right: 5px; }
-        .words { grid-column: 1 / -1; font-size: 13px; opacity: 0.6; }
+        .words { grid-column: 1 / -1; font-size: 13px; opacity: 0.8; }
         .act { flex: 0 0 auto; width: 30px; height: 30px; margin-right: 4px; border-radius: 8px; text-align: center; font-size: 13px; opacity: 0.6; }
         /* (there for the keyboard, but it takes no room from the time) */
         .person:not(:hover, :focus-within, .now) .act { position: absolute; right: 0; opacity: 0; pointer-events: none; }
         .row .act:hover, .row .act:focus-visible { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); }
-        .chat, .more, .new { left: 28px; height: 32px; border-radius: 0 8px 8px 0; border-left: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 22%, transparent); font-size: 13.5px; }
-        .chat .open, .more .open, .new .open { padding: 0 6px 0 14px; border-radius: 0 8px 8px 0; }
+        .chat, .more, .new, .gone, .back { left: 28px; height: 32px; border-radius: 0 8px 8px 0; border-left: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 22%, transparent); font-size: 13.5px; }
+        .chat .open, .more .open, .new .open, .gone .open, .back .open { padding: 0 6px 0 14px; border-radius: 0 8px 8px 0; }
         .chat .name { font-weight: 400; opacity: 0.85; }
         .chat.now { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 16%, transparent); }
         .chat.now .name { opacity: 1; }
@@ -100,11 +101,16 @@
         .chat .act:not(.set) { display: none; }
         .chat:is(:hover, :focus-within) .act { display: block; }
         .chat input { height: 28px; margin: 0 6px 0 8px; padding: 0 8px; border-radius: 7px; }
-        .more .name { font-weight: 400; opacity: 0.6; }
+        .more .name, .gone .name { font-weight: 400; opacity: 0.78; }
+        .back .name { font-weight: 400; opacity: 0.78; text-decoration: line-through; }
+        .back .put { flex: 0 0 auto; height: 26px; margin-right: 6px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--SmartThemeQuoteColor); }
+        .back .put:hover, .back .put:focus-visible { background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); }
+        .draft { color: var(--SmartThemeQuoteColor); }
+        .chat .draft { margin-left: 8px; font-size: 12px; }
         .new .name { font-weight: 400; color: var(--SmartThemeQuoteColor); }
         .new .act { width: 28px; height: 28px; }
         .waiting { opacity: 0.6; }
-        .none { padding: 26px 16px; text-align: center; opacity: 0.6; }
+        .none { padding: 26px 16px; text-align: center; opacity: 0.8; }
     `;
 
     function el(tag, cls, text) {
@@ -207,11 +213,15 @@
         if (Array.isArray(raw)) tidyPins(p, chats.get(p.key) || [], list, ctx);
         chats.set(p.key, list);
         stale.delete(p.key);
+        if (currentKey() === p.key) await loadGone(p.key);
         if (currentKey() === p.key) return list;      // (its words are on the page)
         const newest = list.find(c => c.file === p.chat) || [...list].sort((a, b) => b.ts - a.ts)[0];
         words.set(p.key, newest ? C.lastWords(newest.mes, { user: ctx.name1, char: p.name }) : '');
         return list;
     }
+    // What the app kept of chats deleted here (deletedchats.js)
+    const bin = (op, what) => Promise.resolve(window.__stDesktopPlus?.deleted?.(op, what)).catch(e => ({ error: String(e?.message || e) })).then(r => r || { error: 'no app' });
+    async function loadGone(key) { const r = await bin('list', { person: key }); gone.set(key, Array.isArray(r.items) ? r.items : []); }
     // The pins of chats that are gone go too; that of a renamed one goes with it.
     function tidyPins(p, was, list, ctx) {
         const all = pinsOf(ctx), left = { ...all }, there = new Set(list.map(c => c.file)), before = new Map(was.map(c => [c.file, c]));
@@ -248,7 +258,7 @@
         const found = C.findPeople(people, { query, only, tags, folders, open: key }), cur = find(key);
         const own = cur ? chatsOf(cur, ctx) : [], names = cur ? C.chatLabels(own, cur.name, new Date(), locale(ctx)) : [];
         own.forEach((c, i) => { c.label = names[i]; });
-        rows = C.rowsOf(found, { open: key, chats: own, now: currentChat(ctx), all, folded });
+        rows = C.rowsOf(found, { open: key, chats: own, now: currentChat(ctx), all, folded, gone: gone.get(key) || [], showGone });
         owner = key;
         const chosen = only === 'fav' ? 'Favorites' : only === 'groups' ? 'Groups' : only ? tags.find(t => t.id === only)?.name || '' : '';
         ui.chosen.hidden = !only;
@@ -306,10 +316,12 @@
         const m = [...(ctx.chat || [])].reverse().find(x => x && !x.is_system && x.mes);
         return m ? C.lastWords(m.mes, { user: ctx.name1, char: m.name || p.name }) : '';
     }
+    // What is typed and not sent there (page/drafts.js)
+    const draft = (key, file) => kit.parts.plus?.draft?.(key, file) || '', waiting = (p, isNow) => (isNow ? '' : C.lastWords(kit.parts.plus?.draft?.(p.key) || '', {}));
     function signature(r, { key, now, loc, cur, ctx }) {
-        if (r.kind === 'person') { const p = r.person; return [p.name, p.avatar, edited.get(p.id) || '', p.pinned, p.key === key, folded, opening === p.key, wordsOf(p, p.key === key, ctx), C.agoLabel(p.ts, now, loc)].join('\n'); }
-        if (r.kind === 'chat') return naming?.file === r.chat.file ? 'naming' : [r.chat.label, r.chat.pinned, r.chat.file === cur, C.agoLabel(r.chat.ts, now, loc)].join('\n');
-        return `${r.kind} ${r.count || ''}`;
+        if (r.kind === 'person') { const p = r.person; return [p.name, p.avatar, edited.get(p.id) || '', p.pinned, p.key === key, folded, opening === p.key, wordsOf(p, p.key === key, ctx), waiting(p, p.key === key), C.agoLabel(p.ts, now, loc)].join('\n'); }
+        if (r.kind === 'chat') return naming?.file === r.chat.file ? 'naming' : [r.chat.label, r.chat.pinned, r.chat.file === cur, draft(key, r.chat.file) ? 'draft' : '', C.agoLabel(r.chat.ts, now, loc)].join('\n');
+        return `${r.kind} ${r.count || ''} ${r.on || ''} ${r.item?.label || ''}`;
     }
     const picture = file => `/thumbnail?type=avatar&file=${encodeURIComponent(file)}${edited.has(file) ? `&t=${edited.get(file)}` : ''}`;
     function face(p, ctx) {
@@ -341,8 +353,8 @@
             if (p.pinned) when.append(icon('fa-solid fa-thumbtack'));
             when.append(C.agoLabel(p.ts, now, loc));
             text.append(el('span', 'name', p.name), when);
-            const said = wordsOf(p, isNow, ctx);
-            if (said) text.append(el('span', 'words', said));
+            const unsent = waiting(p, isNow), said = unsent || wordsOf(p, isNow, ctx);
+            if (said) { const w = el('span', 'words'); if (unsent) w.append(el('span', 'draft', 'Draft'), ' '); w.append(said); text.append(w); }
             b.append(face(p, ctx), text);
             const pen = button('act', 'people-edit', `Edit ${p.name}`, () => editPerson(p.key));
             pen.append(icon('fa-solid fa-pencil'));
@@ -355,18 +367,36 @@
             b.title = `${c.file}\nDouble-click to rename`;
             if (isNow) b.setAttribute('aria-current', 'true');
             text.append(el('span', 'name', c.label));
+            if (draft(key, c.file)) text.append(el('span', 'draft', 'Draft'));
             b.append(text);
             b.addEventListener('keydown', ev => { if (ev.key === 'F2') { ev.preventDefault(); startNaming(c); } });
             const pen = button('act', 'people-rename', 'Rename', () => startNaming(c)), pin = button('act' + (c.pinned ? ' set' : ''), 'people-pin', c.pinned ? 'Unpin' : 'Keep on top', () => togglePin(c));
             pen.append(icon('fa-solid fa-pencil'));
             pin.append(icon('fa-solid fa-thumbtack'));
             pin.setAttribute('aria-pressed', String(!!c.pinned));
-            e.append(b, pen, pin);
+            const cut = button('act', 'people-delete', 'Delete (can be undone)', () => { at = Number(e.dataset.at) || 0; deleteChat(c); });
+            cut.append(icon('fa-solid fa-trash-can'));
+            e.append(b, pen, cut, pin);
         } else if (r.kind === 'more') {
             e.className = 'row more';
             const b = button('open', 'people-more', '', () => { all = true; rebuild(); });
             b.append(el('span', 'name', `${r.count} more`));
             e.append(b);
+        } else if (r.kind === 'gone') {
+            e.className = 'row gone';
+            const b = button('open', 'people-gone', '', () => { showGone = !showGone; rebuild(); });
+            b.title = 'The app keeps them for 30 days';
+            b.setAttribute('aria-expanded', String(!!r.on));
+            b.append(el('span', 'name', `Deleted lately (${r.count})`));
+            e.append(b);
+        } else if (r.kind === 'back') {
+            e.className = 'row back';
+            const g = r.item, t = el('span', 'open'), b = button('put', 'people-put-back', '', () => putBack(key, g));
+            t.append(el('span', 'name', g.label || g.file));
+            t.title = g.file;
+            b.append('Put back');
+            b.setAttribute('aria-label', `Put back ${g.label || g.file}`);
+            e.append(t, b);
         } else {
             e.className = 'row new';
             const b = button('open', 'people-new-chat', '', newChat), m = button('act', 'people-manage', 'Search, export or delete chats', () => $('#option_select_chat')?.click());
@@ -693,6 +723,7 @@
             if (resumed) try { localStorage.setItem(LAST_KEY, k); } catch { /* storage off */ }
             // (a double-click opens the chat first, then names it)
             if (naming && naming.key !== k) naming = null;
+            if (showGone && owner !== k) showGone = false;
             if (view === 'card') setView('card');
             // (the chat one left has more messages than when its list was read)
             stale = new Set(chats.keys());
@@ -701,6 +732,8 @@
         });
         for (const t of [T.MESSAGE_EDITED, T.MESSAGE_DELETED, T.MESSAGE_SWIPED]) add(t, () => { remember(); rebuildSoon(120); });
         for (const t of [T.CHARACTER_DELETED, T.CHARACTER_DUPLICATED, T.CHARACTER_PAGE_LOADED, T.CHARACTER_RENAMED, T.GROUP_UPDATED]) add(t, () => rebuildSoon(120));
+        // (what was deleted of somebody goes along to the new name)
+        add(T.CHARACTER_RENAMED, (from, to) => { bin('renamed', { from, to }).then(() => { gone.delete(C.personKey('char', from)); reload(); }); });
         add(T.CHARACTER_EDITED, e => { const f = e?.detail?.character?.avatar; if (f) edited.set(f, Date.now()); rebuildSoon(120); });
         add(T.APP_READY, () => { resume(); });
         reload();
@@ -726,29 +759,69 @@
         if (what === 'letter' || (e.key === ' ' && typer.busy(now))) { e.preventDefault(); goTo(typer.type(e.key, rows.map(r => r.person?.name || r.chat?.label || ''), i, now)); return; }
         if (what === 'delete' && rows[i]?.kind === 'chat') { e.preventDefault(); at = i; deleteChat(rows[i].chat); }
     }
-    // The question is SillyTavern's box; it names the chat. Its own way deletes it (and opens the next one when it was open).
+    // The app copies the chat first, SillyTavern deletes it (and opens the next one when it was open), and "Undo" puts it back. Only
+    // where no copy can be made (SillyTavern on another PC) it asks before.
     const plain = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const pathOf = (key, file) => (key.startsWith('group:') ? `group chats/${file}.jsonl` : `chats/${key.slice(5).replace('.png', '')}/${file}.jsonl`);
+    const userNow = async () => { try { return (await import('/scripts/user.js')).currentUser?.handle || 'default-user'; } catch { return 'default-user'; } };
     async function deleteChat(c) {
         const key = currentKey(), ctx = getCtx();
         if (!key || owner !== key || opening || switching || naming || removing) return;
         if (writing()) { say(STOP); return; }
-        removing = true; const i = at;
+        removing = true; const i = at, wasOpen = currentChat(ctx) === c.file, alone = !(chats.get(key) || []).some(x => x.file !== c.file);
+        let kept = null, went = false, blank = '', stayed = false;
         try {
-            if (!await ctx.Popup.show.confirm('Delete this chat?', `“${plain(c.label)}” can't be brought back.`, { okButton: 'Delete', cancelButton: 'Keep it' })) return;
+            await inTurn(async () => {
+                if (currentKey() !== key || writing()) return;
+                // (what was changed last may not be in the file yet)
+                if (wasOpen && currentChat(getCtx()) === c.file) await getCtx().saveChat?.();
+                kept = await bin('keep', { chatRel: pathOf(key, c.file), person: key, file: c.file, label: c.label, userHandle: await userNow() });
+            });
+            if (!kept?.id && !await ctx.Popup.show.confirm('Delete this chat?', `“${plain(c.label)}” can't be brought back.`, { okButton: 'Delete', cancelButton: 'Keep it' })) return;
             await inTurn(async () => {
                 if (currentKey() !== key) return;
                 if (writing()) { say(STOP); return; }
                 const now = getCtx();
-                if (now.groupId) await (await import('/scripts/group-chats.js')).deleteGroupChat(now.groupId, c.file, { jumpToNewChat: currentChat(now) === c.file });
+                went = true;
+                if (now.groupId) { const G = await import('/scripts/group-chats.js'); await G.deleteGroupChat(now.groupId, c.file, { jumpToNewChat: currentChat(now) === c.file }); await G.editGroup(now.groupId, true, false); }
                 else if (currentChat(now) !== c.file) await (await st()).deleteCharacterChatByName(now.characterId, c.file);
-                else { const x = el('div', 'PastChat_cross'); x.hidden = true; x.setAttribute('file_name', c.file); document.body.append(x); try { window.jQuery(x).trigger('click', { fromSlashCommand: true }); await gone(c.file); } finally { x.remove(); } }
+                else { const x = el('div', 'PastChat_cross'); x.hidden = true; x.setAttribute('file_name', c.file); document.body.append(x); try { window.jQuery(x).trigger('click', { fromSlashCommand: true }); await deletedNow(c.file); } finally { x.remove(); } }
+                // (the only one: SillyTavern has begun an empty one in its place)
+                if (alone && wasOpen && currentKey() === key) blank = currentChat(getCtx());
+                if (kept?.id) stayed = (await bin('done', { id: kept.id })).gone === false;
             });
+            if (stayed) { say('SillyTavern did not delete this chat.'); reload(); return; }
+            if (!went) return;
             chats.delete(key); reload();
             for (let n = 0; n < 40 && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
+            // (somebody may have put it back from the list meanwhile)
+            if (kept?.id && !returned.has(kept.id)) kit.chatscreen?.sayUndo?.('Chat deleted.', () => putBack(key, { id: kept.id, file: c.file }, { open: wasOpen, blank }));
         } finally { removing = false; if (visible() && [document.body, host].includes(document.activeElement)) goTo(Math.min(i, rows.length - 1)); }
     }
+    // open: it was the open one, and is again; blank: the empty chat SillyTavern began meanwhile, which goes if nobody wrote in it
+    let putting = false;
+    const returned = new Set();      // copies put back already
+    async function putBack(key, item, { open = false, blank = '' } = {}) {
+        if (putting) return;
+        putting = true;
+        kit.chatscreen?.noUndo?.();
+        try {
+            const r = await bin('back', { id: item.id });
+            if (r.ok) returned.add(item.id);
+            if (!r.ok) { say(r.error || 'It could not be put back.'); return; }
+            await inTurn(async S => {
+                const ctx = getCtx(), G = key.startsWith('group:') ? await import('/scripts/group-chats.js') : null, g = G && ctx.groups.find(x => String(x.id) === key.slice(6));
+                if (g && !g.chats.includes(item.file)) { g.chats.push(item.file); await G.editGroup(g.id, true, false); }
+                if (!open || currentKey() !== key || writing()) return;
+                const empty = blank && currentChat(getCtx()) === blank && blank !== item.file && !getCtx().chat.some(m => m?.is_user) && getCtx().chat.length < 2 && !$('#send_textarea')?.value.trim();
+                await (g ? getCtx().openGroupChat?.(g.id, item.file) : getCtx().openCharacterChat?.(item.file));
+                if (empty && currentKey() === key && currentChat(getCtx()) === item.file) { if (g) { await G.deleteGroupChat(g.id, blank, { jumpToNewChat: false }); await G.editGroup(g.id, true, false); } else await S.deleteCharacterChatByName(getCtx().characterId, blank); }
+            });
+            chats.delete(key); reload();
+        } finally { putting = false; }
+    }
     // (that click tells nobody when it is done)
-    const gone = file => new Promise(done => { const es = getCtx().eventSource, t = getCtx().eventTypes.CHAT_DELETED, end = f => { if (f !== undefined && f !== file) return; clearTimeout(limit); es.removeListener(t, end); done(); }, limit = setTimeout(end, 15000); es.on(t, end); });
+    const deletedNow = file => new Promise(done => { const es = getCtx().eventSource, t = getCtx().eventTypes.CHAT_DELETED, end = f => { if (f !== undefined && f !== file) return; clearTimeout(limit); es.removeListener(t, end); done(); }, limit = setTimeout(end, 15000); es.on(t, end); });
     function goTo(i) {
         const r = rows[i], box = ui.scroll;
         if (!r) return;
@@ -834,6 +907,7 @@
             listen(document, 'click', e => { if (on && view !== 'card' && e.target?.closest?.('#rm_button_selected_ch')) setView('card'); });
             listen(document, 'click', e => { if (on && view === 'card' && e.target?.id === 'creators_note_desc_hidden') $('#spoiler_free_desc_button')?.click(); });
             listen(window, 'pointerdown', () => { pressed = performance.now(); }, true);
+            listen(window, 'stdesk:drafts', () => rebuildSoon(60));
             refresh();
         },
         disable() {
@@ -852,7 +926,7 @@
             host?.remove(); start?.remove();
             host = root = ui = start = null;
             drawn = new Map(); rows = []; people = []; naming = null; pins = null; owner = switching = ''; seek = making = false; ticket++; opening = ''; query = only = ''; newestAt = 0;
-            words = new Map(); chats = new Map(); asking = new Set();
+            words = new Map(); chats = new Map(); asking = new Set(); gone = new Map(); showGone = false;
             view = 'list';
         },
         refresh, show, reveal, openPerson,

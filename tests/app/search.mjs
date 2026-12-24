@@ -45,7 +45,7 @@ try {
     const long = n => Array.from({ length: n }, (_, i) => (i === 3 ? 'The *copper* bell rings.' : i === n - 4 ? 'She lifts the <i>lantern</i> and\n**waits**. A lantern is not enough.' : i === n - 8 ? 'The lantern swings once, twice.' : `Line ${i}.`));
     made = await addPeople(P, CLONE, [
         { name: 'SB Ilse', avatar: '#5a7ea8', chats: [{ file: 'The ferry at night', ago: 3, say: long(150) }, { file: 'Storm', ago: 9000, say: ['Rain on the deck.'] }] },
-        { name: 'SB Marten', avatar: '#a8785a', chats: [{ file: 'Clockmaker', ago: 5, say: ['The brass hinge is warm, says the text.', 'Is it?', 'It ticks because you listen, near the velvet curtain.'] }] },
+        { name: 'SB Marten', avatar: '#a8785a', chats: [{ file: 'Clockmaker', ago: 0, say: ['The brass hinge is warm, says the text.', 'Is it?', 'It ticks because you listen, near the velvet curtain.'] }] },
         { name: 'SB Émile Zola', avatar: '#6aa85a' },
         { name: 'SB Lantern Keeper', avatar: '#a85a8c' },
     ]);
@@ -118,7 +118,7 @@ try {
     await until(`SillyTavern.getContext().chat[146].mes.includes('<i>lanterns</i>')`); await sleep(500);
     const undo = `[...${B}.querySelectorAll('.rbtn')].find(b => b.textContent === 'Undo')`, back = [];
     // (hidden while it saves)
-    for (let k = 0; k < 2; k++) { await until(`(${undo}).getBoundingClientRect().width > 0`); await on(undo); await until(`!SillyTavern.getContext().chat[146].mes.includes('${k ? 'A lanterns' : '<i>lanterns'}')`); back.push(await mes(146)); await sleep(100); }
+    for (let k = 0; k < 2; k++) { await until(`(${undo}).getBoundingClientRect().width > 0`); for (let t = 0; t < 4; t++) { await on(undo); if (await until(`!SillyTavern.getContext().chat[146].mes.includes('${k ? 'A lanterns' : '<i>lanterns'}')`, 2500)) break; await until(`(${undo})?.getBoundingClientRect().width > 0`); } back.push(await mes(146)); await sleep(100); }
     await until(`[...${B}.querySelectorAll('.notice-text')].some(n => n.textContent === 'Undone.')`);
     check('Undo, one after the other, gives both back', back[1] === before[1] && await mes(142) === before[0], JSON.stringify(back));
     await on(`${B}.querySelector('[aria-label^="How to search"]')`); await sleep(300);
@@ -165,6 +165,10 @@ try {
         i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); const ids = () => [...${F}.querySelectorAll('.row')].map(r => r.dataset.id), on = () => ${F}.querySelector('.row.active')?.dataset.id; const a = ids().slice(0, 8), x = on();
         for (let k = 0; k < 40 && !${F}.querySelector('.row[data-kind="chat"]'); k++) await new Promise(r => setTimeout(r, 100)); const b = ids(), y = on(); ${K}.plus.closeFind(); window.fetch = was; return { a, b: b.slice(0, 12), x, y }; })()`);
     check('late hits come after the best ones, and the chosen line stays chosen', still.a.join() === still.b.slice(0, still.a.length).join() && still.x === still.y && still.b.some(i => i.startsWith('chat:')), JSON.stringify(still));
+
+    // Late hits moved the lines, and somebody types on: a click right after it is for the new list
+    const newer = await P.ev(`await (async () => { const row = () => ${F}.querySelector('.row'), i = () => ${F}.querySelector('.find-input'), ask = q => { i().value = q; i().dispatchEvent(new Event('input')); }; ${K}.plus.openFind(); ask('text'); for (let k = 0; k < 60 && !${F}.querySelector('.row[data-kind="chat"]'); k++) await new Promise(r => setTimeout(r, 20)); ask('/echo'); const want = row().dataset.id; row().click(); await new Promise(r => setTimeout(r, 200)); const box = document.querySelector('#send_textarea').value; document.querySelector('#send_textarea').value = ''; document.querySelector('#send_textarea').dispatchEvent(new Event('input', { bubbles: true })); return { want, box, who: SillyTavern.getContext().characters[SillyTavern.getContext().characterId]?.name }; })()`);
+    check('typed on after late hits: the click takes a line of the new list', newer.want === 'cmd:echo' && newer.box === '/echo ', JSON.stringify(newer));
 
     // Lorebook entries, accents, typing mistakes, a word in Japanese
     await P.ev(`(() => { const s = document.querySelector('#world_info'); for (const o of s.options) if (o.textContent.trim() === '${LORE}') o.selected = true; jQuery(s).trigger('change'); return 'ok'; })()`);

@@ -354,7 +354,7 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             z-index: 5098;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -364,7 +364,7 @@
         * { box-sizing: border-box; }
         .backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             pointer-events: auto;
             background: rgba(0, 0, 0, 0.62);
             display: flex;

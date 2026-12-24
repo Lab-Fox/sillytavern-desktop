@@ -23,6 +23,10 @@ test('"basic" and the edge panels are gone, what somebody switched off stays off
     const p = movePlusParts({ plus: true, plusParts: { basic: true, intuitive: true, picker: false, resume: false } }).plusParts;
     assert.deepEqual(p, { strip: true, quickBar: true, picker: false, allowCustomCss: false, resume: false, wheel: true, chatSearch: true, promptPro: true });
 });
+test('"Things moved" is for those who had it on before, once', () => {
+    assert.equal(movePlusParts({ plus: true, plusParts: {} }).plusNews, true); assert.equal(movePlusParts({ plus: false, plusParts: {} }).plusNews, false); assert.equal(movePlusParts({}).plusNews, false);
+    assert.equal(movePlusParts({ plus: true, plusMoved: 26, plusParts: {} }).plusNews, false); assert.equal(movePlusParts({ plus: true, plusMoved: 26, plusNews: true }).plusNews, true, 'not shown yet');
+});
 test('the page "SillyTavern+" can always be reached while it is on', () => {
     const none = { strip: false, quickBar: false, picker: false, wheel: false, chatSearch: false, promptPro: false };
     assert.equal(wanted('plus', { plus: true, plusParts: none }), true); assert.equal(wanted('layout', { plus: true, plusParts: none }), false); assert.equal(wanted('plus', { plus: false, plusParts: none }), false);

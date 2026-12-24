@@ -68,14 +68,14 @@
 
         .backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             background: rgba(10, 12, 16, 0.56);
             backdrop-filter: blur(2px);
             pointer-events: auto;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 16px;
+            padding: 12px 16px;
         }
 
         /* One-time Welcome Question Card */
@@ -192,7 +192,7 @@
             border-radius: 8px;
             background: rgba(225, 138, 36, 0.08);
             box-shadow: 0 0 0 9999px rgba(10, 12, 16, 0.52), 0 0 18px rgba(225, 138, 36, 0.5);
-            transition: left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease;
+            transition: left 140ms ease, top 140ms ease, width 140ms ease, height 140ms ease;
         }
         .tour-card {
             position: fixed;
@@ -320,10 +320,17 @@
         }
         .ask-hint-txt { font-size: 12.5px; color: #eef1f7; }
 
+        .news { position: fixed; left: calc(100vw - 20px); top: calc(100dvh - 92px); translate: -100% -100%; z-index: 3; pointer-events: auto; width: min(400px, calc(100vw - 32px)); padding: 16px 18px; border-radius: 12px; background: #1f232c; border: 2px solid #e18a24; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); }
+        .news-list { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 12px 0; font-size: 13.5px; }
+        .news-list dt { color: rgba(232, 236, 244, 0.72); }
+        .news-list dd { margin: 0; font-weight: 600; }
+        .news .tour-acts { justify-content: flex-end; margin-top: 12px; }
+
         /* Light-theme adaptation (Batch 18C) */
         :host(.light) { color: #1a1e26; }
         :host(.light) .welcome-card,
         :host(.light) .tour-card,
+        :host(.light) .news,
         :host(.light) .ask-hint {
             background: #f8f6f2;
             color: #1a1e26;
@@ -345,8 +352,9 @@
         :host(.light) .choice,
         :host(.light) .btn,
         :host(.light) .w-close { border-color: rgba(20, 24, 34, 0.2); background: rgba(20, 24, 34, 0.04); }
-        :host(.light) .choice-tag { background: rgba(201, 115, 18, 0.16); color: #9a5204; }
-        :host(.light) .tour-step { color: #b46006; }
+        :host(.light) .choice-tag { background: rgba(201, 115, 18, 0.16); color: #7d4203; }
+        :host(.light) .tour-step { color: #985005; }
+        :host(.light) .news-list dt { color: #464e5e; }
     `;
 
     // ---- State ----
@@ -356,7 +364,7 @@
     let state = { answered: false, track: null, step: 0, done: false };
     let plusOn = false;
 
-    let mode = 'idle'; // 'idle' | 'question' | 'tour' | 'ask-hint'
+    let mode = 'idle'; // 'idle' | 'question' | 'tour' | 'ask-hint' | 'news'
     let host = null;
     let root = null;
     let ui = null;
@@ -364,6 +372,7 @@
     let autoTimer = null;
     let watchTimer = null;
     let hintTimer = null;
+    let newsDone = null;
     let keyOff = null;
     let reposOff = null;
 
@@ -532,8 +541,8 @@
         const head = el('div', 'w-head');
         const headText = el('div');
         headText.append(
-            el('h2', 'w-title', 'Have you used SillyTavern or a similar app before?'),
-            el('p', 'w-sub', 'We ask this once. You can reopen the tutorial anytime from the menu or Settings.')
+            el('h2', 'w-title', 'New to SillyTavern?'),
+            el('p', 'w-sub', 'Asked only once. The tour is always in the menu and in Settings.')
         );
         const closeBtn = el('button', 'w-close', '×');
         closeBtn.type = 'button';
@@ -555,9 +564,8 @@
             return b;
         };
         choices.append(
-            mkChoice('Yes, I know my way', 'Skip the tour — we\'ll just point out the Ask button.', 'No tour', 'experienced'),
-            mkChoice('A little', 'Quick look at what\'s special in SillyTavern Desktop.', '4 steps', 'some'),
-            mkChoice('No, I\'m new', 'Guided walkthrough of Connection, Characters, Persona, chatting and Presets.', '8 steps · ~2 min', 'new')
+            mkChoice('Yes, show me around', 'Connect an AI, choose a character, write, find things.', '4 steps · 1 min', 'new'),
+            mkChoice('No, I know my way', 'Straight to it.', 'No tour', 'experienced')
         );
 
         // "Try SillyTavern+" with small preview picture
@@ -613,6 +621,24 @@
 
         clearTimeout(hintTimer);
         hintTimer = setTimeout(() => { if (mode === 'ask-hint') teardownHost(); }, 7500);
+    }
+
+    // Once after the update, for who knew the old places: a card in the corner, nothing is blocked.
+    function showNews() {
+        ensureHost();
+        mode = 'news';
+        for (const k of ['backdrop', 'spotFrame', 'tourCard', 'askHint']) ui[k].hidden = true;
+        const card = el('div', 'news'), list = el('dl', 'news-list'), acts = el('div', 'tour-acts'), done = () => { bridge()?.newsSeen?.(); teardownHost(); };
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-label', 'Things moved');
+        for (const [what, where] of STEPS.MOVED) list.append(el('dt', '', what), el('dd', '', where));
+        const button = (text, cls, run) => { const b = el('button', cls, text); b.type = 'button'; b.setAttribute('data-guide', 'ui-plus-tutorial'); b.addEventListener('click', run); acts.append(b); };
+        button('Search', 'btn', () => { done(); kit.parts.plus?.openFind?.(); });
+        button('Got it', 'btn primary', done);
+        card.append(el('h2', 'tour-title', 'Things moved'), list, el('p', 'tour-body', 'Anything else: Ctrl+F finds it.'), acts);
+        root.append(card);
+        newsDone = done;
+        attachKeys();
     }
 
     // ---- 18.2 / 18.3 Interactive Spotlight Tour ----
@@ -726,25 +752,10 @@
         topRight.append(pauseBtn);
         top.append(topRight);
 
-        card.append(top, el('h3', 'tour-title', step.title), el('p', 'tour-body', step.body));
+        card.append(top, el('h3', 'tour-title', step.title), el('p', 'tour-body', (!env.plusOn && step.bodyOff) || step.body));
 
         if (step.offlineNote && !env.connected) {
             card.append(el('p', 'tour-note', step.offlineNote));
-        }
-
-        if (step.showPlusToggle) {
-            const lbl = el('label', 'plus-lbl');
-            const chk = document.createElement('input');
-            chk.type = 'checkbox';
-            chk.checked = Boolean(env.plusOn);
-            chk.setAttribute('data-guide', 'ui-plus-tutorial');
-            chk.addEventListener('change', async () => {
-                plusOn = chk.checked;
-                try { await bridge()?.setPlus?.({ plus: plusOn }); } catch { /* ignore */ }
-                setTimeout(updateStepSpotlight, 200);
-            });
-            lbl.append(chk, document.createTextNode('SillyTavern+ enabled'));
-            card.append(lbl);
         }
 
         const foot = el('div', 'tour-foot');
@@ -836,6 +847,7 @@
             if (mode === 'idle') return false;
             if (mode === 'question') chooseTrack('experienced');
             else if (mode === 'tour') pauseTour();
+            else if (mode === 'news') newsDone?.();
             else teardownHost();
             return true;
         });
@@ -866,6 +878,8 @@
             if (rawNeeded) {
                 clearTimeout(autoTimer);
                 autoTimer = setTimeout(tryAutoPrompt, 900);
+            } else if (res.news) {
+                if (document.visibilityState === 'visible' && window.SillyTavern?.getContext && !isStWelcomeOrBusy()) showNews(); else { clearTimeout(autoTimer); autoTimer = setTimeout(tryAutoPrompt, 900); }
             }
             return;
         }
@@ -882,7 +896,7 @@
             plusOn = Boolean(res.plusOn);
         }
         // If mid-tour and not forcing restart, resume right where it stopped; otherwise show the welcome question!
-        if (!restart && state.answered && !state.done && (state.track === 'new' || state.track === 'some')) {
+        if (!restart && state.answered && !state.done && state.track === 'new') {
             startTour(state.track, state.step);
         } else {
             renderWelcomeQuestion();

@@ -214,7 +214,7 @@
         .ptitle.left { left: var(--stdesk-layout-strip, 60px); width: var(--stdesk-layout-dock, 0px); border-right: 1px solid var(--SmartThemeBorderColor); }
         .ptitle.right { right: 0; width: var(--stdesk-layout-right, 0px); border-left: 1px solid var(--SmartThemeBorderColor); }
         .ptabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
-        .ptab { min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.6; }
+        .ptab { min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.78; }
         .ptab:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .ptab.active { opacity: 1; font-weight: 600; }
         .ptab.active:only-child { font-size: 15px; pointer-events: none; }
@@ -256,7 +256,7 @@
         .quick-who button[hidden] { display: none; }
         .quick-who button:hover { opacity: 1; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
         .quick-char { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .quick-chat { font-size: 13.5px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .quick-chat { font-size: 13.5px; opacity: 0.78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .ai { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 16px; overflow: hidden; }
         .chip { min-width: 0; height: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13.5px; }
         .chip:first-child { padding-left: 13px; flex: 0 1 auto; }
@@ -273,7 +273,7 @@
         .row-btn.unsaved { position: relative; }
         .row-btn.unsaved::after { content: ''; position: absolute; right: 9px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeQuoteColor); }
         .chip .chip-text { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .chip-model { opacity: 0.6; }
+        .chip-model { opacity: 0.78; }
         .chip-model:hover { opacity: 1; }
         .find { flex: 0 0 auto; width: 34px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 14px; opacity: 0.65; }
         .find:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
@@ -349,21 +349,22 @@
         .ai-pick i, .ai-go i { font-size: 10.5px; opacity: 0.55; }
         .ai-seg { display: flex; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; overflow: hidden; }
         .ai-seg button { min-height: 30px; padding: 3px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
-        .ai-seg small { font-size: 11px; opacity: 0.7; font-weight: 400; }
+        .ai-seg small { font-size: 11px; opacity: 0.8; font-weight: 400; }
+        .ai-seg button[aria-pressed="true"] small { opacity: 1; }
         .ai-seg small:empty { display: none; }
-        .ai-hint { text-align: right; font-size: 12px; opacity: 0.65; margin: 2px 0 6px; }
+        .ai-hint { text-align: right; font-size: 12px; opacity: 0.78; margin: 2px 0 6px; }
         .ai-seg button + button { border-left: 1px solid var(--SmartThemeBorderColor); }
-        .ai-seg button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor); color: #14161c; font-weight: 600; }
-        .ai-seg.none { opacity: 0.45; }
+        .ai-seg button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor); color: oklch(from var(--SmartThemeQuoteColor) clamp(0, (0.62 - l) * 1000, 1) 0 0); font-weight: 600; }
+        .ai-seg.none { opacity: 0.75; }
         .ai-pick:hover, .ai-go:hover, .ai-seg button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
         .ai-limit { display: flex; align-items: center; gap: 8px; }
-        .ai-limit span { opacity: 0.6; font-size: 13px; }
+        .ai-limit span { opacity: 0.78; font-size: 13px; }
         .ai-limit input { width: 74px; height: 30px; padding: 0 10px; text-align: right; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; }
         .ai-limit input:focus { border-color: var(--SmartThemeQuoteColor); }
         .ai-group { margin: 6px 0; padding: 4px 0; border: solid color-mix(in srgb, var(--SmartThemeBorderColor) 60%, transparent); border-width: 1px 0; }
         .ai-setting .ai-name { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ai-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 210px; flex: 0 0 auto; }
-        .ai-value span { opacity: 0.6; font-size: 13px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-value span { opacity: 0.78; font-size: 13px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ai-value input, .ai-value select, .ai-value textarea { height: 30px; padding: 0 10px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; min-width: 0; margin: 0; }
         .ai-value input { width: 74px; text-align: right; }
         .ai-value select { max-width: 176px; padding: 0 6px; cursor: pointer; text-overflow: ellipsis; }
@@ -389,7 +390,7 @@
         .ai-offer input:checked::before { content: ""; width: 10px; height: 10px; background: #14161c; clip-path: polygon(14% 44%, 0 65%, 40% 100%, 100% 16%, 84% 4%, 38% 67%); }
         .ai-offer input:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: 2px; }
         .ai-offer span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .ai-offer small { flex: 0 1 auto; max-width: 45%; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ai-offer small { flex: 0 1 auto; max-width: 45%; opacity: 0.78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ai-note { color: var(--SmartThemeQuoteColor); opacity: 1; }
         .ai-unsaved { color: var(--SmartThemeQuoteColor); }
         .ai-what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }

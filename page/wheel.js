@@ -249,7 +249,7 @@
             white-space: nowrap;
             opacity: 0.92;
         }
-        .hub-sub { font-size: 9.5px; opacity: 0.58; }
+        .hub-sub { font-size: 9.5px; opacity: 0.85; }
         .wheel-gear {
             position: absolute;
             left: 50%;
@@ -271,7 +271,7 @@
         /* Customizer Modal */
         .wc-backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             background: rgba(0, 0, 0, 0.5);
             pointer-events: auto;
             display: flex;
@@ -365,7 +365,7 @@
         .wc-seg-btn.on {
             border-color: var(--SmartThemeQuoteColor, #e18a24);
             background: rgba(225, 138, 36, 0.22);
-            color: var(--SmartThemeQuoteColor, #e18a24);
+            color: var(--SmartThemeBodyColor, #e8ebf0);
             font-weight: 700;
         }
         .wc-range-wrap { display: flex; align-items: center; gap: 8px; }
@@ -463,9 +463,9 @@
         }
         .wheel-toast {
             position: fixed;
-            left: 50%;
-            bottom: 24px;
-            transform: translateX(-50%);
+            left: 50vw;
+            top: calc(100dvh - 24px);
+            transform: translate(-50%, -100%);
             padding: 8px 14px;
             border-radius: 999px;
             background: #1f232c;

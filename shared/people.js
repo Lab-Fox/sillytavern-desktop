@@ -2,7 +2,7 @@
 // page/people.js (put into the page by pagekit.js, after shared/chatscreen.js) and by the unit tests.
 import { chatTitle, dayLabel } from './chatscreen.js';
 
-export const HEIGHTS = { person: 58, chat: 32, more: 32, new: 32 };
+export const HEIGHTS = { person: 58, chat: 32, more: 32, new: 32, gone: 32, back: 32 };
 const FIRST = 5; // chats of the open character shown at first
 
 const isFav = v => v === true || v === 'true';
@@ -59,7 +59,8 @@ export function tagChoices(list, { tags = [], folders = false, max = 12 } = {}) 
 }
 
 // The rows of the list, each with its place. open: key of the open character, now: file of the open chat.
-export function rowsOf(people, { open = '', chats = [], now = '', all = false, folded = false } = {}) {
+// gone: chats deleted lately, which can be put back; they stand there with showGone.
+export function rowsOf(people, { open = '', chats = [], now = '', all = false, folded = false, gone = [], showGone = false } = {}) {
     const rows = [];
     let top = 0;
     const add = (kind, more) => { rows.push({ kind, top, height: HEIGHTS[kind], ...more }); top += HEIGHTS[kind]; };
@@ -75,6 +76,8 @@ export function rowsOf(people, { open = '', chats = [], now = '', all = false, f
         for (const c of some) add('chat', { key: `chat:${c.file}`, chat: c });
         if (some.length < chats.length) add('more', { key: 'more', count: chats.length - some.length });
         add('new', { key: 'new' });
+        if (gone.length) add('gone', { key: 'gone', count: gone.length, on: showGone });
+        if (showGone) for (const g of gone) add('back', { key: `back:${g.id}`, item: g });
     }
     return rows;
 }

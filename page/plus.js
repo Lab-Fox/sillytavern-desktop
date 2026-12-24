@@ -138,7 +138,7 @@
         button, input { font: inherit; color: inherit; }
         .backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             background: rgba(0, 0, 0, 0.45);
             pointer-events: auto;
             display: flex;
@@ -161,7 +161,7 @@
         .head { display: flex; align-items: center; gap: 12px; padding: 0 18px; flex: 0 0 auto; }
         .head-icon { opacity: 0.75; font-size: 15px; flex: 0 0 auto; width: 18px; text-align: center; }
         .find-input { flex: 1 1 auto; min-width: 0; height: 52px; background: transparent; border: 0; outline: none; font-size: 16px; }
-        .find-input::placeholder { color: inherit; opacity: 0.5; }
+        .find-input::placeholder { color: inherit; opacity: 0.75; }
         .list { flex: 1 1 auto; overflow-y: auto; padding: 6px; border-top: 1px solid var(--SmartThemeBorderColor, #444); }
         .row { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 4px 12px; border-radius: 9px; cursor: pointer; }
         .row.active { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
@@ -169,11 +169,11 @@
         img.pic { border-radius: 50%; object-fit: cover; object-position: 50% 20%; opacity: 1; }
         .row-title { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .row-title mark { background: none; color: var(--SmartThemeQuoteColor, #e18a24); }
-        .kind { flex: 0 0 auto; max-width: 45%; font-size: 0.87em; opacity: 0.62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .act { margin-left: auto; flex: 0 0 auto; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font-size: 0.87em; opacity: 0.62; cursor: pointer; visibility: hidden; }
+        .kind { flex: 0 0 auto; max-width: 45%; font-size: 0.87em; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .act { margin-left: auto; flex: 0 0 auto; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font-size: 0.87em; opacity: 0.8; cursor: pointer; visibility: hidden; }
         .row.active .act { visibility: visible; }
         .act:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); }
-        .empty { padding: 14px; text-align: center; opacity: 0.62; }
+        .empty { padding: 14px; text-align: center; opacity: 0.8; }
         .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     `;
 
@@ -206,6 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
+    let notices = null, drafts = null; // page/notices.js, page/drafts.js
 
     // Subscriptions
     const docListeners = [];
@@ -293,6 +294,7 @@
         input.addEventListener('input', () => {
             findQuery = input.value;
             findActiveIdx = 0;
+            stood = []; // (another list now: nothing of the old one is meant any more)
             renderFindList();
             askOtherChats();
             readEntries();
@@ -1131,7 +1133,7 @@
         * { box-sizing: border-box; }
         button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
         .hub-bd {
-            position: fixed; inset: 0; pointer-events: auto;
+            position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; pointer-events: auto;
             background: rgba(10, 12, 16, 0.56);
             backdrop-filter: blur(2px);
             display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -1171,8 +1173,7 @@
             flex: 0 0 auto; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; font-weight: 700;
             padding: 2px 8px; border-radius: 6px;
             border: 1px solid var(--SmartThemeBorderColor, #555);
-            background: rgba(0, 0, 0, 0.28);
-            color: var(--SmartThemeQuoteColor, #f0a04b);
+            background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 9%, transparent);
             white-space: nowrap;
         }
     `;
@@ -1323,6 +1324,8 @@
         });
         quiet ??= kit.panels?.() || null;
         layoutChanged();
+        (notices ??= kit.notices?.() || null)?.enable();
+        (drafts ??= kit.drafts?.() || null)?.enable();
         page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), reset: () => quiet?.reset() }) || null;
         setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
@@ -1337,6 +1340,8 @@
         kit.esc?.unregister('plus-find');
         clearFlash();
         quiet?.disable();
+        notices?.disable();
+        drafts?.disable();
         page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         unmountFindHost();
@@ -1384,6 +1389,8 @@
         isOn: () => on,
         panels: () => quiet,
         layoutChanged,
+        // what is typed and not sent: for the list of characters and chats
+        draft: (who, file) => (file === undefined ? drafts?.ofPerson(who) : drafts?.of(who, file)) || '',
         openFind(opts) {
             return openFind(opts);
         },

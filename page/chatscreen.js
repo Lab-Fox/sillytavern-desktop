@@ -45,7 +45,7 @@
         .pop { position: absolute; width: max-content; min-width: 226px; max-width: min(320px, calc(100vw - 16px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 12px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: auto; }
         .undo { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 14px; padding: 8px 15px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); pointer-events: auto; }
         .undo button { color: var(--SmartThemeQuoteColor); font-weight: 600; }
-        .group { padding: 7px 9px 3px; font-size: 12px; opacity: 0.55; }
+        .group { padding: 7px 9px 3px; font-size: 12px; opacity: 0.8; }
         .sep { height: 1px; margin: 5px 8px; background: var(--SmartThemeBorderColor); }
         .line { display: flex; align-items: center; border-radius: 8px; }
         .line:hover, .line:focus-within { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
@@ -53,7 +53,7 @@
         .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .item i { width: 18px; text-align: center; font-size: 13px; opacity: 0.75; }
         .item[aria-disabled="true"] { opacity: 0.4; cursor: default; }
-        .item.danger { color: #e8705f; }
+        .item.danger { color: color-mix(in srgb, #e5533d 68%, var(--SmartThemeBodyColor)); }
         .item[aria-expanded]::after { content: ''; width: 6px; height: 6px; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.55; }
         .item[data-id="extensions"]::after { transform: rotate(-45deg); }
         .item[data-id="more"][aria-expanded="true"]::after { transform: rotate(-135deg); }
@@ -509,6 +509,9 @@
     }
 
     kit.chatscreen = {
+        // one line with "Undo" above the text box (page/people.js: a deleted chat)
+        sayUndo: (text, run) => { if (on) sayUndo(text, run); },
+        noUndo: () => noUndo(),
         enable(given) {
             api = given || {};
             if (on) { refresh(); return; }

@@ -35,7 +35,7 @@
         :host {
             all: initial;
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             z-index: 5096;
             pointer-events: none;
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
@@ -50,7 +50,7 @@
 
         .studio {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             pointer-events: auto;
             display: flex;
             flex-direction: column;
@@ -61,6 +61,8 @@
 
         /* Inside the prompt editor (page/prompteditor.js): it has the name, Save, Close and the menu */
         .studio.inside, .inside .add-menu, .inside .mini-modal-bg, .inside .toast { position: absolute; }
+        .studio.inside, .inside .mini-modal-bg { width: 100%; height: 100%; }
+        .inside .toast { left: 50%; top: calc(100% - 20px); }
         .inside :is(.brand, .preset-pill, .sep, .aside, .stat-pill:not(.warn)) { display: none; }
         .inside .topbar { padding: 6px 12px; gap: 6px; box-shadow: none; }
 
@@ -327,7 +329,7 @@
             box-shadow: 0 0 0 2px #22d3ee, 0 10px 26px rgba(0, 0, 0, 0.56);
         }
         .node.muted {
-            opacity: 0.52;
+            opacity: 0.8;
             filter: saturate(0.45);
         }
         .node.drop-target {
@@ -392,7 +394,7 @@
             box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
         }
         .node.muted .node-order {
-            opacity: 0.62;
+            opacity: 0.9;
             border-style: dashed;
             text-decoration: line-through;
         }
@@ -528,7 +530,7 @@
         }
         .sock-row.in { padding-left: 11px; }
         .sock-row.out { padding-right: 11px; flex-direction: row-reverse; }
-        .sock-row.dead { opacity: 0.52; }
+        .sock-row.dead { opacity: 0.8; }
         .sock-row.err { color: #fca5a5; }
         .sock-dot {
             position: absolute;
@@ -641,7 +643,7 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            opacity: 0.65;
+            opacity: 0.8;
         }
         .add-item {
             display: flex;
@@ -656,7 +658,7 @@
         .add-item:hover { background: rgba(245, 158, 11, 0.2); color: #fff; }
         .add-tag {
             font-size: 10px;
-            opacity: 0.65;
+            opacity: 0.8;
             padding: 1px 5px;
             border-radius: 4px;
             background: rgba(255, 255, 255, 0.08);
@@ -704,7 +706,7 @@
             background: rgba(0, 0, 0, 0.15);
         }
         .ins-field { display: flex; flex-direction: column; gap: 2px; }
-        .ins-lbl { font-size: 10.5px; font-weight: 700; opacity: 0.66; text-transform: uppercase; letter-spacing: 0.04em; }
+        .ins-lbl { font-size: 10.5px; font-weight: 700; opacity: 0.8; text-transform: uppercase; letter-spacing: 0.04em; }
         .ins-inp, .ins-sel {
             height: 26px;
             padding: 0 7px;
@@ -790,7 +792,7 @@
             background: rgba(255, 255, 255, 0.03);
             overflow: hidden;
         }
-        .dry-step.muted { opacity: 0.5; }
+        .dry-step.muted { opacity: 0.75; }
         .dry-step-hdr {
             padding: 5px 9px;
             background: rgba(255, 255, 255, 0.05);
@@ -814,7 +816,7 @@
         /* Inline Prompt Dialog (Frame Title) */
         .mini-modal-bg {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             background: rgba(0, 0, 0, 0.52);
             display: flex;
             align-items: center;
@@ -836,9 +838,9 @@
 
         .toast {
             position: fixed;
-            left: 50%;
-            bottom: 20px;
-            transform: translateX(-50%);
+            left: 50vw;
+            top: calc(100dvh - 20px);
+            transform: translate(-50%, -100%);
             padding: 7px 14px;
             border-radius: 8px;
             background: rgba(20, 22, 28, 0.96);
@@ -3305,7 +3307,7 @@
         inside = !!box;
         const home = box ? box.getRootNode().host : document.body;
         if (host.parentNode !== home) home.append(host);
-        if (box) { host.slot = box.dataset.slot; host.style.cssText = 'position:absolute;inset:0;z-index:0'; } else { host.removeAttribute('slot'); host.style.cssText = ''; }
+        if (box) { host.slot = box.dataset.slot; host.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;z-index:0'; } else { host.removeAttribute('slot'); host.style.cssText = ''; }
         ui.studio.classList.toggle('inside', inside);
         const pm = await getPM();
         if (!pm || !pm.serviceSettings) {

@@ -221,6 +221,15 @@
             const whole = await filled(body);
             return set(name, { how: 'import', text: JSON.stringify(came), rx, rxSeen: other(rx, X.baseOf(asPreset(body))), seen: R.marksIn(whole), base: R.textMarks(came), own: { ...(rec(name)?.own || {}), ...R.textMarks(whole, came) } });
         },
+        // A preset is deleted, and may come back (Undo): its record waits under another name. The app drops it after 30 days, like
+        // that of every preset that isn't there.
+        async shelve(name, back = false) {
+            await settled();
+            const aside = `~deleted ${name}`, [from, to] = back ? [aside, name] : [name, aside];
+            if (!rec(from)) return;
+            recs[to] = recs[from]; delete recs[from]; bodies.delete(from); bodies.delete(to);
+            await write('rename', from, to);
+        },
         settled,
         how: name => rec(name)?.how || '',
         rx: rxOf, rxSeen: rxSeenOf,

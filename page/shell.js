@@ -21,6 +21,8 @@
         :host { font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif); }
         button, input, select, textarea { font-family: inherit; }
         *, :host { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 28%, transparent) transparent; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+        :host-context(.reduced-motion) *, :host-context(.reduced-motion) *::before, :host-context(.reduced-motion) *::after { animation: none !important; transition: none !important; } /* (never a tiny duration: then everything has a transition, and what appears on hover comes too late for a click) */
         :where(button, a, summary, [role="button"], input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #e18a24); outline-offset: 1px; }
     `;
     let sheet = null;

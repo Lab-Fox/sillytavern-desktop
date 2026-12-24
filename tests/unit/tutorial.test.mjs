@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import {
     DEFAULT_TUTORIAL_STATE,
     TRACK_NEW,
-    TRACK_SOME,
+    MOVED,
     cleanTutorialState,
     getTrackSteps,
     shouldAutoPrompt,
@@ -28,7 +28,7 @@ test('DEFAULT_TUTORIAL_STATE and cleanTutorialState sanitize arbitrary input', (
         answered: true, track: 'new', step: TRACK_NEW.length - 1, done: false,
     });
     assert.deepEqual(cleanTutorialState({ answered: true, track: 'some', step: -5, done: false }), {
-        answered: true, track: 'some', step: 0, done: false,
+        answered: true, track: 'new', step: 0, done: false,
     });
     assert.deepEqual(cleanTutorialState({ answered: true, track: 'new', step: 3.9, done: false }), {
         answered: true, track: 'new', step: 3, done: false,
@@ -38,16 +38,16 @@ test('DEFAULT_TUTORIAL_STATE and cleanTutorialState sanitize arbitrary input', (
     });
 });
 
-test('TRACK_NEW has 8 steps and TRACK_SOME has 4 steps, all referencing valid guide/map.json IDs', () => {
-    assert.equal(TRACK_NEW.length, 8);
-    assert.equal(TRACK_SOME.length, 4);
+test('one tour of 4 steps, in few words, all referencing valid guide/map.json IDs', () => {
+    assert.equal(TRACK_NEW.length, 4);
+    for (const s of TRACK_NEW) for (const b of [s.body, s.bodyOff || '']) assert.ok(b.split(/\s+/).length <= 38, s.id);
+    assert.ok(MOVED.length <= 4 && MOVED.every(r => r.length === 2));
     assert.equal(getTrackSteps('new'), TRACK_NEW);
-    assert.equal(getTrackSteps('some'), TRACK_SOME);
     assert.deepEqual(getTrackSteps('experienced'), []);
     assert.deepEqual(getTrackSteps(null), []);
 
     const validIds = new Set([...MAP.page.map(e => e.id), ...MAP.bar.map(e => e.id)]);
-    for (const [name, track] of [['new', TRACK_NEW], ['some', TRACK_SOME]]) {
+    for (const [name, track] of [['new', TRACK_NEW]]) {
         for (const step of track) {
             assert.ok(step.id && step.title && step.body, `${name}:${step.id} fields`);
             assert.ok(Array.isArray(step.mapIds), `${name}:${step.id} mapIds`);
@@ -83,16 +83,13 @@ test('shouldAutoPrompt respects readOnly, remote, visibility, ST welcome dialog,
 test('evaluateStepDone checks live page environment purely', () => {
     const connStep = TRACK_NEW.find(s => s.id === 'connection');
     const charStep = TRACK_NEW.find(s => s.id === 'characters');
-    const personaStep = TRACK_NEW.find(s => s.id === 'persona');
-    const overviewStep = TRACK_NEW.find(s => s.id === 'overview');
+    const writeStep = TRACK_NEW.find(s => s.id === 'write-send');
 
     assert.equal(evaluateStepDone(connStep, { connected: false }), false);
     assert.equal(evaluateStepDone(connStep, { connected: true }), true);
     assert.equal(evaluateStepDone(charStep, { hasCharacter: false }), false);
     assert.equal(evaluateStepDone(charStep, { hasCharacter: true }), true);
-    assert.equal(evaluateStepDone(personaStep, { hasPersona: false }), false);
-    assert.equal(evaluateStepDone(personaStep, { hasPersona: true }), true);
-    assert.equal(evaluateStepDone(overviewStep, { connected: true, hasCharacter: true, hasPersona: true }), false);
+    assert.equal(evaluateStepDone(writeStep, { connected: true, hasCharacter: true }), false);
 });
 
 test('pagekit treats tutorial as always wanted (zero startup DOM when done)', () => {

@@ -256,7 +256,7 @@
         :host { all: initial; }
         *, *::before, *::after { box-sizing: border-box; }
         [hidden] { display: none !important; }
-        .overlay { position: fixed; inset: 0; z-index: 30000; pointer-events: auto; }
+        .overlay { position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 30000; pointer-events: auto; }
         .panel {
             position: fixed; display: flex; flex-direction: column; overflow: hidden;
             width: min(380px, calc(100vw - 16px));
@@ -285,7 +285,7 @@
         .bulk { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid rgba(127, 127, 127, .28); background: rgba(127, 127, 127, .12); flex-wrap: wrap; }
         .bulk-text { font-weight: 600; margin-right: 4px; }
         .bulk button { border-color: var(--SmartThemeBorderColor, #555); padding: 2px 8px; }
-        .more { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; line-height: 1; font-size: 17px; opacity: .7; }
+        .more { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; line-height: 1; font-size: 17px; opacity: .85; }
         .more:hover { opacity: 1; }
         .row .more { width: 26px; height: 22px; visibility: hidden; }
         .row:hover .more, .row.active .more, .row .more:focus-visible { visibility: visible; }
@@ -314,8 +314,8 @@
         .row.dragging { opacity: .55; }
         .row.drop-before { box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor, #7aa2f7); }
         .row.drop-after { box-shadow: inset 0 -2px 0 var(--SmartThemeQuoteColor, #7aa2f7); }
-        .star { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 13px; color: var(--SmartThemeEmColor, #b9b9c0); border: 0; }
-        .star.on { color: var(--SmartThemeQuoteColor, #e5c07b); }
+        .star { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 13px; color: inherit; opacity: 0.8; border: 0; }
+        .star.on { color: var(--SmartThemeQuoteColor, #e5c07b); opacity: 1; }
         .row-ico { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 4px; object-fit: cover; border: 1px solid rgba(127, 127, 127, .35); background: rgba(0, 0, 0, .2); }
         .rname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .chip { flex: 0 0 auto; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78em; opacity: .72; border: 1px solid rgba(127, 127, 127, .45); border-radius: 9px; padding: 0 6px; }
@@ -392,7 +392,7 @@
         .menu-sep { height: 1px; margin: 4px 4px; background: rgba(127, 127, 127, .3); }
         .menu-title { padding: 3px 8px 4px; font-size: .78em; text-transform: uppercase; letter-spacing: .04em; opacity: .6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
-        .modal { position: fixed; inset: 0; z-index: 30020; pointer-events: auto; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .modal { position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 30020; pointer-events: auto; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
         .dlg { width: min(460px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .99)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 10px; box-shadow: 0 16px 46px rgba(0, 0, 0, .6); padding: 14px 16px; }
         .dlg.wide { width: min(680px, 100%); }
         .cmp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -2733,17 +2733,18 @@
         const k = kind;
         const list = [...new Set(targets.filter(n => names.includes(n)))];
         if (!list.length) return;
-        const one = list.length === 1;
-        const ok = await confirmDialog({
-            title: one ? 'Delete preset?' : `Delete ${list.length} presets?`,
-            text: one ? `Delete “${list[0]}”? This cannot be undone.`
-                : `Delete these ${list.length} presets? This cannot be undone.\n${list.slice(0, 8).join('\n')}${list.length > 8 ? '\n…' : ''}`,
-            ok: 'Delete',
-            danger: true,
-        });
-        if (!ok) return;
         const p = pm(k);
         if (!p) return;
+        // (its unsaved changes would be gone for good: that asks)
+        const cur = p.getSelectedPresetName();
+        if (list.includes(cur) && isDirtyKind(k) && !await confirmDialog({ title: 'Delete with unsaved changes?', text: `“${cur}” has changes that aren't saved. Undo brings back the saved one only.`, ok: 'Delete', danger: true })) return;
+        // Whole, with its connection fields: only in this page's memory, for Undo. (One that can't be read asks first.)
+        const was = p.getSelectedPresetName(), copies = list.map(name => { const b = p.getCompletionPresetByName(name); return b && typeof b === 'object' ? { name, body: structuredClone(b) } : null; });
+        if (copies.includes(null)) {
+            const ok = await confirmDialog({ title: list.length === 1 ? 'Delete preset?' : `Delete ${list.length} presets?`, text: `${list.slice(0, 8).join('\n')}${list.length > 8 ? '\n…' : ''}\nThis cannot be undone.`, ok: 'Delete', danger: true });
+            if (!ok) return;
+        }
+        const went = [];
         // (the next one in the list is chosen after, not the one in use: the same key again would mean that one)
         const from = Math.max(...list.map(n => navNames.indexOf(n))), next = navNames.slice(from + 1).find(n => !list.includes(n)) || navNames.slice(0, Math.max(0, from)).reverse().find(n => !list.includes(n));
         await internal(async () => {
@@ -2751,7 +2752,9 @@
                 if (!names.includes(name)) continue;
                 try {
                     const current = p.getSelectedPresetName() === name;
+                    if (k === 'openai') await kit.came?.shelve?.(name);
                     await p.deletePreset(current ? undefined : name);
+                    went.push(name);
                 }
                 catch (e) { notify(`Could not delete “${name}”: ${cleanErr(e)}`); break; }
                 await emitEvent('PRESET_DELETED', { apiId: k, name });
@@ -2772,6 +2775,41 @@
             if (next && names.includes(next)) { activeName = next; followCurrent = false; } else if (activeName && !names.includes(activeName)) activeName = names[0] || null;
             render();
         }
+        const back = copies.filter(c => c && went.includes(c.name)), now = p.getSelectedPresetName();
+        if (!back.length) return;
+        for (const c of back) deletedHere.push({ k, ...c, sel: c.name === was ? { was, now } : null });
+        // (one after the other: Undo is for all of them since the window opened)
+        const since = deletedHere.filter(x => x.k === k && (x.at === undefined || x.at === opened));
+        for (const x of since) x.at = opened;
+        tell(since.length === 1 ? `“${since[0].name}” deleted.` : `${since.length} presets deleted.`, () => undoDeleted(k, since.filter(x => deletedHere.includes(x))));
+    }
+    // Deleted since the page began, by kind; the window's ⋯ has them once the notice is gone
+    const deletedHere = [];
+    let opened = 0;
+    function undoDeleted(k, list = deletedHere.filter(x => x.k === k)) {
+        for (const x of list) { const i = deletedHere.indexOf(x); if (i >= 0) deletedHere.splice(i, 1); }
+        return putBackPresets(k, list).catch(e => { deletedHere.push(...list); tell(`Could not put back: ${cleanErr(e)}`); });
+    }
+    // list: [{ name, body, sel }], sel: { was: it was in use, now: the one SillyTavern took instead }
+    async function putBackPresets(k, list) {
+        const p = pm(k);
+        if (!p) return;
+        const here = () => { const n = p.getPresetList().preset_names; return Array.isArray(n) ? n : Object.keys(n); }, done = [];
+        await internal(async () => {
+            for (const { name, body, sel } of list) {
+                if (here().some(n => sameFile(n, name))) { tell(`There is a preset “${name}” again: the deleted one stays away.`); continue; }
+                // (the one that was in use is in use again, unless another one was chosen since)
+                const use = sel && sel.was === name && p.getSelectedPresetName() === sel.now;
+                await p.savePreset(name, body, use ? undefined : { skipUpdate: true });
+                if (use) { if (k === 'openai') await waitOpenAIApplied(); } else registerSavedInactivePreset(k, p, name, body);
+                if (k === 'openai') await kit.came?.shelve?.(name, true);
+                done.push(name);
+            }
+            await settlePicker(k);
+        });
+        captureBaselineFor(k);
+        if (open && kind === k) { names = readNames(selectEl); if (done.length) { activeName = done[0]; followCurrent = false; } scheduleRefresh(10); }
+        if (done.length) tell(done.length === 1 ? `“${done[0]}” is back.` : `${done.length} presets are back.`);
     }
     async function openSortDialog() {
         const k = kind;
@@ -3328,10 +3366,10 @@
             }
             items.push({ label: 'Export…', guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
             items.push('-');
-            items.push({ label: 'Delete…', key: 'Del', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
+            items.push({ label: 'Delete', key: 'Del', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
         } else {
             items.push('-');
-            items.push({ label: `Delete ${targets.length} presets…`, key: 'Del', danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
+            items.push({ label: `Delete ${targets.length} presets`, key: 'Del', danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
         }
         openMenu(items, x, y, opts);
     }
@@ -3596,6 +3634,7 @@
             { label: 'Import…', guide: 'ui-preset-import', run: run(importPreset) },
             { label: 'New folder…', guide: 'ui-preset-folder', run: run(() => createFolder(null)) },
             { label: 'Sort for me', guide: 'ui-preset-sort', disabled: names.length < 2, run: run(openSortDialog) },
+            ...(deletedHere.some(x => x.k === kind) ? [{ label: (n => (n.length === 1 ? `Put back “${n[0].name}”` : `Put back ${n.length} deleted presets`))(deletedHere.filter(x => x.k === kind)), guide: 'ui-preset-undo', run: run(() => undoDeleted(kind)) }] : []),
             ...(lib?.orderUndo ? [{ label: 'Undo sort', guide: 'ui-preset-undo', run: run(undoSort) }] : []),
         ];
     }
@@ -3696,6 +3735,7 @@
         const cur = selectedNameOf(k);
         activeName = names.includes(cur) ? cur : (names[0] || null);
         open = true;
+        opened++;
         ui.overlay.hidden = false;
         try { showsDetails = window.innerWidth > 700 && localStorage.getItem(DETAILS_KEY) === '1'; } catch { /* storage off */ }
         layOutDetails();

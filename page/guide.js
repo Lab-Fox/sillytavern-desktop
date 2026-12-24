@@ -31,7 +31,7 @@
             box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 14px rgba(225, 138, 36, 0.28);
         }
         .frame[hidden] { display: none; }
-        .shields { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+        .shields { position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; pointer-events: none; z-index: 0; }
         .shield { position: fixed; pointer-events: auto; background: transparent; border: 0; margin: 0; padding: 0; }
         .shield[hidden] { display: none; }
         .note {

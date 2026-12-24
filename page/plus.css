@@ -29,6 +29,12 @@
     animation: stdesk-plus-flash-anim 2.2s ease-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .stdesk-plus-flash {
+        animation: none;
+    }
+}
+
 /* SillyTavern's panels (page/panels.js): what stands under "All settings", folded headings, explanations behind an ⓘ */
 body.stdesk-quiet .stdesk-more-hide,
 body.stdesk-quiet .stdesk-folded,
@@ -66,3 +72,93 @@ body.stdesk-quiet .stdesk-fold:hover::after { opacity: 1; }
 #user-settings-block > [data-stdesk-part="plus-page"] { display: none; }
 #user-settings-block[data-stdesk-view="plus"] > * { display: none !important; }
 #user-settings-block[data-stdesk-view="plus"] > [data-stdesk-part="plus-page"] { display: block !important; }
+
+/* SillyTavern's notices, calmer (page/notices.js): good news as one small line above the text box, errors with a next step */
+body #toast-container > .toast.stdesk-line:not(dialog *) {
+    position: fixed;
+    left: var(--stdesk-x, 50%);
+    top: var(--stdesk-y, 80dvh);
+    translate: -50% -100%;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: max-content;
+    max-width: min(560px, 92vw);
+    min-height: 0;
+    margin: 0;
+    padding: 6px 14px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor) none !important;
+    color: var(--SmartThemeBodyColor);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+    font-size: calc(var(--mainFontSize) * 0.88);
+    text-align: start;
+    pointer-events: none; /* (a click is for what lies under it) */
+}
+
+body #toast-container > .toast.stdesk-line .toast-title {
+    font-weight: 600;
+}
+
+body #toast-container > .toast.stdesk-plain {
+    width: min(420px, 92vw);
+    text-align: start;
+    cursor: default;
+}
+
+.stdesk-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.stdesk-steps button {
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.93em;
+    cursor: pointer;
+}
+
+.stdesk-steps button.main {
+    border-color: #fff;
+    background: #fff;
+    color: #7a1d14;
+    font-weight: 600;
+}
+
+.stdesk-steps button:hover,
+.stdesk-steps button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 1px;
+}
+
+.stdesk-said {
+    max-height: 30vh;
+    margin-top: 10px;
+    padding: 8px 10px;
+    overflow: auto;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.25);
+    font-size: 0.88em;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+    cursor: text;
+}
+
+.stdesk-said[hidden] {
+    display: none;
+}
+
+.stdesk-times {
+    margin-inline-start: 8px;
+    font-weight: 600;
+    opacity: 0.75;
+}

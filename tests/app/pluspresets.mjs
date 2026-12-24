@@ -537,7 +537,7 @@ try {
         menuClosed === true
         && !curLabels.includes('Compare with current…') && curLabels.includes('Unstar')
         && otherLabels.includes('Compare with current…')
-        && ['Star', 'Move to folder…', 'New folder…', 'Rename…', 'Duplicate', 'Export…', 'Delete…'].every(l => otherLabels.includes(l)),
+        && ['Star', 'Move to folder…', 'New folder…', 'Rename…', 'Duplicate', 'Export…', 'Delete'].every(l => otherLabels.includes(l)),
         JSON.stringify({ curLabels, otherLabels }));
 
     // ---- folders: new folder, validation, drag a preset in ----
@@ -587,7 +587,7 @@ try {
     const bulkBarGone = await P.ev(`window.__t.q('.menu').hidden`);
     check('Ctrl+click selects two, the bulk bar shows, and the menu is for both',
         bulkUi.shown === true && bulkUi.text === '2 selected' && bulkUi.sel.every(Boolean)
-        && multiMenu.includes('Star selected') && multiMenu.includes('Delete 2 presets…') && !multiMenu.includes('Rename…')
+        && multiMenu.includes('Star selected') && multiMenu.includes('Delete 2 presets') && !multiMenu.includes('Rename…')
         && bulkBarGone === true,
         JSON.stringify({ bulkUi, multiMenu }));
     await P.ev(`window.__t.bulkClick('Move to folder…'); 'ok'`);
@@ -824,10 +824,8 @@ try {
         && (!copyMeta || (copyMeta.count === 0 && copyMeta.lastUsed === 0 && copyMeta.missingSince === 0 && copyMeta.star === false && copyMeta.folder == null)),
         JSON.stringify({ copied: !!copied, copyWarn, copyUi, copyMeta }));
 
-    // ---- delete asks first, then keeps the preset's place in the library ----
-    await P.ev(`(() => { const t = window.__t; t.ctxRow('Test preset 012'); t.menuClick('Delete…'); return 'ok'; })()`);
-    const delDlg = await until(() => P.ev(`window.__t.dialog()`), 3000);
-    await P.ev(`window.__t.dlgClick('Delete'); 'ok'`);
+    // ---- delete: at once, with Undo; keeps the preset's place in the library ----
+    await P.ev(`(() => { const t = window.__t; t.ctxRow('Test preset 012'); t.menuClick('Delete'); return 'ok'; })()`);
     const deleted = await until(() => {
         const f = path.join(OPENAI_DIR, 'Test preset 012.json');
         const m = metaOf('Test preset 012');
@@ -835,10 +833,9 @@ try {
     }, 10000);
     await sleep(300);
     const delUi = await P.ev(`({ open: window.__t.overlay(), dialog: window.__t.dialog(), opts: window.__t.optCount('#settings_preset_openai') })`);
-    check('Delete preset: asks first, removes the file, keeps its place in the library, picker stays open',
-        !!delDlg && delDlg.title === 'Delete preset?' && /Delete .*Test preset 012.*cannot be undone/.test(delDlg.body)
-        && delDlg.buttons.includes('Delete') && !!deleted && delUi.open === true && delUi.dialog === null && delUi.opts === 500,
-        JSON.stringify({ delDlg, deleted: !!deleted, delUi }));
+    check('Delete preset: no question, removes the file, keeps its place in the library, picker stays open',
+        !!deleted && delUi.open === true && delUi.dialog === null && delUi.opts === 500,
+        JSON.stringify({ deleted: !!deleted, delUi }));
 
     // ---- a preset switched in SillyTavern itself shows up in an open picker ----
     await P.ev(`window.__t.esc(); 'ok'`);

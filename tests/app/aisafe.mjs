@@ -68,7 +68,7 @@ try {
     await use(A); await put('#openai_max_tokens', 555); await until(DOT, 5000);
 
     // 2. Work on another preset
-    await openWindow(); await rowMenu(C, 'Delete…'); await P.ev(`[...${W}.querySelectorAll('.modal button')].find(b => /^Delete/.test(b.textContent.trim()))?.click(); 'ok'`);
+    await openWindow(); await rowMenu(C, 'Delete');
     const gone = await (async () => { for (let i = 0; i < 50; i++) { if (!fs.existsSync(path.join(DIR, `${C}.json`))) return true; await sleep(100); } return false; })(); await sleep(1500);
     check('another preset deleted: the one in use is still not saved', gone && await dot() && await oai('openai_max_tokens') === 555, String(gone));
     await closeAll();

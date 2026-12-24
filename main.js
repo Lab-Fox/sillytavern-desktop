@@ -43,6 +43,7 @@ import * as pluspresets from './pluspresets.js';
 import * as presetorigins from './presetorigins.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
+import * as deletedchats from './deletedchats.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
@@ -159,6 +160,7 @@ const DEFAULT_SETTINGS = {
     plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
     plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // its switches; most are on the page "SillyTavern+" in SillyTavern's Settings (page/pluspage.js)
     plusMoved: 26,              // (settings from before Batch 26 don't have it: pagekit.movePlusParts)
+    plusNews: false,            // the card "Things moved" is still to be shown
     tutorial: { ...DEFAULT_TUTORIAL_STATE }, // Interactive Tutorial progress (Batch 18)
 };
 function loadSettings() {
@@ -284,6 +286,7 @@ pluspresets.init({ userData: USER_DATA, logLine });
 presetorigins.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
 pluschatfind.init({ userData: USER_DATA, logLine });
+deletedchats.init({ userData: USER_DATA, logLine });
 pluspromptmgr.init({ userData: USER_DATA, logLine });
 plusstudio.init({ userData: USER_DATA, logLine });
 
@@ -1958,6 +1961,7 @@ ipcMain.handle('tutorial:load', e => {
         readOnly,
         remote,
         plusOn: !!settings.plus,
+        news: !!settings.plus && settings.plusNews === true,
     };
 });
 ipcMain.handle('tutorial:save', (e, raw) => {
@@ -1967,6 +1971,13 @@ ipcMain.handle('tutorial:save', (e, raw) => {
     saveSettings(settings);
     broadcast('settings', publicSettings());
     return settings.tutorial;
+});
+ipcMain.handle('tutorial:news-seen', e => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return false;
+    settings.plusNews = false;
+    saveSettings(settings);
+    return true;
 });
 ipcMain.handle('tutorial:set-plus', async (e, patch) => {
     const inst = pageInstances.get(e.sender);
@@ -2808,6 +2819,18 @@ ipcMain.handle('plus:wheel', async (e, op, args) => {
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
+// Chats deleted in the list of SillyTavern+ (deletedchats.js, Batch 27): kept 30 days. The folder comes from the page, never from the request.
+const DELETED_OPS = new Set(['keep', 'done', 'list', 'back', 'renamed']);
+ipcMain.handle('plus:deleted', async (e, op, what) => {
+    if (!settings.plus) return { error: 'SillyTavern+ is off' };
+    if (typeof op !== 'string' || !DELETED_OPS.has(op)) return { error: 'unknown operation' };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    if (inst.readOnly) return { error: 'read-only' };
+    const folder = inst.kind === 'main' ? stRoot() : inst.kind === 'remote' ? '' : inst.dir || '';
+    if (!folder) return { error: 'no folder for this page' };
+    return deletedchats[op]({ ...(what && typeof what === 'object' ? what : {}), folder });
+});
 // SillyTavern+ Chat Search & Replace (pluschatfind.js, Batch 17D): slop watchlist & pre-write chat backups.
 const CHATFIND_OPS = new Set(['loadSlop', 'saveSlop', 'resetSlop', 'backupBegin', 'backupFinish']);
 ipcMain.handle('plus:chatfind', async (e, op, args) => {
@@ -3370,6 +3393,7 @@ ipcMain.handle('move-st', async () => {
         if (!r) return false;
         prof.moved(settings, from, r.to);
         hist.moved(from, r.to);
+        try { deletedchats.moved(from, r.to); } catch (e) { logLine(`WARN: deleted chats after the move: ${e?.message || e}`); }
         useInstall(r.to);
         // Add-ons keep things per SillyTavern folder: they hear it now, or (one that
         // is turned off) find it in the list when they start.

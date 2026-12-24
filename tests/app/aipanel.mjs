@@ -141,7 +141,7 @@ try {
     await on(`${g('layout-chip-preset')}.querySelector('.chip-text')`); await sleep(500);
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (await mid(rowOf(PRESET)))[0], y: (await mid(rowOf(PRESET)))[1] }); await sleep(150);
     await on(`${rowOf(PRESET)}.querySelector('.more')`); const m1 = await items(); await shot('7-row-menu');
-    check('⋯ on a row: details, compare, picture, rename, export, delete', ['Details', 'Compare with current…', 'Set picture…', 'Rename…', 'Duplicate', 'Export…', 'Delete…'].every(t => m1.includes(t)), m1.join(' | '));
+    check('⋯ on a row: details, compare, picture, rename, export, delete', ['Details', 'Compare with current…', 'Set picture…', 'Rename…', 'Duplicate', 'Export…', 'Delete'].every(t => m1.includes(t)), m1.join(' | '));
     await on(`[...${W}.querySelectorAll('.menu-item')].find(b => b.textContent.trim() === 'Details')`); await sleep(300); await shot('8-details');
     const d = await P.ev(`(() => { const r = ${W}, e = r.querySelector('.details').getBoundingClientRect(), p = r.querySelector('.panel').getBoundingClientRect(); return { on: e.width > 200, title: r.querySelector('.d-title').textContent, right: Math.round(p.right) }; })()`);
     check('Details stand beside the list, inside the window', d.on && d.title === PRESET && d.right <= 1340, JSON.stringify(d));
