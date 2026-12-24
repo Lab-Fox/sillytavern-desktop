@@ -385,6 +385,7 @@
         .imp-drop span { display: block; font-size: .84em; opacity: .76; }
         .menu { position: fixed; z-index: 30010; pointer-events: auto; min-width: 190px; max-width: 300px; max-height: min(70vh, 440px); overflow-y: auto; padding: 4px; color: var(--SmartThemeBodyColor, #e8e8ea); background: var(--SmartThemeBlurTintColor, rgba(26, 26, 32, .98)); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: .95em; }
         .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .menu-item[data-key]::after { content: attr(data-key); margin-left: auto; padding-left: 14px; opacity: .55; font-size: .82em; }
         .menu-item .mi-note { margin-left: auto; opacity: .55; font-size: .82em; }
         .menu-item.danger { color: #ff8f8f; }
         .menu-item.disabled { opacity: .45; pointer-events: none; }
@@ -777,6 +778,7 @@
                 if (it.color) { const s = el('span', 'swatch'); s.style.background = it.color; b.append(s); }
                 b.append(el('span', '', it.label));
                 if (it.note) b.append(el('span', 'mi-note', it.note));
+                if (it.key) { b.dataset.key = it.key; b.setAttribute('aria-keyshortcuts', it.key.replace('Ctrl', 'Control').replace('Del', 'Delete')); }
                 b.addEventListener('click', () => {
                     if (it.disabled) return;
                     if (it.submenu) { build(typeof it.submenu === 'function' ? it.submenu() : it.submenu); positionMenu(x, y); return; }
@@ -2742,6 +2744,8 @@
         if (!ok) return;
         const p = pm(k);
         if (!p) return;
+        // (the next one in the list is chosen after, not the one in use: the same key again would mean that one)
+        const from = Math.max(...list.map(n => navNames.indexOf(n))), next = navNames.slice(from + 1).find(n => !list.includes(n)) || navNames.slice(0, Math.max(0, from)).reverse().find(n => !list.includes(n));
         await internal(async () => {
             for (const name of list) {
                 if (!names.includes(name)) continue;
@@ -2765,7 +2769,7 @@
         anchorName = null;
         if (open && kind === k) {
             names = readNames(selectEl);
-            if (activeName && !names.includes(activeName)) activeName = names[0] || null;
+            if (next && names.includes(next)) { activeName = next; followCurrent = false; } else if (activeName && !names.includes(activeName)) activeName = names[0] || null;
             render();
         }
     }
@@ -3234,6 +3238,7 @@
         if (name !== activeName) setActive(name);
     }
     function onListPointerDown(e) {
+        byMenuKey = false;
         if (e.button !== 0 || drag) return;
         const t = e.target;
         if (t?.closest?.('.star, .more')) return;
@@ -3248,6 +3253,8 @@
         if (drag?.active) return;
         const row = e.target?.closest?.('.row');
         if (row?.dataset.name) { menuFor(row.dataset.name, e.clientX, e.clientY); return; }
+        // (the key for the menu: it is for the preset the list is at)
+        if (byMenuKey && root.activeElement === ui.list && activeName) { const r = rowsByName.get(activeName)?.[0]?.getBoundingClientRect(); if (r) { menuFor(activeName, r.left + 40, r.bottom, { from: ui.list, byKey: true }); return; } }
         const frow = e.target?.closest?.('.folder-row[data-folder]');
         if (frow?.dataset.folder) { openFolderMenu(e.clientX, e.clientY, frow.dataset.folder); return; }
         openMenu(windowItems(), e.clientX, e.clientY);
@@ -3312,8 +3319,8 @@
             if (getIconUrl(kind, name)) {
                 items.push({ label: 'Remove picture', guide: 'ui-preset-icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
             }
-            items.push({ label: 'Rename…', run: () => promptRenamePreset(name) });
-            items.push({ label: 'Duplicate', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
+            items.push({ label: 'Rename…', key: 'F2', run: () => promptRenamePreset(name) });
+            items.push({ label: 'Duplicate', key: 'Ctrl+D', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
             if (kind === 'openai' && kit.came && update()) {
                 const was = update().before(name);
                 if (names.length >= 2) items.push({ label: 'Update from another preset…', guide: 'ui-preset-update', run: () => update().openBetween({ target: name }).catch(e => notify(cleanErr(e))) });
@@ -3321,10 +3328,10 @@
             }
             items.push({ label: 'Export…', guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
             items.push('-');
-            items.push({ label: 'Delete…', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
+            items.push({ label: 'Delete…', key: 'Del', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
         } else {
             items.push('-');
-            items.push({ label: `Delete ${targets.length} presets…`, danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
+            items.push({ label: `Delete ${targets.length} presets…`, key: 'Del', danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
         }
         openMenu(items, x, y, opts);
     }
@@ -3772,6 +3779,7 @@
             }
             return;
         }
+        if (e.key !== 'Shift') byMenuKey = !!window.__stDesktopListKeys?.menuKey(e);
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
         const inHost = !!host && path.includes(host);
         if (!open && !inHost) {
@@ -3802,6 +3810,17 @@
         const active = root?.activeElement;
         const inSearch = active === ui.search;
         const inList = active === ui.list;
+        // The keys everybody knows from Windows (shared/listkeys.js); in the search field only those that are none of a text
+        const LK = window.__stDesktopListKeys, what = LK && (inList || inSearch) && activeName && !menuState ? (inList && e.key === ' ' && typer?.busy(performance.now()) ? 'letter' : LK.listKey(e)) : '';
+        if (what === 'rename' || (inList && ['delete', 'duplicate', 'held', 'letter'].includes(what))) {
+            e.preventDefault(); e.stopPropagation();
+            const some = selection.has(activeName) ? [...selection].filter(n => names.includes(n)) : [activeName], fail = err => notify(cleanErr(err));
+            if (what === 'rename') Promise.resolve(promptRenamePreset(activeName)).catch(fail).finally(backToList);
+            else if (what === 'delete') deletePresetsFlow(some).catch(fail).finally(backToList);
+            else if (what === 'duplicate') duplicatePreset(activeName).catch(fail).finally(backToList);
+            else if (what === 'letter') { typer ??= LK.makeTyper(); const i = typer.type(e.key, navNames, navNames.indexOf(activeName), performance.now()); if (i >= 0) pickActive(navNames[i], true); }
+            return;
+        }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             if (inSearch && e.key === 'ArrowUp') return;
             if (!inSearch && !inList) return;
@@ -3877,6 +3896,8 @@
             }
         }
     }
+    let typer = null, byMenuKey = false; // byMenuKey: the menu that comes is asked for with a key
+    function backToList() { if (open && !dialogState) try { ui.list.focus({ preventScroll: true }); } catch { /* older engine */ } }
     function pickActive(name, scroll) {
         setActive(name);
         if (followCurrent !== (name === selectedNameOf(kind))) {

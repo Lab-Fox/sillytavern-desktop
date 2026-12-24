@@ -8,8 +8,8 @@
 // moved (when messages look the same after it) and deleted with it. The list in SillyTavern's settings is never
 // changed in place: SillyTavern can hold the same list in the saved preset, and Undo keeps the old one.
 (() => {
-    const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, Y = window.__stDesktopVersionRegex, M = window.__stDesktopRegexMaker;
-    if (!kit || kit.promptRegex || !X || !Y || !M) return;
+    const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, Y = window.__stDesktopVersionRegex, M = window.__stDesktopRegexMaker, LK = window.__stDesktopListKeys;
+    if (!kit || kit.promptRegex || !X || !Y || !M || !LK) return;
 
     const KIND = { screen: 'On screen', ai: 'What the AI gets', both: 'On screen and what the AI gets', chat: 'The chat itself' };
     const LOOK = `
@@ -127,6 +127,11 @@
         const change = (was, more, what) => { const s = latest(was); return api.act(() => put(all().map(x => (x === s ? { ...x, ...more } : x))), what); };
         const letGo = (id, but) => { const s = api.settings(), e = Y.release(s.extensions, api.prompts(), [id], but); if (e !== s.extensions) s.extensions = e; };
         function remove(was) { const s = latest(was); api.act(() => { put(all().filter(x => x !== s)); if (!all().some(x => x?.id === s.id)) letGo(s.id); open = ''; }, `“${nameOf(s)}” deleted.`); }
+        function double(was) {
+            const r = Y.double(api.settings().extensions, api.prompts(), latest(was), { newId: api.newId });
+            if (r) api.act(() => { api.settings().extensions = r.extensions; }, `“${nameOf(was)}” duplicated.`);
+            return r?.id || '';
+        }
         // more: [regex, prompt ids][]; no ids: it is let go
         function link(more, what) {
             // (it is off only because its version waits, and that ends here)
@@ -205,6 +210,26 @@
             }
             return box;
         }
+        // ---- The keys everybody knows, on a row ----
+        const typer = LK.makeTyper();
+        function onKeys(e) {
+            const box = e.currentTarget, row = e.target.closest?.('.rx'), s = row && byKey(row.dataset.id), what = LK.listKey(e), rows = [...box.querySelectorAll('.rx')], i = rows.indexOf(row), onName = e.target.matches?.('.name');
+            if (!s || !what || e.target.closest('.rxmore')) return;
+            // (after a change the list is another one)
+            const top = box.getRootNode(), here = box.matches('.rxlist') ? '.rxlist' : '.regex', focus = key => top.querySelector(`${here} .rx[data-id="${CSS.escape(key)}"] .name`)?.focus({ preventScroll: true });
+            const now = performance.now(), letter = what === 'letter' || (e.key === ' ' && onName && typer.busy(now)), stop = () => { e.preventDefault(); e.stopPropagation(); }, go = k => { const n = rows[k]?.querySelector('.name'); n?.focus({ preventScroll: true }); rows[k]?.scrollIntoView({ block: 'nearest' }); };
+            if (letter) { stop(); go(typer.type(e.key, rows.map(r => r.querySelector('.name').textContent), i, now)); return; }
+            if (LK.moves(what)) { stop(); go(LK.jump(what, i, rows.length, Math.floor(box.clientHeight / 34) - 1)); return; }
+            if (what === 'held') { stop(); return; }
+            if (what === 'open' || what === 'all' || (what === 'toggle' && !onName)) return; // (Enter opens it, as a click)
+            stop();
+            if (api.readOnly()) return;
+            if (what === 'toggle') change(s, { disabled: !s.disabled });
+            else if (what === 'delete') { const next = (rows[i + 1] || rows[i - 1])?.dataset.id; remove(s); if (next) focus(next); else api.toList(); }
+            else if (what === 'duplicate') { const id = double(s); if (id) focus(id); }
+            else if (what === 'rename') { const key = row.dataset.id; if (box.matches('.rxlist')) { open = key; api.draw(); } else api.all(key); setTimeout(() => { const f = top.querySelector('.rx.open [data-f="scriptName"]'); f?.focus(); f?.select(); }, 0); }
+        }
+
         // ---- Changing one: a field counts when it is left, each is one step back ----
         const FIELD = 'ui-plus-pe-regex-edit';
         function commit(key, more, from) {
@@ -476,6 +501,7 @@
             box.append(...rows.map(s => one(s, { full: true })));
             if (!rows.length) box.append(el('div', 'empty', query.trim() ? 'Nothing found.' : 'This preset has none.'));
             box.addEventListener('pointerdown', dragStart); box.addEventListener('pointermove', dragMove); box.addEventListener('pointerup', e => dragEnd(e, true)); box.addEventListener('pointercancel', e => dragEnd(e, false));
+            box.addEventListener('keydown', onKeys);
             box.addEventListener('keydown', e => {
                 const id = e.target.closest?.('.rx')?.dataset.id;
                 if (!e.altKey || !id || e.target.closest('.rxmore') || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || api.readOnly()) return;
@@ -687,7 +713,7 @@
         const same = (a, b) => a.length === b.length && a.every((s, i) => s === b[i] || (s.id === b[i].id && X.sameRegex(s, b[i])));
 
         return {
-            LOOK, load, shot, restore, follow, deleting, doubled,
+            LOOK, load, shot, restore, follow, deleting, doubled, onKeys, allowed: () => works() && allowed(), allow: () => { if (works()) allow(); }, disallow: () => { try { engine.disallowPresetScripts('openai', api.preset()); } catch { /* it stays on */ } },
             // (what follows a move is still being worked out)
             settled,
             pending: () => moving?.moves.slice(),

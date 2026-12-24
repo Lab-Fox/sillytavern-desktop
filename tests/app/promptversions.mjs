@@ -61,7 +61,7 @@ try {
     await over(`${E}.querySelector('.title')`); const away = [await P.ev(size), await P.ev(dots)].join(); await over(`${row('pv-length')}.querySelector('.name')`); const near = [await P.ev(size), await P.ev(dots)].join();
     check('pointing at a row shows ⋯ where its size stands', away === 'visible,hidden' && near === 'hidden,visible', `${away} / ${near}`);
     await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.rowmore')`);
-    check('it opens the menu of the prompt', /^New version\|Duplicate\|/.test(await items()), await items()); await shot('v1-row-menu'); await on(item(/^New version/));
+    check('it opens the menu of the prompt', /^New version\|Duplicate/.test(await items()), await items()); await shot('v1-row-menu'); await on(item(/^New version/));
     check('New version: the same text goes on, the first one waits as "Original"', await rec('pv-style') === `Original=${LONG}|*Version 2` && await textOf('pv-style') === LONG, await rec('pv-style'));
     check('the row has a branch, the text its name', await branch('pv-style') === '2/2' && await nav() === 'Version 2 2/2' && await P.ev(`${E}.querySelectorAll('.list .branch').length`) === 1, `${await branch('pv-style')} ${await nav()}`);
     check('the list is as long as before', await orderNow() === order0, await orderNow());

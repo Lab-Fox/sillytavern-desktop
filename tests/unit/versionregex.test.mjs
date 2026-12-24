@@ -1,7 +1,7 @@
 // Regexes that are only for one version of a prompt, and several prompts put into one (shared/versionregex.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { follow, only, everyone, dropped, release, apart, joined, joinedLike, carried, applied, onlyShown, pruned, countWaiting, regexesOf, shortNames, whyNotJoined, arrive, orphaned } from '../../shared/versionregex.js';
+import { follow, only, everyone, dropped, release, apart, joined, joinedLike, carried, applied, onlyShown, pruned, countWaiting, regexesOf, shortNames, whyNotJoined, arrive, orphaned, double } from '../../shared/versionregex.js';
 import { KEY, FIRST, versionsIn, addVersion, switchTo, asItCame } from '../../shared/promptversions.js';
 import { asMeant, baseOf, carryRegexes, linksIn } from '../../shared/promptregex.js';
 
@@ -219,4 +219,8 @@ test('a list with one prompt twice, and two prompts with one id: nothing is lost
 });
 test('regexes of versions that did not come along with an import are off', () => {
     const old = ext([X('r1'), X('own', '<thoughts>', { disabled: true })], versions('v1', { v1: {}, v2: { regexes: ['own'] } })), now = { regex_scripts: [X('r1'), X('own')], st_desktop_regex: { links: { r1: ['a'], own: ['a'] } } }; assert.equal(on(orphaned(now, A, old, new Map([['own', 'own'], ['r1', 'r1']]), [X('r1')])), 'r1'); assert.equal(orphaned(old, A, old, new Map([['own', 'own']]), []), old);
+});
+test('a regex duplicated: right behind, attached to the same, for the same versions', () => {
+    const e = ext([X('r1'), X('r2', '<thoughts>', { disabled: true }), X('free', '<mood>')], versions('v1', { v1: { regexes: ['r1'] }, v2: { regexes: ['r2'], off: ['r2'] } }), { r1: ['a'], r2: ['a'] }), one = double(e, A, e.regex_scripts[0], { newId: () => 'c' }); assert.deepEqual(one.extensions.regex_scripts.map(s => `${s.id}:${s.scriptName}`), ['r1:R r1', 'c:R r1 (copy)', 'r2:R r2', 'free:R free']); assert.equal(one.id, 'c'); assert.deepEqual(one.extensions.st_desktop_regex.links.c, ['a']); assert.equal(lists(one.extensions), '*v1:r1+c v2:r2-r2');
+    assert.equal(lists(double(e, A, e.regex_scripts[1], { newId: () => 'c' }).extensions), '*v1:r1 v2:r2+c-r2+c'); const f = double(e, A, e.regex_scripts[2], { newId: () => 'c' }).extensions; assert.equal(f.st_desktop_regex.links.c, undefined); assert.equal(f[KEY], e[KEY]);
 });

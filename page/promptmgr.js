@@ -1537,23 +1537,11 @@
         }
 
         // The regexes of the prompts that went over, behind those of their neighbours there.
-        const leftOut = new Set(res.skipped.map(x => x.identifier)), X = window.__stDesktopPromptRegex, came = new Set(migrateSourceIds.filter(id => !leftOut.has(id)));
+        const leftOut = new Set(res.skipped.map(x => x.identifier)), came = new Set(migrateSourceIds.filter(id => !leftOut.has(id)));
         const takeRegex = ovUi.migRegex.checked ? migrateRegex.filter(r => r.ids.some(id => came.has(id))).map(r => r.s) : [];
-        let regexes = 0, allow = false, copied = null;
-        const Y = window.__stDesktopVersionRegex, V = window.__stDesktopPromptVersions, wasThere = res.preset.extensions?.regex_scripts;
-        if (takeRegex.length && X) {
-            const there = X.asMeant(wasThere, res.preset.extensions); copied = X.copyRegexes(takeRegex, { prompts: res.preset.prompts, order: OPS.getPresetOrderList(res.preset), scripts: there }, { newId: () => data.pm.getUuidv4(), promptIds: [...res.added, ...res.overwritten].map(x => x.identifier), replace: res.overwritten.length > 0 });
-            regexes = copied.added;
-            allow = regexes > 0 && !there?.length;
-            // (one that was there already can be attached to the copy too)
-            const ext = res.preset.extensions, went = new Map([...res.added, ...res.overwritten].map(x => [x.from, x.identifier])), had = X.linksIn(ext, there, res.preset.prompts), to = X.copyLinks(takeRegex, migrateLinks, copied, went, { prompts: res.preset.prompts, scripts: copied.scripts }, had);
-            if (regexes || JSON.stringify(to) !== JSON.stringify(had)) res.preset.extensions = X.withLinks({ ...(ext || {}), regex_scripts: copied.scripts }, to);
-        }
-        // All versions go along, with the regexes that are only for them
-        if (V && Y) {
-            const mine = V.versionsIn(data.pm.serviceSettings.extensions, srcPrompts), records = [...res.added, ...res.overwritten].filter(x => mine[x.from]).map(x => [x.identifier, mine[x.from]]);
-            if (records.length || copied) res.preset.extensions = Y.arrive(res.preset.extensions, res.preset.prompts, { was: wasThere, copied, records });
-        }
+        const own = data.pm.serviceSettings.extensions, came_ = window.__stDesktopPromptClip?.bring({ prompts: res.preset.prompts, order: OPS.getPresetOrderList(res.preset), extensions: res.preset.extensions }, { regexes: takeRegex, links: migrateLinks, versions: window.__stDesktopPromptVersions?.versionsIn(own, srcPrompts) || {} }, new Map([...res.added, ...res.overwritten].map(x => [x.from, x.identifier])), { newId: () => data.pm.getUuidv4(), replace: res.overwritten.length > 0 });
+        const regexes = came_?.added || 0, allow = !!came_?.first; // (all versions go along, with the regexes that are only for them)
+        if (came_ && came_.extensions !== res.preset.extensions) res.preset.extensions = came_.extensions;
 
         // 2. Atomic safety backup of target preset JSON via changes.js BEFORE writing
         const bak = await callStore('backupPreset', {

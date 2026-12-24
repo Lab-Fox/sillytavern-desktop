@@ -6,7 +6,7 @@
 (() => {
     const kit = window.__stDesktopPageKit;
     if (!kit || kit.parts.prompteditor) return;
-    const R = window.__stDesktopPromptEditor, OPS = window.__stDesktopPromptOps, PG = window.__stDesktopPromptGraph;
+    const R = window.__stDesktopPromptEditor, OPS = window.__stDesktopPromptOps, PG = window.__stDesktopPromptGraph, LK = window.__stDesktopListKeys, PC = window.__stDesktopPromptClip;
     const PART = 'prompteditor', MAX_UNDO = 40;
 
     const LOOK = `
@@ -55,6 +55,7 @@
         .sw[aria-checked="true"] { background: var(--hot); }
         .sw[aria-checked="true"]::after { transform: translateX(13px); background: #fff; }
         .name { min-width: 0; height: 34px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rowname { flex: 1 1 auto; min-width: 0; height: 28px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--hot); border-radius: 7px; background: var(--soft); outline: none; }
         .bar { height: 5px; border-radius: 3px; overflow: hidden; }
         .bar i { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 42%, transparent); }
         .row.cur .bar i { background: var(--hot); }
@@ -132,15 +133,18 @@
     let picked = new Set(), many = false, lastPicked = '';
     let undo = [], redo = [], typedFor = '', graphFrom = null, leftAs = ''; // leftAs: the prompts as the window left them
     let ed = null, edFor = null, edJob = 0;
-    let naming = '';                                                // the section whose name is being typed
+    let naming = '';                                                // what is being named in the list: a section, or "p:" and the id of a prompt
+    let byMenuKey = false;                                          // the menu that comes is asked for with a key
+    let copying = null, held = '';                                  // copying: prompts the menu copies; held: what was copied last here (the menu can't read the clipboard)
     let drag = null, menuFrom = null, returnTo = null, pressed = false, drawLater = false, sentMark = '';
     let rx = null, vs = null, versNow = {};                         // the regexes of the preset (page/promptregex.js), the versions of its prompts (page/promptversions.js)
     let peeked = null, menuAt = null, menuBack = null, typedOver = null, outside = false, saidThere = false; // peeked: the text of a version that is only looked at; typedOver: the prompt before it was typed in; outside: SillyTavern's own list asked
-    let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0;
+    let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0, cursorTimer = 0;
     const offs = [];
 
     const el = (tag, cls = '', text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     const btn = (cls, text, guide, run, title) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = guide; if (title) { b.title = title; b.setAttribute('aria-label', title); } if (run) b.addEventListener('click', run); return b; };
+    const hint = id => LK?.keyHint(id) || '', typer = LK?.makeTyper();
     const icon = name => { const i = el('i', `fa-solid ${name}`); i.setAttribute('aria-hidden', 'true'); return i; };
     const ctx = () => { try { return window.SillyTavern?.getContext?.() || null; } catch { return null; } };
     const presetManager = () => ctx()?.getPresetManager?.('openai');
@@ -197,9 +201,10 @@
         prompts().splice(0, Infinity, ...was.prompts);
         setOrder(was.order); rx?.restore(was.regex, from === redo ? was.moves : null); vs?.restore(was.versions);
         if (JSON.stringify(was.sections) !== JSON.stringify(sections)) await keepSections(was.sections);
+        if (was.gave) { if (from === undo) rx?.disallow(); else rx?.allow(); to.at(-1).gave = true; } // (a paste had its regexes allowed)
         typedFor = ''; edFor = null; if (ui) delete ui.where.dataset.id;
         current = promptOf(current) ? current : was.current;
-        changed(); draw(); hideToast();
+        changed(); draw(); hideToast(); keepCursor();
         return true;
     }
     // Regexes followed these moves: every later step gets them as they were after the moves before it, so that one step
@@ -223,7 +228,7 @@
         if (readOnly) { say('This SillyTavern can only be read here.'); return false; }
         const was = shotNow();
         if (run() === false) return false;
-        remember(was); changed(); draw();
+        remember(was); changed(); draw(); keepCursor();
         if (what) say(what, more);
         return true;
     }
@@ -248,6 +253,8 @@
 
     // ---- What one can do with prompts ----
     const idsFor = id => (picked.size > 1 && picked.has(id) ? order().map(o => o.identifier).filter(x => picked.has(x)) : [id]);
+    // For a key: those that are chosen, else the one with the cursor
+    const forKeys = at => { const all = order().map(o => o.identifier).filter(x => picked.has(x)); return all.length ? all : [at]; };
     const some = ids => (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}”` : `${ids.length} prompts`);
     function toggle(ids, to) {
         act(() => {
@@ -283,11 +290,11 @@
         const list = order(), i = list.findIndex(o => o.identifier === after);
         list.splice(i < 0 ? list.length : i + 1, 0, { identifier: id, enabled });
     }
-    function takeOut(ids, forGood) {
+    function takeOut(ids, forGood, word = 'deleted') {
         ids = ids.filter(id => promptOf(id) && can.remove(promptOf(id)));
         if (!ids.length) { say('SillyTavern needs these. They can be switched off.'); return; }
         const stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their', along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0, theirs = forGood ? vs?.deleted(ids) : null;
-        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? 'deleted' : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}${theirs?.words || ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
+        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? word : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}${theirs?.words || ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
         act(() => {
             theirs?.run();
             for (const id of ids) {
@@ -300,9 +307,81 @@
             along?.run();
         }, what, n ? [['Undo', undoLast], ['Keep regexes', () => { if (along.keep()) { changed(); draw(); say(`${its} ${n === 1 ? 'regex stays' : `${n} regexes stay`}.`, true); } }]] : true);
     }
-    function duplicate(id) {
-        const p = promptOf(id), to = mgr.getUuidv4();
-        if (p && act(() => { prompts().push({ ...clone(p), content: bodyOf(p), identifier: to, name: `${R.plainName(p)} (copy)`, system_prompt: false, marker: false }); current = id; insert(to, id, order().some(o => o.identifier === id && o.enabled !== false)); rx?.doubled(id, to); }, outside && `“${R.plainName(p)}” duplicated.`)) select(to);
+    // Each below its own, or all of them before another one (dragged with Ctrl)
+    function duplicate(which, before) {
+        const ids = [].concat(which).filter(id => promptOf(id) && !promptOf(id).marker), made = [];
+        if (!ids.length) return;
+        if (!act(() => {
+            current = ids[0];
+            for (const id of ids) {
+                const p = promptOf(id), to = mgr.getUuidv4();
+                prompts().push({ ...clone(p), content: bodyOf(p), identifier: to, name: `${R.plainName(p)} (copy)`, system_prompt: false, marker: false }); insert(to, id, order().some(o => o.identifier === id && o.enabled !== false)); rx?.doubled(id, to); made.push(to);
+            }
+            if (before !== undefined) setOrder(R.moveIds(order(), made, before));
+            intoSections(made);
+        }, outside && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`))) return;
+        chosenNow(made);
+    }
+    // (new ones between two of a section belong to it)
+    function intoSections(ids) { const secs = R.sectionsAfterMove(sections, order(), ids); if (JSON.stringify(secs) !== JSON.stringify(sections)) keepSections(secs); }
+    // Its row can be seen: the search ends, its section unfolds
+    function reveal(id) {
+        if (!isOpen || rowEl(id)) return;
+        if (query) { query = ''; ui.find.value = ''; }
+        const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(id)), inOwn = sections.find(s => s.collapsed && s.promptIds.includes(id));
+        if (inAuto) folded.delete(inAuto.id);
+        if (inOwn) keepSections(sections.map(s => (s === inOwn ? { ...s, collapsed: false } : s)));
+        drawList();
+    }
+    function chosenNow(ids) { reveal(ids[0]); picked = new Set(ids.length > 1 ? ids : []); many = false; select(ids[0]); toList(); }
+    // Nothing has the cursor any more (its row is gone): the row that is shown gets it, or the next key goes nowhere
+    function keepCursor() { clearTimeout(cursorTimer); cursorTimer = setTimeout(() => { if (isOpen && view !== 'graph' && !naming && !pressed && ui.menu.hidden && !root.activeElement && (document.activeElement === document.body || document.activeElement === host)) toList(); }, 40); }
+    // The row that is shown gets the cursor
+    function toList() { if (isOpen) (rowEl(current)?.querySelector('.name') || ui.win).focus({ preventScroll: true }); }
+
+    // ---- The clipboard ----
+    const clipMark = () => { try { let m = localStorage.getItem('stdesk-clip'); if (!m) localStorage.setItem('stdesk-clip', m = mgr.getUuidv4()); return m; } catch { return ''; } };
+    const stateNow = () => ({ prompts: prompts(), order: order(), extensions: mgr.serviceSettings.extensions });
+    function clipboardEvent(e) {
+        if (!isOpen || !PC || view !== 'list' || (!copying && !e.composedPath().includes(host) && document.activeElement !== document.body) || kit.parts.promptmgr?.getState?.().migrateOpen) return;
+        const n = root.activeElement, at = n?.closest?.('.row')?.dataset.id;
+        if (!copying && (naming || typing(e) || !ui.menu.hidden)) return;
+        if (e.type === 'paste') {
+            if (n && n !== ui.win && !ui.list.contains(n)) return;
+            const clip = PC.readClip(e.clipboardData?.getData(PC.TYPE), clipMark()), text = e.clipboardData?.getData('text/plain');
+            if (!clip && !text?.trim()) return;
+            e.preventDefault(); e.stopImmediatePropagation(); paste(clip, text);
+            return;
+        }
+        // (marked text is copied as text)
+        if (!copying && (!at || !(document.getSelection()?.isCollapsed ?? true))) return;
+        const cut = e.type === 'cut' && !readOnly; let ids = copying || forKeys(at);
+        if (cut) { ids = ids.filter(id => can.remove(promptOf(id)) && !promptOf(id).marker); if (!ids.length) { e.preventDefault(); say('SillyTavern needs these. They can be switched off.'); return; } }
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (ids.some(id => promptOf(id)?.nemoPromptBody)) { vs?.withText(ids, () => { copying = ids; try { document.execCommand(cut ? 'cut' : 'copy'); } finally { copying = null; } }); return; } // (its text is fetched first)
+        const c = PC.toClip(stateNow(), ids, { mark: clipMark(), text: bodyOf, nameOf: R.plainName, allowed: !!rx?.allowed() });
+        if (!c) { say('SillyTavern fills this in: there is nothing to copy.'); return; }
+        e.clipboardData.setData('text/plain', c.text); e.clipboardData.setData(PC.TYPE, held = c.data);
+        if (cut) { takeOut(ids, true, 'cut'); toList(); } else say(c.n === 1 ? `“${R.plainName(promptOf(ids.find(id => !promptOf(id).marker)))}” copied.` : `${c.n} prompts copied.`);
+    }
+    function copyFromMenu(ids) { copying = ids; try { document.execCommand('copy'); } finally { copying = null; } }
+    function paste(clip, text) {
+        const chosen = order().map(o => o.identifier).filter(id => picked.has(id)), after = picked.size > 1 ? chosen.at(-1) : current, more = { after, newId: () => mgr.getUuidv4() };
+        const quiet = !!clip && !clip.allowed && !!rx?.allowed(), r = clip ? PC.pastePrompts(stateNow(), clip, { ...more, quiet, fixed: p => !!window.__stDesktopPresetCame?.FIXED.has(p.identifier) }) : PC.pasteText(stateNow(), text, more);
+        if (!r) return;
+        const n = r.ids.length, says = !clip ? '' : `${n === 1 ? `“${R.plainName(r.prompts.find(p => p?.identifier === r.ids[0]))}” pasted` : `${n} prompts pasted`}${r.regexes ? `, with ${r.regexes === 1 ? 'a regex' : `${r.regexes} regexes`}` : ''}.${quiet && r.regexes ? ` ${r.regexes === 1 ? 'It is' : 'They are'} off, as where ${r.regexes === 1 ? 'it comes' : 'they come'} from.` : ''}`;
+        if (!act(() => { prompts().splice(0, Infinity, ...r.prompts); setOrder(r.order); if (r.extensions !== mgr.serviceSettings.extensions) mgr.serviceSettings.extensions = r.extensions; intoSections(r.ids); }, says)) return;
+        if (r.first && clip.allowed && rx && !rx.allowed()) { rx.allow(); undo.at(-1).gave = true; } // (it had none, so nobody said no to them: they work here as they did there; Undo takes that back)
+        chosenNow(r.ids);
+        if (!clip) startNaming(r.ids[0]);
+    }
+    function startNaming(id) {
+        const p = promptOf(id);
+        if (readOnly || !p) return;
+        if (p.marker || !can.edit(p)) { say('SillyTavern fills this in, so its name stays.'); return; }
+        picked.clear(); reveal(id);
+        if (!rowEl(id)) { select(id); ui.title.focus(); ui.title.select(); return; } // (it isn't in the list)
+        naming = `p:${id}`; drawList();
     }
     async function newSection(ids) {
         if (readOnly) return;
@@ -369,9 +448,11 @@
     function closeMenu() {
         if (!ui || ui.menu.hidden) return false;
         menuBack = null;
+        const inMenu = !!root.activeElement?.closest?.('.menu'); // (hidden it has the cursor no more)
         ui.menu.hidden = true; peek(null);
         menuFrom?.setAttribute('aria-expanded', 'false');
-        if (menuFrom?.isConnected && root.activeElement?.closest?.('.menu')) menuFrom.focus({ preventScroll: true });
+        if (inMenu && menuFrom) { if (menuFrom.isConnected) menuFrom.focus({ preventScroll: true }); else toList(); } // (the list was drawn anew meanwhile)
+        keepCursor();
         menuFrom = null;
         return true;
     }
@@ -399,11 +480,12 @@
     function promptItems(ids) {
         const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), at = visibleIds().indexOf(ids[0]);
         return [
-            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), one && !p?.marker && ['Duplicate', () => duplicate(ids[0])],
+            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), ids.some(id => !promptOf(id)?.marker) && ['Duplicate', () => duplicate(ids), { small: hint('duplicate'), off: readOnly }], one && !p?.marker && view === 'list' && ['Rename', () => startNaming(ids[0]), { small: hint('rename'), off: readOnly }],
+            PC && ids.some(id => !promptOf(id)?.marker) && ['Copy', () => copyFromMenu(ids), { small: hint('copy') }], PC && held && ['Paste', () => paste(PC.readClip(held, clipMark())), { small: 'Ctrl+V', off: readOnly }],
             at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 }], at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓' }],
             ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
             ['New section', () => newSection(ids)],
-            mine && '-', mine && ['Take out of the list', () => takeOut(ids, false)], mine && ['Delete', () => takeOut(ids, true)],
+            mine && '-', mine && ['Take out of the list', () => takeOut(ids, false)], mine && ['Delete', () => takeOut(ids, true), { small: hint('delete') }],
         ];
     }
     function ownMenu(e) {
@@ -477,11 +559,22 @@
         const name = btn('name', r.name, 'ui-plus-pe-row', e => pick(r.id, e)); name.title = r.stName && r.stName !== r.name ? `${r.name} (${r.stName})` : r.name;
         const bar = el('span', 'bar'), fill = el('i'); fill.style.width = `${r.share * 100}%`; if (r.tokens > 0) bar.append(fill); else { fill.style.width = '0'; fill.style.minWidth = '0'; bar.append(fill); }
         const tok = el('span', 'tok', r.on && r.tokens ? (r.about ? '~' : '') + R.sizeText(r.tokens) : ' '); if (r.tokens) tok.title = `${r.about ? 'about ' : ''}${r.tokens.toLocaleString()} tokens`;
+        const nameBox = naming === `p:${r.id}` && rowName(r);
         const nm = el('span', 'nm'), end = el('span', 'end'), more = btn('ico rowmore', undefined, 'ui-plus-pe-own', e => { e.stopPropagation(); if (closeMenu()) return; if (!picked.has(r.id)) { picked.clear(); if (view === 'list') select(r.id); else drawList(); } openMenu(promptItems(idsFor(r.id)), null, rowEl(r.id)?.querySelector('.rowmore') || ui.own); }, `More for ${r.name}`);
-        more.append(icon('fa-ellipsis')); nm.append(name); end.append(tok, more);
+        more.append(icon('fa-ellipsis')); nm.append(nameBox || name); end.append(tok, more);
         if (versNow[r.id]) nm.append(vs.branch(versNow[r.id], r.name, () => { if (menuFrom?.closest('.row')?.dataset.id !== r.id || !closeMenu()) versionsMenu(r.id); }));
         row.append(grip, sw, nm, bar, end);
         return row;
+    }
+    function rowName(r) {
+        const i = el('input', 'rowname'); let done = false;
+        i.value = r.name; i.dataset.guide = 'ui-plus-pe-name'; i.setAttribute('aria-label', 'Name');
+        const end = (keep, back) => { if (done) return; done = true; naming = ''; const v = i.value.trim(), p = promptOf(r.id); if (!(keep && v && p && v !== r.name && act(() => { p.name = v; }))) draw(); if (back) toList(); };
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(true, true); } });
+        i.addEventListener('input', () => { ui.save.disabled = readOnly; });
+        i.addEventListener('blur', () => end(true)); i.cancel = () => end(false, true);
+        requestAnimationFrame(() => { i.focus(); i.select(); });
+        return i;
     }
     function drawSizes() { // (the list was drawn anew; beside it only what depends on the sizes or texts)
         if (view === 'sent') drawSent(); else if (promptOf(current)?.marker && side === 'text') drawPane();
@@ -529,7 +622,8 @@
     function letGo() { if (!many && picked.size < 2) return false; many = false; picked.clear(); drawList(); return true; }
     function pick(id, e) {
         if (e?.shiftKey && lastPicked) {
-            const all = visibleIds(), [x, y] = [all.indexOf(lastPicked), all.indexOf(id)].sort((m, n) => m - n);
+            const all = [...ui.list.querySelectorAll('.row')].map(r => r.dataset.id), [x, y] = [all.indexOf(lastPicked), // (not those in a folded section: nobody sees them)
+                all.indexOf(id)].sort((m, n) => m - n);
             if (x >= 0) { picked = new Set(all.slice(x, y + 1)); drawList(); return; }
         }
         if (many || e?.ctrlKey || e?.metaKey) {
@@ -564,7 +658,8 @@
     function dragMove(e) {
         if (!drag || e.pointerId !== drag.pointer) return;
         if (e.pointerType !== 'touch' && !(e.buttons & 1)) { dragEnd(null, false); return; } // (released somewhere else)
-        if (!drag.moving) { if (Math.abs(e.clientY - drag.y) < 5) return; drag.moving = true; try { ui.list.setPointerCapture(e.pointerId); } catch { /* it goes on without */ } ui.list.style.cursor = 'grabbing'; }
+        if (!drag.moving) { if (Math.abs(e.clientY - drag.y) < 5) return; drag.moving = true; try { ui.list.setPointerCapture(e.pointerId); } catch { /* it goes on without */ } }
+        ui.list.style.cursor = e.ctrlKey ? 'copy' : 'grabbing';
         const box = ui.list.getBoundingClientRect();
         if (e.clientY < box.top + 28) ui.list.scrollTop -= 12; else if (e.clientY > box.bottom - 28) ui.list.scrollTop += 12;
         // (a folded section is one piece: what is dropped on its heading goes before or behind all of it)
@@ -585,7 +680,7 @@
         // (the click that follows must not choose something)
         const eat = c => { c.stopPropagation(); c.preventDefault(); };
         ui.list.addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => ui?.list.removeEventListener('click', eat, true), 60);
-        if (drop && d.before !== undefined) moveTo(d.ids, d.before);
+        if (drop && d.before !== undefined) { if (e?.ctrlKey && !readOnly) duplicate(d.ids, d.before); else moveTo(d.ids, d.before); }
     }
 
     // ---- Beside the list ----
@@ -742,7 +837,7 @@
     async function save() {
         // (a name or number that is still being typed counts)
         const at = root.activeElement;
-        if (at?.matches?.('.title, .vname, .where input, .rxform [data-f]')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (saveTimer) flush(); if (!pressed) drawHead(); }
+        if (at?.matches?.('.title, .rowname, .vname, .where input, .rxform [data-f]')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (saveTimer) flush(); if (!pressed) drawHead(); }
         if (readOnly || ui.save.disabled) return;
         ui.save.disabled = true;
         const name = presetName;
@@ -832,7 +927,7 @@
         if (root.activeElement?.matches?.('.rxform [data-f]')) root.activeElement.blur(); // (a field of a regex counts when it is left)
         vs?.settle();
         const typedOrMoved = saveTimer || countTimer || view === 'graph';
-        if (naming) { ui.list.querySelector('.sec input')?.blur(); naming = ''; }
+        if (naming) { ui.list.querySelector('.sec input, .row input')?.blur(); naming = ''; }
         if (view === 'graph') { const was = graphFrom; graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); if (was?.preset === presetName) rx?.follow(R.movedIds(was.order, order()), was.order); }
         isOpen = false; edJob++; pressed = drawLater = false; typedFor = ''; leftAs = markNow();
         if (typedOrMoved) { flush(); count(); }
@@ -863,6 +958,7 @@
             if (e.detail?.text) say(e.detail.text, e.detail.undo);
         });
         win('keydown', keys, window, true);
+        for (const t of ['copy', 'cut', 'paste']) win(t, clipboardEvent, window, true);
         win('pointerup', e => { dragEnd(e, false); release(); }); win('pointercancel', e => { dragEnd(e, false); release(); });
         win('resize', closeMenu);
     }
@@ -879,24 +975,36 @@
     const typing = e => { const n = e.composedPath()[0]; return !!n?.closest?.('input:not([type=checkbox]), select, textarea, .cm-editor') || !!n?.isContentEditable; };
     function keys(e) {
         if (!isOpen || kit.parts.promptmgr?.getState?.().migrateOpen || document.documentElement.classList.contains('stdesk-guide-ask')) return;
-        const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
+        const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = LK.latin(e);
         if (!e.composedPath().includes(host) && document.activeElement !== document.body) return;
         const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
         if (ctrl && k === 's') { stop(); save(); return; }
         if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && view === 'list' && side === 'text' && ui.menu.hidden && vs?.of(current)) { stop(); vs.step(e.key === 'ArrowLeft' ? -1 : 1); return; }
         if (view === 'graph' || typing(e)) return; // (the graph has its own)
+        if (e.repeat && ((ctrl && (k === 'x' || k === 'v')) || (e.shiftKey && (e.key === 'Delete' || e.key === 'Insert')))) { stop(); return; } // (held down: once)
         if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say('Nothing to undo.'); return; }
         if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { stop(); if (redo.length) redoLast(); return; }
         if (ctrl && k === 'f') { stop(); ui.find.focus(); ui.find.select(); return; }
         if (!ui.menu.hidden || view !== 'list' && view !== 'sent') return;
         const at = root.activeElement?.closest?.('.row')?.dataset.id;
-        if (!at || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+        if (!at) return;
+        if (e.altKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { stop(); step(forKeys(at), e.key === 'ArrowUp' ? -1 : 1); return; }
+        // The keys everybody knows from Windows (shared/listkeys.js)
+        const what = LK.listKey(e), now = performance.now(), onName = root.activeElement.matches('.name'), all = [...ui.list.querySelectorAll('.row')], i = all.findIndex(r => r.dataset.id === at);
+        const go = k => { const id = all[k]?.dataset.id; if (!id) return; if (e.shiftKey && LK.moves(what)) { if (!all.some(r => r.dataset.id === lastPicked)) lastPicked = at; pick(id, e); } else if (!many) pick(id); rowEl(id)?.querySelector('.name').focus({ preventScroll: true }); rowEl(id)?.scrollIntoView({ block: 'nearest' }); };
+        if (what === 'letter' || (e.key === ' ' && onName && what && typer.busy(now))) { stop(); go(typer.type(e.key, all.map(r => r.querySelector('.name').textContent), i, now)); return; }
+        if (LK.moves(what)) { stop(); go(LK.jump(what, i, all.length, Math.floor(ui.list.clientHeight / 38) - 1)); return; }
+        if (what === 'held') { stop(); return; }
+        if (!what || view !== 'list' || ((what === 'toggle' || what === 'open') && !onName)) return; // (a button in the row does its own)
         stop();
-        const by = e.key === 'ArrowUp' ? -1 : 1;
-        if (e.altKey) { step(idsFor(at), by); return; }
-        const all = [...ui.list.querySelectorAll('.row')], next = all[all.findIndex(r => r.dataset.id === at) + by];
-        if (next) { const id = next.dataset.id; if (e.shiftKey) { picked.add(at); picked.add(id); drawList(); } else pick(id); rowEl(id)?.querySelector('.name').focus({ preventScroll: true }); rowEl(id)?.scrollIntoView({ block: 'nearest' }); }
+        if (what === 'all') { picked = new Set(visibleIds()); lastPicked = at; drawList(); return; }
+        if (what === 'open') { pick(at); if (!many) intoText(at); else rowEl(at)?.querySelector('.name').focus({ preventScroll: true }); return; }
+        if (readOnly) { say('This SillyTavern can only be read here.'); return; }
+        const ids = forKeys(at), first = ids.includes(at) ? at : ids[0];
+        if (what === 'toggle') { if (can.toggle(promptOf(first))) toggle(ids, !order().find(o => o.identifier === first)?.enabled); else say('SillyTavern needs this one: it is always on.'); } else if (what === 'delete') { takeOut(ids, true); toList(); } else if (what === 'duplicate') duplicate(ids); else if (what === 'rename') startNaming(at);
     }
+    // (the editor can still be loading)
+    function intoText(id, tries = 40) { if (!isOpen || current !== id || promptOf(id)?.marker || side !== 'text') return; if (ed && edFor === id && ed.host.isConnected) ed.view.focus(); else if (tries) setTimeout(() => intoText(id, tries - 1), 50); }
     const undoLastSync = () => { if (!undo.length) return false; undoLast(); return true; };
 
     // ---- SillyTavern's own list leads here ----
@@ -958,7 +1066,7 @@
         const add = btn('add', '+ Add', 'ui-plus-pe-add', e => { if (!closeMenu()) addMenu(e); }); add.disabled = readOnly;
         tools.append(find, add); left.append(tools, list, manyBar); manyBar.hidden = true;
         list.addEventListener('pointerdown', dragStart); list.addEventListener('pointermove', dragMove); list.addEventListener('pointerup', e => dragEnd(e)); list.addEventListener('pointercancel', e => dragEnd(e, false));
-        list.addEventListener('contextmenu', e => { const id = e.target.closest?.('.row')?.dataset.id; if (!id || e.shiftKey) return; e.preventDefault(); if (!picked.has(id)) { picked.clear(); if (view === 'list') select(id); else drawList(); } openMenu(promptItems(idsFor(id)), [e.clientX, e.clientY]); });
+        list.addEventListener('contextmenu', e => { const id = e.target.closest?.('.row')?.dataset.id, byKey = byMenuKey; byMenuKey = false; if (!id || (e.shiftKey && !byKey)) return; e.preventDefault(); if (!picked.has(id)) { picked.clear(); if (view === 'list') select(id); else drawList(); } openMenu(promptItems(idsFor(id)), byKey ? null : [e.clientX, e.clientY], byKey ? rowEl(id)?.querySelector('.name') : null); });
 
         const pane = el('div', 'pane'), ptop = el('div', 'ptop'), title = el('input', 'title'), how = btn('how', '', 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, 'Who says it, and where it stands');
         title.type = 'text'; title.dataset.guide = 'ui-plus-pe-name'; title.setAttribute('aria-label', 'Name');
@@ -970,6 +1078,7 @@
         const vers = vs?.bar(from => { if (menuFrom !== from || !closeMenu()) versionsMenu(current, from); }) || Object.assign(el('div'), { hidden: true, draw: () => false }), peekAt = el('pre', 'peek'); peekAt.hidden = true;
         const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
         pane.append(ptop, vers, where, note, regex, text, peekAt, read, sent, changes, rxall, none);
+        regex.addEventListener('keydown', e => rx?.onKeys(e));
         const box = el('div', 'box'); box.hidden = true; box.dataset.slot = 'graph'; box.append(Object.assign(document.createElement('slot'), { name: 'graph' })); // (the graph stands in it as a child of the host)
         body.append(left, pane, box);
         const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status');
@@ -978,7 +1087,8 @@
         // (Tab goes round in the window)
         const edge = last => { const n = el('div', 'edge'); n.tabIndex = 0; n.addEventListener('focus', () => { const all = [...win.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')].filter(x => x.getClientRects().length); (last ? all.at(-1) : all[0])?.focus(); }); return n; };
         backdrop.append(edge(true), win, edge(false));
-        win.addEventListener('pointerdown', e => { if (e.button === 0) pressed = true; }, true);
+        win.addEventListener('pointerdown', e => { byMenuKey = false; if (e.button === 0) pressed = true; }, true);
+        win.addEventListener('keydown', e => { if (e.key !== 'Shift') byMenuKey = LK.menuKey(e); }, true);
         root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: LOOK + (rx?.LOOK || '') + (vs?.LOOK || '') }), backdrop, menu);
         backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) close(); });
         root.addEventListener('mousedown', e => { if (!ui.menu.hidden && !e.composedPath().includes(ui.menu) && !e.composedPath().includes(menuFrom)) { const i = ui.menu.querySelector('input'); if (i?.keep) i.keep(); else closeMenu(); } }, true);
@@ -994,11 +1104,12 @@
         if (menuBack) { menuBack(); return true; } // (a name typed in the menu: back to the menu)
         if (closeMenu()) return true;
         if (drag?.moving) { dragEnd(null, false); return true; }
-        if (naming) { ui.list.querySelector('.sec input')?.cancel?.(); naming = ''; return true; }
+        if (naming) { ui.list.querySelector('.sec input, .row input')?.cancel?.(); naming = ''; return true; }
         if (e && ed?.root.querySelector('.cm-tooltip-autocomplete')) return false;
         if (e && view === 'graph' && kit.parts.nodestudio?.isSuggesting?.()) return false; // (its text closes them)
         if (e && ed?.back?.()) return true;
-        if (letGo()) return true;
+        if (e && view === 'list' && side === 'text' && ui.pane.contains(root.activeElement) && typing(e)) { toList(); return true; } // (out of a text: back to the list)
+        if (letGo()) { if (e) toList(); return true; }
         if (e && query) { query = ''; ui.find.value = ''; drawList(); return true; }
         if (e && side === 'regex' && rx?.back()) return true;
         if (e && side !== 'text') { side = 'text'; drawPane(); return true; }
@@ -1008,13 +1119,13 @@
 
     kit.parts.prompteditor = {
         enable(cfg) {
-            if (!R || !OPS) return 'not possible: the rules of the prompt editor are missing';
+            if (!R || !OPS || !LK) return 'not possible: the rules of the prompt editor are missing';
             readOnly = !!cfg?.readOnly;
             if (on) return 'on';
             on = true;
             rx = kit.promptRegex?.({
                 el, btn, icon, swap, act, say, select, openMenu, closeMenu, draw, prompts, order, promptOf, body: bodyOf, plainName: R.plainName,
-                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, versions: id => vs?.of(id) || null, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
+                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, versions: id => vs?.of(id) || null, toList, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
                 along,
                 undo: () => undoLast(), typed: () => { if (ui) ui.save.disabled = readOnly; },
                 hold: () => setTimeout(() => { if (countTimer) { clearTimeout(countTimer); countTimer = setTimeout(count, 1500); } }, 0), // (a new pattern is tried before the prompt is counted with it)

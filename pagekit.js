@@ -382,12 +382,12 @@ function wrapEnable(id, code, cfg) {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
         const cm = id === 'plus' ? readCompletionModeBundle() : null, se = id === 'plus' ? readSearchBundle() : null;
-        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}`;
+        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${id === 'plus' ? listKeysCode() : ''}`;
     } else if (id === 'presets') {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
         const ai = readAiBundle();
-        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${updateCode()}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
+        prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${updateCode()}${listKeysCode()}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
     } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
@@ -399,7 +399,7 @@ function wrapEnable(id, code, cfg) {
         if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
         const ps = id === 'layout' ? readPresetSettingsBundle() : null;
         if (ps != null) prelude += `if (!window.__stDesktopPresetSettings) { ${ps} }\n    `;
-        if (id === 'layout') prelude += cameCode(); // (a new version of a preset keeps one's own regexes)
+        if (id === 'layout') prelude += cameCode() + listKeysCode(); // (a new version of a preset keeps one's own regexes; the keys of the chats)
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -407,7 +407,7 @@ function wrapEnable(id, code, cfg) {
         if (se != null) prelude += `if (!window.__stDesktopSearch) { ${se} }\n    `;
     } else if (id === 'promptmgr') {
         for (const [name, code] of [['PromptOps', readPromptOpsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
-        prelude += versionsCode(); // (a prompt that is copied takes its versions and regexes along)
+        prelude += versionsCode() + clipCode(); // (a prompt that is copied takes its versions and regexes along)
     } else if (id === 'ide') {
         const tr = readTextReplaceBundle();
         const il = readIdeLangBundle();
@@ -419,7 +419,7 @@ function wrapEnable(id, code, cfg) {
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     } else if (id === 'prompteditor') {
         for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PresetSettings', readPresetSettingsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
-        prelude += cameCode();
+        prelude += cameCode() + clipCode() + listKeysCode();
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
         if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
@@ -622,9 +622,31 @@ function readVersionRegexBundle() {
         const from = { promptversions: 'PromptVersions', promptregex: 'PromptRegex' };
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'versionregex.js'), 'utf8');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        versionRegexBundle = `window.__stDesktopVersionRegex = (() => {\n${stripped}\nreturn { regexesOf, follow, only, everyone, release, dropped, apart, shortNames, whyNotJoined, joined, joinedLike, carried, applied, arrive, orphaned, countWaiting, pruned, onlyShown };\n})();`;
+        versionRegexBundle = `window.__stDesktopVersionRegex = (() => {\n${stripped}\nreturn { regexesOf, follow, only, everyone, release, double, dropped, apart, shortNames, whyNotJoined, joined, joinedLike, carried, applied, arrive, orphaned, countWaiting, pruned, onlyShown };\n})();`;
     } catch { versionRegexBundle = null; }
     return versionRegexBundle;
+}
+let promptClipBundle = null;
+// Prompts in the clipboard and in the copy dialog
+function readPromptClipBundle() {
+    if (promptClipBundle !== null) return promptClipBundle;
+    try {
+        const from = { promptversions: 'PromptVersions', promptregex: 'PromptRegex', versionregex: 'VersionRegex' };
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptclip.js'), 'utf8');
+        const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        promptClipBundle = `window.__stDesktopPromptClip = (() => {\n${stripped}\nreturn { TYPE, toClip, readClip, bring, pastePrompts, pasteText };\n})();`;
+    } catch { promptClipBundle = null; }
+    return promptClipBundle;
+}
+const clipCode = () => { const c = readPromptClipBundle(); return c ? `if (!window.__stDesktopPromptClip) { ${c} }\n    ` : ''; };
+let listKeysBundle = null;
+// The same keys in all lists
+function listKeysCode() {
+    if (listKeysBundle === null) try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'listkeys.js'), 'utf8');
+        listKeysBundle = `window.__stDesktopListKeys = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KEYS, keyHint, latin, listKey, menuKey, moves, jump, makeTyper };\n})();`;
+    } catch { listKeysBundle = ''; }
+    return listKeysBundle ? `if (!window.__stDesktopListKeys) { ${listKeysBundle} }\n    ` : '';
 }
 function versionsCode() {
     const rx = readPromptRegexBundle(), pv = readPromptVersionsBundle(), vr = readVersionRegexBundle();

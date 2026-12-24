@@ -103,6 +103,17 @@ export function release(ext, prompts, rids, but = '') {
     return out;
 }
 
+// Another one just like it, right behind it: attached to the same prompts, for the same versions. { extensions, id }
+export function double(ext, prompts, which, { newId }) {
+    const { list, s } = theOne(ext, which, newId);
+    if (!s) return null;
+    const twin = { ...copy(s), id: newId(), scriptName: `${String(s.scriptName ?? '').trim() || 'No name'} (copy)` }, links = linksIn(ext, list, prompts), all = list.flatMap(x => (x === s ? [x, twin] : [x]));
+    let out = { ...ext, regex_scripts: all };
+    if (links[s.id]) out = withLinks(out, { ...links, [twin.id]: links[s.id] });
+    for (const [id, r] of Object.entries(versionsIn(ext, prompts))) if (r.list.some(v => regexesOf(v).includes(s.id))) out = withVersion(out, id, { ...r, list: r.list.map(v => (regexesOf(v).includes(s.id) ? lists(v, [...regexesOf(v), twin.id], offOf(v).includes(s.id) ? [...offOf(v), twin.id] : offOf(v)) : v)) });
+    return { extensions: out, id: twin.id };
+}
+
 // ---- Deleting one, taking one out ----
 const heldBy = (record, vid) => { const others = new Set(record.list.filter(v => v.id !== vid).flatMap(regexesOf)); return regexesOf(record.list.find(v => v.id === vid)).filter(x => !others.has(x)); };
 // before, after: its versions with and without this one (after: null when one is left). Its regexes go too, but not one that

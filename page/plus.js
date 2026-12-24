@@ -1692,13 +1692,16 @@
         ['Ctrl + /', 'Open this Shortcuts & Gestures reference'],
         ['Hold Right-Click', 'Open customizable Radial Pie Wheel (quick right-click keeps normal menu)'],
         ['Aim at Left / Right / Top edge', 'Intuitive UI — slide in Presets, Characters, or Quick Settings HUD'],
-        ['Ctrl + Click / Shift + Click', 'Multi-select & multi-drag prompts in Prompt Manager Pro'],
+        ['Ctrl + Click / Shift + Click', 'Choose several prompts or presets'],
         ['Shift + A  (Graph)', 'Quick-add a new prompt node'],
         ['M  (Graph)', 'Mute / unmute selected prompt node'],
         ['Ctrl + J  (Graph)', 'Group selected nodes into a collapsible Frame'],
         ['Alt + Drag  (Graph)', 'Slice / disconnect macro wires'],
-        ['Alt + ↑ / ↓  (Prompts)', 'Move selected prompt up or down in order'],
+        ['Alt + ↑ / ↓  (Prompts)', 'Move the chosen prompts up or down'],
+        ['Alt + ← / →  (Prompts)', 'Other version of the prompt'],
     ];
+    // (the same in our lists of prompts, regexes, presets and chats)
+    const listKeys = () => (window.__stDesktopListKeys?.KEYS || []).map(k => [k.keys, k.says]);
 
     function closeHub() {
         hubOpen = false;
@@ -1720,13 +1723,17 @@
 
         if (hubTab === 'shortcuts') {
             body.append(el('div', 'hub-sec', 'Keyboard shortcuts & mouse gestures'));
-            const list = el('div', 'keys-list');
-            for (const [kbd, desc] of SHORTCUTS_LIST) {
-                const r = el('div', 'key-row');
-                r.append(el('span', 'key-desc', desc), el('span', 'key-kbd', kbd));
-                list.append(r);
+            for (const [head, keys] of [['', SHORTCUTS_LIST], ['In the lists of prompts, regexes, presets and chats', listKeys()]]) {
+                if (!keys.length) continue;
+                if (head) body.append(el('div', 'hub-sec', head));
+                const list = el('div', 'keys-list');
+                for (const [kbd, desc] of keys) {
+                    const r = el('div', 'key-row');
+                    r.append(el('span', 'key-desc', desc), el('span', 'key-kbd', kbd));
+                    list.append(r);
+                }
+                body.append(list);
             }
-            body.append(list);
             return;
         }
 

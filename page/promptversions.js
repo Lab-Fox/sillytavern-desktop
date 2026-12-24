@@ -213,6 +213,6 @@
             return out;
         }
 
-        return { LOOK, all, of, shot, restore, add, join, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
+        return { LOOK, withText, all, of, shot, restore, add, join, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
     };
 })();

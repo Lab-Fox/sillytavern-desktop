@@ -42,7 +42,8 @@
     let touched = new Map(), words = new Map(), chats = new Map(), edited = new Map();
     let stale = new Set();                    // whose chats have to be read again
     let newestAt = 0, soon = 0, raf = 0, wordsTimer = 0, asking = new Set();
-    let resumed = false;
+    let resumed = false, removing = false;    // removing: a chat is being deleted
+    const LK = window.__stDesktopListKeys, typer = LK?.makeTyper();
 
     const CSS = `
         :host { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; color: var(--SmartThemeBodyColor); font-size: 14px; line-height: 1.35; text-shadow: none; }
@@ -718,12 +719,36 @@
             if (e.key === 'ArrowDown') { e.preventDefault(); goTo(0); } else if (e.key === 'Enter' && query) { const r = rows.find(x => x.kind === 'person'); if (r) { e.preventDefault(); openPerson(r.key); } }
             return;
         }
-        if (!row || e.target.matches('input') || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault();
-        const i = Number(row.dataset.at);
-        if (e.key === 'ArrowUp' && i === 0) { ui.input.focus(); return; }
-        goTo(e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : i + (e.key === 'ArrowDown' ? 1 : -1));
+        const what = LK?.listKey(e) || '';
+        if (!row || !what || e.target.matches('input')) return;
+        const i = Number(row.dataset.at), now = performance.now();
+        if (LK.moves(what)) { e.preventDefault(); if (what === 'up' && i === 0) ui.input.focus(); else goTo(LK.jump(what, i, rows.length, Math.max(1, Math.floor(ui.scroll.clientHeight / 56)))); return; }
+        if (what === 'letter' || (e.key === ' ' && typer.busy(now))) { e.preventDefault(); goTo(typer.type(e.key, rows.map(r => r.person?.name || r.chat?.label || ''), i, now)); return; }
+        if (what === 'delete' && rows[i]?.kind === 'chat') { e.preventDefault(); at = i; deleteChat(rows[i].chat); }
     }
+    // The question is SillyTavern's box; it names the chat. Its own way deletes it (and opens the next one when it was open).
+    const plain = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    async function deleteChat(c) {
+        const key = currentKey(), ctx = getCtx();
+        if (!key || owner !== key || opening || switching || naming || removing) return;
+        if (writing()) { say(STOP); return; }
+        removing = true; const i = at;
+        try {
+            if (!await ctx.Popup.show.confirm('Delete this chat?', `“${plain(c.label)}” can't be brought back.`, { okButton: 'Delete', cancelButton: 'Keep it' })) return;
+            await inTurn(async () => {
+                if (currentKey() !== key) return;
+                if (writing()) { say(STOP); return; }
+                const now = getCtx();
+                if (now.groupId) await (await import('/scripts/group-chats.js')).deleteGroupChat(now.groupId, c.file, { jumpToNewChat: currentChat(now) === c.file });
+                else if (currentChat(now) !== c.file) await (await st()).deleteCharacterChatByName(now.characterId, c.file);
+                else { const x = el('div', 'PastChat_cross'); x.hidden = true; x.setAttribute('file_name', c.file); document.body.append(x); try { window.jQuery(x).trigger('click', { fromSlashCommand: true }); await gone(c.file); } finally { x.remove(); } }
+            });
+            chats.delete(key); reload();
+            for (let n = 0; n < 40 && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
+        } finally { removing = false; if (visible() && [document.body, host].includes(document.activeElement)) goTo(Math.min(i, rows.length - 1)); }
+    }
+    // (that click tells nobody when it is done)
+    const gone = file => new Promise(done => { const es = getCtx().eventSource, t = getCtx().eventTypes.CHAT_DELETED, end = f => { if (f !== undefined && f !== file) return; clearTimeout(limit); es.removeListener(t, end); done(); }, limit = setTimeout(end, 15000); es.on(t, end); });
     function goTo(i) {
         const r = rows[i], box = ui.scroll;
         if (!r) return;
