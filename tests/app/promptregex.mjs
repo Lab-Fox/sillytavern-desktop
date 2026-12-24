@@ -1,5 +1,5 @@
 // The regexes of a preset in the prompt editor (R1): seen at their prompt, all in one list, and nothing
-// done to a prompt changes them.
+// done to a prompt changes them. (Attached to a prompt they follow it: tests/app/regexattach.mjs)
 //   node tests/app/promptregex.mjs [--shots <folder>]
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.
 import fs from 'fs';
@@ -83,7 +83,7 @@ try {
 
     // ---- At a prompt ----
     await open('rx-status');
-    check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes', await text(AT)); await shot('1-line');
+    check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes Attach', await text(AT)); await shot('1-line');
     await on(`${AT}.querySelector('.fold')`);
     check('a click shows them, and what they change', /Status box On screen Hide status What the AI gets/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
     await on(`${rx(AT, 'r-box')}.querySelector('.name')`);
@@ -141,7 +141,7 @@ try {
     check('it would change a message: it shows it first and waits', await exact() === set && /This changes 1 of the last messages\./.test(await text(ALL)) && /Mood: sky/.test(await text(ALL)), await text(ALL)); await shot('7-compare');
     await on(`[...${ALL}.querySelectorAll('button')].find(b => b.textContent === 'Leave it')`); check('"Leave it" leaves it', await exact() === set && !(await st()).regex.comparing);
     await sort(); await on(`[...${ALL}.querySelectorAll('button')].find(b => b.textContent === 'Sort')`); check('"Sort" sorts', (await live()).startsWith('Status box|Hide status|Weather line'), await live()); await key('z', 2);
-    await P.ev(`await (async () => { const S = ${S}; S.extensions = { ...S.extensions, regex_scripts: ${start}.map(r => (r.id === 'r-dash' ? { ...r, findRegex: '/(a+)+b/' } : r)) }; ${PM}.getPromptById('rx-weather').content = 'Start with [Weather: sunny]. ${'a'.repeat(60)}!'; })(); 'ok'`);
+    await P.ev(`await (async () => { const S = ${S}; S.extensions = { ...S.extensions, regex_scripts: ${start}.map(r => (r.id === 'r-box' ? { ...r, findRegex: '/(a+)+b<status>/' } : r)) }; ${PM}.getPromptById('rx-weather').content = 'Start with [Weather: sunny]. ${'a'.repeat(60)}!'; })(); 'ok'`);
     await P.ev(`${K}.prompteditor.select('rx-plain'); 'ok'`); await list(); const slow = await exact(), t0 = Date.now(); await sort(); const beat = await P.ev('1 + 1');
     check('a pattern that hangs: the window goes on, and it asks', beat === 2 && Date.now() - t0 < 9000 && await exact() === slow && /took too long/.test(await text(ALL)), `${Date.now() - t0} ms ${await text(ALL)}`); await on(`[...${ALL}.querySelectorAll('button')].find(b => b.textContent === 'Leave it')`);
     await P.ev(`await (async () => { const S = ${S}; S.extensions = { ...S.extensions, regex_scripts: ${start} }; ${PM}.getPromptById('rx-weather').content = 'Start with [Weather: sunny].'; })(); 'ok'`);

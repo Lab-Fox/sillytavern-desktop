@@ -2120,6 +2120,7 @@
             const p = studioState.positions[id] || { x: 200, y: 120 };
             studioState.positions[copyId] = { x: p.x + 42, y: p.y + 42 };
             newIds.push(copyId);
+            kit.parts.prompteditor?.doubled?.(id, copyId); // (regexes attached to it belong to both)
         }
         if (!newIds.length) return;
         selectedIds = new Set(newIds);

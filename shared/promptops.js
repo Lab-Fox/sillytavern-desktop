@@ -211,7 +211,7 @@ export function migratePromptsToPreset(targetPreset, sourcePrompts, sourceOrderM
                 const oe = orderList.find(o => o && o.identifier === keepId);
                 if (oe) oe.enabled = enabled;
                 else toInsertOrder.push({ identifier: keepId, enabled });
-                overwritten.push({ identifier: keepId, name: colliding.name });
+                overwritten.push({ identifier: keepId, name: colliding.name, from: srcId });
                 continue;
             }
             // Rename / keep both (also used if user asked to overwrite a built-in marker)
@@ -226,7 +226,7 @@ export function migratePromptsToPreset(targetPreset, sourcePrompts, sourceOrderM
             existingNames.add(newName.toLowerCase());
             next.prompts.push(clone);
             toInsertOrder.push({ identifier: newId, enabled });
-            added.push({ identifier: newId, name: newName, renamedFrom: srcName });
+            added.push({ identifier: newId, name: newName, renamedFrom: srcName, from: srcId });
             continue;
         }
 
@@ -244,7 +244,7 @@ export function migratePromptsToPreset(targetPreset, sourcePrompts, sourceOrderM
         if (srcName) existingNames.add(srcName.toLowerCase());
         next.prompts.push(clone);
         toInsertOrder.push({ identifier: finalId, enabled });
-        added.push({ identifier: finalId, name: clone.name });
+        added.push({ identifier: finalId, name: clone.name, from: srcId });
     }
 
     if (toInsertOrder.length) {

@@ -475,6 +475,7 @@
     let migratePos = 'end';
     let migrateAfterId = '';
     let migrateConflict = 'rename';
+    let migrateLinks = {};                                       // what of them is attached to a prompt by hand
     let migrateRegex = [];                                       // the regexes that go with these prompts (shared/promptregex.js)
     let lastMigrationUndo = null; // { targetName, backupId, rel, movedIds, movedPrompts, movedOrder }
     let groupDialogIds = null;
@@ -1394,8 +1395,10 @@
     async function findRegexes(ids) {
         const X = window.__stDesktopPromptRegex, data = await getPromptData(), scripts = data?.pm?.serviceSettings?.extensions?.regex_scripts;
         if (!X || !data || !Array.isArray(scripts) || !migrateOpen || migrateSourceIds !== ids) return;
-        const body = p => p.content || window.NemoColdPrompts?.readBody?.(p) || '', tied = X.ties(scripts, [...data.byId.values()], { text: body });
-        migrateRegex = scripts.filter(s => tied.get(s?.id)?.some(id => ids.includes(id))).map(s => ({ s, ids: tied.get(s.id) }));
+        const body = p => p.content || window.NemoColdPrompts?.readBody?.(p) || '', all = [...data.byId.values()], links = X.linksIn(data.pm.serviceSettings.extensions, scripts, all), tied = X.ties(scripts, all, { text: body, links });
+        migrateLinks = links;
+        const of = X.tiesOfEach(scripts, tied, all.map(p => ({ identifier: p.identifier, marker: p.marker, content: body(p) })));
+        migrateRegex = scripts.filter(s => of.get(s)?.some(id => ids.includes(id))).map(s => ({ s, ids: of.get(s) }));
         ovUi.migRegexText.textContent = migrateRegex.length === 1 ? 'With its regex' : `With the ${migrateRegex.length} regexes that go with ${ids.length === 1 ? 'it' : 'them'}`;
         ovUi.migRegexRow.hidden = !migrateRegex.length;
     }
@@ -1508,7 +1511,9 @@
             const there = res.preset.extensions?.regex_scripts, copied = X.copyRegexes(takeRegex, { prompts: res.preset.prompts, order: OPS.getPresetOrderList(res.preset), scripts: there }, { newId: () => data.pm.getUuidv4(), promptIds: [...res.added, ...res.overwritten].map(x => x.identifier), replace: res.overwritten.length > 0 });
             regexes = copied.added;
             allow = regexes > 0 && !there?.length;
-            if (regexes) res.preset.extensions = { ...(res.preset.extensions || {}), regex_scripts: copied.scripts };
+            // (one that was there already can be attached to the copy too)
+            const ext = res.preset.extensions, went = new Map([...res.added, ...res.overwritten].map(x => [x.from, x.identifier])), had = X.linksIn(ext, there, res.preset.prompts), to = X.copyLinks(takeRegex, migrateLinks, copied, went, { prompts: res.preset.prompts, scripts: copied.scripts }, had);
+            if (regexes || JSON.stringify(to) !== JSON.stringify(had)) res.preset.extensions = X.withLinks({ ...(ext || {}), regex_scripts: copied.scripts }, to);
         }
 
         // 2. Atomic safety backup of target preset JSON via changes.js BEFORE writing

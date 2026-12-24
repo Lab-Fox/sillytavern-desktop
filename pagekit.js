@@ -591,7 +591,7 @@ function readPromptRegexBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptregex.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne };\n})();`;
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
     } catch { promptRegexBundle = null; }
     return promptRegexBundle;
 }

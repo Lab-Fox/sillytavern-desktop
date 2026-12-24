@@ -2,8 +2,9 @@
 // page/prompteditor.js (pagekit.js readPart), which calls kit.promptRegex(api) for its window.
 //   at a prompt      one line "2 regexes"; a click shows them with their switches
 //   "All regexes"    all of the preset in the order they run: switch, drag, find, delete, sort like the prompts
-// Moving, switching off or deleting a prompt never changes a regex. Which prompt a regex goes with is a guess
-// (shared/promptregex.js) and only used to show and to hint. The list in SillyTavern's settings is never
+// Which prompt a regex goes with is a guess (shared/promptregex.js) and only used to show and to hint: moving,
+// switching off or deleting a prompt changes no such regex. One the user attached follows its prompt: it is
+// moved (when messages look the same after it) and deleted with it. The list in SillyTavern's settings is never
 // changed in place: SillyTavern can hold the same list in the saved preset, and Undo keeps the old one.
 (() => {
     const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex;
@@ -17,6 +18,9 @@
         .rxline .fold { height: 28px; padding: 0 9px; margin-left: -9px; border-radius: 7px; opacity: 0.75; display: flex; align-items: center; gap: 8px; }
         .rxline .fold:hover { opacity: 1; background: var(--soft); } .rxline .fold i { font-size: 10px; width: 10px; }
         .hot { color: var(--hot); }
+        .linked { font-size: 10px; opacity: 0.6; margin-left: 2px; } .rxrow small .linked { margin: 0 6px 0 0; }
+        .rxmore select { max-width: 240px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); outline: none; } .rxmore option { background: var(--SmartThemeBlurTintColor, #1f232c); }
+        .rxpick { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 9px; cursor: pointer; } .rxpick:hover { background: var(--soft); } .rxpick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rxpick small { max-width: 240px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rxpick input { margin: 0; accent-color: var(--hot); }
         .rxall { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
         .rxtop { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px 16px; } .rxtop b { white-space: nowrap; }
         .rxsay { flex: 0 0 auto; padding: 2px 16px 8px; font-size: 13px; opacity: 0.72; }
@@ -40,9 +44,10 @@
     kit.promptRegex = api => {
         const { el, btn, icon } = api;
         let engine = null, st = null, ext = null;
-        const keep = X.tieKeeper(), known = new Map();     // known: preset -> what each regex went with last; keyed: regex -> the name of its row
-        let tied = null, keyed = new Map(), atPrompt = false, open = '', query = '', compare = null, drag = null;
-        let first = null, firstOk = true;                  // the list as the window found it
+        const keep = X.tieKeeper(), known = new Map();     // own: regex -> its prompts; known: preset -> what each regex went with last; keyed: regex -> the name of its row
+        let tied = null, own = new Map(), keyed = new Map(), atPrompt = false, open = '', query = '', compare = null, picking = null, drag = null;
+        let links = Object.create(null), moving = null;    // links: what the user attached; moving: prompts were moved, their regexes may follow
+        let first = null, firstOk = true, visit = 0;                  // the list as the window found it
 
         async function load() {
             try { [engine, st, ext] = await Promise.all([import('/scripts/extensions/regex/engine.js'), import('/script.js'), import('/scripts/extensions.js')]); } catch { engine = null; }
@@ -50,13 +55,29 @@
         const works = () => !!engine && !ext?.extension_settings?.disabledExtensions?.includes('regex');
         const raw = () => api.settings()?.extensions?.regex_scripts;
         const list = () => { const l = works() ? raw() : null; return Array.isArray(l) ? l.filter(s => s?.id) : []; };
-        function put(next) {
-            const s = api.settings(), e = { ...(s?.extensions || {}) };
-            if (!s || next === raw()) return;
+        // to: the links with it (left out: they stay)
+        function put(next, to) {
+            const s = api.settings();
+            if (!s || (next === raw() && !to)) return;
+            const e = to ? X.withLinks(s.extensions, to) : { ...(s.extensions || {}) };
             if (next === undefined) delete e.regex_scripts; else e.regex_scripts = next;
             s.extensions = e;
         }
+        const shot = () => ({ list: raw(), ours: api.settings()?.extensions?.[X.LINKS] });
+        // moves: those that were not worked out yet when this was taken back (Redo)
+        function restore(was, moves) {
+            const s = api.settings();
+            if (s && was && (was.list !== raw() || was.ours !== s.extensions?.[X.LINKS])) {
+                const e = { ...(s.extensions || {}) };
+                for (const [k, v] of [['regex_scripts', was.list], [X.LINKS, was.ours]]) if (v === undefined) delete e[k]; else e[k] = v;
+                s.extensions = e;
+            }
+            if (moves?.length) moving = { moves: moves.map(m => (api.hasStep(m.step) ? m : { ...m, step: api.step() })), preset: api.preset() };
+            else if (moving) moving.moves = moving.moves.filter(m => api.hasStep(m.step));
+            if (moving) run(moving);
+        }
         const all = () => (Array.isArray(raw()) ? raw() : []);
+        const attached = () => X.linksIn(api.settings()?.extensions, all(), api.prompts());
         const allowed = () => { try { return engine.isPresetScriptsAllowed('openai', api.preset()); } catch { return true; } };
         const nameOf = s => String(s.scriptName ?? '').trim() || 'No name';
         const count = n => `${n} regex${n === 1 ? '' : 'es'}`;
@@ -65,19 +86,38 @@
         const texts = () => api.prompts().filter(Boolean).map(p => ({ identifier: p.identifier, marker: p.marker, content: api.body(p) }));
         function look() {
             const now = texts();
-            tied = keep(list(), now);
+            links = attached();
+            tied = keep(list(), now, { links });
+            own = X.tiesOfEach(list(), tied, now);
             let last = known.get(api.preset());
             if (!last) known.set(api.preset(), last = new Map());
             X.rememberTies(last, list(), tied, now);
             const l = list(), k = X.keysOf(l); keyed = new Map(l.map((s, i) => [s, k[i]]));
             return now;
         }
-        const at = id => list().filter(s => tied?.get(s.id)?.includes(id));
-        const names = s => (tied?.get(s.id) || []).map(id => api.promptOf(id)).filter(Boolean).map(p => api.plainName(p));
+        const goes = s => own.get(s) || [];
+        const at = id => list().filter(s => goes(s).includes(id));
+        const names = s => goes(s).map(id => api.promptOf(id)).filter(Boolean).map(p => api.plainName(p));
 
         // ---- Changing them (each with its own step back) ----
         const change = (s, more) => api.act(() => put(all().map(x => (x === s ? { ...x, ...more } : x))));
         function remove(s) { api.act(() => { put(all().filter(x => x !== s)); open = ''; }, `“${nameOf(s)}” deleted.`); }
+        // more: [regex, prompt ids][]; no ids: it is let go
+        function link(more, what) {
+            api.act(() => {
+                let next = all(); const to = { ...attached() };
+                for (const [s, ids] of more) {
+                    let id = s.id;
+                    if (ids.length && next.filter(x => x?.id === id).length > 1) { id = api.newId(); next = next.map(x => (x === s ? { ...s, id } : x)); if (open === keyed.get(s)) open = id; } // (its id must be its own)
+                    if (ids.length) to[id] = ids; else delete to[id];
+                }
+                put(next, to);
+            }, what);
+        }
+        function attach(those, id) {
+            const more = those.map(s => [s, [...new Set([...goes(s), id])]]), many = more.filter(m => m[1].length > 1).length, one = those.length === 1;
+            link(more, !many ? `Attached. ${one ? 'It now moves, copies and gets' : 'They now move, copy and get'} deleted with “${api.plainName(api.promptOf(id))}”.` : one ? `Attached to ${more[0][1].length} prompts. It gets deleted with the last one.` : `Attached. ${many < more.length ? 'Those that fit' : 'They fit'} several prompts${many < more.length ? '' : ' and'} get deleted with the last one.`);
+        }
         const byKey = key => [...keyed].find(([, k]) => k === key)?.[0] ?? null;
         function move(s, before) {
             const next = X.moveScripts(all(), s, before);
@@ -86,7 +126,18 @@
         function allow() { if (api.readOnly()) return; try { engine.allowPresetScripts('openai', api.preset()); } catch { /* it stays off */ } api.draw(); }
 
         // ---- One of them ----
-        function one(s, { full }) {
+        const clip = () => { const i = icon('fa-link'); i.classList.add('linked'); return i; };
+        function attachTo(s) {
+            const box = el('div'), pick = el('select'), now = links[s.id] || [], add = (v, t) => { const o = el('option', '', t); o.value = v; pick.append(o); }, here = new Set(api.order().map(o => o.identifier));
+            add('', 'Nothing');
+            if (now.length > 1) add('*', `${now.length} prompts`);
+            for (const id of [...here, ...now.filter(i => !here.has(i))]) { const p = api.promptOf(id); if (p && !p.marker) add(id, api.plainName(p)); }
+            pick.value = now.length > 1 ? '*' : now[0] || ''; pick.dataset.guide = 'ui-plus-pe-regex-attach'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', 'Attached to');
+            pick.addEventListener('change', () => { if (pick.value !== '*') link([[s, pick.value ? [pick.value] : []]], pick.value ? `Attached to “${api.plainName(api.promptOf(pick.value))}”.` : 'Detached.'); });
+            box.append(el('span', '', 'Attached to'), pick);
+            return box;
+        }
+        function one(s, { full, sign = full }) {
             const key = keyed.get(s), box = el('div', `rx${s.disabled ? ' off' : ''}${open === key ? ' open' : ''}`), row = el('div', 'rxrow'), on = !s.disabled;
             box.dataset.id = key;
             const sw = btn('sw', undefined, 'ui-plus-pe-regex-switch', () => change(s, { disabled: on }));
@@ -95,6 +146,7 @@
             name.title = nameOf(s); name.setAttribute('aria-expanded', String(open === key));
             const small = el('small', '', full ? (with_.length > 1 ? `${with_.length} prompts` : with_[0] || '') : KIND[X.kindOf(s)]);
             small.title = full ? with_.join(', ') : '';
+            if (links[s.id] && sign) { small.prepend(clip()); small.title = `Attached to ${with_.join(', ')}`; }
             if (full) { const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move'; row.append(grip); }
             row.append(sw, name, small); box.append(row);
             if (open === key) {
@@ -102,8 +154,9 @@
                 changes.append(el('span', '', 'Changes'), KIND[X.kindOf(s)]);
                 more.append(el('span', '', 'Finds'), el('pre', '', String(s.findRegex ?? '')), el('span', '', 'Puts there'), el('pre', '', String(s.replaceString ?? '') || 'Nothing'));
                 if (full) more.append(changes);
-                if (full) for (const id of tied?.get(s.id) || []) { const p = api.promptOf(id); if (p) foot.append(btn('hot', api.plainName(p), 'ui-plus-pe-regex', () => api.select(id))); }
+                if (full) for (const id of goes(s)) { const p = api.promptOf(id); if (p) foot.append(btn('hot', api.plainName(p), 'ui-plus-pe-regex', () => api.select(id))); }
                 const del = btn('', 'Delete', 'ui-plus-pe-regex', () => remove(s)); del.disabled = api.readOnly();
+                if (full) more.append(attachTo(s)); else { const b = links[s.id] ? btn('hot', 'Detach', 'ui-plus-pe-regex-attach', () => link([[s, links[s.id].filter(id => id !== api.at())]], 'Detached. It stays when the prompt goes.')) : btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach([s], api.at())); b.disabled = api.readOnly(); foot.append(b); }
                 foot.append(del); more.append(foot); box.append(more);
             }
             return box;
@@ -123,15 +176,19 @@
         function drawAt(into, p) {
             if (!works() || !tied || p.marker || !list().length) { into.replaceChildren(); return false; }
             const now = look(), mine = at(p.identifier), off = mine.filter(s => s.disabled).length, kids = [];
-            const lost = allowed() ? X.lostTies(list(), known.get(api.preset()), tied, now).filter(l => l.prompts.includes(p.identifier)) : [];
+            const lost = allowed() ? X.lostTies(list(), known.get(api.preset()), tied, now, links).filter(l => l.prompts.includes(p.identifier)) : [];
             if (lost.length > 2) kids.push(el('div', 'hint', `${lost.length} regexes look for something that is gone from this prompt.`));
             else for (const l of lost) kids.push(el('div', 'hint', `The regex “${l.name}” looks for ${l.mark}, which is gone from this prompt.`));
             if (mine.length) {
                 const line = el('div', 'rxline'), fold = btn('fold', undefined, 'ui-plus-pe-regexes', () => { atPrompt = !atPrompt; api.draw(); });
                 fold.setAttribute('aria-expanded', String(atPrompt));
                 fold.append(icon(atPrompt ? 'fa-chevron-down' : 'fa-chevron-right'), el('span', '', count(mine.length) + (!allowed() ? ', off' : off ? `, ${off} off` : '')));
-                line.append(fold); kids.push(line);
-                if (atPrompt) { if (!allowed()) kids.push(offLine()); kids.push(...mine.map(s => one(s, { full: false }))); }
+                const free = mine.filter(s => !links[s.id]);
+                if (!free.length) { const c = clip(); c.title = 'Attached'; fold.append(c); }
+                line.append(fold);
+                if (free.length && !api.readOnly()) line.append(btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach(free, p.identifier), 'Attach: they belong to the prompt then'));
+                kids.push(line);
+                if (atPrompt) { if (!allowed()) kids.push(offLine()); kids.push(...mine.map(s => one(s, { full: false, sign: free.length > 0 }))); }
             }
             fill(into, kids);
             return kids.length > 0;
@@ -147,12 +204,13 @@
         function drawAll(into) {
             look();
             if (compare) { drawCompare(into); return; }
+            if (picking) { drawPicking(into); return; }
             const top = el('div', 'rxtop'), find = el('input', 'find'), say = el('div', 'rxsay'), box = el('div', 'rxlist'), rows = found(), others = before();
             find.type = 'text'; find.placeholder = 'Find'; find.value = query; find.dataset.guide = 'ui-plus-pe-regexes'; find.setAttribute('aria-label', 'Find a regex');
             // (while a word is put together from several keys the field must stay)
             const search = e => { if (e.isComposing) return; query = find.value; drawAll(into); };
             find.addEventListener('input', search); find.addEventListener('compositionend', () => search({}));
-            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([['Sort like the prompts', sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, 'More for the regexes');
+            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([['Attach to their prompts', () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], ['Sort like the prompts', sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, 'More for the regexes');
             more.append(icon('fa-ellipsis'));
             top.append(el('b', '', count(list().length)), find, more);
             if (!allowed() && list().length) say.append(offLine()); else say.textContent = `They run from top to bottom${others ? `, ${others}` : ''}.`;
@@ -197,6 +255,22 @@
             return true;
         }
 
+        // ---- Attach all that fit one prompt: shown first ----
+        const clear = () => X.clearOnes(list(), tied, links);
+        function drawPicking(into) {
+            const now = new Set(clear()), l = picking.list.filter(s => now.has(s)), top = el('div', 'rxtop'), go = el('div', 'rxgo'), box = el('div', 'rxlist'), leave = () => { picking = null; api.draw(); };
+            if (!l.length) { picking = null; drawAll(into); return; }
+            const run = btn('hot', '', 'ui-plus-pe-regex-attach', () => { const t = l.filter(s => !picking.off.has(s)); picking = null; if (t.length) link(t.map(s => [s, goes(s)]), `Attached ${count(t.length)}.`); else api.draw(); }), say = () => { run.textContent = `Attach ${l.filter(s => !picking.off.has(s)).length}`; };
+            say(); go.append(btn('', 'Leave it', 'ui-plus-pe-regexes', leave), run);
+            top.append(el('b', '', 'Attach to their prompts?'));
+            box.append(...l.map(s => {
+                const n = el('label', 'rxpick'), t = el('input'); t.type = 'checkbox'; t.checked = !picking.off.has(s); t.dataset.guide = 'ui-plus-pe-regex-attach';
+                t.addEventListener('change', () => { if (t.checked) picking.off.delete(s); else picking.off.add(s); say(); });
+                n.append(t, el('span', '', nameOf(s)), el('small', '', names(s)[0] || '')); return n;
+            }));
+            fill(into, [top, el('div', 'rxsay', 'Each of these fits one prompt. Attached, they move, copy and get deleted with it.'), go, box]);
+        }
+
         // ---- Sort like the prompts: only by hand, and it looks first ----
         const sorted = () => X.sortLike(all(), tied, api.order());
         const unsorted = () => sorted().some((s, i) => s !== all()[i]);
@@ -222,30 +296,80 @@
             return { ...s, findRegex: find, replaceString: still(s.replaceString), trimStrings: (Array.isArray(s.trimStrings) ? s.trimStrings : []).map(still) };
         }
         // Both orders over the texts, one text after the other, in a worker: a pattern that hangs is stopped with it.
-        function runBoth(a, b, texts) {
+        function runBoth(a, b, texts, limit = 4000) {
+            stopRun?.(true);
             const code = `${X.runsOn}\n${X.compareOrders}\n${X.runOne}\nonmessage = e => { const { list, a, b, texts } = e.data, A = a.map(i => list[i]), B = b.map(i => list[i]); for (const t of texts) postMessage(compareOrders(A, B, [t], runOne)); postMessage(null); };`;
             return new Promise(done => {
                 const out = { differ: [], checked: 0, stopped: true };
                 let w = null, url = '', timer = 0;
-                const end = () => { clearTimeout(timer); w?.terminate(); if (url) URL.revokeObjectURL(url); stopRun = null; done(out); };
-                stopRun = end; timer = setTimeout(end, 4000);
+                const end = off => { out.off = off === true; clearTimeout(timer); w?.terminate(); if (url) URL.revokeObjectURL(url); stopRun = null; done(out); };
+                stopRun = end; timer = setTimeout(end, limit);
                 try {
                     w = new Worker(url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
                     w.onmessage = e => { if (!e.data) { out.stopped = false; end(); return; } out.checked += e.data.checked; out.differ.push(...e.data.differ); };
                     w.onerror = end;
-                    w.postMessage({ list: a.map(ready), a: a.map((_, i) => i), b: b.map(s => a.indexOf(s)), texts });
+                    w.postMessage({ list: a.map(s => s && ready(s)), a: a.map((_, i) => i), b: b.map(s => a.indexOf(s)), texts });
                 } catch { end(); }
             });
         }
         let stopRun = null;
         async function sort() {
-            const next = sorted(), preset = api.preset(), now = all();
             api.say('Comparing…');
+            await settled();
+            const next = sorted(), preset = api.preset(), now = all(), at = orderNow();
             const r = await runBoth(now, next, samples());
-            if (!api.isOpen() || api.preset() !== preset || all() !== now) return;
+            if (!api.isOpen() || api.preset() !== preset) return;
+            if (r.off || all() !== now || orderNow() !== at) { if (!moving) api.say(''); return; }
             if (!r.differ.length && !r.stopped) { api.act(() => put(next), r.checked ? 'Sorted. Everything looks the same.' : 'Sorted.'); return; }
             compare = { next, now, differ: r.differ, stopped: r.stopped }; api.say(''); api.draw();
         }
+
+        // ---- Attached ones follow their prompt ----
+        // Each move is kept until it is worked out ({ ids, was, now: the orders, step: its Undo step }): several quick ones
+        // are looked at together, and one that is taken back meanwhile drops out.
+        function run(job) { job.done = following(job).catch(() => { if (moving === job) moving = null; }); }
+        function follow(ids, was) {
+            if (!works()) return;
+            if (!moving) { if (!Object.values(attached()).some(to => to.some(id => ids.includes(id)))) return; moving = { moves: [], preset: api.preset() }; }
+            moving.moves.push({ ids, was, now: api.order().map(o => ({ identifier: o.identifier })), step: api.step() });
+            run(moving);
+        }
+        const settled = async () => { while (moving) await moving.done; };
+        const orderNow = () => api.order().map(o => o.identifier).join('\n'), oursNow = () => api.settings()?.extensions?.[X.LINKS];
+        async function following(job) {
+            const token = job.token = {}, now = all(), at = orderNow(), ours = oursNow(), to = X.followAll(now, attached(), job.moves), same_ = () => all() === now && orderNow() === at && oursNow() === ours;
+            if (!to.moved.length) { moving = null; if (job.busy) stopRun?.(true); return; }
+            look(); job.busy = true;
+            const r = await runBoth(now, to.scripts, samples(), 1500), n = to.moved.length, its = `${new Set(job.moves.flatMap(m => m.ids)).size === 1 ? 'Its' : 'Their'} ${n === 1 ? 'regex' : `${n} regexes`}`;
+            if (moving !== job || job.token !== token) return;
+            if (api.now() !== job.preset || api.preset() !== job.preset) { moving = null; return; }
+            if (!same_()) { run(job); return; } // (something else was changed meanwhile)
+            moving = null;
+            if (!r.differ.length && !r.stopped) { put(to.scripts); api.along(job.moves); if (!api.busy()) api.say(`${its} moved along.`); return; }
+            const what = `${its} ${n === 1 ? 'stays' : 'stay'}: ${!r.differ.length ? 'comparing took too long' : r.differ.some(d => d.reply !== undefined) ? 'messages would look different' : 'the formats in your prompts would look different'}.`;
+            const tell = () => { // (the notice of something done since comes first)
+                if (!api.isOpen() || !same_()) return;
+                if (api.busy()) { setTimeout(tell, 500); return; }
+                api.say(what, [['Move anyway', () => { if (same_()) api.act(() => put(to.scripts), 'Moved.'); }]]);
+            };
+            tell();
+        }
+
+        // These prompts are about to be deleted: run() does it to their regexes, keep() takes that back.
+        function deleting(ids) {
+            if (!works()) return null;
+            const was = all(), d = X.deletedWith(was, attached(), ids);
+            if (!d.gone.length) return { count: 0, run: () => { if (Object.keys(attached()).length) put(raw(), d.links); } };
+            const left = was.filter(s => !d.gone.includes(s));
+            return { count: d.gone.length, run: () => put(left, d.links), keep: () => { if (all() !== left) return false; put(was); return true; } };
+        }
+        // Another prompt just like it: its regexes belong to both.
+        function doubled(id, copy) {
+            if (!works()) return;
+            const now = attached(), to = Object.entries(now).filter(([, l]) => l.includes(id));
+            if (to.length) put(raw(), { ...now, ...Object.fromEntries(to.map(([k, l]) => [k, [...l, copy]])) });
+        }
+
         function plain(html) { const t = new DOMParser().parseFromString(String(html), 'text/html').body.textContent; return t.replace(/\u200b/g, '').replace(/\n\s*\n+/g, '\n').trim(); }
         function pair(d) {
             let a = plain(d.before), b = plain(d.after);
@@ -266,7 +390,7 @@
 
         // ---- What changed since saving ----
         const saved = () => { const l = api.saved()?.extensions?.regex_scripts; return Array.isArray(l) ? l : []; };
-        const changes = () => (works() ? X.regexChanges(saved(), list()) : []);
+        const changes = () => (works() ? X.regexChanges(saved(), list(), { was: X.linksIn(api.saved()?.extensions, saved(), api.saved()?.prompts), is: attached() }) : []);
 
         // ---- The page behind the window ----
         // SillyTavern's own panel holds the old list and saves by its place in it: it must be drawn again.
@@ -296,25 +420,31 @@
         const same = (a, b) => a.length === b.length && a.every((s, i) => s === b[i] || (s.id === b[i].id && X.sameRegex(s, b[i])));
 
         return {
-            LOOK, load, put, shot: raw,
+            LOOK, load, shot, restore, follow, deleting, doubled,
+            // (what follows a move is still being worked out)
+            settled,
+            pending: () => moving?.moves.slice(),
             // the window opened, or another preset was chosen in it
-            start() { first = raw(); firstOk = works() && allowed(); atPrompt = false; open = ''; query = ''; compare = null; tied = null; },
+            start() { first = raw(); firstOk = works() && allowed(); atPrompt = false; open = ''; query = ''; compare = picking = null; tied = null; moving = null; visit++; },
             // (the first look at a large preset takes a moment: after the window is there)
             warm() { if (works() && !tied) look(); },
             async end() {
-                dragEnd(null, false); stopRun?.();
+                dragEnd(null, false);
                 if (!works()) return;
-                const now = raw(), ok = allowed(), other = now !== first || ok !== firstOk, seen = !same(screen(first, firstOk), screen(now, ok));
-                first = now; firstOk = ok; tied = null; compare = null;
+                const v = visit, was = first, wasOk = firstOk;
+                if (compare || picking) compare = picking = null;
+                if (moving) await settled(); else stopRun?.(true); // (a move that is still being looked at is finished first)
+                const now = raw(), ok = allowed(), other = now !== was || ok !== wasOk, seen = !same(screen(was, wasOk), screen(now, ok));
+                if (v === visit) { first = now; firstOk = ok; tied = null; }
                 if (other) await redrawPanel();
                 if (seen) await redrawChat();
             },
             total: () => list().length, changes, drawAt, drawAll,
-            show(id) { compare = null; query = ''; open = id || ''; },
-            // regexes that go with these prompts and no other
-            staying(ids) { if (!tied) return 0; look(); return list().filter(s => !s.disabled && tied.get(s.id)?.length && tied.get(s.id).every(id => ids.includes(id))).length; },
-            back() { if (dragEnd(null, false)) return true; if (compare) { compare = null; api.draw(); return true; } if (query) { query = ''; api.draw(); return true; } return false; },
-            state: () => ({ works: works(), ready: !!tied, atPrompt, open, comparing: !!compare }),
+            show(id) { compare = picking = null; query = ''; open = id || ''; },
+            // regexes that seem to go with these prompts and no other: they stay
+            staying(ids) { if (!tied) return 0; look(); return list().filter(s => !s.disabled && !links[s.id] && goes(s).length && goes(s).every(id => ids.includes(id))).length; },
+            back() { if (dragEnd(null, false)) return true; if (compare || picking) { compare = picking = null; api.draw(); return true; } if (query) { query = ''; api.draw(); return true; } return false; },
+            state: () => ({ works: works(), ready: !!tied, atPrompt, open, comparing: !!compare, picking: !!picking, following: !!moving, attached: works() ? Object.keys(attached()).length : 0 }),
         };
     };
 })();

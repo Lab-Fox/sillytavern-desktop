@@ -185,7 +185,7 @@
     }
 
     // ---- Undo: the whole list as it was ----
-    const shotNow = () => ({ preset: presetName, prompts: clone(prompts()), order: clone(order()), sections: clone(sections), regex: rx?.shot(), current }); // (the list of regexes is never changed in place)
+    const shotNow = () => ({ preset: presetName, prompts: clone(prompts()), order: clone(order()), sections: clone(sections), regex: rx?.shot(), moves: rx?.pending(), current }); // (the list of regexes is never changed in place)
     const markNow = () => JSON.stringify([prompts(), order(), rx?.shot()]);
     function noUndo() { undo = []; redo = []; typedFor = ''; }
     function remember(from = shotNow()) { undo.push(from); if (undo.length > MAX_UNDO) undo.shift(); redo = []; typedFor = ''; hideToast(); }
@@ -194,21 +194,36 @@
         if (!was || was.preset !== presetName || readOnly) return false;
         to.push(shotNow());
         prompts().splice(0, Infinity, ...was.prompts);
-        setOrder(was.order); rx?.put(was.regex);
+        setOrder(was.order); rx?.restore(was.regex, from === redo ? was.moves : null);
         if (JSON.stringify(was.sections) !== JSON.stringify(sections)) await keepSections(was.sections);
         typedFor = ''; edFor = null; delete ui.where.dataset.id;
         current = promptOf(current) ? current : was.current;
         changed(); draw(); hideToast();
         return true;
     }
+    // Regexes followed these moves: every later step gets them as they were after the moves before it, so that one step
+    // back never leaves prompts and regexes in different orders.
+    function along(moves) {
+        const X = window.__stDesktopPromptRegex;
+        undo.forEach((u, k) => {
+            const before = moves.filter(m => undo.indexOf(m.step) < k), l = u.regex?.list;
+            if (!before.length || !Array.isArray(l)) return;
+            const r = X.followAll(l, X.linksIn({ [X.LINKS]: u.regex.ours }, l, u.prompts), before);
+            if (r.moved.length) u.regex = { ...u.regex, list: r.scripts };
+        });
+        changed();
+        if (!isOpen) { leftAs = markNow(); return; }
+        drawSoon();
+        if (!pressed && view === 'list') drawPane();
+    }
     const undoLast = () => goBack(undo, redo), redoLast = () => goBack(redo, undo);
-    // One change with its own undo step. what: the words of the notice (none: no notice).
-    function act(run, what) {
+    // One change with its own undo step. what: the words of the notice (none: no notice); more: its buttons (none: Undo).
+    function act(run, what, more = true) {
         if (readOnly) { say('This SillyTavern can only be read here.'); return false; }
         const was = shotNow();
         if (run() === false) return false;
         remember(was); changed(); draw();
-        if (what) say(what, true);
+        if (what) say(what, more);
         return true;
     }
 
@@ -249,12 +264,12 @@
     function moveTo(ids, before) {
         const next = R.moveIds(order(), ids, before);
         if (next.map(o => o.identifier).join() === order().map(o => o.identifier).join()) return;
-        const secs = R.sectionsAfterMove(sections, next, ids), other = JSON.stringify(secs) !== JSON.stringify(sections);
-        act(() => { setOrder(next); if (other) keepSections(secs); });
+        const secs = R.sectionsAfterMove(sections, next, ids), other = JSON.stringify(secs) !== JSON.stringify(sections), was = clone(order());
+        if (act(() => { setOrder(next); if (other) keepSections(secs); })) rx?.follow(ids, was);
     }
     function step(ids, by) {
-        const next = R.stepOrder(order(), ids, by, visibleIds());
-        if (next) act(() => { setOrder(next); });
+        const next = R.stepOrder(order(), ids, by, visibleIds()), was = clone(order());
+        if (next && act(() => { setOrder(next); })) rx?.follow(ids, was);
     }
     function newPrompt() {
         const id = mgr.getUuidv4();
@@ -270,8 +285,8 @@
     function takeOut(ids, forGood) {
         ids = ids.filter(id => promptOf(id) && can.remove(promptOf(id)));
         if (!ids.length) { say('SillyTavern needs these. They can be switched off.'); return; }
-        const stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their';
-        const what = `${some(ids)} ${forGood ? 'deleted' : 'taken out'}.${stay ? ` ${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}.` : ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
+        const stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their', along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0;
+        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? 'deleted' : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
         act(() => {
             for (const id of ids) {
                 const p = promptOf(id);
@@ -280,32 +295,35 @@
                 picked.delete(id);
             }
             if (ids.includes(current)) current = visible.slice(at).find(id => !ids.includes(id)) || visible.slice(0, at).pop() || 'main';
-        }, what);
+            along?.run();
+        }, what, n ? [['Undo', undoLast], ['Keep regexes', () => { if (along.keep()) { changed(); draw(); say(`${its} ${n === 1 ? 'regex stays' : `${n} regexes stay`}.`, true); } }]] : true);
     }
     function duplicate(id) {
         const p = promptOf(id), to = mgr.getUuidv4();
-        if (p && act(() => { prompts().push({ ...clone(p), content: bodyOf(p), identifier: to, name: `${R.plainName(p)} (copy)`, system_prompt: false, marker: false }); current = id; insert(to); })) select(to);
+        if (p && act(() => { prompts().push({ ...clone(p), content: bodyOf(p), identifier: to, name: `${R.plainName(p)} (copy)`, system_prompt: false, marker: false }); current = id; insert(to); rx?.doubled(id, to); })) select(to);
     }
     async function newSection(ids) {
         if (readOnly) return;
         const id = `sec_${Date.now().toString(36)}`, was = shotNow(), first = order().map(o => o.identifier).find(x => ids.includes(x));
         if (!first) return;
-        remember(was);
+        remember(was); const before = was.order;
         // (a section is what stands together: the others come to the first one)
         const at = order().findIndex(o => o.identifier === first), after = order().slice(at).find(o => !ids.includes(o.identifier))?.identifier ?? null;
         setOrder(R.moveIds(order(), ids, after));
         naming = id; picked.clear(); many = false;
         await keepSections([...sections.map(s => ({ ...s, promptIds: s.promptIds.filter(x => !ids.includes(x)) })).filter(s => s.promptIds.length), { id, name: 'New section', color: '#2a84c2', collapsed: false, promptIds: order().map(o => o.identifier).filter(x => ids.includes(x)) }]);
-        changed(); draw();
+        changed(); draw(); rx?.follow(ids, before);
     }
     const editSection = (id, more) => keepSections(sections.map(s => (s.id === id ? { ...s, ...more } : s))).then(draw);
 
     // ---- Undo notice ----
+    // withUndo: true, what Undo does instead, or its buttons: [words, run][]
     function say(text, withUndo = false) {
         if (!ui) return;
         if (!text) { hideToast(); return; }
         ui.toast.replaceChildren(el('span', '', text));
-        if (withUndo) ui.toast.append(btn('', 'Undo', 'ui-plus-pe-undo', typeof withUndo === 'function' ? () => { hideToast(); withUndo(); } : undoLast));
+        const more = Array.isArray(withUndo) ? withUndo : withUndo ? [['Undo', typeof withUndo === 'function' ? withUndo : undoLast]] : [];
+        ui.toast.append(...more.map(([words, run]) => btn('', words, 'ui-plus-pe-undo', () => { hideToast(); run(); })));
         ui.toast.hidden = false;
         clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, withUndo ? 9000 : 4500);
     }
@@ -686,6 +704,9 @@
         if (at?.matches?.('.title, .where input')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (!pressed) drawHead(); }
         if (readOnly || ui.save.disabled) return;
         ui.save.disabled = true;
+        const name = presetName;
+        await rx?.settled();
+        if (nameNow() !== name) return; // (another preset was chosen while a move was being looked at)
         flush();
         const p = kit.parts.presets;
         try { if (p?.isOn?.()) await p.save(); else document.querySelector('#update_oai_preset')?.click(); } catch { /* it told the user */ }
@@ -704,6 +725,7 @@
         if (view === 'graph') {
             picked.clear(); many = false; naming = '';
             flush(); drawHead();
+            await rx?.settled();
             graphFrom = shotNow();
             await ns.open({ inside: ui.box, find: current });
             if (view !== 'graph' || !isOpen) ns.close();
@@ -718,7 +740,7 @@
         graphFrom = null;
         kit.parts.nodestudio?.close?.();
         await loadSections();
-        if (was && was.preset === presetName && JSON.stringify([was.prompts, was.order]) !== JSON.stringify([prompts(), order()])) { remember(was); changed(); }
+        if (was && was.preset === presetName && JSON.stringify([was.prompts, was.order]) !== JSON.stringify([prompts(), order()])) { remember(was); changed(); rx?.follow(R.movedIds(was.order, order()), was.order); }
         if (at && promptOf(at)) current = at;
         edFor = null;
     }
@@ -729,6 +751,7 @@
         if (!on || (ctx()?.mainApi && ctx().mainApi !== 'openai') || kit.dialogOpen?.()) return false;
         if (!await loadManager() || !on) return false;
         await rx?.load();
+        if (!isOpen) await rx?.settled(); // (closed right after a move: it is finished first)
         if (!on) return false;
         if (kit.opening?.('prompteditor') === false) return false;
         build();
@@ -765,7 +788,7 @@
         if (!isOpen) return;
         const typedOrMoved = saveTimer || countTimer || view === 'graph';
         if (naming) { ui.list.querySelector('.sec input')?.blur(); naming = ''; }
-        if (view === 'graph') { graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); }
+        if (view === 'graph') { const was = graphFrom; graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); if (was?.preset === presetName) rx?.follow(R.movedIds(was.order, order()), was.order); }
         isOpen = false; edJob++; pressed = drawLater = false; leftAs = markNow();
         if (typedOrMoved) { flush(); count(); }
         clearTimeout(regexTimer); ui.regex.replaceChildren(); ui.rxall.replaceChildren(); rx?.end();
@@ -917,7 +940,9 @@
             on = true;
             rx = kit.promptRegex?.({
                 el, btn, icon, swap, act, say, select, openMenu, closeMenu, draw, prompts, order, promptOf, body: bodyOf, plainName: R.plainName,
-                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
+                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
+                along,
+                chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
             }) || null;
             window.addEventListener('click', fromList, true);
             kit.esc?.register('prompteditor', 79, back);
@@ -936,6 +961,8 @@
         isOn: () => on,
         canOpen: () => on && (!ctx()?.mainApi || ctx().mainApi === 'openai'),
         open, close, select, setView,
+        // (the graph made a copy of a prompt)
+        doubled: (id, copy) => { if (isOpen) rx?.doubled(id, copy); },
         getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly, regex: rx?.state() || null }),
     };
 })();

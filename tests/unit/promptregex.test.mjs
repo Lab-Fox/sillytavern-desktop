@@ -1,7 +1,7 @@
 // The rules for the regexes of a preset (shared/promptregex.js): which prompt they go with, order, copying, changes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patternOf, marksOf, ties, tieKeeper, MANY, placeFor, sortLike, sameRegex, copyRegexes, regexChanges, lostTies, rememberTies, kindOf, runsOn, compareOrders, moveScripts, runOne } from '../../shared/promptregex.js';
+import { patternOf, marksOf, ties, tieKeeper, MANY, placeFor, sortLike, sameRegex, copyRegexes, regexChanges, lostTies, rememberTies, kindOf, runsOn, compareOrders, moveScripts, runOne, LINKS, linksIn, withLinks, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks } from '../../shared/promptregex.js';
 
 const X = (id, findRegex, more = {}) => ({ id, scriptName: id, findRegex, replaceString: '', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null, ...more });
 const P = (identifier, content, more = {}) => ({ identifier, name: identifier, content, ...more });
@@ -204,4 +204,128 @@ test('running one like SillyTavern', () => {
     assert.equal(runOne(X('a', '/(/', { replaceString: 'x' }), '('), '(');
     assert.equal(runOne(X('a', '/a/q', { replaceString: 'x' }), 'a /a/q'), 'a x');
     assert.equal(runOne(X('a', '/a/', { replaceString: null }), 'a'), '');
+});
+
+// ---- Attached by hand ----
+const L = links => ({ [LINKS]: { links } }), plain = o => JSON.parse(JSON.stringify(o));
+
+test('links are read from a preset somebody else made: only what fits', () => {
+    const s = [X('a'), X('b'), X('twice'), X('twice'), X('toString')], p = [P('p1', ''), P('p2', ''), P('mark', '', { marker: true })];
+    assert.deepEqual(plain(linksIn(L({ a: ['p1', 'gone', 'p1', 5, 'mark'], b: ['gone'], twice: ['p1'], none: ['p1'] }), s, p)), { a: ['p1'] });
+    for (const bad of [null, undefined, {}, { [LINKS]: null }, { [LINKS]: 'x' }, L(null), L('x'), L([['a']]), L({ a: 'p1' }), L({ a: null })]) assert.deepEqual(plain(linksIn(bad, s, p)), {});
+    assert.equal(linksIn(L({}), s, p).toString, undefined);
+});
+
+test('links are written without touching anything else, and leave nothing behind', () => {
+    const was = { regex_scripts: [], other: 1 }, e = withLinks(was, { a: ['p1'], b: [] });
+    assert.deepEqual(e, { regex_scripts: [], other: 1, [LINKS]: { links: { a: ['p1'] } } });
+    assert.deepEqual(was, { regex_scripts: [], other: 1 });
+    assert.deepEqual(withLinks(e, {}), was);
+    assert.deepEqual(withLinks({ [LINKS]: { links: { a: ['p1'] }, more: 1 } }, {}), { [LINKS]: { more: 1 } });
+    assert.deepEqual(withLinks(undefined, { a: ['p1'] }), { [LINKS]: { links: { a: ['p1'] } } });
+});
+
+test('deleted with its prompt: only with the last one it is attached to', () => {
+    const s = [X('a'), X('b'), X('c'), X('d')], links = { a: ['p1'], b: ['p1', 'p2'], c: ['p3'] };
+    const one = deletedWith(s, links, ['p1']);
+    assert.equal(ids(one.gone), 'a'); assert.deepEqual(plain(one.links), { b: ['p2'], c: ['p3'] });
+    assert.equal(ids(deletedWith(s, links, ['p1', 'p2']).gone), 'a b');
+    assert.equal(ids(deletedWith(s, links, ['p9']).gone), '');
+});
+
+const F = (list, links, was, now, moved) => { const s = list.split(' ').map(i => X(i)), r = follow(s, links, O(...was.split(' ')), O(...now.split(' ')), moved.split(' ')); return ids(r.scripts) + ' ' + r.moved.length; };
+test('attached ones follow their prompt, by the smallest move that does it', () => {
+    const one = { a: ['A'], b: ['B'], c: ['C'] };
+    assert.equal(F('a x b y c z', one, 'A B C', 'B A C', 'A'), 'x b a y c z 1');                 // down: right behind the last it has to follow
+    assert.equal(F('a x b y c z', one, 'A B C', 'C A B', 'C'), 'c a x b y z 1');                 // up: right before the first
+    assert.equal(F('a x b y c z', one, 'A B C D', 'A B D C', 'C'), 'a x b y c z 0');             // passed one without regexes
+    assert.equal(F('b x a', one, 'A B', 'B A', 'A'), 'b x a 0');                                 // the hand had them the other way: now it fits
+    assert.equal(F('c a b', one, 'A B C', 'B A C', 'A'), 'c b a 1');                             // c was put first by hand and stays there
+    assert.equal(F('a1 x a2 b', { a1: ['A'], a2: ['A'], b: ['B'] }, 'A B', 'B A', 'A'), 'x b a1 a2 2');
+    assert.equal(F('a1 b a2', { a1: ['A'], a2: ['A'], b: ['B'] }, 'A B', 'B A', 'A'), 'b a1 a2 1');
+});
+test('several prompts at once keep their order; what belongs to one that stays, stays', () => {
+    const one = { a: ['A'], b: ['B'], c: ['C'], d: ['D'] };
+    assert.equal(F('a b c d', one, 'A B C D', 'C D A B', 'A B'), 'c d a b 2');
+    assert.equal(F('a b c d', one, 'A B C D', 'C D A B', 'C D'), 'c d a b 2');
+    assert.equal(F('a b c d', one, 'A B C D', 'B A D C', 'A D'), 'b a d c 2');
+    assert.equal(F('a b', { a: ['A', 'C'], b: ['B'] }, 'A B C', 'B A C', 'A'), 'a b 0');
+    assert.equal(F('a b', { a: ['A', 'C'], b: ['B'] }, 'A C B', 'B A C', 'A C'), 'b a 1');
+    assert.equal(F('b a', { a: ['A', 'C'], b: ['B'] }, 'B A C', 'A B C', 'B'), 'a b 1');
+    assert.equal(F('a b', {}, 'A B', 'B A', 'A'), 'a b 0');
+    assert.equal(F('a b', one, 'B', 'B A', 'A'), 'a b 0');                                       // it wasn't in the list before: nothing to compare
+});
+test('there and back again changes nothing', () => {
+    const s = 'a x b y c z'.split(' ').map(i => X(i)), links = { a: ['A'], b: ['B'], c: ['C'] };
+    for (const [m, to] of [['A', 'B C A'], ['B', 'B A C'], ['C', 'C A B'], ['B', 'A C B']]) {
+        const there = follow(s, links, O('A', 'B', 'C'), O(...to.split(' ')), [m]).scripts, back = follow(there, links, O(...to.split(' ')), O('A', 'B', 'C'), [m]).scripts;
+        assert.deepEqual(ids(back.filter(q => 'abc'.includes(q.id))), 'a b c', m);
+        assert.equal(back.length, 6);
+    }
+});
+
+test('the clear ones: they fit one prompt, and are not attached yet', () => {
+    const s = [X('a', '/<status>/'), X('b', '/\\[weather: .*?\\]/i'), X('c', '/\\n/'), X('d', '/<status_bar>/'), X('e', '/<status_bar>/'), X('e', '/<status_bar>/')];
+    assert.equal(ids(clearOnes(s, ties(s, PROMPTS), { d: ['other'] })), 'b');
+});
+
+test('copied: attached there too, never to something others there still need', () => {
+    let k = 0; const newId = () => 'new' + ++k, src = [X('a', '/<status>/'), X('b', '/<plan>/'), X('c', '/<mood>/')], links = { a: ['box', 'x'], b: ['box'] }, map = new Map([['box', 'box-copy']]);
+    const go = (target, more = {}) => { const r = copyRegexes(src, target, { newId, promptIds: ['box-copy'], ...more }); return plain(copyLinks(src, links, r, map, { ...target, scripts: r.scripts }, target.links || {})); };
+    assert.deepEqual(go({ prompts: [P('box-copy', '<status> <plan>')], scripts: [] }), { a: ['box-copy'], b: ['box-copy'] });
+    // the same one is there already and nobody attached it: it stays free. Attached: to both
+    assert.deepEqual(go({ prompts: [P('box-copy', '<status>')], scripts: [X('old', '/<status>/')] }), { b: ['box-copy'] });
+    assert.deepEqual(go({ prompts: [P('box-copy', '<status>'), P('mine', '')], scripts: [X('old', '/<status>/')], links: { old: ['mine'] } }), { old: ['mine', 'box-copy'], b: ['box-copy'] });
+    // put in the place of an older one another prompt there goes with
+    const older = { prompts: [P('box-copy', '<status>'), P('mine', 'also <status>')], scripts: [X('a', '/<status>/', { replaceString: 'old' })] };
+    assert.deepEqual(go(older, { replace: true }), { a: ['box-copy', 'mine'], b: ['box-copy'] });
+});
+
+test('a tag that is gone is told for attached ones too', () => {
+    const s = [X('a', '/<status>/')], links = { a: ['box'] }, was = [P('box', 'End with <status>.')], now = [P('box', 'End with <state>.')], last = new Map();
+    rememberTies(last, s, ties(s, was, { links }), was);
+    const T = ties(s, now, { links });
+    rememberTies(last, s, T, now);
+    assert.deepEqual(lostTies(s, last, T, now, links), [{ id: 'a', name: 'a', mark: '<status>', prompts: ['box'] }]);
+    assert.deepEqual(lostTies(s, last, ties(s, was, { links }), was, links), []);
+    // never there: nothing is gone
+    const free = [X('q', '/<mood>/')], l2 = { q: ['box'] }, seen = new Map(); rememberTies(seen, free, ties(free, was, { links: l2 }), was);
+    assert.deepEqual(lostTies(free, seen, ties(free, was, { links: l2 }), was, l2), []);
+});
+
+test('what changed names attaching', () => {
+    const s = [X('a'), X('b'), X('c')], now = [X('a'), X('b', '', { disabled: true }), X('c')];
+    assert.deepEqual(regexChanges(s, now, { was: { a: ['p1'], c: ['p1', 'p2'] }, is: { b: ['p1'], c: ['p2', 'p1'] } }).map(c => c.id + ':' + c.what), ['a:detached', 'b:off, attached']);
+});
+
+test('prompts moved together keep the order their regexes had, also one set by hand', () => {
+    assert.equal(F('b a c', { a: ['A'], b: ['B'], c: ['C'] }, 'A B C', 'C A B', 'A B'), 'c b a 2');
+    assert.equal(F('c b a', { a: ['A'], b: ['B'], c: ['C'] }, 'C A B', 'A B C', 'A B'), 'b a c 2');
+});
+
+const all = (list, links, was, ...moves) => { const s = list.split(' ').map(i => X(i)); let from = was; const r = followAll(s, links, moves.map(([id, to]) => { const m = { ids: [id], was: O(...from.split(' ')), now: O(...to.split(' ')) }; from = to; return m; })); return ids(r.scripts) + ' ' + r.moved.length; };
+test('several moves at once are what they are one after the other', () => {
+    const one = { a: ['A'], b: ['B'], c: ['C'] };
+    assert.equal(all('a b', one, 'A B C D', ['B', 'B A C D'], ['A', 'B C A D']), 'b a 1');         // both of them moved, past each other
+    assert.equal(all('a b c', one, 'A B C', ['A', 'B A C'], ['A', 'B C A']), 'b c a 1');
+    assert.equal(all('a b c', one, 'A B C', ['A', 'B A C'], ['A', 'A B C']), 'a b c 0');           // there and back: nothing to do
+    assert.equal(all('a b c', one, 'A B C'), 'a b c 0');
+});
+
+test('two regexes with one id: each goes with its own prompt', () => {
+    const p = [P('A', '<alpha>'), P('B', '<beta>')], s = [X('dup', '/<alpha>/'), X('dup', '/<beta>/'), X('one', '/<beta>/'), null];
+    const of = tiesOfEach(s, ties(s, p), p);
+    assert.deepEqual(s.map(x => of.get(x) || null), [['A'], ['B'], ['B'], null]);
+});
+
+test('comparing two orders runs only what can matter', () => {
+    const s = 'p1 p2 a x b e1 e2'.split(' ').map(i => X(i, '/' + i + '/g', { replaceString: i === 'a' ? 'B' : i === 'b' ? 'B' : i })), ran = [], run = (r, t) => { ran.push(r.id); return runOne(r, t); };
+    const other = [s[0], s[1], s[3], s[4], s[2], s[5], s[6]];
+    assert.deepEqual(compareOrders(s, other, [{ text: 'a b x', place: 2, depth: 0 }], run).differ, []);
+    assert.equal(ran.join(' '), 'p1 p2 a x b x b a');                    // what stands before once, what stands behind not at all
+    // different in between, the same at the end: no difference
+    const e = [X('one', '/m/', { replaceString: 'n' }), X('two', '/m|n/', { replaceString: 'k' }), X('end', '/[a-z]/g', { replaceString: '' })];
+    assert.deepEqual(compareOrders(e, [e[1], e[0], e[2]], [{ text: 'mn', place: 2, depth: 0 }], runOne).differ, []);
+    const d = compareOrders(e.slice(0, 2), [e[1], e[0]], [{ text: 'mm', place: 2, depth: 0 }], runOne).differ;
+    assert.deepEqual([d[0].before, d[0].after], ['km', 'kn']);
 });

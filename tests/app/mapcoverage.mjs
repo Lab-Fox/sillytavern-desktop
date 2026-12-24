@@ -574,7 +574,7 @@ try {
             const oai = (await import('/scripts/openai.js')).oai_settings, wasExt = oai.extensions, mainText = String(oai.prompts.find(p => p.identifier === 'main')?.content || '').match(/[A-Za-z][A-Za-z ]{7,}/)?.[0] || 'nothing here';
             pePart.close(); oai.extensions = { ...(wasExt || {}), regex_scripts: [{ id: 'cov-rx', scriptName: 'Coverage', findRegex: '/' + mainText.trim() + '/', replaceString: '', trimStrings: [], placement: [2], disabled: true, markdownOnly: true }] };
             await pePart.open({ id: 'main' }); await wait(500); per.querySelector('.regex .fold')?.click(); await wait(100); per.querySelector('.regex .rx .name')?.click(); await wait(100); scanPe();
-            per.querySelector('.more').click(); await wait(100); await press('.menu button', 'All regexes'); scanPe();
+            per.querySelector('.more').click(); await wait(100); await press('.menu button', 'All regexes'); scanPe(); per.querySelector('.rxall .rx .name')?.click(); await wait(100); scanPe();
             pePart.close(); oai.extensions = wasExt; await pePart.open({ id: 'main' }); await wait(200);
             await pePart.setView('sent'); await wait(500); scanPe();
             pePart.close(); await wait(80);

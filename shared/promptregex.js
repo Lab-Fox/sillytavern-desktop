@@ -5,7 +5,7 @@
 // SillyTavern keeps them in the preset (extensions.regex_scripts) and runs them from top to bottom, each on
 // the result of the one before. It has no link to prompts: which one a regex goes with is a guess from what
 // it looks for. So a guess is only used to show, to hint and to copy along; nothing is moved, switched or
-// deleted because of it.
+// deleted because of it. Only a regex the user attached to a prompt (linksIn) follows it.
 
 // Tags of the page itself say nothing about a prompt.
 const PAGE_TAGS = new Set('a abbr b big blockquote body br button center code dd del details div dl dt em font footer h1 h2 h3 h4 h5 h6 head header hr html i img input ins kbd label li main mark ol option p pre q s samp script section select small span strike strong style sub summary sup svg table tbody td textarea tfoot th thead tr tt u ul'.split(' '));
@@ -116,6 +116,100 @@ export function ties(scripts, prompts, { links = {}, text = p => p.content } = {
     return out;
 }
 
+// ---- Attached by hand ----
+// Kept next to SillyTavern's own list (extensions.st_desktop_regex.links = { regex id: [prompt ids] }), so they stay
+// in the preset when it is shared; SillyTavern keeps what it doesn't know. (Not in st_desktop_preset: exporting strips that.)
+export const LINKS = 'st_desktop_regex';
+
+// The links that fit, whoever made the preset. An id two regexes share says nothing: the wrong one could be deleted.
+export function linksIn(extensions, scripts, prompts) {
+    const raw = extensions?.[LINKS]?.links, out = Object.create(null);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    const known = new Set((prompts || []).filter(p => p?.identifier && !p.marker).map(p => p.identifier)), seen = new Map();
+    for (const s of scripts || []) if (s?.id) seen.set(s.id, (seen.get(s.id) || 0) + 1);
+    for (const [id, n] of seen) {
+        if (n > 1 || !Object.hasOwn(raw, id) || !Array.isArray(raw[id])) continue;
+        const to = [...new Set(raw[id])].filter(p => known.has(p));
+        if (to.length) out[id] = to;
+    }
+    return out;
+}
+
+// New extensions with these links; the old object stays as it is (Undo has it).
+export function withLinks(extensions, links) {
+    const out = { ...(extensions || {}) }, ours = { ...(out[LINKS] && typeof out[LINKS] === 'object' ? out[LINKS] : {}) }, full = Object.entries(links || {}).filter(([, to]) => to?.length);
+    delete ours.links;
+    if (full.length) ours.links = Object.fromEntries(full);
+    if (Object.keys(ours).length) out[LINKS] = ours; else delete out[LINKS];
+    return out;
+}
+
+// These prompts are deleted: the regexes that go with them (attached to no other), and the links that are left.
+export function deletedWith(scripts, links, ids) {
+    const gone = (scripts || []).filter(s => links[s?.id]?.every(id => ids.includes(id))), left = {};
+    for (const [id, to] of Object.entries(links)) { const rest = to.filter(p => !ids.includes(p)); if (rest.length) left[id] = rest; }
+    return { gone, links: left };
+}
+
+// Prompts were moved (ids; the order before and after): their attached regexes follow, by the smallest move that
+// does it. Only regexes of prompts that were passed count; what the user sorted by hand otherwise stays.
+export function follow(scripts, links, was, now, ids) {
+    const a = inOrder(was), b = inOrder(now), first = (at, to) => Math.min(...to.map(id => at.get(id) ?? Infinity)), out = (scripts || []).slice(), moved = new Set(), groups = new Map(), others = [];
+    for (const s of out) {
+        const to = links[s?.id];
+        if (!to) continue;
+        const x = { s, was: first(a, to), now: first(b, to) }, n = to.filter(id => ids.includes(id)).length;
+        if (!Number.isFinite(x.was) || !Number.isFinite(x.now)) continue;
+        if (n === to.length) { const k = `${x.was} ${x.now}`, g = groups.get(k) || { ...x, list: [] }; g.list.push(s); groups.set(k, g); } else if (!n) others.push(x);
+    }
+    const mine = [...groups.values()].flatMap(g => g.list.map(s => ({ ...g, s }))).sort((x, y) => out.indexOf(x.s) - out.indexOf(y.s)), passed = (g, down) => others.filter(o => (down ? g.was < o.was && g.now > o.now : g.was > o.was && g.now < o.now)).map(o => o.s);
+    const put = (s, i) => { out.splice(out.indexOf(s), 1); out.splice(i(), 0, s); moved.add(s); };
+    // (from the last to the first, and from the first to the last: those that move together keep their order)
+    for (const g of mine.slice().reverse()) { // down: behind the last it passed
+        const last = passed(g, true).reduce((l, s) => (l && out.indexOf(l) > out.indexOf(s) ? l : s), null);
+        if (last && out.indexOf(g.s) < out.indexOf(last)) put(g.s, () => out.indexOf(last) + 1);
+    }
+    for (const g of mine) { // up: before the first it passed
+        const top = passed(g, false).reduce((l, s) => (l && out.indexOf(l) < out.indexOf(s) ? l : s), null);
+        if (top && out.indexOf(g.s) > out.indexOf(top)) put(g.s, () => out.indexOf(top));
+    }
+    return { scripts: out, moved: [...moved] };
+}
+
+// Several moves, one after the other. moves: { ids, was, now }[]
+export function followAll(scripts, links, moves) {
+    let out = (scripts || []).slice();
+    const moved = new Set();
+    for (const m of moves) { const r = follow(out, links, m.was, m.now, m.ids); out = r.scripts; for (const s of r.moved) moved.add(s); }
+    return { scripts: out, moved: out.some((s, i) => s !== scripts[i]) ? [...moved] : [] };
+}
+
+// regex itself -> its prompts. Presets can have two regexes with one id: then each is looked at by itself.
+export function tiesOfEach(scripts, tied, prompts, more) {
+    const n = new Map(), out = new Map();
+    for (const s of scripts || []) if (s?.id) n.set(s.id, (n.get(s.id) || 0) + 1);
+    for (const s of scripts || []) if (s?.id) out.set(s, (n.get(s.id) > 1 ? ties([s], prompts, more) : tied)?.get(s.id) || []);
+    return out;
+}
+
+// Those a click can attach: they go with one prompt only.
+export function clearOnes(scripts, tied, links = {}) {
+    const n = new Map();
+    for (const s of scripts || []) n.set(s?.id, (n.get(s?.id) || 0) + 1);
+    return (scripts || []).filter(s => s?.id && n.get(s.id) === 1 && !links[s.id] && tied?.get(s.id)?.length === 1);
+}
+
+// After copyRegexes (its result: r): what was attached here is attached there. map: prompt id here -> there.
+export function copyLinks(from, links, r, map, target, there = {}) {
+    const out = { ...there }, guess = r.over.size ? ties(target.scripts, target.prompts) : null;
+    for (const s of from || []) {
+        const id = r.at.get(s), to = (links[s?.id] || []).map(p => map.get(p)).filter(Boolean);
+        if (!id || !to.length || !(r.fresh.has(id) || r.over.has(id) || out[id])) continue; // (it was there and free: others may need it)
+        out[id] = [...new Set([...(out[id] || (r.over.has(id) ? guess.get(id) : null) || []), ...to])];
+    }
+    return out;
+}
+
 // The same, remembering what each prompt said: after typing only that prompt is looked at again.
 export function tieKeeper() {
     let marks = new Map(), texts = new Map();                       // find -> marks; prompt id -> { raw, low, hits: find -> yes/no }
@@ -190,16 +284,18 @@ export const sameRegex = (a, b) => does(a) === does(b);
 export function copyRegexes(from, target, { newId, promptIds = [], replace = false } = {}) {
     const there = Array.isArray(target?.scripts) ? target.scripts.slice() : [], ids = new Set(there.map(s => s?.id)), known = new Set(there.map(does)), add = [];
     let replaced = 0;
+    const at = new Map(), fresh = new Set(), over = new Set(); // the id there of each; the new ones; those put in the place of an older one
     for (const s of from || []) {
-        if (!s || known.has(does(s))) continue;
+        if (!s) continue;
+        if (known.has(does(s))) { at.set(s, [...there, ...add].find(x => sameRegex(x, s))?.id); continue; }
         known.add(does(s));
         const copy = structuredClone(s), old = replace ? there.findIndex(x => x && !from.some(y => y !== s && does(y) === does(x)) && (x.id === s.id || (named(x) === named(s) && x.findRegex === s.findRegex))) : -1;
-        if (old >= 0) { copy.id = there[old].id ?? copy.id; there[old] = copy; replaced++; continue; }
+        if (old >= 0) { copy.id = there[old].id || copy.id || newId(); there[old] = copy; replaced++; at.set(s, copy.id); over.add(copy.id); continue; }
         if (!copy.id || ids.has(copy.id)) copy.id = newId();
-        ids.add(copy.id); add.push(copy);
+        ids.add(copy.id); add.push(copy); at.set(s, copy.id); fresh.add(copy.id);
     }
-    const at = add.length ? placeFor(there, ties(there, target?.prompts), promptIds, target?.order) : there.length;
-    return { scripts: [...there.slice(0, at), ...add, ...there.slice(at)], added: add.length + replaced };
+    const place = add.length ? placeFor(there, ties(there, target?.prompts), promptIds, target?.order) : there.length;
+    return { scripts: [...there.slice(0, place), ...add, ...there.slice(place)], added: add.length + replaced, at, fresh, over };
 }
 
 // The ids that left the longest run that kept its order.
@@ -222,11 +318,14 @@ function keys(before, now) {
     before.forEach((s, i) => { if (s.id) return; const j = now.findIndex((x, k) => !taken.has(news[k]) && named(x) === named(s) && sameRegex(x, s)); if (j >= 0) { olds[i] = news[j]; taken.add(news[j]); } });
     return [olds, news];
 }
-export function regexChanges(before, now) {
+// links: { was, is } what they were and are attached to (linksIn)
+export function regexChanges(before, now, links = {}) {
     before = (before || []).filter(Boolean); now = (now || []).filter(Boolean);
     const [olds, news] = keys(before, now), was = new Map(before.map((s, i) => [olds[i], s])), is = new Set(news), moved = movedAmong(olds, news), out = [];
     for (const [i, s] of now.entries()) {
         const old = was.get(news[i]), what = !old ? ['added'] : [!!old.disabled !== !!s.disabled && (s.disabled ? 'off' : 'on'), (!sameRegex(old, s) || named(old) !== named(s)) && 'changed', moved.has(news[i]) && 'moved'].filter(Boolean);
+        const a = [...(links.was?.[s.id] || [])].sort().join('\n'), b = [...(links.is?.[s.id] || [])].sort().join('\n');
+        if (old && a !== b) what.push(b ? 'attached' : 'detached');
         if (what.length) out.push({ id: s.id, name: named(s), what: what.join(', ') });
     }
     for (const [i, s] of before.entries()) if (!is.has(olds[i])) out.push({ id: s.id, name: named(s), what: 'removed' });
@@ -248,12 +347,12 @@ export function rememberTies(last, scripts, tied, prompts) {
 }
 
 // Regexes that are on and went with a prompt that is still there, but whose tag no prompt has any more: it was
-// renamed. Only formats (<status>, [weather:): ordinary words come and go.
-export function lostTies(scripts, last, now, prompts) {
+// renamed. Only formats (<status>, [weather:): ordinary words come and go. links: attached ones keep their prompt.
+export function lostTies(scripts, last, now, prompts, links = {}) {
     const there = new Set((prompts || []).map(p => p?.identifier)), out = [];
     let texts = null;
     for (const s of scripts || []) {
-        if (!s || s.disabled || now?.get(s.id)?.length) continue;
+        if (!s || s.disabled || (now?.get(s.id)?.length && !links[s.id])) continue;
         const was = last?.get(s.id), before = (was?.prompts || []).filter(id => there.has(id)), mark = was?.marks.find(m => /[<>[\]{}【】「」『』|=#*~]/.test(m));
         if (!mark || !before.length || was.find !== String(s.findRegex ?? '')) continue;
         texts ??= (prompts || []).filter(p => p && !p.marker).map(p => String(p.content ?? '').toLowerCase());
@@ -285,7 +384,13 @@ export function compareOrders(a, b, texts, run, { budget = 1500, now = () => Dat
         for (const on of ['chat', 'screen', 'ai']) {
             const pick = list => list.filter(s => runsOn(s, on, t)), x = pick(a), y = pick(b);
             if (x.every((s, i) => s === y[i])) continue;
-            const before = all(x, t.text), after = all(y, t.text);
+            // (what stands before the changed part runs once; what stands behind it only when that part gives something else)
+            let from = 0, end = x.length;
+            while (x[from] === y[from]) from++;
+            while (end > from && x[end - 1] === y[end - 1]) end--;
+            const start_ = all(x.slice(0, from), t.text), one = all(x.slice(from, end), start_), two = all(y.slice(from, end), start_);
+            if (one === two) continue;
+            const before = all(x.slice(end), one), after = all(y.slice(end), two);
             if (before === after || all(x, t.text) !== before || all(y, t.text) !== after) continue; // (the last two: it comes out differently every time)
             if (out.differ.length < most) out.differ.push({ ...t, on, before, after });
         }
