@@ -59,6 +59,11 @@
             user-select: none;
         }
 
+        /* Inside the prompt editor (page/prompteditor.js): it has the name, Save, Close and the menu */
+        .studio.inside, .inside .add-menu, .inside .mini-modal-bg, .inside .toast { position: absolute; }
+        .inside :is(.brand, .preset-pill, .sep, .aside, .stat-pill:not(.warn)) { display: none; }
+        .inside .topbar { padding: 6px 12px; gap: 6px; box-shadow: none; }
+
         /* Top Blender-inspired Toolbar */
         .topbar {
             flex: 0 0 auto;
@@ -850,6 +855,7 @@
     let on = false;
     let readOnly = false;
     let isOpen = false;
+    let inside = false; // drawn in the window of the prompt editor
     let pmPromise = null;
 
     let host = null;
@@ -889,6 +895,7 @@
     let nodeElMap = new Map();
     let frameElMap = new Map();
     let keyOff = null;
+    const isSuggesting = () => !!inspectedId && !!inspectorIde?.root?.querySelector?.('.cm-tooltip-autocomplete');
 
     const getCtx = () => {
         try { return window.SillyTavern?.getContext?.() || null; } catch { return null; }
@@ -2607,8 +2614,9 @@
         if (!ui) return;
         const wp = screenToWorld(clientX, clientY);
         addMenuPos = { x: Math.min(window.innerWidth - 240, Math.max(12, clientX)), y: Math.min(window.innerHeight - 360, Math.max(54, clientY)), wx: wp.x, wy: wp.y };
-        ui.addMenu.style.left = `${addMenuPos.x}px`;
-        ui.addMenu.style.top = `${addMenuPos.y}px`;
+        const box = ui.studio.getBoundingClientRect(); // (inside the prompt editor it doesn't begin at 0, 0)
+        ui.addMenu.style.left = `${addMenuPos.x - box.left}px`;
+        ui.addMenu.style.top = `${addMenuPos.y - box.top}px`;
         ui.addMenu.replaceChildren();
         ui.addMenu.append(el('div', 'add-hdr', 'Add Node (Shift+A)'));
 
@@ -2778,6 +2786,7 @@
         warnEl.addEventListener('click', () => openContextHealth(null));
         const closeBtn = mkBtn('Close', 'Close Prompt Studio (Esc)', close);
 
+        for (const b of [saveBtn, frameBtn, layFlowBtn, layVarsBtn, layCtxBtn, hideUnusedBtn, dryBtn, diffBtn, exportBtn, closeBtn]) b.classList.add('aside');
         topbar.append(
             brand, presetPill, saveBtn, el('span', 'sep'),
             addBtn, arrBtn, frameBtn, el('span', 'sep'),
@@ -3208,11 +3217,12 @@
         window.addEventListener('stdesk:nodestudio-shortcut', onShortcut);
         kit.esc?.register('nodestudio', 80, () => {
             if (!on || !isOpen) return false;
-            if (inspectedId && inspectorIde?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;
+            if (isSuggesting()) return false;
             if (ui && !ui.miniBg.hidden) { ui.miniBg.hidden = true; return true; }
             if (ui && !ui.addMenu.hidden) { ui.addMenu.hidden = true; return true; }
             if (ui && !ui.dryPanel.hidden) { ui.dryPanel.hidden = true; return true; }
             if (inspectedId) { closeInspector(); return true; }
+            if (inside) return false; // (the prompt editor closes)
             close();
             return true;
         });
@@ -3287,9 +3297,15 @@
     }
 
     // ---- Public Lifecycle ----
-    async function open() {
+    // inside: the box of the prompt editor to stand in (none: the whole page). find: a prompt to show.
+    async function open({ inside: box = null, find = '' } = {}) {
         if (!on || !PG) return false;
         ensureHost();
+        inside = !!box;
+        const home = box ? box.getRootNode().host : document.body;
+        if (host.parentNode !== home) home.append(host);
+        if (box) { host.slot = box.dataset.slot; host.style.cssText = 'position:absolute;inset:0;z-index:0'; } else { host.removeAttribute('slot'); host.style.cssText = ''; }
+        ui.studio.classList.toggle('inside', inside);
         const pm = await getPM();
         if (!pm || !pm.serviceSettings) {
             showToast('Prompt Manager is not ready yet');
@@ -3331,8 +3347,19 @@
 
         await rebuildGraphAndRender({ keepViewport: hadPositions, autoArrange: !hadPositions });
         baselineSnapshot = await captureCurrentSnapshot();
+        if (find && graph?.nodes?.some(n => n.id === find)) { selectedIds.add(find); syncSelectionClasses(); if (hadPositions) panToNode(find); updateToolbarState(); }
         return true;
     }
+
+    // The rest of the bar, for the menu of the prompt editor: [words, run, { small, on, off }]
+    const tools = () => (!ui || !isOpen ? [] : [
+        ['Frame the chosen ones', () => promptCreateFrame(), { small: 'Ctrl+J', off: ui.frameBtn.disabled }],
+        ['Order lines', () => ui.layFlowBtn.click(), { on: !!studioState.layers.flow }],
+        ['Setting lines', () => ui.layVarsBtn.click(), { on: !!studioState.layers.vars }],
+        ['Source lines', () => ui.layCtxBtn.click(), { on: !!studioState.layers.context }],
+        ['Hide unused dots', () => ui.hideUnusedBtn.click(), { on: !!studioState.hideUnusedSockets, small: 'Ctrl+H' }],
+        ['Save as a picture…', () => openExportPanel()],
+    ]);
 
     function close() {
         if (!isOpen) return;
@@ -3372,6 +3399,7 @@
         close();
         clearTimeout(saveLayoutTimer);
         clearTimeout(toastTimer);
+        inside = false;
         if (host) { host.remove(); host = null; root = null; ui = null; }
         nodeElMap.clear();
         frameElMap.clear();
@@ -3385,6 +3413,8 @@
         isOn: () => on,
         open,
         close,
+        tools,
+        isSuggesting,
         openInspector,
         closeInspector,
         openDryRunPreview,

@@ -121,30 +121,18 @@ try {
         setupRes.hasBar && setupRes.listRows >= 4 && setupRes.chks === setupRes.listRows,
         JSON.stringify(setupRes));
 
-    // ---- 17E.1: Overhauled Prompt Selector Popup ----
+    // ---- 17E.1: the way into the prompt editor; SillyTavern's own list of unattached prompts is its own again (Batch 25) ----
     const selTest = await evA(`(async () => {
-        const nativeSel = document.querySelector('#completion_prompt_manager_footer_append_prompt');
-        const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+        const nativeSel = document.querySelector('#completion_prompt_manager_footer_append_prompt'), ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
         nativeSel.dispatchEvent(ev);
-        await new Promise(x => setTimeout(x, 200));
-        const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
-        const stOpen = window.__stDesktopPageKit.parts.promptmgr.getState().selectorOpen;
-        // Filter to Unattached
-        r.querySelector('.dpill[data-f="unattached"]')?.click();
-        await new Promise(x => setTimeout(x, 120));
-        const unattachedNames = [...r.querySelectorAll('.sel-name')].map(n => n.textContent);
-        // Attach [BONUS UNATTACHED]
-        const bonusRow = [...r.querySelectorAll('.sel-row')].find(row => row.querySelector('.sel-name')?.textContent === '[BONUS UNATTACHED]');
-        bonusRow?.querySelector('.bbtn.primary')?.click();
-        await new Promise(x => setTimeout(x, 450));
-        const { promptManager } = await import('/scripts/openai.js');
-        const nowAttached = promptManager.getPromptOrderForCharacter(promptManager.activeCharacter).some(o => o.identifier === 'b17e-unattached');
-        window.__stDesktopPageKit.parts.promptmgr.closeSelector();
-        return { intercepted: ev.defaultPrevented, stOpen, nativeStillInDom: !!document.querySelector('#completion_prompt_manager_footer_append_prompt'), foundUnattached: unattachedNames.includes('[BONUS UNATTACHED]'), nowAttached };
+        const r = document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot, seen = () => [...r.querySelectorAll('button, input')].filter(b => b.getBoundingClientRect().height > 0).length;
+        const few = seen(); r.querySelector('[aria-expanded]').click(); await new Promise(x => setTimeout(x, 100)); const all = seen();
+        [...r.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit').click();
+        await new Promise(x => setTimeout(x, 900));
+        const st = window.__stDesktopPageKit.parts.prompteditor.getState(); window.__stDesktopPageKit.parts.prompteditor.close();
+        return { own: !ev.defaultPrevented, few, all, open: st.open, view: st.view };
     })()`);
-    check('17E.1 Prompt Selector intercepts native select without removing it, filters unattached prompts, and attaches cleanly',
-        selTest.intercepted && selTest.stOpen && selTest.nativeStillInDom && selTest.foundUnattached && selTest.nowAttached,
-        JSON.stringify(selTest));
+    check('17E.1 above the list: the filter, Edit and ⋯, the rest behind ⋯; Edit opens the prompt editor', selTest.own && selTest.few === 3 && selTest.all > 10 && selTest.open && selTest.view === 'list', JSON.stringify(selTest));
 
     // ---- 17E.2: Multi-Select (Ctrl+Click + checkbox) + Bulk Toggle + Contiguous Move ----
     const bulkTest = await evA(`(async () => {
@@ -202,7 +190,7 @@ try {
         const wheelOpen = window.__stDesktopPageKit.parts.wheel?.getState?.().wheelOpen || false;
 
         const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
-        const migItem = [...r.querySelectorAll('.ctx-item')].find(b => /Migrate .* Another Preset/i.test(b.textContent));
+        const migItem = [...r.querySelectorAll('.ctx-item')].find(b => /Copy .*to another preset/i.test(b.textContent));
         migItem?.click();
         await new Promise(x => setTimeout(x, 200));
         const migOpen = window.__stDesktopPageKit.parts.promptmgr.getState().migrateOpen;
@@ -214,7 +202,7 @@ try {
         await till(() => target()?.classList.contains('on'));
         const picked = !!target()?.classList.contains('on');
         // Click Migrate
-        const runBtn = [...r.querySelectorAll('.d-foot-r .bbtn.primary')].find(b => b.textContent === 'Migrate');
+        const runBtn = [...r.querySelectorAll('.d-foot-r .bbtn.primary')].find(b => b.textContent === 'Copy');
         runBtn?.click();
         await till(() => { const b = r.querySelector('.toast .bbtn.primary'); return b && !b.hidden && SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.some(p => p.name === '<lore_wrapper>'); });
         await new Promise(x => setTimeout(x, 300));

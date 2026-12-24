@@ -43,6 +43,8 @@
         * { box-sizing: border-box; }
         button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
         .pop { position: absolute; width: max-content; min-width: 226px; max-width: min(320px, calc(100vw - 16px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 12px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: auto; }
+        .undo { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 14px; padding: 8px 15px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); pointer-events: auto; }
+        .undo button { color: var(--SmartThemeQuoteColor); font-weight: 600; }
         .group { padding: 7px 9px 3px; font-size: 12px; opacity: 0.55; }
         .sep { height: 1px; margin: 5px 8px; background: var(--SmartThemeBorderColor); }
         .line { display: flex; align-items: center; border-radius: 8px; }
@@ -222,14 +224,58 @@
         const again = $('#option_regenerate'), busy = document.body.dataset.generating === 'true';
         const first = mes.classList.contains('last_mes') && message && !message.is_user && again && shown(again) && !$('#send_form.no-connection') && !busy
             ? [{ id: 'again', label: nameOf(again), icon: iconOf(again), run: () => again.click() }] : [];
-        // (as SillyTavern's own bin in the message editor: it asks, and offers the swipe alone)
-        const last = message && !busy && typeof ctx.deleteMessage === 'function' ? [{ id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash-can', danger: true, run: () => {
-            const c = getCtx(), m = c?.chat?.[id], ask = c?.powerUserSettings?.confirm_message_delete !== false;
-            if (m !== message) return;
-            const swipe = ask && !m.is_user && m.swipes?.length > 1 && id === c.chat.length - 1 ? m.swipe_id : undefined;
-            Promise.resolve(c.deleteMessage(id, swipe, ask)).catch(() => {});
-        } }] : [];
+        // (SillyTavern's own bin in the message editor asks. Of several swipes one can go alone, as there.)
+        const drop = swipe => () => { deleteWithUndo(message, swipe).catch(() => {}); };
+        const last = message && !busy && typeof ctx.deleteMessage === 'function' ? [
+            ...(!message.is_user && message.swipes?.length > 1 && id === ctx.chat.length - 1 ? [{ id: 'delete-swipe', label: 'Delete this swipe', icon: 'fa-solid fa-delete-left', danger: true, run: drop(message.swipe_id ?? 0) }] : []),
+            { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash-can', danger: true, run: drop(undefined) },
+        ] : [];
         return [{ name: '', rows: [...first, ...rows] }, { name: '', rows: last }].filter(g => g.rows.length);
+    }
+    // Deleted at once, with Undo beside the text box instead of a question.
+    let undoBox = null, undoTimer = 0, undoing = false;
+    function noUndo() { clearTimeout(undoTimer); undoBox?.remove(); undoBox = null; }
+    function sayUndo(text, run) {
+        noUndo();
+        const box = $('#form_sheld')?.getBoundingClientRect();
+        undoBox = el('div', 'undo');
+        undoBox.setAttribute('role', 'status');
+        undoBox.append(el('span', '', text));
+        if (run) { const b = el('button', '', 'Undo'); b.type = 'button'; b.setAttribute('data-guide', 'chat-undo'); b.addEventListener('click', () => { noUndo(); run(); }); undoBox.append(b); }
+        Object.assign(undoBox.style, { left: `${box ? box.left + box.width / 2 : innerWidth / 2}px`, top: `${(box ? box.top : innerHeight - 60) - 8}px` });
+        root.append(undoBox);
+        undoTimer = setTimeout(noUndo, run ? 10000 : 5000);
+    }
+    async function deleteWithUndo(message, swipe) {
+        const c = getCtx(), id = c?.chat?.indexOf(message) ?? -1, chatId = c?.getCurrentChatId?.();
+        if (id < 0) return;
+        const was = [...c.chat], copy = JSON.parse(JSON.stringify(message)), all = await import('/scripts/itemized-prompts.js').catch(() => null);
+        const asSent = (Array.isArray(all?.itemizedPrompts) ? all.itemizedPrompts : []).map(p => ({ p, id: p.mesId }));
+        await c.deleteMessage(id, swipe, false);
+        const state = m => JSON.stringify([m?.mes, m?.swipes, m?.swipe_id]), left = state(message);
+        const gone = was.filter(m => !c.chat.includes(m)), at = was.indexOf(gone[0]); // (with a message go the tool calls that belong to it)
+        if (!on || (swipe === undefined && !gone.length)) return;
+        const words = swipe === undefined ? 'Message deleted.' : 'Swipe deleted.', putBack = async () => {
+            const now = getCtx(), no = () => { if (on) sayUndo('This chat has changed since: it can\'t be put back.'); };
+            if (undoing || now?.getCurrentChatId?.() !== chatId || document.body.dataset.generating === 'true') { no(); return; }
+            // (putting it back draws the chat anew: a message being edited would lose its text)
+            if (document.querySelector('#curEditTextarea')) { sayUndo('Finish editing the message first.', putBack); return; }
+            const place = swipe === undefined ? C.undoPlace(now.chat, was[at - 1] || null, was[at + gone.length] || null) : now.chat.indexOf(message);
+            if (place < 0 || (swipe !== undefined && state(message) !== left)) { no(); return; }
+            undoing = true;
+            try {
+                now.chat.splice(place, swipe === undefined ? 0 : 1, ...(swipe === undefined ? gone : [copy]));
+                // (what SillyTavern sent for each message is kept by its number)
+                const list = all?.itemizedPrompts;
+                if (swipe === undefined && Array.isArray(list)) {
+                    for (const p of list) if (p.mesId >= place) p.mesId += gone.length;
+                    list.push(...asSent.filter(x => x.id >= at && x.id < at + gone.length).map(x => Object.assign(x.p, { mesId: x.id - at + place })));
+                }
+                await now.saveChat();
+                await now.reloadCurrentChat();
+            } finally { undoing = false; }
+        };
+        sayUndo(words, putBack);
     }
     function openMessage(mes, x, y, byKey) {
         if (!on || !mes) return false;
@@ -490,6 +536,7 @@
         disable() {
             if (!on) return;
             close();
+            noUndo();
             on = false;
             kit.esc?.unregister('chat-menu');
             for (const off of offs.splice(0)) off();

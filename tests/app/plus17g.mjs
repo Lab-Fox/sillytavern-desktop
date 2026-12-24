@@ -60,9 +60,11 @@ try {
         await new Promise(r => setTimeout(r, 260));
         await window.__stDesktopPageKit.parts.promptmgr.sync();
         const barSr = document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot;
-        const btn = [...(barSr?.querySelectorAll('button') || [])].find(b => /Prompt Studio/i.test(b.textContent || ''));
-        const t0 = performance.now();
+        const btn = [...(barSr?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === 'Edit');
         btn?.click();
+        await new Promise(r => setTimeout(r, 900));
+        const t0 = performance.now();
+        await window.__stDesktopPageKit.parts.prompteditor.setView('graph');
         await new Promise(r => setTimeout(r, 220));
         const openMs = Math.round(performance.now() - t0);
         const st = window.__stDesktopPageKit.parts.nodestudio.getState();
@@ -72,7 +74,7 @@ try {
         const wireBubbles = [...(sr?.querySelectorAll('.bubbles-svg .flow-bubble') || [])].map(g => g.getAttribute('data-step'));
         return { foundBtn: !!btn, openMs, st, wires, orderPills, wireBubbles };
     })()`);
-    check('17G.1 clicking Prompt Studio opens full-window Blender node graph with numbered order pills and --(1)-- wire bubbles',
+    check('17G.1 Edit, then Graph shows the node graph with numbered order pills and --(1)-- wire bubbles',
         openRes.foundBtn && openRes.st.open && openRes.st.nodeCount >= 6 && openRes.st.promptCount >= 2 && openRes.wires >= 3
         && openRes.orderPills[0] === '1' && openRes.wireBubbles[0] === '1' && openRes.orderPills.length === openRes.st.promptCount,
         JSON.stringify(openRes));

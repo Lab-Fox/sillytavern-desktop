@@ -114,7 +114,7 @@ if (ONLY !== 'requests') {
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     const P = await a.page('localhost:8123/', 240);
     await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager`).catch(() => false), 90000);
-    await sleep(3000);
+    await sleep(3000); await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getContext().extensionSettings?.connectionManager`).catch(() => false), 60000); // (it may load once more)
     // A test profile in the throwaway clone: Custom (OpenAI-compatible) → the fake model.
     await P.ev(`(() => { const c = SillyTavern.getContext(); const cm = c.extensionSettings.connectionManager;
         cm.profiles = cm.profiles.filter(p => p.id !== 'desktop-test');

@@ -612,7 +612,8 @@
         const wheelSt = kit.parts.wheel?.getState?.();
         if (wheelSt && (wheelSt.wheelOpen || wheelSt.customizerOpen)) return true;
         const pmSt = kit.parts.promptmgr?.getState?.();
-        if (pmSt && (pmSt.selectorOpen || pmSt.migrateOpen)) return true;
+        if (pmSt && pmSt.migrateOpen) return true;
+        if (kit.parts.prompteditor?.getState?.().open) return true;
         const ideSt = kit.parts.ide?.getState?.();
         if (ideSt && ideSt.modalOpen) return true;
         const nsSt = kit.parts.nodestudio?.getState?.();

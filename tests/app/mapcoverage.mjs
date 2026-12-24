@@ -270,7 +270,7 @@ try {
 
     // Own page controls (SillyTavern+ layout, quick bar and preset picker): open
     // the picker so its controls exist, then check every visible one has a map entry.
-    const own = await evA(`(async () => {
+    await evA(`window.__own = null; (async () => {
         const { resolveEl, describe, vis, CONTROL, note } = window.__cov;
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot;
@@ -297,6 +297,8 @@ try {
         const csRoot = document.querySelector('[data-stdesk-part="chatscreen"]').shadowRoot;
         await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
+        { const n = SillyTavern.getContext().chat.length, del = () => [...csRoot.querySelectorAll('.item')].find(e => e.textContent.trim() === 'Delete');
+          cs.openMessage(n - 1); await wait(150); del()?.click(); await wait(600); scan(csRoot); csRoot.querySelector('.undo button')?.click(); for (let i = 0; i < 40 && SillyTavern.getContext().chat.length !== n; i++) await wait(100); await wait(600); }
         // The small AI panel, and what is behind ⋯ in the preset window.
         { // (a preset whose maker marked settings: seven, one of them changed)
             const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join('') + '{{setvar::mcplain::5}}{{getvar::mcplain}}', system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true }); }
@@ -458,7 +460,7 @@ try {
         }
         // Also exercise Prompt Manager Pro (17E) toolbar, selector, bulk bar, context menu, migrate & group modals.
         const pmPart = window.__stDesktopPageKit?.parts?.promptmgr;
-        if (pmPart && typeof pmPart.openSelector === 'function') {
+        if (pmPart && typeof pmPart.openContextMenu === 'function') {
             const scanShadow = r => {
                 if (!r) return;
                 for (const el of r.querySelectorAll(CONTROL)) {
@@ -475,15 +477,12 @@ try {
             if (!wasOpen && layBtn) { layBtn.click(); await wait(200); }
             await pmPart.sync?.();
             await wait(150);
+            document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot?.querySelector('[aria-expanded="false"]')?.click();
+            await wait(80);
             scanShadow(document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot);
             note();
             const firstId = document.querySelector('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]')?.dataset?.pmIdentifier;
             const pmr = document.querySelector('[data-stdesk-part="promptmgr"]')?.shadowRoot;
-            await pmPart.openSelector();
-            await wait(140);
-            scanShadow(pmr);
-            note();
-            pmPart.closeSelector();
             if (firstId) {
                 await pmPart.openContextMenu?.(firstId, 400, 300);
                 await wait(100);
@@ -510,6 +509,9 @@ try {
             if (ta) {
                 await idePart.openModalForTextarea(ta, 'Coverage Check');
                 await wait(160);
+                for (const b of document.querySelector('[data-stdesk-part="ide-modal"]').shadowRoot.querySelectorAll('.modal-head button')) if (b.title === 'More') b.click();
+                for (const el of document.querySelector('[data-stdesk-part="ide-modal"]').shadowRoot.querySelectorAll(CONTROL)) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); }
+                document.querySelector('[data-stdesk-part="ide-modal"]').shadowRoot.querySelector('[data-stdesk-ide-editor]')?.shadowRoot?.querySelector('.cm-content') && idePart.getState().modalOpen && window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
                 const modalSr = document.querySelector('[data-stdesk-part="ide-modal"]')?.shadowRoot;
                 const edHost = modalSr?.querySelector('[data-stdesk-ide-editor]');
                 const edSr = edHost?.shadowRoot;
@@ -549,6 +551,27 @@ try {
             pmod.hidePopup();
             if (!was) window.__stDesktopPageKit.parts.layout?.closeAll?.();
             await wait(300);
+        }
+        // The prompt editor (Batch 25): list with its menus, several chosen, what is sent.
+        const pePart = window.__stDesktopPageKit?.parts?.prompteditor;
+        if (pePart?.isOn?.()) {
+            await pePart.open({ id: 'main' });
+            await wait(900);
+            const per = document.querySelector('[data-stdesk-part="prompteditor"]')?.shadowRoot;
+            const scanPe = () => { for (const el of per.querySelectorAll(CONTROL)) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
+            for (const sel of ['.how', '.own', '.more', '.add']) { per.querySelector(sel).click(); await wait(120); scanPe(); }
+            const names = per.querySelectorAll('.row .name');
+            for (const n of [names[0], names[1]]) n.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, composed: true }));
+            await wait(100); scanPe();
+            // A section, where a filled-in part comes from, what changed, Undo.
+            const press = async (sel, name) => { [...per.querySelectorAll(sel)].find(b => b.textContent.trim().startsWith(name))?.click(); await wait(200); };
+            await press('.many button', 'Section'); scanPe();
+            await pePart.open({ id: 'charDescription' }); await wait(300); scanPe();
+            await pePart.open({ add: true }); await wait(400); per.querySelector('.more').click(); await wait(100); await press('.menu button', 'What changed'); scanPe();
+            const added = [...per.querySelectorAll('.row .name')].find(n => n.textContent.trim() === 'New prompt');
+            if (added) { added.click(); await wait(300); [...per.querySelectorAll('.row .name')].find(n => n.textContent.trim() === 'New prompt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 400, clientY: 300 })); await wait(100); await press('.menu button', 'Delete'); scanPe(); }
+            await pePart.setView('sent'); await wait(500); scanPe();
+            pePart.close(); await wait(80);
         }
         // Also exercise Advanced Prompt Studio (17G) with an open Inspector and Frame so all ui-plus-studio-* entries are verified.
         const nsPart = window.__stDesktopPageKit?.parts?.nodestudio;
@@ -629,7 +652,8 @@ try {
             await wait(60);
         }
         return out;
-    })()`);
+    })().then(r => { window.__own = { r }; }, e => { window.__own = { e: String(e.stack || e) }; }); 'ok'`);
+    await until(() => evA(`!!window.__own`), 150000, 250); const walk = await evA(`window.__own`); if (!walk?.r) throw new Error(`the walk: ${walk?.e || 'not done in time'}`); const own = walk.r;
     const ownPct = own.total ? Math.round((own.mapped / own.total) * 1000) / 10 : 0;
     check('SillyTavern+ controls (rail, quick bar, preset picker) all have an entry', own.picker && own.total > 0 && own.unmapped.length === 0, `${own.mapped}/${own.total} = ${ownPct}%${own.unmapped.length ? ' missing: ' + own.unmapped.map(x => x.s + ' "' + x.label + '"').slice(0, 8).join(' | ') : ''}`);
     await evA(`(() => { const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot; const chip = lay?.querySelector('[data-guide="layout-chip-preset"]'); if (chip) chip.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok'; })()`);

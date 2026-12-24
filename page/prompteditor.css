@@ -1,0 +1,5 @@
+/* page/prompteditor.css — the prompt editor (Batch 25). Everything of it is in its shadow root
+   [data-stdesk-part="prompteditor"]; the page itself needs nothing. */
+
+/* SillyTavern's notes ("Preset updated") would lie on the buttons in the head of the window. */
+.stdesk-prompteditor-open #toast-container { top: auto !important; bottom: 40px !important; left: auto !important; right: 44px !important; width: 320px !important; transform: none !important; }

@@ -6,12 +6,12 @@ For people who make SillyTavern presets. You mark a value in a prompt, and Silly
 
 ## Make one by clicking
 
-Open a prompt of your preset (**Edit prompts** in the small AI panel, then the pencil). The two buttons are above the text:
+Open a prompt of your preset (**Edit prompts** in the small AI panel, then click its name). Select something in the text, and two buttons appear below it:
 
-1. **Make a setting:** select what should be changeable, for example the `300` in "Response length: 300 words", or only click into that line. Name, kind and unit are filled in when they stand there. Press **Make it** (or Enter).
+1. **Make a setting:** select what should be changeable, for example the `300` in "Response length: 300 words". Name, kind and unit are filled in when they stand there. Press **Make it** (or Enter).
 2. **Only when...:** select a text, choose a setting and a value. The text is only sent then, for example only when the theme is Dark.
 
-Then save the prompt, and the preset. Ctrl+Z takes one step back.
+Then press **Save**. Ctrl+Z takes one step back.
 
 | Kind | What it makes of the selected text |
 |---|---|

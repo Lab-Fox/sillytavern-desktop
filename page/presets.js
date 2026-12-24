@@ -552,9 +552,9 @@
         dCompare.type = 'button';
         dCompare.title = 'Compare this preset with another preset';
         dCompare.setAttribute('data-guide', 'ui-preset-compare');
-        const dStudio = el('button', 'd-use d-compare', 'Node Studio');
+        const dStudio = el('button', 'd-use d-compare', 'Edit prompts');
         dStudio.type = 'button';
-        dStudio.title = 'Open active preset in Advanced Prompt Studio (Visual Node Graph)';
+        dStudio.title = 'Open this preset in the prompt editor';
         dStudio.setAttribute('data-guide', 'ui-preset-studio');
         const dExport = el('button', 'd-use d-compare', 'Export…');
         dExport.type = 'button';
@@ -1281,7 +1281,7 @@
         ui.dCompare.hidden = kind !== 'openai';
         ui.dCompare.disabled = names.length < 2;
         ui.dCompare.dataset.name = name;
-        ui.dStudio.hidden = kind !== 'openai' || !kit.parts.nodestudio?.isOn?.();
+        ui.dStudio.hidden = kind !== 'openai' || !kit.parts.prompteditor?.canOpen?.();
         ui.dStudio.dataset.name = name;
         ui.dExport.dataset.name = name;
         ui.dSave.title = sel ? `Save changes to “${name}”` : '';
@@ -3310,7 +3310,7 @@
                 try { await activate(name); } catch { return; }
             }
             closePicker();
-            setTimeout(() => kit.parts.nodestudio?.open?.(), 120);
+            setTimeout(() => kit.parts.prompteditor?.open?.(), 120);
         });
         ui.dSave.addEventListener('click', () => {
             if (ui.dSave.dataset.name) saveCurrentPreset().catch(err => notify(cleanErr(err)));

@@ -15,7 +15,8 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], hub: [15, 92],
+    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], hub: [15, 90],
+    'prompt editor': [16, 60], 'large editor': [6, 30], // (a row of the list or a word of the text isn't counted)
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -46,7 +47,7 @@ try {
     await openTestChat(P, 6);
     await P.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(900);
-    const K = 'window.__stDesktopPageKit.parts', L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`;
+    const K = 'window.__stDesktopPageKit.parts', L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, PE = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`;
     const count = async (name, { open = '', close = '', only = '', message = false } = {}) => {
         if (open) await P.ev(`${open}; 'ok'`);
         await sleep(700);
@@ -67,6 +68,12 @@ try {
     await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });
     await count('settings', drawer('settings'));
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
+    // The prompt editor (what every prompt has, a switch and its name, is counted once), and the large editor for a card's field.
+    await P.ev(`await ${K}.prompteditor.open({ id: 'main' }); 'ok'`); await sleep(1500);
+    await P.ev(`[...${PE}.querySelectorAll('.row')].slice(1).forEach(e => { e.style.visibility = 'hidden'; }); 'ok'`);
+    await count('prompt editor', { only: '[data-stdesk-part="prompteditor"] >> .win', close: `${K}.prompteditor.close()` });
+    await P.ev(`await ${K}.ide.openModalForTextarea(document.querySelector('#description_textarea'), 'Description'); 'ok'`);
+    await count('large editor', { only: '[data-stdesk-part="ide-modal"] >> .modal-card', close: `${K}.ide.closeModalIde()` });
     await count('find', { open: `${K}.plus.openFind()`, only: '[data-stdesk-part="plus"] >> .dialog' });
     await count('find, typed', { open: `(() => { const i = document.querySelector('[data-stdesk-part="plus"]').shadowRoot.querySelector('.find-input'); i.value = 'lantern'; i.dispatchEvent(new Event('input')); })()`, only: '[data-stdesk-part="plus"] >> .dialog', close: `${K}.plus.closeFind()` });
     await count('bar', { open: `${K}.chatfind.open({ query: 'lantern' })`, only: '[data-stdesk-part="chatfind"] >> .bar', close: `${K}.chatfind.close()` });

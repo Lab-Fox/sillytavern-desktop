@@ -30,8 +30,9 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   promptmgr  SillyTavern+ Prompt Manager Pro (Batch 17E)
 //   ide        SillyTavern+ Universal Prompt & Macro IDE (Batch 17F)
 //   nodestudio SillyTavern+ Advanced Prompt Studio — Visual Node Graph (Batch 17G)
+//   prompteditor SillyTavern+ the one prompt editor: list, graph, what is sent (Batch 25)
 //   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio'];
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -101,7 +102,7 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide' || id === 'nodestudio') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide' || id === 'nodestudio' || id === 'prompteditor') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
@@ -109,7 +110,7 @@ export function wanted(id, setting) {
         if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
-        if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio') return parts.promptPro;
+        if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio' || id === 'prompteditor') return parts.promptPro;
         return parts.strip || parts.basic || parts.intuitive || parts.wheel || parts.chatSearch;
     }
     return false;
@@ -124,6 +125,7 @@ function partConfig(id, entry) {
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly, completionMode };
     if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly, completionMode };
+    if (id === 'prompteditor') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'tutorial') return { readOnly: !!entry?.instance?.readOnly, remote: entry?.instance?.kind === 'remote' };
     return undefined;
 }
@@ -413,6 +415,8 @@ function wrapEnable(id, code, cfg) {
         const pg = readPromptGraphBundle();
         const il = readIdeLangBundle();
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
+    } else if (id === 'prompteditor') {
+        for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
         if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
@@ -505,7 +509,7 @@ function readChatScreenBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'chatscreen.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText };\n})();`;
+        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText, undoPlace };\n})();`;
     } catch { chatScreenBundle = null; }
     return chatScreenBundle;
 }
@@ -578,6 +582,17 @@ function readPromptGraphBundle() {
         promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack, diffPromptSnapshots, exportGraphSvg };\n})();`;
     } catch { promptGraphBundle = null; }
     return promptGraphBundle;
+}
+
+let promptEditorBundle = null;
+function readPromptEditorBundle() {
+    if (promptEditorBundle !== null) return promptEditorBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'prompteditor.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        promptEditorBundle = `window.__stDesktopPromptEditor = (() => {\n${stripped}\nreturn { plainName, sizeText, listRows, notInList, matches, groupRows, moveIds, stepOrder, sectionsAfterMove, readSent, movedIds, changeLines };\n})();`;
+    } catch { promptEditorBundle = null; }
+    return promptEditorBundle;
 }
 
 let tutorialStepsBundle = null;

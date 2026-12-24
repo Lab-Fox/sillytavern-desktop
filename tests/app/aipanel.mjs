@@ -83,9 +83,8 @@ try {
     await on(g('layout-open-ai')); await sleep(500);
     check('AI in the strip closes an open panel', !await panel() && !await P.ev(`document.querySelector('#left-nav-panel').classList.contains('openDrawer')`));
     await openPanel(); await on(g('ai-prompts')); await sleep(1300);
-    const pr = await P.ev(`(() => { const e = document.querySelector('#completion_prompt_manager'), r = e.getBoundingClientRect(); return [Math.round(r.top), innerHeight, document.querySelector('#left-nav-panel').classList.contains('openDrawer')]; })()`); await shot('3-prompts');
-    check('Edit prompts goes to the prompts', pr[2] && pr[0] > 0 && pr[0] < pr[1] * 0.6, JSON.stringify(pr));
-    await on(g('layout-open-ai')); await sleep(500);
+    check('Edit prompts opens the prompt editor', await P.ev(`window.__stDesktopPageKit.parts.prompteditor.getState().open`)); await shot('3-prompts');
+    await esc();
 
     // What goes to the AI
     const b0 = await send(`SillyTavern.getContext().generate('normal')`);

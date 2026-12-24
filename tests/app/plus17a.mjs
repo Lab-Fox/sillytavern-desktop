@@ -176,6 +176,9 @@ try {
         JSON.stringify(searchMenuTest));
 
     // ---- 17A.3: Context Token Meter chip + Dry-Run Prompt Inspector (0 API calls) ----
+    // (with the prompt editor on it is a view of that: tests/app/prompteditor.mjs)
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { promptPro: false } }); 'ok'`);
+    for (let i = 0; i < 60 && await evA(`window.__stDesktopPageKit.parts.prompteditor.isOn()`); i++) await sleep(100);
     const inspectorTest = await evA(`(async () => {
         const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
         const chipText = window.__stDesktopPageKit.parts.layout.contextText();
@@ -210,6 +213,7 @@ try {
         && inspectorTest.rows > 0 && /zero API calls/i.test(inspectorTest.foot)
         && inspectorTest.closedAfterJump && inspectorTest.presetsOpen && inspectorTest.apiCalls === 0,
         JSON.stringify(inspectorTest));
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { promptPro: true } }); 'ok'`); await sleep(600);
 
     // ---- 17A.4: a chat found by its name (the list of chats itself: tests/app/people.mjs) ----
     const chatsTest = await evA(`(async () => {

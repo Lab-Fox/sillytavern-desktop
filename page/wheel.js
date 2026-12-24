@@ -729,11 +729,10 @@
             const curMode = kit.parts.layout?.getCompletionMode?.() || 'all';
             if (curMode === 'text') {
                 openDrawerSafe('#left-nav-panel');
-                showWheelToast('Prompt Studio is for Chat Completion: you are connected with Text Completion.');
+                showWheelToast('The prompt list is for Chat Completion: you are connected with Text Completion.');
                 return;
             }
-            if (typeof kit.parts.nodestudio?.open === 'function') { kit.parts.nodestudio.open(); return; }
-            if (typeof kit.parts.promptstudio?.open === 'function') { kit.parts.promptstudio.open(); return; }
+            if (kit.parts.prompteditor?.canOpen?.()) { kit.parts.prompteditor.open(); return; }
             openDrawerSafe('#left-nav-panel');
             setTimeout(() => {
                 document.querySelector('#completion_prompt_manager')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });

@@ -81,3 +81,14 @@ export function chatTitle(chatId, charName) {
     if (charName && t.startsWith(pre)) t = t.slice(pre.length);
     return t.replace(/^\d{4}-\d{1,2}-\d{1,2}\s*@\s*\d{1,2}h\s*\d{1,2}m\s*\d{1,2}s(\s*\d{1,3}ms)?(\s+-\s+|$)/, '').trim();
 }
+
+// Where a deleted message goes back to: behind the one that stood before it, or before the
+// one that followed. The chat may have been read anew since (other objects, the same words).
+// -1: neither is there any more.
+export function undoPlace(chat, before, after) {
+    const same = (a, b) => a === b || (a?.mes === b?.mes && a?.name === b?.name && String(a?.send_date) === String(b?.send_date));
+    if (!before) return 0;
+    const i = chat.findLastIndex(m => same(m, before));
+    if (i >= 0) return i + 1;
+    return after ? chat.findIndex(m => same(m, after)) : -1;
+}

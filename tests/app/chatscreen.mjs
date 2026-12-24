@@ -152,12 +152,22 @@ try {
     await click(await mid(`${item('Create branch')}.parentElement.querySelector('.star')`));
     check('a star puts a button on every message, and takes it away', s1 === 6 && await P.ev(starred) === 0, String(s1));
 
-    // Delete asks first, as SillyTavern does
-    await click(await mid(`document.querySelector('.last_mes .extraMesButtonsHint')`));
-    await click(await mid(item('Delete')));
-    const asked = await until(`!!document.querySelector('dialog.popup[open]')`, 3000);
-    await P.ev(`document.querySelector('dialog.popup[open] .popup-button-cancel')?.click(); 'ok'`); await sleep(500);
-    check('Delete asks first; Cancel keeps the message', asked && await P.ev(`SillyTavern.getContext().chat.length`) === 6);
+    // Delete: at once, with Undo
+    const chatNow = () => P.ev(`SillyTavern.getContext().chat.map(m => m.mes + '/' + (m.swipes?.length || 0)).join('|')`), undoB = `${S}.querySelector('.undo button')`;
+    const all0 = await chatNow();
+    const bin = async (sel, name = 'Delete') => { await click(await mid(`document.querySelector('${sel} .extraMesButtonsHint')`)); const came = await until(`${item(name)}?.getBoundingClientRect().height > 0`, 4000); if (!came) throw new Error(`no "${name}" in the menu: ` + await P.ev(`JSON.stringify({ menu: ${S}.querySelector('.menu')?.textContent.slice(0, 300), hidden: ${S}.querySelector('.menu')?.hidden, hint: document.querySelector('${sel} .extraMesButtonsHint')?.getBoundingClientRect().toJSON(), h: innerHeight, last: document.querySelector('.last_mes')?.getAttribute('mesid'), ids: [...document.querySelectorAll('#chat .mes')].map(m => m.getAttribute('mesid') + m.className).join(), n: SillyTavern.getContext().chat.length })`)); await click(await mid(item(name))); await until(`${undoB}?.getBoundingClientRect().height > 0`, 6000); await sleep(300); };
+    await bin('.last_mes'); const all1 = await chatNow();
+    check('Delete takes the message away, two clicks and no question', all1.split('|').length === 5 && all0.startsWith(all1) && !await P.ev(`!!document.querySelector('dialog.popup[open]')`), all1);
+    await click(await mid(undoB)); const undone = await until(`SillyTavern.getContext().chat.length === 6 && document.querySelectorAll('#chat .mes').length === 6`, 6000);
+    check('Undo puts it back, on the page and in the chat', undone && await chatNow() === all0, await chatNow());
+    await P.ev(`document.querySelectorAll('#chat .mes')[2].scrollIntoView({ block: 'center' }); 'ok'`); const third = await mid(`document.querySelectorAll('#chat .mes')[2]`);
+    await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: third[0], y: third[1], button: 'none' }); await sleep(200);
+    await bin('#chat .mes[mesid="2"]'); const mid1 = await chatNow(); await click(await mid(undoB)); await until(`SillyTavern.getContext().chat.length === 6`, 6000);
+    check('from the middle too: at the same place again', mid1.split('|').length === 5 && await chatNow() === all0, JSON.stringify([mid1, await chatNow()]));
+    await until(`!!document.querySelector('.last_mes .extraMesButtonsHint')?.getBoundingClientRect().height`); await sleep(400);
+    await bin('.last_mes', 'Delete this swipe'); const sw = await chatNow(); await click(await mid(undoB)); await sleep(900);
+    check('one swipe alone, and back', /\/1$/.test(sw) && sw.split('|').length === 6 && await chatNow() === all0, JSON.stringify([sw, await chatNow()]));
+    const saved = await P.ev(`await (async () => { const c = SillyTavern.getContext(); await c.saveChat(); await c.reloadCurrentChat(); return c.chat.length; })()`); check('it is in the file as well', saved === 6 && await chatNow() === all0, String(saved)); await sleep(500);
 
     // Enter without an AI: nobody writes
     const type = async t => { await P.ev(`(() => { const e = document.querySelector('#send_textarea'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.focus(); window.csHints = []; return 'ok'; })()`); };

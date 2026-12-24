@@ -706,15 +706,15 @@
         // 6. What SillyTavern+ itself has.
         const own = (id, title, words, runAction, boost = 25) => items.push({ kind: 'setting', id: `stplus:${id}`, title, sub: 'SillyTavern+', words, text: '', boost, runAction });
         const may = id => !CM || CM.isActionAllowedInMode(id, mode);
-        const { intuitive, wheel, chatfind, nodestudio, promptmgr, layout } = kit.parts;
+        const { intuitive, wheel, chatfind, prompteditor, layout } = kit.parts;
         if (intuitive?.isOn?.()) own('intuitive-customizer', 'Edge panels', 'configure intuitive ui edge reveal slide hover panel customizer left right top hud', () => intuitive.openCustomizer?.());
         if (wheel?.isOn?.()) own('wheel-customizer', 'Right-click wheel', 'customize radial pie wheel right click hold menu quick pick slices', () => wheel.openCustomizer?.());
         if (chatfind?.isOn?.()) {
             own('replace', 'Replace in this chat', 'search and replace find change words in chat ctrl h regex undo', () => chatfind.open({ replace: true }));
             own('word-list', 'Word list', 'slop watchlist ai slop words overused phrases list scan replace', () => { chatfind.open({ replace: true }); chatfind.setScopeExpanded(true); });
         }
-        if (nodestudio?.isOn?.() && may('stplus:node-studio')) own('node-studio', 'Prompts as a graph', 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => nodestudio.open?.());
-        if (promptmgr?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', 'All prompts', 'browse search prompts prompt manager pro selector migrate multi select sections', () => { layout?.openDrawer?.('#left-nav-panel'); setTimeout(() => promptmgr.openSelector?.(), 150); });
+        if (prompteditor?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', 'Edit prompts', 'all prompts browse search prompt manager editor selector migrate copy multi select sections', () => prompteditor.open());
+        if (prompteditor?.isOn?.() && may('stplus:node-studio')) own('node-studio', 'Prompts as a graph', 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => prompteditor.open({ view: 'graph' }));
         const setMode = next => () => (layout?.setCompletionMode ? layout.setCompletionMode(next) : window.__stDesktopCompletion?.setMode?.(next));
         if (mode === 'all') own('mode-auto', 'Show only the settings of my connection', 'settings shown for automatic completion mode focus chat text', setMode('auto'), 20);
         else own('mode-all', 'Show the settings of all connections', 'settings shown for both all completion modes chat text reset focus', setMode('all'), 20);
@@ -1693,11 +1693,11 @@
         ['Hold Right-Click', 'Open customizable Radial Pie Wheel (quick right-click keeps normal menu)'],
         ['Aim at Left / Right / Top edge', 'Intuitive UI — slide in Presets, Characters, or Quick Settings HUD'],
         ['Ctrl + Click / Shift + Click', 'Multi-select & multi-drag prompts in Prompt Manager Pro'],
-        ['Shift + A  (Node Studio)', 'Quick-add a new prompt node'],
-        ['M  (Node Studio)', 'Mute / unmute selected prompt node'],
-        ['Ctrl + J  (Node Studio)', 'Group selected nodes into a collapsible Frame'],
-        ['Alt + Drag  (Node Studio)', 'Slice / disconnect macro wires'],
-        ['Alt + ↑ / ↓  (Node Studio)', 'Move selected prompt up or down in order'],
+        ['Shift + A  (Graph)', 'Quick-add a new prompt node'],
+        ['M  (Graph)', 'Mute / unmute selected prompt node'],
+        ['Ctrl + J  (Graph)', 'Group selected nodes into a collapsible Frame'],
+        ['Alt + Drag  (Graph)', 'Slice / disconnect macro wires'],
+        ['Alt + ↑ / ↓  (Prompts)', 'Move selected prompt up or down in order'],
     ];
 
     function closeHub() {
@@ -1782,7 +1782,7 @@
         };
         if (kit.parts.intuitive?.isOn?.()) addCard('Intuitive UI edges…', 'Configure Left / Right / Top hover panels & delays', () => kit.parts.intuitive.openCustomizer());
         if (kit.parts.wheel?.isOn?.()) addCard('Radial pie wheel…', 'Edit Hold-RMB slices, delay & actions', () => kit.parts.wheel.openCustomizer());
-        if (curMode !== 'text' && kit.parts.nodestudio?.isOn?.()) addCard('Prompt Node Studio', 'Open Blender-style visual prompt & macro graph', () => kit.parts.nodestudio.open());
+        if (curMode !== 'text' && kit.parts.prompteditor?.isOn?.()) addCard('Edit prompts', 'As a list or a graph', () => kit.parts.prompteditor.open());
         if (kit.parts.layout) {
             const isZen = document.body.classList.contains('stdesk-plus-zen');
             addCard(isZen ? 'Exit Zen mode' : 'Zen reading mode', 'Full-screen distraction-free chat (Alt+Z)', () => kit.parts.layout.setZen(!isZen));

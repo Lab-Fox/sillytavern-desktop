@@ -14,9 +14,9 @@
 //   kit.shadow(host)                    a shadow root with the common font, scrollbars and focus ring
 (() => {
     if (window.__stDesktopShell) return;
-    // Windows that never stand side by side. (Node Studio, the text editor and the tutorial
+    // Windows that never stand side by side. (The graph, the text editor and the tutorial
     // open some of them from inside: they stay out of it. Zen isn't a window.)
-    const WINDOWS = ['presets', 'plus-hub', 'plus-find', 'chatfind', 'layout-inspector', 'layout-menu', 'chat-menu', 'intuitive-customizer', 'wheel-customizer', 'wheel-open'];
+    const WINDOWS = ['prompteditor', 'presets', 'plus-hub', 'plus-find', 'chatfind', 'layout-inspector', 'layout-menu', 'chat-menu', 'intuitive-customizer', 'wheel-customizer', 'wheel-open'];
     const LOOK = `
         :host { font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif); }
         button, input, select, textarea { font-family: inherit; }

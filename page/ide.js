@@ -4,8 +4,8 @@
 // 17F.2 Macro/XML/Markdown syntax highlighting, live ctx.macros.registry + preset variable autocomplete,
 //       live linting (macro + XML + undefined vars + regex mode), folding, read-only Dry-Run Preview
 // 17F.3 Always-on Embedded Find & Replace inside Prompt Edit (#completion_prompt_manager_popup_edit)
-// 17F.4 Universal IDE launch pill across Lorebook, Character, Persona, Author's Note, Quick Replies,
-//       Regex Editor, Advanced Formatting & Maximize Editor.
+// 17F.4 The large editor of any field: SillyTavern's own ⛶ opens it (Batch 25); fields without a ⛶
+//       (author's notes, greetings, quick replies, regex) get a button that looks the same.
 (() => {
     const kit = window.__stDesktopPageKit;
     if (!kit || kit.parts.ide) return;
@@ -325,6 +325,12 @@
         .mk-end button:hover { background: rgba(255, 255, 255, 0.09); }
         .mk-end .go { border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); font-weight: 600; }
 
+        .quiet { border: 0; border-radius: 0; background: none; box-shadow: none; }
+        .quiet .ide-bar { display: none; }
+        .quiet .ide-foot { min-height: 30px; border-top: 0; background: none; }
+        .quiet .diag-badge.ok { display: none; }
+        .quiet .ide-foot, .quiet .preview-hdr { font-size: 12.5px; }
+
         /* Status Footer */
         .ide-foot {
             display: flex;
@@ -367,40 +373,26 @@
             padding: 20px;
         }
         .modal-card {
+            position: relative;
             width: min(980px, 94vw);
             height: min(84vh, 760px);
             display: flex;
             flex-direction: column;
-            gap: 0;
-            border-radius: 12px;
+            border: 1px solid var(--SmartThemeBorderColor, #444);
+            border-radius: 14px;
+            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000);
+            box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55));
             overflow: hidden;
-            box-shadow: 0 22px 64px rgba(0, 0, 0, 0.75);
         }
-        .modal-mount {
-            flex: 1 1 auto;
-            min-height: 0;
-        }
-        .discard-bar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            padding: 8px 12px;
-            background: color-mix(in srgb, #f59e0b 18%, var(--SmartThemeBlurTintColor, #1a1d24));
-            border-bottom: 1px solid rgba(245, 158, 11, 0.45);
-            font-size: 12.5px;
-        }
-        .discard-acts { display: flex; gap: 6px; }
-        .discard-btn {
-            height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer;
-            border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08);
-            color: inherit; font: inherit; font-weight: 600;
-        }
-        .discard-btn.danger { border-color: #ef4444; background: rgba(239, 68, 68, 0.25); color: #fecaca; }
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-        }
+        .modal-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 12px 0 18px; border-bottom: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); font-size: 14px; }
+        .modal-title { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .modal-ico { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; }
+        .modal-ico:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); }
+        .modal-mount { flex: 1 1 auto; min-height: 0; padding: 6px 12px 8px; }
+        .modal-menu { position: absolute; right: 12px; top: 46px; z-index: 3; min-width: 226px; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); font-size: 14px; }
+        .modal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        .modal-item:hover, .modal-item:focus-visible { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); }
+        .modal-item span { flex: 1 1 auto; } .modal-item small { opacity: 0.55; } .modal-item i { color: var(--SmartThemeQuoteColor, #e18a24); font-size: 12px; }
     `;
 
     // ---- State ----
@@ -731,7 +723,7 @@
         };
     }
 
-    async function createEditor({ settings = null, mountEl, initialText = '', title = 'Prompt IDE', regexMode = false, modalMode = false, onChange = null, onApply = null, onCancel = null, onToggleFullscreen = null }) {
+    async function createEditor({ settings = null, mountEl, initialText = '', title = 'Prompt IDE', regexMode = false, quiet = false, readOnly = false, onChange = null, onToggleFullscreen = null }) {
         const CM = await ensureCm6();
         const host = document.createElement('div');
         host.setAttribute('data-stdesk-ide-editor', '1');
@@ -742,7 +734,9 @@
         const st = el('style');
         st.textContent = IDE_CSS;
 
-        const shell = el('div', 'ide-shell');
+        // quiet (the prompt editor, SillyTavern's ⛶): only the text. Its tools are in the menu of the
+        // window around it (tools()), the find bar comes with Ctrl+F, "Make a setting" with a selection.
+        const shell = el('div', 'ide-shell' + (quiet ? ' quiet' : ''));
         shell.setAttribute('data-stdesk-ide-editor', '1');
 
         // Header Toolbar
@@ -750,7 +744,7 @@
         const titleEl = el('span', 'ide-title', title + (regexMode ? ' · Regex' : ''));
         const tools = el('div', 'ide-tools');
         let wordWrap = true;
-        let fontSize = 13;
+        let fontSize = quiet ? 14 : 13;
         let previewOn = false;
         let fullOn = false;
 
@@ -784,7 +778,7 @@
             if (previewOn) updatePreview();
         });
         const maker = settings && SET ? settingTool({ source: settings, view: () => view, button: mkTool }) : null;
-        if (maker) tools.append(...maker.buttons);
+        if (maker && !quiet) tools.append(...maker.buttons);
         tools.append(wrapBtn, decFont, incFont, prevBtn);
 
         let fullBtn = null;
@@ -796,17 +790,6 @@
                 onToggleFullscreen(fullOn);
             });
             tools.append(fullBtn);
-        }
-        if (modalMode) {
-            const cancelBtn = el('button', 'tbtn', 'Cancel');
-            cancelBtn.type = 'button';
-            cancelBtn.setAttribute('data-guide', 'ui-plus-ide-btn');
-            cancelBtn.addEventListener('click', () => onCancel?.());
-            const applyBtn = el('button', 'tbtn primary', 'Apply & Close');
-            applyBtn.type = 'button';
-            applyBtn.setAttribute('data-guide', 'ui-plus-ide-btn');
-            applyBtn.addEventListener('click', () => onApply?.(view.state.doc.toString()));
-            tools.append(cancelBtn, applyBtn);
         }
         bar.append(titleEl, tools);
 
@@ -891,7 +874,9 @@
         footL.append(posEl, tokEl);
         const footR = el('div', 'ide-foot-r');
         const diagEl = el('span', 'diag-badge ok', '0 issues');
+        if (maker && quiet) { footR.append(...maker.buttons); for (const b of maker.buttons) b.hidden = true; }
         footR.append(diagEl);
+        if (quiet) { posEl.hidden = true; tokEl.hidden = !!maker; efBar.hidden = true; } // (the prompt editor's list has the sizes)
         foot.append(footL, footR);
 
         const body = el('div', 'ide-body');
@@ -1056,6 +1041,7 @@
                 const ln = upd.state.doc.lineAt(head);
                 posEl.textContent = `Ln ${ln.number}, Col ${head - ln.from + 1}`;
             }
+            if (quiet && maker && upd.selectionSet) { const none = upd.state.selection.main.empty; for (const b of maker.buttons) b.hidden = none && !maker.isOpen(); }
             if (upd.docChanged || upd.selectionSet) maker?.changed(upd.docChanged);
             if (upd.docChanged) {
                 const text = upd.state.doc.toString();
@@ -1102,20 +1088,19 @@
 
         const editorExtensions = [
             cmDarkTheme,
-            CM.lineNumbers(),
-            CM.highlightActiveLineGutter(),
-            CM.highlightActiveLine(),
+            ...(quiet ? [] : [CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightActiveLine()]),
+            ...(readOnly ? [CM.EditorState.readOnly.of(true)] : []),
             CM.drawSelection(),
             CM.history(),
             CM.bracketMatching(),
             CM.indentOnInput(),
-            CM.foldGutter(),
+            ...(quiet ? [] : [CM.foldGutter()]),
             customFold,
             wrapComp.of(CM.EditorView.lineWrapping),
             buildStLanguage(CM),
             CM.syntaxHighlighting(buildHighlightStyle(CM)),
             CM.autocompletion({ override: [completionSource] }),
-            CM.lintGutter(),
+            ...(quiet ? [] : [CM.lintGutter()]),
             lintExt,
             findField,
             updateListener,
@@ -1235,10 +1220,13 @@
             }
         });
 
+        let efOpen = !quiet;
+        function closeFindBar() { if (!quiet || efBar.hidden) return false; efBar.hidden = true; efOpen = false; efFindInp.value = ''; runEmbeddedFind(false); view.focus(); return true; }
         // Handle Ctrl+F / Ctrl+H routed from shell.js -> chatfind.js (`stdesk:ide-find`)
         const onIdeFind = e => {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             const wantReplace = Boolean(e?.detail?.replace);
+            if (quiet) { efBar.hidden = false; efRow2.hidden = readOnly || !(wantReplace || !efRow2.hidden && efOpen); efOpen = true; }
             const sel = view.state.selection.main;
             if (sel.to > sel.from && sel.to - sel.from <= 120) {
                 const chosen = view.state.doc.sliceString(sel.from, sel.to);
@@ -1288,6 +1276,17 @@
             },
             closeSetting: (quiet = false) => { if (!maker?.isOpen()) return false; maker.close(); if (!quiet) view.focus(); return true; },
             focusFind: (replace = false) => onIdeFind({ detail: { replace } }),
+            // One step back inside: the form of a setting, then the find bar.
+            back: () => { if (maker?.isOpen()) { maker.close(); view.focus(); return true; } return closeFindBar(); },
+            // For a menu around it: [words, run, { small, on }]
+            tools: () => [
+                ['Find in the text', () => onIdeFind({ detail: { replace: false } }), { small: 'Ctrl+F' }],
+                !readOnly && ['Replace in the text', () => onIdeFind({ detail: { replace: true } }), { small: 'Ctrl+H' }],
+                ...(maker && !readOnly ? maker.buttons.map(b => [b.textContent, () => { b.hidden = false; b.click(); }]) : []),
+                ['With macros filled in', () => prevBtn.click(), { on: previewOn }],
+                ['Wrap long lines', () => wrapBtn.click(), { on: wordWrap }],
+                ['Larger text', () => incFont.click()], ['Smaller text', () => decFont.click()],
+            ].filter(Boolean),
             togglePreview: force => {
                 previewOn = force === undefined ? !previewOn : !!force;
                 prevBtn.classList.toggle('on', previewOn);
@@ -1451,91 +1450,129 @@
         }
     }
 
-    // ---- 17F.4 Universal IDE Modal & Surface Buttons ----
-    let modalInitialText = '';
-    let modalDiscardBar = null;
+    // ---- The large editor of a field (SillyTavern's ⛶) ----
+    // What is typed is in the field at once, as in SillyTavern's own pop-up: no Apply, no question.
+    let modalInitialText = '', modalWritten = '', modalWarned = false, modalAsked = false, modalUi = null, modalTimer = 0, modalJob = 0, modalFocus = null;
     function ensureModalHost() {
         if (modalHost) return;
         modalHost = document.createElement('div');
         modalHost.setAttribute(HOST_ATTR, 'ide-modal');
         modalHost.setAttribute('data-stdesk-no-wheel', '1');
         modalRoot = kit.shadow ? kit.shadow(modalHost) : modalHost.attachShadow({ mode: 'open' });
-        const st = el('style');
+        const st = el('style'), link = href => Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
         st.textContent = MODAL_CSS;
         modalBackdrop = el('div', 'backdrop');
         modalBackdrop.hidden = true;
-        const card = el('div', 'modal-card');
-        modalDiscardBar = el('div', 'discard-bar');
-        modalDiscardBar.hidden = true;
-        const dActs = el('div', 'discard-acts');
-        const keepBtn = el('button', 'discard-btn', 'Keep editing');
-        keepBtn.type = 'button';
-        keepBtn.addEventListener('click', () => { modalDiscardBar.hidden = true; modalInst?.view?.focus?.(); });
-        const dropBtn = el('button', 'discard-btn danger', 'Discard changes');
-        dropBtn.type = 'button';
-        dropBtn.addEventListener('click', () => closeModalIde());
-        dActs.append(keepBtn, dropBtn);
-        modalDiscardBar.append(el('span', '', 'You have unsaved edits in the IDE.'), dActs);
+        const card = el('div', 'modal-card'), head = el('div', 'modal-head'), title = el('span', 'modal-title'), menu = el('div', 'modal-menu');
+        const mk = (name, tip, run) => { const b = el('button', 'modal-ico'), i = el('i', `fa-solid ${name}`); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', tip); b.setAttribute('data-guide', 'ui-plus-ide-btn'); i.setAttribute('aria-hidden', 'true'); b.append(i); b.addEventListener('click', run); return b; };
+        const more = mk('fa-ellipsis', 'More', () => {
+            if (!menu.hidden) { menu.hidden = true; return; }
+            menu.replaceChildren(...[...(modalInst?.tools() || []), modalInst && modalInst.getValue() !== modalInitialText && ['Put the old text back', () => { modalInst.setValue(modalInitialText); toField(modalInitialText); }]].filter(Boolean).map(([text, run, { small, on: ticked } = {}]) => {
+                const b = el('button', 'modal-item'); b.type = 'button'; b.setAttribute('data-guide', 'ui-plus-ide-btn');
+                b.append(el('span', '', text)); if (small) b.append(el('small', '', small)); if (ticked) { const i = el('i', 'fa-solid fa-check'); b.append(i); b.setAttribute('aria-pressed', 'true'); }
+                b.addEventListener('click', () => { menu.hidden = true; run(); });
+                return b;
+            }));
+            menu.hidden = false;
+        });
+        head.append(title, more, mk('fa-xmark', 'Close (Esc)', () => closeModalIde(true)));
+        menu.hidden = true;
         modalMount = el('div', 'modal-mount');
-        card.append(modalDiscardBar, modalMount);
+        card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
+        card.append(head, modalMount, menu);
+        card.addEventListener('mousedown', e => { if (!menu.hidden && !menu.contains(e.target) && !more.contains(e.target)) menu.hidden = true; }, true);
         modalBackdrop.append(card);
-        modalBackdrop.addEventListener('click', e => { if (e.target === modalBackdrop) requestCloseModalIde(); });
-        modalRoot.append(st, modalBackdrop);
+        modalBackdrop.addEventListener('mousedown', e => { if (e.target === modalBackdrop) closeModalIde(true); });
+        for (const t of ['keydown', 'keyup', 'keypress']) modalHost.addEventListener(t, e => e.stopPropagation());
+        modalRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), st, modalBackdrop);
+        modalUi = { title, menu, card };
         document.body.append(modalHost);
     }
+    // The field was drawn anew (a lorebook that was loaded again): the same one is found by its id and its text.
+    function fieldNow() {
+        const f = modalTargetTextarea;
+        if (!f || f.isConnected) return f;
+        const n = f.id && document.getElementById(f.id);
+        if (n && n.tagName === f.tagName && fieldText(n) === modalWritten) { modalTargetTextarea = n; return n; }
+        return null;
+    }
+    const fieldText = f => String((f.isContentEditable ? f.innerText : f.value) ?? '');
+    function toField(text) {
+        clearTimeout(modalTimer); modalTimer = 0;
+        const f = fieldNow();
+        if (!f) { if (modalOpen && !modalWarned) modalUi.title.textContent = `${modalUi.title.textContent} (this field is gone: copy your text)`; modalWarned = true; return; }
+        modalWritten = text;
+        if (fieldText(f) === text) return;
+        if (f.isContentEditable) f.innerText = text; else f.value = text;
+        f.dispatchEvent(new Event('input', { bubbles: true }));
+    }
 
-    async function openModalForTextarea(ta, label = 'Prompt IDE', regexMode = false) {
-        if (!on || !ta) return false;
+    async function openModalForTextarea(ta, label = 'Text', regexMode = false) {
+        if (!on || !ta || kit.dialogOpen?.() && !ta.closest('dialog')) return false;
         ensureModalHost();
-        if (modalInst) { modalInst.destroy(); modalInst = null; }
+        closeModalIde();
+        // (over a dialog of SillyTavern only what is inside it can be seen and used)
+        const home = ta.closest('dialog') || document.body;
+        if (modalHost.parentNode !== home) home.append(modalHost);
+        const job = ++modalJob;
+        modalFocus = document.activeElement;
         modalTargetTextarea = ta;
-        modalInitialText = String(ta.value ?? '');
-        if (modalDiscardBar) modalDiscardBar.hidden = true;
+        modalInitialText = modalWritten = fieldText(ta); modalWarned = modalAsked = false;
         modalOpen = true;
+        modalUi.title.textContent = label; modalUi.card.setAttribute('aria-label', label);
         modalBackdrop.hidden = false;
-        modalInst = await createEditor({
-            mountEl: modalMount,
-            initialText: modalInitialText,
-            title: label,
-            regexMode,
-            modalMode: true,
-            onApply: nextText => {
-                if (modalTargetTextarea && modalTargetTextarea.isConnected) {
-                    modalTargetTextarea.value = nextText;
-                    modalTargetTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-                    modalTargetTextarea.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-                closeModalIde();
-            },
-            onCancel: () => requestCloseModalIde(),
-        });
+        const made = await createEditor({
+            mountEl: modalMount, initialText: modalInitialText, title: label, regexMode, quiet: true, readOnly: !!(ta.readOnly || ta.disabled),
+            onChange: text => { clearTimeout(modalTimer); modalTimer = setTimeout(() => toField(text), 250); },
+        }).catch(() => null);
+        if (job !== modalJob || !modalOpen) { made?.destroy(); return false; }
+        if (!made) { closeModalIde(); return false; }
+        modalInst = made;
+        made.view.focus();
         return true;
     }
 
-    function requestCloseModalIde() {
-        if (!modalOpen) return;
-        if (modalInst && modalInst.getValue() !== modalInitialText && modalDiscardBar) {
-            modalDiscardBar.hidden = false;
-            modalDiscardBar.querySelector('.discard-btn')?.focus();
-            return;
-        }
-        closeModalIde();
-    }
-
-    function closeModalIde() {
-        modalOpen = false;
+    function closeModalIde(asked = false) {
+        if (modalInst && modalTimer) toField(modalInst.getValue());
+        if (asked && modalWarned && !modalAsked) { modalAsked = true; return; } // (the title says it: the text can still be copied. The second time it closes)
+        const field = modalOpen && modalTargetTextarea;
+        modalOpen = false; modalJob++;
+        clearTimeout(modalTimer); modalTimer = 0;
+        // (some fields are only kept by SillyTavern when they are left)
+        if (field && field.isConnected && !field.isContentEditable && fieldText(field) !== modalInitialText) { field.dispatchEvent(new Event('change', { bubbles: true })); field.dispatchEvent(new FocusEvent('blur')); }
         modalTargetTextarea = null;
         modalInitialText = '';
-        if (modalDiscardBar) modalDiscardBar.hidden = true;
         if (modalInst) { modalInst.destroy(); modalInst = null; }
+        if (modalUi) modalUi.menu.hidden = true;
         if (modalBackdrop) modalBackdrop.hidden = true;
+        if (field && modalFocus?.isConnected && modalFocus !== document.body) modalFocus.focus?.({ preventScroll: true });
+        modalFocus = null;
     }
 
+    // SillyTavern's ⛶ opens it. (Not in the prompt form: its text is this editor already.)
+    function onMaximize(e) {
+        const b = e.target?.closest?.('.editor_maximize');
+        if (!on || !b || e.button || document.documentElement.classList.contains('stdesk-guide-ask')) return;
+        const id = b.getAttribute('data-for'), field = id && document.getElementById(id);
+        if (!field || id === 'completion_prompt_manager_popup_entry_form_prompt' || !(field.isContentEditable || /^(TEXTAREA|INPUT)$/.test(field.tagName))) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        openModalForTextarea(field, labelOf(field));
+    }
+    function labelOf(field) {
+        const known = UNIVERSAL_SURFACES.find(s => { try { return field.matches(s.sel); } catch { return false; } });
+        if (known) return known.label;
+        const l = field.id && document.querySelector(`label[for="${CSS.escape(field.id)}"]`);
+        return (l?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '').trim().split('\n')[0].slice(0, 60) || 'Text';
+    }
+
+    const hasMaximize = ta => !!(ta.id && document.querySelector(`.editor_maximize[data-for="${CSS.escape(ta.id)}"]`)) || ta.matches('textarea.maximized_textarea');
     function attachUniversalButtons() {
         if (!on) return;
         for (const ta of document.querySelectorAll(SURFACE_SELECTOR)) {
             if (ta.dataset.stdeskIdeBtnAttached === '1') continue;
             if (ta.id === 'completion_prompt_manager_popup_entry_form_prompt') continue;
+            // (SillyTavern's own ⛶ at this field opens the same. A template is copied, our button would come along without its click.)
+            if (hasMaximize(ta) || ta.closest('.template_element')) continue;
             const cfg = UNIVERSAL_SURFACES.find(s => { try { return ta.matches(s.sel); } catch { return false; } });
             if (!cfg) continue;
 
@@ -1544,7 +1581,7 @@
             btn.type = 'button';
             btn.className = 'stdesk-ide-launch';
             const icon = document.createElement('i');
-            icon.className = 'fa-solid fa-code';
+            icon.className = 'fa-solid fa-maximize';
             icon.setAttribute('aria-hidden', 'true');
             btn.append(icon);
             btn.title = 'Open in the large editor';
@@ -1557,11 +1594,9 @@
                 openModalForTextarea(ta, cfg.label, !!cfg.regexMode);
             });
 
-            // Place cleanly right before the textarea (or next to its label if found via for=id)
-            const own = ta.id ? document.querySelector(`.editor_maximize[data-for="${CSS.escape(ta.id)}"]`) : null;
+            // Beside its label, or right before the field
             const lbl = ta.id ? document.querySelector(`label[for="${CSS.escape(ta.id)}"]`) : null;
-            if (own && own.parentNode) own.after(btn);
-            else if (lbl && lbl.parentNode) lbl.after(btn);
+            if (lbl && lbl.parentNode) lbl.after(btn);
             else if (ta.parentNode) ta.before(btn);
         }
     }
@@ -1595,7 +1630,8 @@
             if (!on) return false;
             if (modalOpen) {
                 if (modalInst?.root?.querySelector?.('.cm-tooltip-autocomplete')) return false;
-                requestCloseModalIde();
+                if (!modalUi.menu.hidden) { modalUi.menu.hidden = true; return true; }
+                if (!modalInst?.back()) closeModalIde(true);
                 return true;
             }
             if (promptHost && promptHost.classList.contains('stdesk-ide-fullscreen')) {
@@ -1607,6 +1643,7 @@
         kit.esc?.register('ide-setting', 83, () => on && !!promptHost && isElementVisible(promptHost) && !!promptInst?.closeSetting());
         keyOff = () => { kit.esc?.unregister('ide-modal'); kit.esc?.unregister('ide-setting'); };
 
+        window.addEventListener('click', onMaximize, true);
         scheduleScan();
         return 'on';
     }
@@ -1618,9 +1655,10 @@
         clearTimeout(promptSyncTimer);
         if (bodyObs) { bodyObs.disconnect(); bodyObs = null; }
         if (keyOff) { keyOff(); keyOff = null; }
+        window.removeEventListener('click', onMaximize, true);
         closeModalIde();
         teardownPromptEditIde();
-        if (modalHost) { modalHost.remove(); modalHost = null; modalRoot = null; modalBackdrop = null; modalMount = null; }
+        if (modalHost) { modalHost.remove(); modalHost = null; modalRoot = null; modalBackdrop = null; modalMount = null; modalUi = null; }
         for (const b of document.querySelectorAll(`[${OWN_ATTR}]`)) b.remove();
         for (const ta of document.querySelectorAll('[data-stdesk-ide-btn-attached]')) {
             delete ta.dataset.stdeskIdeBtnAttached;

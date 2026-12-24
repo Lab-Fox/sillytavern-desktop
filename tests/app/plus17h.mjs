@@ -88,7 +88,7 @@ try {
         { key: 'intuitive', parts: ['intuitive'], hostSel: '[data-stdesk-part="intuitive"]' },
         { key: 'wheel', parts: ['wheel'], hostSel: '[data-stdesk-part="wheel"]' },
         { key: 'chatSearch', parts: ['chatfind'], hostSel: '[data-stdesk-part="chatfind"]' },
-        { key: 'promptPro', parts: ['promptmgr', 'ide', 'nodestudio'], hostSel: '[data-stdesk-part="promptmgr"], [data-stdesk-part="nodestudio"], button.stdesk-ide-launch' },
+        { key: 'promptPro', parts: ['promptmgr', 'ide', 'nodestudio', 'prompteditor'], hostSel: '[data-stdesk-part="prompteditor"], [data-stdesk-part="promptmgr"], [data-stdesk-part="nodestudio"], button.stdesk-ide-launch' },
         { key: 'picker', parts: ['presets'], hostSel: '[data-stdesk-part="presets"]' },
     ];
     const results = [];
@@ -120,10 +120,10 @@ try {
             ideBtns: document.querySelectorAll('button.stdesk-ide-launch').length,
             stay: window.__b17hStay === 'stay',
         })`);
-        const allOff = ['presets', 'layout', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio'].every(p => st?.[p] === 'off');
+        const allOff = ['presets', 'layout', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'].every(p => st?.[p] === 'off');
         return allOff && dom.hosts === 0 && dom.ideBtns === 0 && dom.stay ? { st, dom } : null;
     }, 10000, 100);
-    check('17H.1 master SillyTavern+ switch off cleanly unmounts all 9 ST+ parts with zero reload',
+    check('17H.1 master SillyTavern+ switch off cleanly unmounts all ST+ parts with zero reload',
         !!masterOff,
         JSON.stringify(masterOff));
 

@@ -54,7 +54,7 @@ Needs **Windows 10 or 11 (64-bit)**.
 | **Starting** | Run `Start.bat`, keep its black window open, find the browser tab | Double-click the app (or keep it ready in the background) |
 | **Long chats** | 1,000-message chats freeze when scrolling or clicking "Show all" | Smooth chunked rendering (~7 ms typing p95) |
 | **Finding settings** | Dig through 9 drawers and hundreds of controls | **One search (`Ctrl+F`)**, **Ask mode (`Shift+F1`)** & **Basic mode** |
-| **Presets & prompts** | Endless scrolling, plain text boxes, copy-pasting between presets | **Preset Library with picture icons**, **Prompt Manager Pro**, **CodeMirror 6 IDE** & **Visual Node Studio** |
+| **Presets & prompts** | Endless scrolling, plain text boxes, copy-pasting between presets | **Preset Library with picture icons** and **one prompt editor**: list, text, graph and what is sent in one window |
 | **Updating** | `git pull` and `npm install`, and hope nothing breaks | One button: back up, update, restart |
 | **Backups** | Copy the `data` folder by hand | One click, automatic before updates, scheduled backups, restore anytime |
 | **Extensions** | Check each one yourself, and hope an update is safe | Safety ratings, a review before updating, one-click undo |
@@ -72,13 +72,13 @@ Turn it on from **Home** or the SillyTavern window menu—every piece toggles on
 - **Customizable Radial Pie Wheel:** Hold right-click anywhere for an instant 4/6/8-slice action wheel; a normal quick right-click still opens the standard menu.
 - **One search (`Ctrl+F`):** words in this chat and all others, characters, presets, settings in everyday words, lorebooks and commands, in one box. `Ctrl+H` replaces words in the chat, this one or all, with Undo and a safety copy; a word list finds what the AI says too often.
 - **Preset Library, Picture Icons & Portable Preset Cards:** Instant searchable preset picker with folders, sorting, notes, 2-preset Compare, custom **preset picture icons**, and selective Export/Import checkboxes for both **`.png` Preset Cards** and 100% vanilla-SillyTavern-compatible **`.json`** presets.
-- **Prompt Manager Pro:** Searchable & grouped Prompt Selector, `Ctrl+Click` / checkbox multi-select & multi-drag, right-click **Cross-Preset Migration** (without switching presets, with 1-click Undo), sticky filters, Quick-Jump pills, and collapsible virtual sections.
-- **Universal Prompt & Macro IDE (CodeMirror 6):** Lazy-loaded syntax-highlighted editor with `{{macro}}` autocomplete, linting, always-on embedded Find & Replace, and read-only Dry-Run Preview across Prompt Edit, Lorebooks, Persona, and Character cards.
-- **Advanced Prompt Studio (Visual Node Graph):** Blender-style node graph displaying your preset's full prompt order (`1`, `2`, `3`… with `--(1)--` flow bubbles), automatic macro variable wires, Context Coverage health checks, Mute, Frames, Snapshot Diff, and standalone SVG/PNG diagram export.
+- **One prompt editor:** all prompts of a preset in one window: the list on the left with switches and the size of each, its text on the right with `{{macros}}` in color. Drag to sort, choose several with `Ctrl+Click`, make sections, copy prompts to another preset, undo everything. **What is sent** shows the next prompt as the AI gets it, and nothing is sent for that.
+- **A large editor for every text:** SillyTavern's own ⛶ beside a card field, lorebook entry or persona opens it, with colors, suggestions for `{{macros}}`, find and replace, and hints when something can't work. What you type is in the field at once.
+- **The same prompts as a graph:** which prompt uses which variable, in which order, and what is missing. Can be saved as a picture.
 - **Basic Mode:** Hide rarely used drawer settings while keeping changed settings and extensions visible.
 
 <p align="center">
-  <img src="docs/images/screenshot-nodestudio.png" width="820" alt="SillyTavern+ Advanced Prompt Studio visual node graph with prompt order numbers, macro wires and live inspector">
+  <img src="docs/images/screenshot-nodestudio.png" width="820" alt="SillyTavern+ prompt graph with prompt order numbers, macro wires and live inspector">
 </p>
 
 ### Performance, Help & Add-ons

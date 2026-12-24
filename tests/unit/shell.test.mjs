@@ -55,7 +55,7 @@ test('unfinished work stays: no other window opens over it', () => {
 test('Escape goes by what is on top: Find, the hub and the presets are above the studio and the editor', () => {
     const code = fs.readdirSync(new URL('../../page/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(new URL(`../../page/${f}`, import.meta.url), 'utf8')).join('\n');
     const at = id => Number(new RegExp(`register\\('${id}', (\\d+)`).exec(code)[1]);
-    const order = ['chatfind', 'promptmgr', 'nodestudio', 'ide-modal', 'plus-find', 'layout-inspector', 'intuitive-customizer', 'wheel-customizer', 'plus-hub', 'presets', 'tutorial'];
+    const order = ['chatfind', 'promptmgr', 'prompteditor', 'nodestudio', 'ide-modal', 'plus-find', 'layout-inspector', 'intuitive-customizer', 'wheel-customizer', 'plus-hub', 'presets', 'tutorial'];
     assert.deepEqual([...order].sort((a, b) => at(a) - at(b)), order);
     assert.equal(new Set(order.map(at)).size, order.length);
 });

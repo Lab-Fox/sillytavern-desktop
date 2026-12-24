@@ -1,8 +1,8 @@
 // page/promptmgr.js — SillyTavern+ Prompt Manager Pro (Batch 17E).
-// 17E.1 Overhauled searchable & grouped Prompt Selector popup (intercepts #completion_prompt_manager_footer_append_prompt)
 // 17E.2 Ctrl+Click / Shift+Click / Left Checkboxes multi-select, Multi-Drag & Floating Bulk Action Bar
 // 17E.3 Right-click Prompt Context Menu & Cross-Preset Migration dialog (zero preset switching, changes.js backup + Undo)
-// 17E.4 Sticky Prompt Toolbar, instant body/macro filter, Quick-Jump anchors, Compact density & Virtual Collapsible Sections
+//       (the editing itself: page/prompteditor.js)
+// 17E.4 Sticky toolbar above SillyTavern's list (filter and Edit, the rest behind ⋯), instant body/macro filter, Quick-Jump anchors, Compact density & Virtual Collapsible Sections
 (() => {
     const kit = window.__stDesktopPageKit;
     if (!kit || kit.parts.promptmgr) return;
@@ -57,8 +57,7 @@
             max-width: 100%;
         }
         .search-wrap {
-            flex: 1 1 100%;
-            width: 100%;
+            flex: 1 1 0;
             min-width: 0;
             height: 27px;
             display: flex;
@@ -112,10 +111,9 @@
             border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 75%, transparent);
             background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 18%, transparent);
         }
-        .tbtn.studio {
-            border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 65%, transparent);
-            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 14%, transparent);
-        }
+        .ico { flex: 0 0 auto; height: 27px; min-width: 27px; padding: 0 7px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; opacity: 0.8; }
+        .ico:hover, .ico.on { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
+        .rest { display: flex; flex-direction: column; gap: 5px; }
 
         .pills {
             display: flex;
@@ -309,7 +307,7 @@
         .ctx-item:disabled { opacity: 0.35; cursor: default; }
         .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.09); margin: 3px 4px; }
 
-        /* Modal Backdrop & Dialog (Selector, Migrate, Inline Group Prompt) */
+        /* Modal Backdrop & Dialog (Migrate, Inline Group Prompt) */
         .backdrop {
             position: fixed;
             inset: 0;
@@ -354,13 +352,6 @@
             justify-content: center;
         }
         .d-close:hover { opacity: 1; background: rgba(255, 255, 255, 0.1); }
-        .d-sub {
-            padding: 9px 14px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-            display: flex;
-            flex-direction: column;
-            gap: 7px;
-        }
         .d-inp {
             width: 100%;
             height: 32px;
@@ -371,22 +362,6 @@
             outline: none;
         }
         .d-inp:focus { border-color: var(--SmartThemeQuoteColor, #e18a24); }
-        .d-pills { display: flex; flex-wrap: wrap; gap: 5px; }
-        .dpill {
-            padding: 3px 9px;
-            border-radius: 999px;
-            border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 65%, transparent);
-            font-size: 11.5px;
-            opacity: 0.8;
-        }
-        .dpill:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); }
-        .dpill.on {
-            opacity: 1;
-            font-weight: 700;
-            color: var(--SmartThemeQuoteColor, #f59e0b);
-            border-color: var(--SmartThemeQuoteColor, #e18a24);
-            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 20%, transparent);
-        }
         .d-body {
             flex: 1 1 auto;
             overflow-y: auto;
@@ -405,35 +380,6 @@
         }
         .d-foot-r { display: flex; gap: 8px; }
 
-        /* Selector Group & Rows */
-        .sel-grp {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .sel-grp-hdr {
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            opacity: 0.65;
-            padding: 2px 4px;
-            display: flex;
-            justify-content: space-between;
-        }
-        .sel-row {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-            padding: 7px 9px;
-            border-radius: 8px;
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            background: rgba(255, 255, 255, 0.03);
-        }
-        .sel-row:hover { border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 60%, transparent); background: rgba(255, 255, 255, 0.06); }
-        .sel-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-        .sel-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-        .sel-name { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 310px; }
         .badge {
             padding: 1px 6px;
             border-radius: 999px;
@@ -442,19 +388,7 @@
             border: 1px solid rgba(255, 255, 255, 0.15);
             opacity: 0.85;
         }
-        .badge.on { border-color: rgba(74, 222, 128, 0.55); color: #86efac; }
-        .badge.off { border-color: rgba(148, 163, 184, 0.45); color: #cbd5e1; }
-        .badge.un { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
         .badge.warn { border-color: rgba(249, 115, 22, 0.65); color: #fdba74; }
-        .sel-prev {
-            font-size: 11.5px;
-            opacity: 0.64;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            word-break: break-word;
-        }
         .sel-acts { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 
         /* Migration Preset List & Controls */
@@ -530,9 +464,7 @@
     const selectedIds = new Set();
     let lastClickedId = null;
 
-    let selectorOpen = false;
-    let selectorQuery = '';
-    let selectorFilter = 'all';
+    let barOpen = false; // the toolbar shows its rest
     let ctxOpen = false;
     let migrateOpen = false;
     let migrateSourceIds = [];
@@ -829,6 +761,7 @@
         const { pm, byId } = data;
         const p = byId.get(id);
         if (!p || !pm.isPromptEditAllowed?.(p)) return;
+        if (kit.parts.prompteditor?.isOn?.()) { kit.parts.prompteditor.open({ id }); return; }
         pm.clearEditForm?.();
         pm.clearInspectForm?.();
         pm.loadPromptIntoEditForm(p);
@@ -1229,6 +1162,15 @@
     }
 
     // ---- Build Sticky Toolbar Host ----
+    function showBar() {
+        if (!barUi) return;
+        barUi.rest.hidden = !barOpen;
+        barUi.moreBtn.classList.toggle('on', barOpen);
+        barUi.moreBtn.setAttribute('aria-expanded', String(barOpen));
+        // (a filter nobody sees would hide prompts without a word)
+        if (!barOpen && filterMode !== 'all') { filterMode = 'all'; syncListDom(); }
+    }
+
     function ensureBarHost(listEl) {
         if (!listEl || !listEl.parentNode) return;
         if (!barHost) {
@@ -1244,7 +1186,7 @@
             const searchWrap = el('div', 'search-wrap');
             const searchInp = el('input', 'search-inp');
             searchInp.type = 'text';
-            searchInp.placeholder = 'Filter prompts, body, or {{macros}}…';
+            searchInp.placeholder = 'Filter';
             searchInp.setAttribute('aria-label', 'Filter prompts');
             searchInp.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             const clearX = el('button', 'clear-x', '×');
@@ -1303,18 +1245,20 @@
             addSecBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             addSecBtn.addEventListener('click', () => openGroupDialog([...selectedIds]));
 
-            const studioBtn = el('button', 'tbtn studio', 'Prompt Studio');
-            studioBtn.type = 'button';
-            studioBtn.title = 'Open Advanced Prompt Studio (Visual Node Graph)';
-            studioBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
-            studioBtn.addEventListener('click', () => {
-                if (typeof kit.parts.nodestudio?.open === 'function') kit.parts.nodestudio.open();
-                else openSelector();
-            });
-
-            row1.append(searchWrap);
+            // The filter, the way into the prompt editor, and ⋯ for everything else.
+            const icoBtn = (icon, text, tip, run) => {
+                const b = el('button', 'ico'), i = el('i', `fa-solid ${icon}`);
+                b.type = 'button'; b.title = tip; b.setAttribute('aria-label', tip); b.setAttribute('data-guide', 'ui-plus-pm-toolbar');
+                i.setAttribute('aria-hidden', 'true'); b.append(i);
+                if (text) b.append(el('span', '', text));
+                b.addEventListener('click', run);
+                return b;
+            };
+            const editBtn = icoBtn('fa-pen', 'Edit', 'Open the prompt editor', () => kit.parts.prompteditor?.open?.());
+            const moreBtn = icoBtn('fa-ellipsis', '', 'Filters, sections and more', () => { barOpen = !barOpen; showBar(); });
+            row1.append(searchWrap, editBtn, moreBtn);
             const rowActs = el('div', 'tb-row');
-            rowActs.append(chkBtn, compactBtn, foldBtn, addSecBtn, studioBtn);
+            rowActs.append(chkBtn, compactBtn, foldBtn, addSecBtn);
 
             const row2 = el('div', 'tb-row');
             const pills = el('div', 'pills');
@@ -1332,155 +1276,15 @@
             row2.append(pills, count);
 
             const jumpRow = el('div', 'jump-row');
-            tb.append(row1, rowActs, row2, jumpRow);
-            barRoot.append(st, tb);
-            barUi = { searchInp, clearX, chkBtn, compactBtn, foldBtn, addSecBtn, studioBtn, filterBtns, count, jumpRow };
+            const rest = el('div', 'rest');
+            rest.append(rowActs, row2, jumpRow);
+            tb.append(row1, rest);
+            barRoot.append(...['fontawesome', 'solid'].map(f => Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `/css/${f}.min.css` })), st, tb);
+            barUi = { searchInp, clearX, chkBtn, compactBtn, foldBtn, addSecBtn, moreBtn, rest, filterBtns, count, jumpRow };
+            showBar();
         }
         if (barHost.parentNode !== listEl.parentNode || barHost.nextSibling !== listEl) {
             listEl.parentNode.insertBefore(barHost, listEl);
-        }
-    }
-
-    // ---- 17E.1 Overhauled Prompt Selector Popup ----
-    async function openSelector() {
-        if (!on || !ovUi) return false;
-        closeContextMenu();
-        selectorOpen = true;
-        selectorQuery = '';
-        selectorFilter = 'all';
-        ovUi.selInp.value = '';
-        ovUi.selBackdrop.hidden = false;
-        await renderSelectorList();
-        requestAnimationFrame(() => ovUi.selInp.focus());
-        return true;
-    }
-
-    function closeSelector() {
-        selectorOpen = false;
-        if (ovUi) ovUi.selBackdrop.hidden = true;
-    }
-
-    async function renderSelectorList() {
-        if (!ovUi) return;
-        for (const b of ovUi.selPills) b.classList.toggle('on', b.dataset.f === selectorFilter);
-        const data = await getPromptData();
-        if (!data) {
-            ovUi.selBody.replaceChildren(el('div', 'empty', 'Open a Chat Completion preset to browse prompts.'));
-            return;
-        }
-        const { pm, prompts, orderMap, tokens } = data;
-        const q = selectorQuery.trim().toLowerCase();
-
-        const groups = new Map();
-        const ORDER_GROUPS = ['System / Markers', '[Bracketed]', '<XML Tags>', 'In-Chat @Depth', 'Custom Prompts'];
-        for (const g of ORDER_GROUPS) groups.set(g, []);
-
-        let matchedTotal = 0;
-        for (const p of prompts) {
-            if (!p || !p.identifier) continue;
-            const oe = orderMap.get(p.identifier);
-            const attached = Boolean(oe);
-            const enabled = Boolean(oe?.enabled);
-            if (selectorFilter === 'unattached' && attached) continue;
-            if (selectorFilter === 'attached' && !attached) continue;
-            if (selectorFilter === 'enabled' && !enabled) continue;
-            if (selectorFilter === 'disabled' && !(attached && !enabled)) continue;
-            if (selectorFilter === 'system' && !(p.marker || p.system_prompt)) continue;
-
-            const body = readBody(p);
-            if (q && !`${p.name || ''}\n${body}`.toLowerCase().includes(q)) continue;
-
-            const cat = OPS ? OPS.classifyPromptCategory(p) : 'Custom Prompts';
-            if (!groups.has(cat)) groups.set(cat, []);
-            groups.get(cat).push({ p, attached, enabled, body, tok: Number(tokens[p.identifier]) || 0 });
-            matchedTotal++;
-        }
-
-        ovUi.selBody.replaceChildren();
-        ovUi.selMeta.textContent = `${matchedTotal} of ${prompts.length} prompts`;
-        if (!matchedTotal) {
-            ovUi.selBody.append(el('div', 'empty', 'No prompts match that search or filter.'));
-            return;
-        }
-
-        for (const [grpName, items] of groups) {
-            if (!items.length) continue;
-            const sec = el('div', 'sel-grp');
-            const hdr = el('div', 'sel-grp-hdr');
-            hdr.append(el('span', '', grpName), el('span', '', String(items.length)));
-            sec.append(hdr);
-
-            for (const { p, attached, enabled, body, tok } of items) {
-                const row = el('div', 'sel-row');
-                const info = el('div', 'sel-info');
-                const top = el('div', 'sel-top');
-                top.append(el('span', 'sel-name', p.name || p.identifier));
-                top.append(el('span', 'badge ' + (attached ? (enabled ? 'on' : 'off') : 'un'), attached ? (enabled ? 'Enabled' : 'Disabled') : 'Unattached'));
-                if (p.role && p.role !== 'system') top.append(el('span', 'badge', p.role));
-                if (tok > 0) top.append(el('span', 'badge', `${tok}t`));
-                info.append(top);
-                if (body.trim()) info.append(el('div', 'sel-prev', body.replace(/\s+/g, ' ').trim().slice(0, 180)));
-
-                const acts = el('div', 'sel-acts');
-                if (!attached) {
-                    const attBtn = el('button', 'bbtn primary', 'Attach');
-                    attBtn.type = 'button';
-                    attBtn.setAttribute('data-guide', 'ui-plus-pm-selector');
-                    attBtn.addEventListener('click', async () => {
-                        pm.appendPrompt(p, pm.activeCharacter);
-                        await refreshPMRender(pm);
-                        await renderSelectorList();
-                        showToast(`Attached "${p.name || p.identifier}" to prompt order.`);
-                    });
-                    acts.append(attBtn);
-                } else {
-                    const jmpBtn = el('button', 'bbtn', 'Jump');
-                    jmpBtn.type = 'button';
-                    jmpBtn.setAttribute('data-guide', 'ui-plus-pm-selector');
-                    jmpBtn.addEventListener('click', () => {
-                        closeSelector();
-                        jumpToPromptRow(p.identifier);
-                    });
-                    acts.append(jmpBtn);
-                }
-
-                if (pm.isPromptEditAllowed?.(p)) {
-                    const edBtn = el('button', 'bbtn', 'Edit');
-                    edBtn.type = 'button';
-                    edBtn.setAttribute('data-guide', 'ui-plus-pm-selector');
-                    edBtn.addEventListener('click', () => {
-                        closeSelector();
-                        editPromptById(p.identifier);
-                    });
-                    acts.append(edBtn);
-                }
-
-                const dupBtn = el('button', 'bbtn', 'Dup');
-                dupBtn.type = 'button';
-                dupBtn.title = 'Duplicate prompt';
-                dupBtn.setAttribute('data-guide', 'ui-plus-pm-selector');
-                dupBtn.addEventListener('click', async () => {
-                    await duplicatePrompt(p.identifier);
-                    await renderSelectorList();
-                });
-                acts.append(dupBtn);
-
-                if (pm.isPromptDeletionAllowed?.(p)) {
-                    const delBtn = el('button', 'bbtn danger', '×');
-                    delBtn.type = 'button';
-                    delBtn.title = 'Delete prompt';
-                    delBtn.setAttribute('data-guide', 'ui-plus-pm-selector');
-                    delBtn.addEventListener('click', async () => {
-                        await bulkDelete([p.identifier]);
-                        await renderSelectorList();
-                    });
-                    acts.append(delBtn);
-                }
-
-                row.append(info, acts);
-                sec.append(row);
-            }
-            ovUi.selBody.append(sec);
         }
     }
 
@@ -1527,7 +1331,7 @@
         addItem('Group into Section…', () => openGroupDialog(targetIds));
 
         addSep();
-        addItem(multi ? `Migrate ${targetIds.length} prompts to Another Preset…` : 'Migrate to Another Preset…',
+        addItem(multi ? `Copy ${targetIds.length} prompts to another preset…` : 'Copy to another preset…',
             () => openMigrateDialog(targetIds), { cls: 'accent', disabled: readOnly });
         if (!multi) {
             addItem('Copy Prompt JSON', () => {
@@ -1571,7 +1375,10 @@
         migrateConflict = 'rename';
         migrateOpen = true;
         ovUi.migSearch.value = '';
-        ovUi.migTitle.textContent = `Migrate ${list.length} prompt${list.length === 1 ? '' : 's'} to Another Preset`;
+        for (const r of ovUi.migBackdrop.querySelectorAll('input[type="radio"]')) r.checked = r.value === migrateMode;
+        ovUi.migBackdrop.querySelectorAll('select.mig-sel').forEach(s => { s.selectedIndex = 0; });
+        ovUi.migRun.textContent = 'Copy';
+        ovUi.migTitle.textContent = `Copy ${list.length === 1 ? 'a prompt' : `${list.length} prompts`} to another preset`;
         ovUi.migBackdrop.hidden = false;
         await renderMigratePresets();
         requestAnimationFrame(() => ovUi.migSearch.focus());
@@ -1644,6 +1451,8 @@
         ovUi.migRun.disabled = !migrateTargetName || readOnly;
     }
 
+    // (the prompt editor lies above this list and its notices: it shows them itself)
+    const tellEditor = (text, changed, undo) => window.dispatchEvent(new CustomEvent('stdesk:prompts-moved', { detail: { text, changed, undo } }));
     async function executeMigration() {
         if (!migrateTargetName || !migrateSourceIds.length || readOnly || !OPS) return false;
         const ctx = getCtx();
@@ -1721,7 +1530,9 @@
         closeMigrateDialog();
         const verb = migrateMode === 'move' ? 'Moved' : 'Copied';
         const skipTxt = res.skipped.length ? ` (${res.skipped.length} skipped)` : '';
-        showToast(`${verb} ${totalChanged} prompt${totalChanged === 1 ? '' : 's'} to "${migrateTargetName}"${skipTxt}.`, { undo: true, ms: 12000 });
+        const said = `${verb} ${totalChanged} prompt${totalChanged === 1 ? '' : 's'} to "${migrateTargetName}"${skipTxt}.`;
+        showToast(said, { undo: true, ms: 12000 });
+        tellEditor(said, movedIds.length > 0, undoLastMigration);
         syncSelectionDom();
         return true;
     }
@@ -1762,11 +1573,12 @@
                 await refreshPMRender(data.pm);
             }
         }
-        showToast(`Undid migration to "${u.targetName}".`, { undo: false });
+        showToast(`"${u.targetName}" is as it was.`, { undo: false });
+        tellEditor(`"${u.targetName}" is as it was.`, u.movedIds.length > 0);
         return true;
     }
 
-    // ---- Build Overlay Host (Bulk Bar, Selector, Context Menu, Migration, Group Prompt) ----
+    // ---- Build Overlay Host (Bulk Bar, Context Menu, Migration, Group Prompt) ----
     function buildOverlayHost() {
         if (ovHost) return;
         ovHost = document.createElement('div');
@@ -1806,7 +1618,7 @@
         });
 
         const bulkGrp = mkB('Group…', () => openGroupDialog([...selectedIds]));
-        const bulkMigrate = mkB('Migrate…', () => openMigrateDialog([...selectedIds]), 'primary');
+        const bulkMigrate = mkB('Copy to…', () => openMigrateDialog([...selectedIds]), 'primary');
         const bulkDetachBtn = mkB('Detach', () => bulkDetach([...selectedIds]), 'danger');
         const bulkDelBtn = mkB('Delete', () => bulkDelete([...selectedIds]), 'danger');
         bulkBar.append(bulkCnt, bulkAll, bulkClear, bulkEn, bulkDis, bulkInv, bulkMoveSel, bulkGrp, bulkMigrate, bulkDetachBtn, bulkDelBtn);
@@ -1830,51 +1642,6 @@
         ctxMenu.hidden = true;
         ctxMenu.setAttribute('role', 'menu');
 
-        // 4. Prompt Selector Modal (17E.1)
-        const selBackdrop = el('div', 'backdrop');
-        selBackdrop.hidden = true;
-        const selDialog = el('div', 'dialog');
-        selDialog.setAttribute('role', 'dialog');
-        selDialog.setAttribute('aria-modal', 'true');
-        const selHead = el('div', 'd-head');
-        selHead.append(el('span', '', 'Prompt Selector'));
-        const selClose = el('button', 'd-close', '×');
-        selClose.type = 'button';
-        selClose.setAttribute('data-guide', 'ui-plus-pm-selector');
-        selClose.addEventListener('click', closeSelector);
-        selHead.append(selClose);
-
-        const selSub = el('div', 'd-sub');
-        const selInp = el('input', 'd-inp');
-        selInp.type = 'text';
-        selInp.placeholder = 'Search all prompts by name, body, or {{macro}}…';
-        selInp.setAttribute('data-guide', 'ui-plus-pm-selector');
-        selInp.addEventListener('input', () => { selectorQuery = selInp.value; renderSelectorList(); });
-
-        const selPillRow = el('div', 'd-pills');
-        const selPills = [];
-        for (const [f, lbl] of [['all', 'All'], ['unattached', 'Unattached'], ['attached', 'In Order'], ['enabled', 'Enabled'], ['disabled', 'Disabled'], ['system', 'System / Markers']]) {
-            const b = el('button', 'dpill' + (f === 'all' ? ' on' : ''), lbl);
-            b.type = 'button';
-            b.dataset.f = f;
-            b.setAttribute('data-guide', 'ui-plus-pm-selector');
-            b.addEventListener('click', () => { selectorFilter = f; renderSelectorList(); });
-            selPills.push(b);
-            selPillRow.append(b);
-        }
-        selSub.append(selInp, selPillRow);
-        const selBody = el('div', 'd-body');
-        const selFoot = el('div', 'd-foot');
-        const selMeta = el('span', '', '');
-        const selDone = el('button', 'bbtn', 'Close');
-        selDone.type = 'button';
-        selDone.setAttribute('data-guide', 'ui-plus-pm-selector');
-        selDone.addEventListener('click', closeSelector);
-        selFoot.append(selMeta, selDone);
-        selDialog.append(selHead, selSub, selBody, selFoot);
-        selBackdrop.append(selDialog);
-        selBackdrop.addEventListener('click', e => { if (e.target === selBackdrop) closeSelector(); });
-
         // 5. Cross-Preset Migration Modal (17E.3)
         const migBackdrop = el('div', 'backdrop');
         migBackdrop.hidden = true;
@@ -1882,7 +1649,7 @@
         migDialog.setAttribute('role', 'dialog');
         migDialog.setAttribute('aria-modal', 'true');
         const migHead = el('div', 'd-head');
-        const migTitle = el('span', '', 'Migrate Prompts to Another Preset');
+        const migTitle = el('span', '', 'Copy prompts to another preset');
         const migClose = el('button', 'd-close', '×');
         migClose.type = 'button';
         migClose.setAttribute('data-guide', 'ui-plus-pm-migrate');
@@ -1907,7 +1674,7 @@
             const inp = document.createElement('input');
             inp.type = 'radio'; inp.name = 'pm-mig-mode'; inp.value = val; inp.checked = val === 'copy';
             inp.setAttribute('data-guide', 'ui-plus-pm-migrate');
-            inp.addEventListener('change', () => { if (inp.checked) migrateMode = val; });
+            inp.addEventListener('change', () => { if (inp.checked) { migrateMode = val; migRun.textContent = val === 'move' ? 'Move' : 'Copy'; } });
             l.append(inp, document.createTextNode(lbl));
             modeRadios.append(l);
         }
@@ -1955,7 +1722,7 @@
         migCancel.type = 'button';
         migCancel.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migCancel.addEventListener('click', closeMigrateDialog);
-        const migRun = el('button', 'bbtn primary', 'Migrate');
+        const migRun = el('button', 'bbtn primary', 'Copy');
         migRun.type = 'button';
         migRun.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migRun.addEventListener('click', () => executeMigration());
@@ -2000,32 +1767,22 @@
         grpBackdrop.append(grpDialog);
         grpBackdrop.addEventListener('click', e => { if (e.target === grpBackdrop) grpBackdrop.hidden = true; });
 
-        ovRoot.append(st, bulkBar, toast, ctxMenu, selBackdrop, migBackdrop, grpBackdrop);
+        ovRoot.append(st, bulkBar, toast, ctxMenu, migBackdrop, grpBackdrop);
         document.body.append(ovHost);
 
         ovUi = {
             bulkBar, bulkCnt, bulkMigrate,
             toast, toastMsg, toastUndo,
             ctxMenu,
-            selBackdrop, selInp, selPills, selBody, selMeta,
             migBackdrop, migTitle, migSearch, migList, migAfterRow, migAfterSel, migRun,
             grpBackdrop, grpTitle, grpInp,
         };
     }
 
-    // ---- Global Interceptors (Selector mousedown, Esc, click-away, ST events) ----
+    // ---- Global Interceptors (Esc, click-away, ST events) ----
     function bindGlobal() {
         const onMouseDown = e => {
             if (!on) return;
-            if (e.button === 0 && !document.documentElement.classList.contains('stdesk-guide-ask')) {
-                const sel = e.target?.closest?.('#completion_prompt_manager_footer_append_prompt');
-                if (sel) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openSelector();
-                    return;
-                }
-            }
             if (ctxOpen) {
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
                 if (!path.includes(ovUi?.ctxMenu)) closeContextMenu();
@@ -2038,7 +1795,6 @@
             if (ctxOpen) { closeContextMenu(); return true; }
             if (ovUi && !ovUi.grpBackdrop.hidden) { ovUi.grpBackdrop.hidden = true; return true; }
             if (migrateOpen) { closeMigrateDialog(); return true; }
-            if (selectorOpen) { closeSelector(); return true; }
             if (selectedIds.size > 0) { clearSelection(); return true; }
             return false;
         });
@@ -2118,7 +1874,6 @@
         clearTimeout(syncTimer);
         unbindGlobal();
         closeContextMenu();
-        closeSelector();
         closeMigrateDialog();
         clearSelection();
         const list = getListEl();
@@ -2144,8 +1899,7 @@
         configure,
         disable,
         isOn: () => on,
-        openSelector,
-        closeSelector,
+        clearSelection,
         openMigrateDialog,
         closeMigrateDialog,
         openContextMenu,
@@ -2162,7 +1916,6 @@
             readOnly,
             selectedCount: selectedIds.size,
             selectedIds: [...selectedIds],
-            selectorOpen,
             ctxOpen,
             migrateOpen,
             compact: !!groupState.compact,

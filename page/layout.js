@@ -1451,6 +1451,7 @@
     async function openPromptList() {
         closeMenu();
         if (activeMainApi(getCtx()) !== 'openai') { ensurePanelOpen('formatting'); return; }
+        if (kit.parts.prompteditor?.canOpen?.()) { kit.parts.prompteditor.open(); return; }
         ensurePanelOpen('presets');
         // (the panel slides in, and the list draws itself when it is seen)
         for (let last = NaN, i = 0; on && i < 30; i++) {
@@ -1813,8 +1814,10 @@
         else toggleOf(panel)?.click();
     }
 
+    // What is sent. With a prompt list (Chat Completion) that is a view of the prompt editor.
     function openInspector() {
         if (!on || !ui?.inspectorBackdrop) return false;
+        if (kit.parts.prompteditor?.canOpen?.()) { closeMenu(); kit.parts.prompteditor.open({ view: 'sent' }); return true; }
         if (kit.opening?.('layout-inspector') === false) return false;
         closeMenu();
         inspectorOpen = true;

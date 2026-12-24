@@ -46,7 +46,7 @@ export function isPresetKindAllowed(kind, mode) {
     return !CHAT_ONLY_PRESET_KINDS.has(k);
 }
 
-const CHAT_ONLY_ID_RE = /^(?:oai-|pm-|ui-plus-promptmgr-|ui-plus-nodestudio-|ui-preset-studio$|ui-preset-compare$)/;
+const CHAT_ONLY_ID_RE = /^(?:oai-|pm-|ui-plus-promptmgr-|ui-plus-nodestudio-|ui-plus-pe-|ui-preset-studio$|ui-preset-compare$)/;
 const TEXT_ONLY_ID_RE = /^(?:tg-|kobold-|novel-|ctx-|inst-|sysp-|tok-)/;
 const CHAT_ONLY_SEL_RE = /#openai_|#completion_prompt_manager|#chat_completion_source|#settings_preset_openai|#oai_|#claude_|#google_|#openrouter_|#makersuite_|#vertexai_/i;
 const TEXT_ONLY_SEL_RE = /#textgenerationwebui_|#kobold|#novel_|#InstructSettingsColumn|#instruct_|#SystemPromptBlock|#sysprompt_|#context_presets|#context_story_string|#context_example_separator|#context_chat_start|#tokenizer|#token_padding|#bind_model_templates|#always-force-name2|#single_line|#af_master_|#settings_preset(?:\b|$)|\[data-cc-null\]/i;

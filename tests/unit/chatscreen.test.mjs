@@ -2,7 +2,7 @@
 // + menu, which message button is which, and the names of the days.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOptions, signatureOf, dayKey, dayLabel, dayMarks, contextLevel, chatTitle, writingText, WRITE_FOR_ME } from '../../shared/chatscreen.js';
+import { groupOptions, signatureOf, dayKey, dayLabel, dayMarks, contextLevel, chatTitle, writingText, undoPlace, WRITE_FOR_ME } from '../../shared/chatscreen.js';
 
 const row = (id, label = id) => ({ id, label });
 
@@ -89,4 +89,17 @@ test('the header shows a chat\'s name only when somebody gave it one', () => {
     assert.equal(chatTitle('The ferry at night', 'Ilse'), 'The ferry at night');
     assert.equal(chatTitle('2026-5-12 @21h 32m 29s 224ms', 'Ilse'), '');
     assert.equal(chatTitle('', 'Ilse'), '');
+});
+
+test('undo a deleted message: it goes back where it stood, also after the chat was read anew', () => {
+    const m = (mes, send_date = mes) => ({ name: 'A', mes, send_date }), chat = [m('one'), m('two'), m('four'), m('five')];
+    assert.equal(undoPlace(chat, chat[1], chat[2]), 2);
+    assert.equal(undoPlace(structuredClone(chat), chat[1], chat[2]), 2); // (other objects, the same messages)
+    assert.equal(undoPlace(chat, null, chat[0]), 0); // the first one
+    assert.equal(undoPlace(chat, chat[3], null), 4); // the last one
+    assert.equal(undoPlace([...chat, m('six')], chat[3], null), 4); // somebody wrote meanwhile
+    assert.equal(undoPlace([m('four')], m('two'), m('four')), 0); // the one before is gone too
+    assert.equal(undoPlace([], null, null), 0); // it was the only one
+    assert.equal(undoPlace([m('x')], m('two'), m('four')), -1); // nothing to hold on to
+    assert.equal(undoPlace([m('same', 1), m('same', 2)], m('same', 1), null), 1);
 });

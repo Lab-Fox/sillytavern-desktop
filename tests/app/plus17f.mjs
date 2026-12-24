@@ -58,7 +58,7 @@ try {
     // ---- 17F.1: CodeMirror 6 MUST NOT be loaded before first IDE open! ----
     const beforeOpen = await evA(`window.__stDesktopPageKit.parts.ide.getState()`);
     check('17F.1 CodeMirror 6 stays unloaded until first IDE open (zero startup cost) and universal IDE buttons attach',
-        beforeOpen.on === true && beforeOpen.cm6Loaded === false && beforeOpen.launchButtons >= 8,
+        beforeOpen.on === true && beforeOpen.cm6Loaded === false && beforeOpen.launchButtons >= 3,
         JSON.stringify(beforeOpen));
 
     // ---- 17F.2 & 17F.3: Embedded Prompt Edit IDE + Always-On Find & Replace + Linting + Safe Dry-Run Preview ----
@@ -186,18 +186,17 @@ try {
         await new Promise(x => setTimeout(x, 100));
         edSr2.querySelectorAll('.ef-btn')[3].click(); // Replace all
         await new Promise(x => setTimeout(x, 100));
-        // Click Apply & Close
-        const applyBtn = [...edSr2.querySelectorAll('.tbtn')].find(b => b.textContent === 'Apply & Close');
-        applyBtn?.click();
-        await new Promise(x => setTimeout(x, 150));
-        const appliedVal = ta.value;
+        // What is typed is in the field at once (Batch 25)
+        await new Promise(x => setTimeout(x, 400));
+        const appliedVal = ta.value, noApply = ![...edSr2.querySelectorAll('.tbtn')].some(b => /Apply|Cancel/.test(b.textContent));
+        window.__stDesktopPageKit.parts.ide.closeModalIde();
         const closedAfter = !window.__stDesktopPageKit.parts.ide.getState().modalOpen;
         ta.value = orig;
-        return { stOpen, hasCm, fired2, appliedVal, closedAfter };
+        return { stOpen, hasCm, fired2, appliedVal, closedAfter, noApply };
     })()`);
-    check('17F.4 Universal IDE modal opens for Persona, replaces via embedded Find & Replace, and Apply & Close syncs back to textarea',
+    check('17F.4 Universal IDE modal opens for Persona, replaces via embedded Find & Replace, and writes into the field at once, without Apply',
         univTest.stOpen && univTest.hasCm && univTest.fired2
-        && univTest.appliedVal === 'Draft persona {{user}} bio.' && univTest.closedAfter,
+        && univTest.appliedVal === 'Draft persona {{user}} bio.' && univTest.closedAfter && univTest.noApply,
         JSON.stringify(univTest));
 
     // ---- Live toggle promptPro off and back on without reload ----
@@ -218,7 +217,7 @@ try {
             ownBtns: document.querySelectorAll('button.stdesk-ide-launch').length,
             stay: window.__b17fStay === 'stay',
         })`);
-        return st?.ide === 'on' && p.ownBtns >= 8 && p.stay ? { st, p } : null;
+        return st?.ide === 'on' && p.ownBtns >= 3 && p.stay ? { st, p } : null;
     }, 10000, 100);
     check('17F toggling Prompt Manager Pro / IDE off and back on tears down and restores all IDE UI with zero reload',
         !!offSt && !!onSt, JSON.stringify({ offSt, onSt }));
