@@ -126,7 +126,7 @@
     // ---- State ----
     let on = false, readOnly = false;
     let host = null, root = null, ui = null;
-    let isOpen = false, view = 'list', current = '', side = 'text';  // side: what is beside the list: text | changes
+    let isOpen = false, view = 'list', current = '', side = 'text';  // side: what is beside the list: text | changes | regex
     let mgr = null, presetName = '', query = '', howOpen = false;
     let sections = [], groupState = null, folded = new Set();       // folded: headings the preset has as empty prompts
     let picked = new Set(), many = false, lastPicked = '';
@@ -134,7 +134,8 @@
     let ed = null, edFor = null, edJob = 0;
     let naming = '';                                                // the section whose name is being typed
     let drag = null, menuFrom = null, returnTo = null, pressed = false, drawLater = false, sentMark = '';
-    let saveTimer = 0, countTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0;
+    let rx = null;                                                  // the regexes of the preset (page/promptregex.js)
+    let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0;
     const offs = [];
 
     const el = (tag, cls = '', text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -184,8 +185,8 @@
     }
 
     // ---- Undo: the whole list as it was ----
-    const shotNow = () => ({ preset: presetName, prompts: clone(prompts()), order: clone(order()), sections: clone(sections), current });
-    const markNow = () => JSON.stringify([prompts(), order()]);
+    const shotNow = () => ({ preset: presetName, prompts: clone(prompts()), order: clone(order()), sections: clone(sections), regex: rx?.shot(), current }); // (the list of regexes is never changed in place)
+    const markNow = () => JSON.stringify([prompts(), order(), rx?.shot()]);
     function noUndo() { undo = []; redo = []; typedFor = ''; }
     function remember(from = shotNow()) { undo.push(from); if (undo.length > MAX_UNDO) undo.shift(); redo = []; typedFor = ''; hideToast(); }
     async function goBack(from, to) {
@@ -193,7 +194,7 @@
         if (!was || was.preset !== presetName || readOnly) return false;
         to.push(shotNow());
         prompts().splice(0, Infinity, ...was.prompts);
-        setOrder(was.order);
+        setOrder(was.order); rx?.put(was.regex);
         if (JSON.stringify(was.sections) !== JSON.stringify(sections)) await keepSections(was.sections);
         typedFor = ''; edFor = null; delete ui.where.dataset.id;
         current = promptOf(current) ? current : was.current;
@@ -269,7 +270,8 @@
     function takeOut(ids, forGood) {
         ids = ids.filter(id => promptOf(id) && can.remove(promptOf(id)));
         if (!ids.length) { say('SillyTavern needs these. They can be switched off.'); return; }
-        const what = `${some(ids)} ${forGood ? 'deleted' : 'taken out'}.`, visible = visibleIds(), at = visible.indexOf(ids[0]);
+        const stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their';
+        const what = `${some(ids)} ${forGood ? 'deleted' : 'taken out'}.${stay ? ` ${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}.` : ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
         act(() => {
             for (const id of ids) {
                 const p = promptOf(id);
@@ -301,6 +303,7 @@
     // ---- Undo notice ----
     function say(text, withUndo = false) {
         if (!ui) return;
+        if (!text) { hideToast(); return; }
         ui.toast.replaceChildren(el('span', '', text));
         if (withUndo) ui.toast.append(btn('', 'Undo', 'ui-plus-pe-undo', typeof withUndo === 'function' ? () => { hideToast(); withUndo(); } : undoLast));
         ui.toast.hidden = false;
@@ -364,6 +367,7 @@
             ...graph, graph.length && '-',
             !graph.length && ['Choose several', () => { many = true; picked = new Set(); setSide('text'); drawList(); }, { small: 'Ctrl+click' }],
             list && ['What changed since saving', () => { setSide('changes'); drawPane(); }],
+            list && rx?.total() > 0 && ['All regexes', () => { rx.show(); setSide('regex'); drawPane(); }, { small: String(rx.total()) }],
             view === 'sent' && ['Copy all of it', () => { navigator.clipboard?.writeText(R.readSent(mgr?.messages).flatMap(b => b.parts.map(p => p.text)).join('\n\n')).then(() => say('Copied.'), () => say('Copying did not work.')); }],
             undo.length > 0 && view !== 'graph' && ['Undo', undoLast, { small: 'Ctrl+Z' }], redo.length > 0 && view !== 'graph' && ['Redo', redoLast, { small: 'Ctrl+Y' }],
             kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
@@ -399,7 +403,7 @@
     function isDirty() {
         const p = kit.parts.presets;
         if (p?.isOn?.()) return p.unsaved().length > 0;
-        return changesNow().length > 0; // (the preset window is switched off: only the prompts are compared)
+        return changesNow().length > 0 || rx?.changes().length > 0; // (the preset window is switched off: only the prompts are compared)
     }
     function drawList() {
         const top = ui.list.scrollTop, focus = root.activeElement?.closest?.('.row')?.dataset.id, inName = !!root.activeElement?.closest?.('.name');
@@ -533,12 +537,13 @@
     // ---- Beside the list ----
     function setSide(to) { side = to; }
     function drawPane() {
-        const sent = view === 'sent', changes = view === 'list' && side === 'changes', p = promptOf(current), text = view === 'list' && !changes && !!p;
+        const sent = view === 'sent', changes = view === 'list' && side === 'changes', regex = view === 'list' && side === 'regex' && !!rx, p = promptOf(current), text = view === 'list' && !changes && !regex && !!p;
         ui.sent.hidden = !sent; ui.changes.hidden = !changes; ui.ptop.hidden = !text; ui.where.hidden = !text || !howOpen || !can.edit(p);
-        ui.text.hidden = !text || !!p.marker; ui.read.hidden = !text || !p.marker; ui.none.hidden = sent || changes || !!p;
-        ui.note.hidden = !text || !drawNote(p);
+        ui.text.hidden = !text || !!p.marker; ui.read.hidden = !text || !p.marker; ui.none.hidden = sent || changes || regex || !!p; ui.rxall.hidden = !regex;
+        ui.note.hidden = !text || !drawNote(p); ui.regex.hidden = !text || !rx?.drawAt(ui.regex, p);
         if (sent) { drawSent(); return; }
         if (changes) { drawChanges(); return; }
+        if (regex) { rx.drawAll(ui.rxall); return; }
         if (!p) return;
         if (root.activeElement !== ui.title) ui.title.value = p.marker ? R.plainName(p) : String(p.name ?? '');
         ui.title.readOnly = readOnly || !!p.marker;
@@ -616,6 +621,7 @@
         p.content = text;
         changed({ typing: true });
         ui.save.disabled = false;
+        clearTimeout(regexTimer); regexTimer = setTimeout(() => { const now = promptOf(current); if (isOpen && view === 'list' && side === 'text' && now) ui.regex.hidden = !rx?.drawAt(ui.regex, now); }, 500);
     }
 
     // ---- What is sent ----
@@ -661,11 +667,15 @@
         return R.changeLines(PG.diffPromptSnapshots(base, now), R.movedIds(base.order, now.order));
     }
     function drawChanges() {
-        const list = changesNow(), head = el('div', 'note', list.length ? 'Not in the saved preset yet:' : 'Nothing changed since the preset was saved.');
+        const list = changesNow(), regex = rx?.changes() || [], head = el('div', 'note', list.length || regex.length ? 'Not in the saved preset yet:' : 'Nothing changed since the preset was saved.');
         head.style.paddingLeft = '10px';
         ui.changes.replaceChildren(head, ...list.map(c => {
             const p = promptOf(c.id), b = btn('change', undefined, 'ui-plus-pe-change', () => select(c.id));
             b.append(el('span', '', p ? R.plainName(p) : c.name), el('small', '', c.what)); b.disabled = !p;
+            return b;
+        }), ...(regex.length ? [Object.assign(el('div', 'note', 'Regexes:'), { style: 'padding-left: 10px; padding-top: 12px' })] : []), ...regex.map(c => {
+            const b = btn('change', undefined, 'ui-plus-pe-change', () => { rx.show(c.id); setSide('regex'); drawPane(); ui.rxall.querySelector('.rx.open')?.scrollIntoView({ block: 'nearest' }); });
+            b.append(el('span', '', c.name), el('small', '', c.what)); b.disabled = c.what === 'removed';
             return b;
         }));
     }
@@ -718,6 +728,8 @@
     async function open(at = {}) {
         if (!on || (ctx()?.mainApi && ctx().mainApi !== 'openai') || kit.dialogOpen?.()) return false;
         if (!await loadManager() || !on) return false;
+        await rx?.load();
+        if (!on) return false;
         if (kit.opening?.('prompteditor') === false) return false;
         build();
         kit.parts.promptmgr?.clearSelection?.();
@@ -728,6 +740,7 @@
         isOpen = true;
         if (other || (first && leftAs !== markNow())) noUndo(); // (changed elsewhere since: an old list would take that back too)
         if (other) { folded = new Set(); picked.clear(); query = ''; ui.find.value = ''; }
+        if (first || other) rx?.start();
         await loadSections();
         if (!isOpen) return false;
         if (at.id && promptOf(at.id)) { current = at.id; if (query && !shownRows().some(r => r.id === at.id)) { query = ''; ui.find.value = ''; } }
@@ -742,9 +755,12 @@
         await setView(at.view || 'list');
         if (!isOpen) return true;
         if (!Number(mgr.tokenUsage)) count();
+        warmSoon();
         if (at.add) newPrompt(); else if (view !== 'graph') (rowEl(current)?.querySelector('.name') || ui.win).focus({ preventScroll: true });
         return true;
     }
+    // (which regex goes with which prompt: when the window stands)
+    function warmSoon() { clearTimeout(regexTimer); regexTimer = setTimeout(() => { if (!isOpen || !rx) return; rx.warm(); if (view === 'list' && side === 'text') drawPane(); }, 60); }
     function close() {
         if (!isOpen) return;
         const typedOrMoved = saveTimer || countTimer || view === 'graph';
@@ -752,6 +768,7 @@
         if (view === 'graph') { graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); }
         isOpen = false; edJob++; pressed = drawLater = false; leftAs = markNow();
         if (typedOrMoved) { flush(); count(); }
+        clearTimeout(regexTimer); ui.regex.replaceChildren(); ui.rxall.replaceChildren(); rx?.end();
         closeMenu(); hideToast(); dragEnd(null, false);
         picked.clear(); many = false; howOpen = false;
         if (ed) { ed.destroy(); ed = null; }
@@ -784,11 +801,12 @@
     async function follow() {
         const name = nameNow();
         if (!isOpen || !await loadManager()) return;
-        presetName = name; noUndo(); edFor = null; picked.clear(); naming = ''; folded = new Set();
+        presetName = name; noUndo(); rx?.start(); edFor = null; picked.clear(); naming = ''; folded = new Set();
         await loadSections();
         if (!isOpen) return;
         if (!promptOf(current)) current = order().map(o => o.identifier).find(promptOf) || '';
         if (view === 'graph') { graphFrom = shotNow(); drawHead(); } else draw();
+        warmSoon();
     }
     const typing = e => { const n = e.composedPath()[0]; return !!n?.closest?.('input:not([type=checkbox]), select, textarea, .cm-editor') || !!n?.isContentEditable; };
     function keys(e) {
@@ -854,8 +872,8 @@
         title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); ed?.view.focus(); } });
         const own = btn('ico own', undefined, 'ui-plus-pe-own', e => { if (!closeMenu()) ownMenu(e); }, 'More for this prompt'); own.append(icon('fa-ellipsis'));
         ptop.append(title, how, own);
-        const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
-        pane.append(ptop, where, note, text, read, sent, changes, none);
+        const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
+        pane.append(ptop, where, note, regex, text, read, sent, changes, rxall, none);
         const box = el('div', 'box'); box.hidden = true; box.dataset.slot = 'graph'; box.append(Object.assign(document.createElement('slot'), { name: 'graph' })); // (the graph stands in it as a child of the host)
         body.append(left, pane, box);
         const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status');
@@ -865,13 +883,13 @@
         const edge = last => { const n = el('div', 'edge'); n.tabIndex = 0; n.addEventListener('focus', () => { const all = [...win.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')].filter(x => x.getClientRects().length); (last ? all.at(-1) : all[0])?.focus(); }); return n; };
         backdrop.append(edge(true), win, edge(false));
         win.addEventListener('pointerdown', e => { if (e.button === 0) pressed = true; }, true);
-        root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: LOOK }), backdrop, menu);
+        root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: LOOK + (rx?.LOOK || '') }), backdrop, menu);
         backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) close(); });
         root.addEventListener('mousedown', e => { if (!ui.menu.hidden && !e.composedPath().includes(ui.menu) && !e.composedPath().includes(menuFrom)) closeMenu(); }, true);
         // (what is typed here is nobody else's business: SillyTavern has keys of its own on the page)
         for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, e => e.stopPropagation());
         document.body.append(host);
-        ui = { backdrop, win, head, body, preset, seg, size, save: saveBtn, more, left, find, add, list, many: manyBar, pane, ptop, title, how, own, where, note, text, read, sent, changes, none, box, toast, menu, drop: el('div', 'drop') };
+        ui = { backdrop, win, head, body, preset, seg, size, save: saveBtn, more, left, find, add, list, many: manyBar, pane, ptop, title, how, own, where, note, regex, rxall, text, read, sent, changes, none, box, toast, menu, drop: el('div', 'drop') };
     }
 
     // One step back: menu, dragging, a name being typed, the form or find bar of the text, several chosen, the window.
@@ -885,7 +903,8 @@
         if (e && ed?.back?.()) return true;
         if (letGo()) return true;
         if (e && query) { query = ''; ui.find.value = ''; drawList(); return true; }
-        if (e && side === 'changes') { side = 'text'; drawPane(); return true; }
+        if (e && side === 'regex' && rx?.back()) return true;
+        if (e && side !== 'text') { side = 'text'; drawPane(); return true; }
         close();
         return true;
     }
@@ -896,6 +915,10 @@
             readOnly = !!cfg?.readOnly;
             if (on) return 'on';
             on = true;
+            rx = kit.promptRegex?.({
+                el, btn, icon, swap, act, say, select, openMenu, closeMenu, draw, prompts, order, promptOf, body: bodyOf, plainName: R.plainName,
+                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
+            }) || null;
             window.addEventListener('click', fromList, true);
             kit.esc?.register('prompteditor', 79, back);
             return 'on';
@@ -907,12 +930,12 @@
             on = false;
             window.removeEventListener('click', fromList, true);
             kit.esc?.unregister('prompteditor');
-            for (const t of [toastTimer, drawTimer, sentTimer]) clearTimeout(t);
-            host?.remove(); host = root = ui = null; presetName = ''; noUndo(); leftAs = '';
+            for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);
+            host?.remove(); host = root = ui = rx = null; presetName = ''; noUndo(); leftAs = '';
         },
         isOn: () => on,
         canOpen: () => on && (!ctx()?.mainApi || ctx().mainApi === 'openai'),
         open, close, select, setView,
-        getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly }),
+        getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly, regex: rx?.state() || null }),
     };
 })();

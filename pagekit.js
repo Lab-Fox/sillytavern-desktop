@@ -370,7 +370,8 @@ async function removeCss(entry, id) {
 
 // The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
-const partFiles = (id, ext) => (id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['aipanel'] : []), 'layout'] : [id]);
+// The regexes (page/promptregex.js) are a part of the prompt editor.
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['promptregex', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['aipanel'] : []), 'layout'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -404,8 +405,7 @@ function wrapEnable(id, code, cfg) {
         const se = readSearchBundle();
         if (se != null) prelude += `if (!window.__stDesktopSearch) { ${se} }\n    `;
     } else if (id === 'promptmgr') {
-        const po = readPromptOpsBundle();
-        if (po != null) prelude = `if (!window.__stDesktopPromptOps) { ${po} }\n    `;
+        for (const [name, code] of [['PromptOps', readPromptOpsBundle()], ['PromptRegex', readPromptRegexBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
     } else if (id === 'ide') {
         const tr = readTextReplaceBundle();
         const il = readIdeLangBundle();
@@ -416,7 +416,7 @@ function wrapEnable(id, code, cfg) {
         const il = readIdeLangBundle();
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     } else if (id === 'prompteditor') {
-        for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
+        for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PromptRegex', readPromptRegexBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
         if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
@@ -585,6 +585,16 @@ function readPromptGraphBundle() {
 }
 
 let promptEditorBundle = null;
+let promptRegexBundle = null;
+function readPromptRegexBundle() {
+    if (promptRegexBundle !== null) return promptRegexBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptregex.js'), 'utf8');
+        const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nreturn { marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, kindOf, runsOn, compareOrders, runOne };\n})();`;
+    } catch { promptRegexBundle = null; }
+    return promptRegexBundle;
+}
 function readPromptEditorBundle() {
     if (promptEditorBundle !== null) return promptEditorBundle;
     try {

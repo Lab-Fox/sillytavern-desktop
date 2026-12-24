@@ -427,6 +427,7 @@
         .mig-lbl { font-size: 12px; font-weight: 600; opacity: 0.78; }
         .mig-radios { display: flex; flex-wrap: wrap; gap: 10px; }
         .mig-radios label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+        .mig-rx { display: flex; align-items: center; gap: 8px; cursor: pointer; } .mig-rx input { margin: 0; accent-color: var(--SmartThemeQuoteColor, #e18a24); }
         .mig-radios input { accent-color: var(--SmartThemeQuoteColor, #e18a24); }
         .mig-sel {
             height: 30px;
@@ -474,6 +475,7 @@
     let migratePos = 'end';
     let migrateAfterId = '';
     let migrateConflict = 'rename';
+    let migrateRegex = [];                                       // the regexes that go with these prompts (shared/promptregex.js)
     let lastMigrationUndo = null; // { targetName, backupId, rel, movedIds, movedPrompts, movedOrder }
     let groupDialogIds = null;
 
@@ -1379,10 +1381,23 @@
         ovUi.migBackdrop.querySelectorAll('select.mig-sel').forEach(s => { s.selectedIndex = 0; });
         ovUi.migRun.textContent = 'Copy';
         ovUi.migTitle.textContent = `Copy ${list.length === 1 ? 'a prompt' : `${list.length} prompts`} to another preset`;
+        migrateRegex = [];
+        ovUi.migRegexRow.hidden = true; ovUi.migRegex.checked = true;
         ovUi.migBackdrop.hidden = false;
         await renderMigratePresets();
+        await findRegexes(list);
         requestAnimationFrame(() => ovUi.migSearch.focus());
         return true;
+    }
+
+    // What a prompt's format looks like comes with it: without its regexes the other preset shows bare tags.
+    async function findRegexes(ids) {
+        const X = window.__stDesktopPromptRegex, data = await getPromptData(), scripts = data?.pm?.serviceSettings?.extensions?.regex_scripts;
+        if (!X || !data || !Array.isArray(scripts) || !migrateOpen || migrateSourceIds !== ids) return;
+        const body = p => p.content || window.NemoColdPrompts?.readBody?.(p) || '', tied = X.ties(scripts, [...data.byId.values()], { text: body });
+        migrateRegex = scripts.filter(s => tied.get(s?.id)?.some(id => ids.includes(id))).map(s => ({ s, ids: tied.get(s.id) }));
+        ovUi.migRegexText.textContent = migrateRegex.length === 1 ? 'With its regex' : `With the ${migrateRegex.length} regexes that go with ${ids.length === 1 ? 'it' : 'them'}`;
+        ovUi.migRegexRow.hidden = !migrateRegex.length;
     }
 
     function closeMigrateDialog() {
@@ -1485,6 +1500,17 @@
             return false;
         }
 
+        // The regexes of the prompts that went over, behind those of their neighbours there.
+        const leftOut = new Set(res.skipped.map(x => x.identifier)), X = window.__stDesktopPromptRegex, came = new Set(migrateSourceIds.filter(id => !leftOut.has(id)));
+        const takeRegex = ovUi.migRegex.checked ? migrateRegex.filter(r => r.ids.some(id => came.has(id))).map(r => r.s) : [];
+        let regexes = 0, allow = false;
+        if (takeRegex.length && X) {
+            const there = res.preset.extensions?.regex_scripts, copied = X.copyRegexes(takeRegex, { prompts: res.preset.prompts, order: OPS.getPresetOrderList(res.preset), scripts: there }, { newId: () => data.pm.getUuidv4(), promptIds: [...res.added, ...res.overwritten].map(x => x.identifier), replace: res.overwritten.length > 0 });
+            regexes = copied.added;
+            allow = regexes > 0 && !there?.length;
+            if (regexes) res.preset.extensions = { ...(res.preset.extensions || {}), regex_scripts: copied.scripts };
+        }
+
         // 2. Atomic safety backup of target preset JSON via changes.js BEFORE writing
         const bak = await callStore('backupPreset', {
             presetName: migrateTargetName,
@@ -1500,6 +1526,10 @@
         // Keep ST's in-memory preset object in sync with disk without switching presets!
         Object.assign(targetObj, JSON.parse(JSON.stringify(res.preset)));
         if (bak?.id) await callStore('finishPresetBackup', bak.id);
+        // (it had none, so nobody said no to them: they work there as they do here)
+        const engine = allow ? await import('/scripts/extensions/regex/engine.js').catch(() => null) : null;
+        const allowed = !!engine && engine.isPresetScriptsAllowed('openai', activePresetName()) && !engine.isPresetScriptsAllowed('openai', migrateTargetName);
+        if (allowed) engine.allowPresetScripts('openai', migrateTargetName);
 
         // 3. If Move mode: snapshot exact source order before detaching movable prompts
         const sourcePresetName = activePresetName();
@@ -1518,6 +1548,7 @@
             if (movedIds.length) await refreshPMRender(data.pm);
         }
 
+        const lastTarget = migrateTargetName;
         lastMigrationUndo = {
             targetName: migrateTargetName,
             prevTargetPreset: prevTargetClone,
@@ -1526,12 +1557,13 @@
             sourcePresetName,
             prevSourceOrder,
             movedIds,
+            disallow: allowed ? () => engine.disallowPresetScripts('openai', lastTarget) : null,
         };
         closeMigrateDialog();
         const verb = migrateMode === 'move' ? 'Moved' : 'Copied';
         const skipTxt = res.skipped.length ? ` (${res.skipped.length} skipped)` : '';
-        const said = `${verb} ${totalChanged} prompt${totalChanged === 1 ? '' : 's'} to "${migrateTargetName}"${skipTxt}.`;
-        showToast(said, { undo: true, ms: 12000 });
+        const said = `${verb} ${totalChanged} prompt${totalChanged === 1 ? '' : 's'}${regexes ? ` and ${migrateMode === 'move' ? 'copied ' : ''}${regexes} regex${regexes === 1 ? '' : 'es'}` : ''} to "${migrateTargetName}"${skipTxt}.`;
+        if (!kit.parts.prompteditor?.getState?.().open) showToast(said, { undo: true, ms: 12000 }); // (the prompt editor says it itself)
         tellEditor(said, movedIds.length > 0, undoLastMigration);
         syncSelectionDom();
         return true;
@@ -1550,9 +1582,13 @@
             try {
                 await pmMgr.savePreset(u.targetName, u.prevTargetPreset, { skipUpdate: true });
                 const liveTarget = pmMgr.getCompletionPresetByName(u.targetName);
-                if (liveTarget) Object.assign(liveTarget, JSON.parse(JSON.stringify(u.prevTargetPreset)));
+                if (liveTarget) {
+                    for (const k of Object.keys(liveTarget)) if (!(k in u.prevTargetPreset)) delete liveTarget[k]; // (its regexes, when it had none)
+                    Object.assign(liveTarget, JSON.parse(JSON.stringify(u.prevTargetPreset)));
+                }
             } catch { /* ignore */ }
         }
+        u.disallow?.();
         if (u.movedIds.length) {
             const curName = activePresetName();
             if (u.sourcePresetName && curName !== u.sourcePresetName) {
@@ -1713,6 +1749,12 @@
         confSel.addEventListener('change', () => { migrateConflict = confSel.value; });
         migGrid.append(confSel);
 
+        const migRegexRow = el('label', 'mig-rx'), migRegex = document.createElement('input'), migRegexText = el('span');
+        migRegex.type = 'checkbox'; migRegex.checked = true; migRegex.setAttribute('data-guide', 'ui-plus-pm-migrate');
+        migRegexRow.style.gridColumn = '1 / -1'; migRegexRow.hidden = true;
+        migRegexRow.append(migRegex, migRegexText);
+        migGrid.append(migRegexRow);
+
         migBody.append(migSearch, migList, migGrid);
 
         const migFoot = el('div', 'd-foot');
@@ -1771,7 +1813,7 @@
         document.body.append(ovHost);
 
         ovUi = {
-            bulkBar, bulkCnt, bulkMigrate,
+            bulkBar, bulkCnt, bulkMigrate, migRegex, migRegexRow, migRegexText,
             toast, toastMsg, toastUndo,
             ctxMenu,
             migBackdrop, migTitle, migSearch, migList, migAfterRow, migAfterSel, migRun,
