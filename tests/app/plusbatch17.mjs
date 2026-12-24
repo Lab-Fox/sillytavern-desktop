@@ -306,115 +306,9 @@ try {
         && findOtherCats.draftVal === 'keep my draft\n/echo ' && findOtherCats.boxFocused,
         JSON.stringify(findOtherCats));
 
-    // ---- 17.2: Basic / Everything ----
-    const startsEverything = await evA(`({
-        bodyBasic: document.body.classList.contains('stdesk-plus-basic'),
-        hiddenCount: document.querySelectorAll('.stdesk-basic-hide').length,
-        footers: document.querySelectorAll('[data-stdesk-part="basic-more"]').length,
-    })`);
-    check('17.2 starts with Everything (nothing hidden by Basic)',
-        !startsEverything.bodyBasic && startsEverything.hiddenCount === 0 && startsEverything.footers === 0,
-        JSON.stringify(startsEverything));
+    // (The usual settings first: panels.mjs. The page with the switches: pluspage.mjs.)
 
-    // Turn Basic on via settings.plusParts.basic = true.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: true } }); 'ok'`);
-    const basicOn = await until(() => evA(`document.body.classList.contains('stdesk-plus-basic') && document.querySelectorAll('[data-stdesk-part="basic-more"]').length > 0`), 8000, 80);
-    const basicState = await evA(`(() => {
-        const left = document.querySelector('#left-nav-panel');
-        const freq = document.querySelector('#freq_pen_openai');
-        const temp = document.querySelector('#temp_openai');
-        const extDrawer = document.querySelector('#rm_extensions_block');
-        const leftFooter = left?.querySelector('[data-stdesk-part="basic-more"]')?.shadowRoot?.querySelector('button');
-        const settingsFooter = document.querySelector('#user-settings-block [data-stdesk-part="basic-more"]')?.shadowRoot?.querySelector('button');
-        const extHidden = extDrawer ? extDrawer.querySelectorAll('.stdesk-basic-hide').length : -1;
-        const nemoHidden = document.querySelectorAll('[id*="nemo"].stdesk-basic-hide, [class*="nemo"].stdesk-basic-hide').length;
-        // Quick Prompts Edit header must remain visible because it contains basic #main_prompt_quick_edit_textarea.
-        const pmMain = document.querySelector('#main_prompt_quick_edit_textarea');
-        const pmToggle = pmMain?.closest?.('.inline-drawer')?.querySelector?.(':scope > .inline-drawer-toggle, :scope > .inline-drawer-header');
-        const pmToggleHidden = !!(pmToggle && (pmToggle.classList.contains('stdesk-basic-hide') || pmToggle.closest('.stdesk-basic-hide')));
-        return {
-            freqHidden: !!(freq && (freq.classList.contains('stdesk-basic-hide') || freq.closest('.stdesk-basic-hide'))),
-            tempHidden: !!(temp && (temp.classList.contains('stdesk-basic-hide') || temp.closest('.stdesk-basic-hide'))),
-            pmToggleHidden,
-            leftMoreText: leftFooter?.textContent || '',
-            settingsMoreText: settingsFooter?.textContent || '',
-            extHidden,
-            nemoHidden,
-        };
-    })()`);
-    check('17.2 Basic hides unchanged non-basic settings, keeps basic settings, headers and extensions, and shows "N more settings"',
-        !!basicOn && basicState.freqHidden && !basicState.tempHidden && !basicState.pmToggleHidden
-        && /^\d+ more settings?$/.test(basicState.leftMoreText) && /^\d+ more settings?$/.test(basicState.settingsMoreText)
-        && basicState.extHidden === 0 && basicState.nemoHidden === 0,
-        JSON.stringify(basicState));
-
-    // Changed from default MUST stay visible in Basic mode!
-    const changedStays = await evA(`(async () => {
-        const freq = document.querySelector('#freq_pen_openai');
-        freq.value = '0.5';
-        freq.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 220));
-        const visibleWhileChanged = !(freq.classList.contains('stdesk-basic-hide') || freq.closest('.stdesk-basic-hide'));
-        // Reset back to default 0 -> hidden again.
-        freq.value = '0';
-        freq.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 220));
-        const hiddenWhenDefault = !!(freq.classList.contains('stdesk-basic-hide') || freq.closest('.stdesk-basic-hide'));
-        return { visibleWhileChanged, hiddenWhenDefault };
-    })()`);
-    check('17.2 a setting changed from its default stays visible in Basic mode and hides again when reset',
-        changedStays.visibleWhileChanged && changedStays.hiddenWhenDefault, JSON.stringify(changedStays));
-
-    // Clicking "N more settings" expands that drawer and toggles back; Find jumping to a hidden setting expands it too.
-    const moreToggle = await evA(`(async () => {
-        const btn = document.querySelector('#left-nav-panel [data-stdesk-part="basic-more"]')?.shadowRoot?.querySelector('button');
-        const beforeText = btn?.textContent || '';
-        btn?.click();
-        const expandedText = btn?.textContent || '';
-        const hiddenWhileExpanded = document.querySelectorAll('#left-nav-panel .stdesk-basic-hide').length;
-        btn?.click();
-        const collapsedText = btn?.textContent || '';
-        const hiddenAfterCollapse = document.querySelectorAll('#left-nav-panel .stdesk-basic-hide').length;
-        // Now use Find to jump to Frequency penalty (currently hidden in Basic) -> must expand drawer so it is visible!
-        window.__stDesktopPageKit.parts.plus.openFind();
-        const pr = document.querySelector('[data-stdesk-part="plus"]').shadowRoot;
-        const inp = pr.querySelector('.find-input');
-        inp.value = 'Frequency penalty';
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        pr.querySelector('.row')?.click();
-        await new Promise(r => setTimeout(r, 300));
-        const freq = document.querySelector('#freq_pen_openai');
-        const revealedByFind = !(freq.classList.contains('stdesk-basic-hide') || freq.closest('.stdesk-basic-hide'));
-        return { beforeText, expandedText, hiddenWhileExpanded, collapsedText, hiddenAfterCollapse, revealedByFind };
-    })()`);
-    check('17.2 "N more settings" expands/collapses the drawer and Find reveals hidden settings',
-        /^\d+ more/.test(moreToggle.beforeText) && moreToggle.expandedText === 'Show basic settings only'
-        && moreToggle.hiddenWhileExpanded === 0 && /^\d+ more/.test(moreToggle.collapsedText)
-        && moreToggle.hiddenAfterCollapse > 0 && moreToggle.revealedByFind,
-        JSON.stringify(moreToggle));
-
-    // Return Basic back to off (Everything) cleanly.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: false } }); 'ok'`);
-    await until(() => evA(`!document.body.classList.contains('stdesk-plus-basic') && document.querySelectorAll('[data-stdesk-part="basic-more"]').length === 0`), 8000, 80);
-
-    // ---- 17.4: Per-piece toggles under "SillyTavern+ …" (Home popover & window menu) ----
-    const homePop = await a.launcher.ev(`(() => {
-        const btn = document.querySelector('#btnPlusParts');
-        btn.click();
-        const pop = document.querySelector('#plusPop');
-        const open = pop.classList.contains('show');
-        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartResume', 'plusPartCustomCss'];
-        const vals = Object.fromEntries(ids.map(id => [id, document.querySelector('#' + id)?.checked]));
-        btn.click();
-        return { open, closed: !pop.classList.contains('show'), vals };
-    })()`);
-    check('17.4 Home has "SillyTavern+ …" popover with strip, quick bar, picker, Intuitive UI, Wheel, Chat search, Prompt Pro, Basic and custom-CSS switches',
-        homePop.open && homePop.closed && homePop.vals.plusPartStrip === true && homePop.vals.plusPartQuick === true
-        && homePop.vals.plusPartPicker === true && homePop.vals.plusPartIntuitive === true && homePop.vals.plusPartWheel === true
-        && homePop.vals.plusPartChatSearch === true && homePop.vals.plusPartPromptPro === true && homePop.vals.plusPartBasic === false && homePop.vals.plusPartResume === true && homePop.vals.plusPartCustomCss === false,
-        JSON.stringify(homePop));
-
-    // Window menu has "SillyTavern+ …" submenu with the 4 checkboxes.
+    // The window menu: one switch, one way to the page.
     await a.main.ev(`(() => {
         const { Menu } = require('electron');
         globalThis.__realBuild17 = Menu.buildFromTemplate;
@@ -427,34 +321,24 @@ try {
         const { Menu } = require('electron');
         if (globalThis.__realBuild17) Menu.buildFromTemplate = globalThis.__realBuild17;
         const t = globalThis.__menu17 || [];
-        const sub = t.find(x => x && x.label === 'SillyTavern+ …' && Array.isArray(x.submenu));
-        return sub ? sub.submenu.filter(x => x.type === 'checkbox').map(x => ({ label: x.label, checked: x.checked })) : null;
+        return t.filter(x => x && (x.label || '').includes('SillyTavern+')).map(x => ({ label: x.label, type: x.type || '', checked: x.checked, enabled: x.enabled, sub: !!x.submenu }));
     })()`);
-    check('17.4 SillyTavern window menu has "SillyTavern+ …" submenu with the 10 pieces',
-        Array.isArray(winMenuSub) && winMenuSub.length === 10
-        && winMenuSub.some(x => x.label === 'Panel strip' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Quick bar' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Preset library' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Intuitive UI (edge reveal)' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Radial pie wheel (hold right-click)' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Words in the chat (Ctrl+F, Ctrl+H)' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Prompt Manager Pro, IDE & Node Studio' && x.checked === true)
-        && winMenuSub.some(x => x.label === 'Basic settings only' && x.checked === false)
-        && winMenuSub.some(x => x.label === 'Allow layout with custom CSS' && x.checked === false),
+    check('17.4 the window menu has the switch and the way to the settings, no list of pieces',
+        JSON.stringify(winMenuSub) === JSON.stringify([{ label: 'SillyTavern+', type: 'checkbox', checked: true, sub: false }, { label: 'SillyTavern+ settings', type: '', enabled: true, sub: false }]),
         JSON.stringify(winMenuSub));
 
-    // Partial saveSettings({ plusParts: { basic: true } }) merges without clobbering other plusParts flags.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: true, basic: false } }); 'ok'`);
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { basic: true } }); 'ok'`);
+    // Partial saveSettings({ plusParts: { resume: false } }) merges without clobbering other plusParts flags.
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: true } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { resume: false } }); 'ok'`);
     const mergedParts = await a.launcher.ev(`(await D.getState()).settings.plusParts`);
     check('17.4 partial plusParts update preserves untouched switches',
-        mergedParts?.strip === false && mergedParts?.quickBar === true && mergedParts?.picker === true && mergedParts?.basic === true,
+        mergedParts?.strip === false && mergedParts?.quickBar === true && mergedParts?.picker === true && mergedParts?.resume === false,
         JSON.stringify(mergedParts));
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true } }); 'ok'`);
 
-    // Picker-only mode: strip=false, quickBar=false, picker=true, basic=false -> layout off, plus off, chats gone, picker STILL opens!
+    // Picker-only mode: strip=false, quickBar=false, picker=true -> layout off, no search, chats gone, picker STILL opens!
     await evA(`window.__b17NoReload = 'stay'; 'ok'`);
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, intuitive: false, wheel: false, chatSearch: false, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: false, picker: true, wheel: false, chatSearch: false } }); 'ok'`);
     const pickerOnly = await until(async () => {
         const st = await status();
         const p = await evA(`({
@@ -465,7 +349,7 @@ try {
             bodyLayout: document.body.classList.contains('stdesk-plus-layout'),
             noReload: window.__b17NoReload === 'stay',
         })`);
-        return st?.layout === 'off' && st?.plus === 'off' && st?.presets === 'on'
+        return st?.layout === 'off' && st?.plus === 'on' && st?.presets === 'on'
             && !p.layoutHost && !p.plusHost && !p.chatsHost && p.presetsHost && !p.bodyLayout && p.noReload ? { st, p } : null;
     }, 10000, 120);
     const pickerWorksAlone = await evA(`(() => {
@@ -476,11 +360,11 @@ try {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return open;
     })()`);
-    check('17.4 picker-only mode turns off layout and plus while preset picker keeps working with no reload',
+    check('17.4 picker-only mode turns off layout and search while preset picker keeps working with no reload',
         !!pickerOnly && pickerWorksAlone === true, JSON.stringify({ pickerOnly, pickerWorksAlone }));
 
     // Quick-bar-only mode: strip=false, quickBar=true, picker=false -> quick bar sits below ST top bar, open drawer clears quick bar, rail hidden, preset chip opens fallback menu.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, intuitive: false, wheel: false, chatSearch: false, basic: false } }); 'ok'`);
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: false, quickBar: true, picker: false, wheel: false, chatSearch: false } }); 'ok'`);
     const quickOnly = await until(async () => {
         const st = await status();
         const p = await evA(`(() => {
@@ -495,7 +379,7 @@ try {
                 topBarVis: getComputedStyle(document.querySelector('#top-bar')).display !== 'none',
             };
         })()`);
-        return st?.layout === 'on' && st?.presets === 'off' && st?.plus === 'off' && p.railHidden && p.quickShown && p.quickTop >= 20 && p.topBarVis ? { st, p } : null;
+        return st?.layout === 'on' && st?.presets === 'off' && p.railHidden && p.quickShown && p.quickTop >= 20 && p.topBarVis ? { st, p } : null;
     }, 10000, 120);
     const quickDrawerClear = await evA(`(async () => {
         const panel = document.querySelector('#left-nav-panel');
@@ -520,8 +404,8 @@ try {
     check('17.4 quick-bar-only mode keeps ST top bar, clears open drawers, hides strip, and Preset chip falls back cleanly',
         !!quickOnly && quickDrawerClear.clears && presetFallback.open, JSON.stringify({ quickOnly, quickDrawerClear, presetFallback }));
 
-    // Strip-only mode: strip=true, quickBar=false, picker=false, basic=false -> strip + Find work, quick bar hidden.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: false, picker: false, basic: false } }); 'ok'`);
+    // Strip-only mode: strip=true, quickBar=false, picker=false -> strip + Find work, quick bar hidden.
+    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: false, picker: false } }); 'ok'`);
     const stripOnly = await until(async () => {
         const st = await status();
         const p = await evA(`(() => {

@@ -1,5 +1,5 @@
 // SillyTavern+ Batch 17A — Shell polish & modern UX overhaul (dev + built exe):
-//   17A.1 Collapsible rail, Zen reading mode (Alt+Z), dynamic scroll-end & no double tooltip
+//   17A.1 Dynamic scroll-end & no double tooltip
 //   17A.2 allowCustomCss opt-in (live toggle without reload)
 //   17A.3 Quick bar overflow menu, searchable dropdowns (>8 items), Context Token Meter & Dry-Run Prompt Inspector
 //   17A.4 Chats panel (filter, + New Chat, Pin/Unpin, inline Rename, recent in Find) & Preset Library (note search, drag reorder, 2-preset Compare)
@@ -47,34 +47,6 @@ try {
     await openTestChat(P, 6);
     await sleep(1000);
     await evA(`window.__b17aStay = 'stay'; 'ok'`);
-
-    // ---- 17A.1: Zen Reading Mode (Alt+Z, Esc, button) ----
-    const zenTest = await evA(`(async () => {
-        const r = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const sheld = document.querySelector('#sheld');
-        const beforeLeft = Math.round(sheld.getBoundingClientRect().left);
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', altKey: true, bubbles: true, cancelable: true }));
-        await new Promise(x => setTimeout(x, 80));
-        const inZen = document.body.classList.contains('stdesk-plus-zen');
-        const railHidden = r.querySelector('.rail').hidden;
-        const quickHidden = r.querySelector('.quick').hidden;
-        const exitVis = !r.querySelector('.zen-exit').hidden;
-        const zenLeft = Math.round(sheld.getBoundingClientRect().left);
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-        await new Promise(x => setTimeout(x, 80));
-        const outByEsc = !document.body.classList.contains('stdesk-plus-zen') && !r.querySelector('.rail').hidden;
-        window.__stDesktopPageKit.parts.layout.setZen(true);
-        await new Promise(x => setTimeout(x, 60));
-        const inByBtn = document.body.classList.contains('stdesk-plus-zen');
-        r.querySelector('.zen-exit').click();
-        await new Promise(x => setTimeout(x, 60));
-        const outByExit = !document.body.classList.contains('stdesk-plus-zen') && r.querySelector('.zen-exit').hidden;
-        return { beforeLeft, inZen, railHidden, quickHidden, exitVis, zenLeft, outByEsc, inByBtn, outByExit };
-    })()`);
-    check('17A.1 Zen reading mode hides chrome on Alt+Z, expands chat, and exits on Esc or Exit pill',
-        zenTest.beforeLeft >= 50 && zenTest.inZen && zenTest.railHidden && zenTest.quickHidden
-        && zenTest.exitVis && zenTest.zenLeft < zenTest.beforeLeft && zenTest.outByEsc && zenTest.inByBtn && zenTest.outByExit,
-        JSON.stringify(zenTest));
 
     // ---- 17A.1: Dynamic scroll-end offset & no double hover tooltip ----
     const btnPos = await evA(`(() => {

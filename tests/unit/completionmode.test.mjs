@@ -5,10 +5,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-    DEFAULT_COMPLETION_MODE,
-    VALID_COMPLETION_MODES,
-    cleanCompletionMode,
-    migrateCompletionMode,
     apiToCompletionMode,
     isApiOptionAllowed,
     isPresetKindAllowed,
@@ -20,25 +16,14 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'guide', 'map.json'), 'utf8'));
 
-test('cleanCompletionMode and apiToCompletionMode normalize values cleanly', () => {
-    assert.equal(DEFAULT_COMPLETION_MODE, 'auto');
-    // (a fixed Chat or Text would leave the panels empty when the other kind is connected)
-    assert.deepEqual(VALID_COMPLETION_MODES, ['auto', 'all']);
-    assert.equal(cleanCompletionMode('chat'), 'auto');
-    assert.equal(cleanCompletionMode(' TEXT '), 'auto');
-    assert.equal(cleanCompletionMode(' ALL '), 'all');
-    assert.equal(cleanCompletionMode('bogus'), 'auto');
-    assert.equal(cleanCompletionMode(null), 'auto');
-
+test('the connection says which settings are shown; not known yet: all of them', () => {
     assert.equal(apiToCompletionMode('openai'), 'chat');
     assert.equal(apiToCompletionMode('textgenerationwebui'), 'text');
     assert.equal(apiToCompletionMode('kobold'), 'text');
     assert.equal(apiToCompletionMode('novel'), 'text');
 });
 
-test('settings from before "auto": "all" was the default and becomes auto, once; a choice stays', () => {
-    const go = s => migrateCompletionMode(s).completionMode;
-    assert.deepEqual([go({ completionMode: 'all' }), go({ completionMode: 'chat' }), go({ completionMode: 'all', completionAuto: true }), go({})], ['auto', 'auto', 'all', 'auto']);
+test('nothing is hidden before it is worked out', () => {
     for (const f of [isApiOptionAllowed, isPresetKindAllowed]) assert.equal(f('openai', 'auto') && f('textgenerationwebui', 'auto'), true, 'nothing is hidden before it is worked out');
 });
 

@@ -127,7 +127,7 @@ try {
     const W = await a.page('stbar.html', 20), button = () => W.ev(`!document.querySelector('#btnSearch').hidden`);
     await parts({ strip: true, quickBar: false });
     check('no header: the window has the button', await button());
-    await parts({ strip: false, quickBar: false, picker: false, intuitive: false, wheel: false, chatSearch: true, promptPro: false, basic: false });
+    await parts({ strip: false, quickBar: false, picker: false, wheel: false, chatSearch: true, promptPro: false });
     await until(`!!${K}.plus?.isOn?.()`, 4000);
     await shortcut('f'); const o1 = await P.ev(`!!${K}.plus?.isFindOpen?.()`); await P.ev(`${K}.plus?.closeFind?.(); ${K}.chatfind.close(); 'ok'`);
     await shortcut('k', true); const o2 = await P.ev(`!!${K}.plus?.isFindOpen?.()`); await P.ev(`${K}.plus?.closeFind?.(); 'ok'`);

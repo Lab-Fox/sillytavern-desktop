@@ -1,7 +1,7 @@
-/* SillyTavern+ finder highlight, and Basic/Everything (Batch 17).
+/* SillyTavern+ finder highlight (Batch 17), SillyTavern's panels with the usual settings first (Batch 26).
    Loaded only while SillyTavern+ is on; pagekit removes this stylesheet when
    turned off. Our own UI lives inside open shadow roots ([data-stdesk-part="plus"],
-   [data-stdesk-part="basic-more"]). Only --SmartTheme
+   [data-stdesk-part="panel-more"]). Only --SmartTheme
    colours. */
 
 @keyframes stdesk-plus-flash-anim {
@@ -29,13 +29,40 @@
     animation: stdesk-plus-flash-anim 2.2s ease-out;
 }
 
-body.stdesk-plus-basic .stdesk-basic-hide {
+/* SillyTavern's panels (page/panels.js): what stands under "All settings", folded headings, explanations behind an ⓘ */
+body.stdesk-quiet .stdesk-more-hide,
+body.stdesk-quiet .stdesk-folded,
+body.stdesk-quiet [data-stdesk-info]:not([data-stdesk-info="open"]),
+body.stdesk-quiet #clickSlidersTips,
+body.stdesk-quiet #left-nav-panel:not(.stdesk-all) .completion_prompt_manager_footer {
     display: none !important;
 }
 
-[data-stdesk-part="basic-more"] {
-    display: block;
-    width: 100%;
-    margin: 10px 0 6px;
+body.stdesk-quiet .stdesk-info {
+    margin-inline-start: 7px;
+    font-size: 0.82em;
+    opacity: 0.5;
+    cursor: help;
 }
 
+body.stdesk-quiet .stdesk-info:hover { opacity: 1; }
+
+body.stdesk-quiet .stdesk-fold { position: relative; cursor: pointer; padding-inline-end: 26px; }
+
+body.stdesk-quiet .stdesk-fold::after {
+    content: '\f078';
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    translate: 0 -50%;
+    font: 900 0.72em 'Font Awesome 6 Free', 'Font Awesome 5 Free', FontAwesome, sans-serif;
+    opacity: 0.55;
+}
+
+body.stdesk-quiet .stdesk-fold[aria-expanded='false']::after { content: '\f054'; }
+body.stdesk-quiet .stdesk-fold:hover::after { opacity: 1; }
+
+/* The page "SillyTavern+" in Settings (page/pluspage.js) */
+#user-settings-block > [data-stdesk-part="plus-page"] { display: none; }
+#user-settings-block[data-stdesk-view="plus"] > * { display: none !important; }
+#user-settings-block[data-stdesk-view="plus"] > [data-stdesk-part="plus-page"] { display: block !important; }

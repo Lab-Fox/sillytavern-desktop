@@ -5,7 +5,7 @@
 //         - Hold RMB (>= holdMs) opens SVG wheel centered at cursor, suppresses ONLY that release's contextmenu,
 //           highlights hovered wedge, triggers action on pointerup, cancels cleanly in deadzone or on Esc.
 //         - Guards: Ask mode, data-stdesk-no-wheel, and right-drag movement cancel arm cleanly.
-//   17C.2 Default 8 slices & action execution (Find, End/Zen, Insert /cmd without sending).
+//   17C.2 Default 8 slices & action execution (Find, End/Focus, Insert /cmd without sending).
 //   17C.3 Wheel Customizer (via Find), live preview, 4/6/8 slices, reorder, persistence in plus/wheel.json,
 //         Reset defaults, and live off/on without reload.
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.

@@ -108,3 +108,9 @@ test('angleToSlice & sectorPath: accurate clockwise wedge math for 4, 6, 8 slice
     const d = sectorPath(154, 154, 46, 144, -20, 20);
     assert.match(d, /^M [\d.]+ [\d.]+ A 144 144 0 0 1 .* L .* A 46 46 0 0 0 .* Z$/);
 });
+
+test('what is gone from the wheel becomes what took its place (Batch 26)', () => {
+    const s = pluswheel.cleanConfig({ slices: [{ action: 'toggleBasic', label: 'Basic Mode', icon: 'fa-filter', arg: '' }, { action: 'intuitiveCustom', label: 'My edges', icon: 'fa-star', arg: '' }, { action: 'zen', label: 'Zen Mode', icon: 'fa-expand', arg: '' }, { action: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', arg: '' }, { action: 'zen', label: 'Quiet', icon: 'fa-star', arg: '' }] }).slices;
+    assert.deepEqual(s.slice(0, 5).map(x => [x.action, x.label, x.icon]), [['lorebooks', 'Lorebooks', 'fa-book-atlas'], ['zen', 'Focus', 'fa-expand'], ['zen', 'Focus', 'fa-expand'], ['scrollOrZen', 'End / Focus', 'fa-arrows-up-down'], ['zen', 'Quiet', 'fa-star']]);
+    assert.ok(!pluswheel.ACTION_CATALOG.some(a => /zen|basic|edge/i.test(a.label)));
+});

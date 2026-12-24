@@ -53,7 +53,7 @@ Needs **Windows 10 or 11 (64-bit)**.
 | **Setting up** | Install Node.js and Git, clone SillyTavern, run `npm install` | The welcome screen does it for you, off `C:` if you like |
 | **Starting** | Run `Start.bat`, keep its black window open, find the browser tab | Double-click the app (or keep it ready in the background) |
 | **Long chats** | 1,000-message chats freeze when scrolling or clicking "Show all" | Smooth chunked rendering (~7 ms typing p95) |
-| **Finding settings** | Dig through 9 drawers and hundreds of controls | **One search (`Ctrl+F`)**, **Ask mode (`Shift+F1`)** & **Basic mode** |
+| **Finding settings** | Dig through 9 drawers and hundreds of controls | **The usual settings first**, **one search (`Ctrl+F`)** & **Ask mode (`Shift+F1`)** |
 | **Presets & prompts** | Endless scrolling, plain text boxes, copy-pasting between presets | **Preset Library with picture icons** and **one prompt editor**: list, text, graph and what is sent in one window |
 | **Updating** | `git pull` and `npm install`, and hope nothing breaks | One button: back up, update, restart |
 | **Backups** | Copy the `data` folder by hand | One click, automatic before updates, scheduled backups, restore anytime |
@@ -63,19 +63,17 @@ Needs **Windows 10 or 11 (64-bit)**.
 
 ## Highlights
 
-### SillyTavern+ *(modular, opt-in UI overhaul)*
-Turn it on from **Home** or the SillyTavern window menu—every piece toggles on or off live without reloading and never touches SillyTavern's tracked files:
-- **A calm chat screen:** six icons instead of a row of drawers, panels beside the chat with tabs and a pin, a page of comfortable width, one **+** menu for everything SillyTavern and your extensions can do, and a **⋯** (or right-click) on each message with the rest by name. The context shows up only when it is nearly full; click it to see what is sent. **Zen reading mode (`Alt+Z`)** hides everything but the chat.
+### SillyTavern+ *(a calmer SillyTavern, one switch)*
+Turn it on from **Home** or the SillyTavern window menu. It comes and goes without reloading and never touches SillyTavern's own files:
+- **A calm chat screen:** six icons instead of a row of drawers, panels beside the chat with tabs and a pin, a page of comfortable width, one **+** menu for everything SillyTavern and your extensions can do, and a **⋯** (or right-click) on each message with the rest by name. The context shows up only when it is nearly full; click it to see what is sent. **Focus (`Alt+Z`)** leaves only the chat; the edges of the window bring the rest back for a moment.
 - **Your characters and chats in one list:** by last use, with picture, last words and time. One click opens the last chat, its other chats stand right below, the pencil opens the card beside the chat. SillyTavern starts where you stopped, and stays quick with hundreds of characters.
-- **Only the settings you need:** SillyTavern+ shows the settings and presets of the connection you use (Chat or Text Completion) and hides the others, by itself.
-- **Edge panels:** in Zen mode, move your mouse to the left, right, or top edge of the window to slide Presets, Characters, or quick settings in. Set them up your way and they work all the time.
-- **Customizable Radial Pie Wheel:** Hold right-click anywhere for an instant 4/6/8-slice action wheel; a normal quick right-click still opens the standard menu.
+- **The usual settings first:** of SillyTavern's hundreds of settings each panel shows the ones people use, "All settings" shows the rest. What you changed, and what your extensions add, always stands there. Settings of a kind of connection you don't use are hidden by themselves.
+- **A right-click wheel, if you like:** hold the right mouse button for quick actions of your choice; a short click opens the normal menu.
 - **One search (`Ctrl+F`):** words in this chat and all others, characters, presets, settings in everyday words, lorebooks and commands, in one box. `Ctrl+H` replaces words in the chat, this one or all, with Undo and a safety copy; a word list finds what the AI says too often.
 - **Preset Library, Picture Icons & Portable Preset Cards:** Instant searchable preset picker with folders, sorting, notes, 2-preset Compare, custom **preset picture icons**, and selective Export/Import checkboxes for both **`.png` Preset Cards** and 100% vanilla-SillyTavern-compatible **`.json`** presets.
 - **One prompt editor:** all prompts of a preset in one window: the list on the left with switches and the size of each, its text on the right with `{{macros}}` in color. Drag to sort, choose several with `Ctrl+Click`, make sections, copy prompts to another preset, undo everything. A prompt can have **versions**: change it to your taste, the original waits behind a small branch, and several prompts that do the same can become one. **Copy and paste** prompts between presets, and use the keys you know from Windows (`F2`, `Delete`, `Ctrl+D`). A new release of the preset goes **into the one you have**, and your changes stay. **What is sent** shows the next prompt as the AI gets it, and nothing is sent for that.
 - **A large editor for every text:** SillyTavern's own ⛶ beside a card field, lorebook entry or persona opens it, with colors, suggestions for `{{macros}}`, find and replace, and hints when something can't work. What you type is in the field at once.
 - **The same prompts as a graph:** which prompt uses which variable, in which order, and what is missing. Can be saved as a picture.
-- **Basic Mode:** Hide rarely used drawer settings while keeping changed settings and extensions visible.
 
 <p align="center">
   <img src="docs/images/screenshot-nodestudio.png" width="820" alt="SillyTavern+ prompt graph with prompt order numbers, macro wires and live inspector">

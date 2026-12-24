@@ -30,7 +30,7 @@ const a = await launch({
     settings: {
         ...TEST_SETTINGS,
         plus: true,
-        plusParts: { strip: true, quickBar: true, picker: true, intuitive: true, wheel: true, chatSearch: true, promptPro: true, basic: false, allowCustomCss: true },
+        plusParts: { strip: true, quickBar: true, picker: true, wheel: true, chatSearch: true, promptPro: true, allowCustomCss: true },
     },
     args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'],
 });

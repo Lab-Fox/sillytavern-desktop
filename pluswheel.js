@@ -8,13 +8,11 @@ export const ACTION_CATALOG = Object.freeze([
     { id: 'chatSearch', label: 'Words in chat', icon: 'fa-search', group: 'Quick Actions' },
     { id: 'presetPicker', label: 'Presets', icon: 'fa-sliders', group: 'Quick Actions' },
     { id: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', group: 'Quick Actions' },
-    { id: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
-    { id: 'zen', label: 'Zen Mode', icon: 'fa-expand', group: 'Quick Actions' },
+    { id: 'scrollOrZen', label: 'End / Focus', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
+    { id: 'zen', label: 'Focus', icon: 'fa-expand', group: 'Quick Actions' },
     { id: 'contextInspector', label: 'Context', icon: 'fa-gauge-high', group: 'Quick Actions' },
-    { id: 'toggleBasic', label: 'Basic Mode', icon: 'fa-filter', group: 'Quick Actions' },
     { id: 'askMode', label: 'Ask Mode', icon: 'fa-circle-question', group: 'Quick Actions' },
     { id: 'newChat', label: 'New Chat', icon: 'fa-plus', group: 'Quick Actions' },
-    { id: 'intuitiveCustom', label: 'Edge Settings', icon: 'fa-wand-magic-sparkles', group: 'Quick Actions' },
     { id: 'wheelCustom', label: 'Edit Wheel', icon: 'fa-gear', group: 'Quick Actions' },
     { id: 'characters', label: 'Characters', icon: 'fa-address-book', group: 'Drawers' },
     { id: 'persona', label: 'Persona', icon: 'fa-face-smile', group: 'Drawers' },
@@ -41,8 +39,8 @@ export const DEFAULT_SLICES = Object.freeze([
     Object.freeze({ action: 'chatSearch', label: 'Words in chat', icon: 'fa-search', arg: '' }),
     Object.freeze({ action: 'presetPicker', label: 'Presets', icon: 'fa-sliders', arg: '' }),
     Object.freeze({ action: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', arg: '' }),
-    Object.freeze({ action: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', arg: '' }),
-    Object.freeze({ action: 'toggleBasic', label: 'Basic Mode', icon: 'fa-filter', arg: '' }),
+    Object.freeze({ action: 'scrollOrZen', label: 'End / Focus', icon: 'fa-arrows-up-down', arg: '' }),
+    Object.freeze({ action: 'lorebooks', label: 'Lorebooks', icon: 'fa-book-atlas', arg: '' }),
     Object.freeze({ action: 'askMode', label: 'Ask Mode', icon: 'fa-circle-question', arg: '' }),
     Object.freeze({ action: 'characters', label: 'Characters', icon: 'fa-address-book', arg: '' }),
 ]);
@@ -71,9 +69,15 @@ function cleanSliceCount(val, fallback) {
     return fallback;
 }
 
+// What is gone (Batch 26) and what took its place; and the names from before, unless somebody wrote their own.
+const NOW = { toggleBasic: 'lorebooks', intuitiveCustom: 'zen' }, OLD_NAMES = new Set(['End / Zen', 'Zen Mode']);
+function renew(r) {
+    const act = typeof r.action === 'string' ? r.action.trim() : '', def = ACTION_MAP.get(NOW[act] || act);
+    return def && (NOW[act] || OLD_NAMES.has(r.label)) ? { ...r, action: def.id, label: def.label, icon: NOW[act] ? def.icon : r.icon } : r;
+}
 function cleanSlice(raw, fallback) {
     const fb = fallback || DEFAULT_SLICES[0];
-    const r = raw && typeof raw === 'object' ? raw : {};
+    const r = renew(raw && typeof raw === 'object' ? raw : {});
     const actId = typeof r.action === 'string' && ACTION_MAP.has(r.action.trim()) ? r.action.trim() : fb.action;
     const def = ACTION_MAP.get(actId) || ACTION_MAP.get('empty');
     const rawLbl = typeof r.label === 'string' ? r.label.trim().slice(0, 28) : '';

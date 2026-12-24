@@ -65,7 +65,7 @@ try {
     const plusLive = await until(() => P.ev(`document.body.classList.contains('stdesk-plus-layout')`), 6000);
     check('Try SillyTavern+ switch turns SillyTavern+ on live without reload', !!plusLive);
 
-    // 3. Choose "No, I'm new" -> starts 8-step tour & turns Basic settings on.
+    // 3. Choose "No, I'm new" -> starts 8-step tour (the usual settings come first for everybody: panels.mjs).
     await P.ev(`(() => {
         const btn = document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.choice[data-track="new"]');
         btn.click();
@@ -75,10 +75,10 @@ try {
         const st = window.__stDesktopPageKit?.parts?.tutorial?.getState?.();
         const r = document.querySelector('[data-stdesk-part="tutorial"]')?.shadowRoot;
         if (!st || st.mode !== 'tour') return null;
-        return { step: st.state.step, label: r?.querySelector('.tour-step')?.textContent, title: r?.querySelector('.tour-title')?.textContent, basicOn: document.body.classList.contains('stdesk-plus-basic') };
+        return { step: st.state.step, label: r?.querySelector('.tour-step')?.textContent, title: r?.querySelector('.tour-title')?.textContent };
     })()`), 6000);
-    check('choosing "No, I\'m new" starts 8-step tour and enables Basic settings with ST+',
-        step1?.step === 0 && step1?.label === 'Step 1 of 8' && step1?.basicOn === true, JSON.stringify(step1));
+    check('choosing "No, I\'m new" starts the tour of 8 steps',
+        step1?.step === 0 && step1?.label === 'Step 1 of 8', JSON.stringify(step1));
 
     // Step 2 (Connect an AI): opens #rm_api_block and lights up a real target with ST+ ON.
     await P.ev(`document.querySelector('[data-stdesk-part="tutorial"]').shadowRoot.querySelector('.btn.primary').click(); 'ok'`);

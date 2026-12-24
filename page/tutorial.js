@@ -575,7 +575,7 @@
             try { await bridge()?.setPlus?.({ plus: plusOn }); } catch { /* ignore */ }
         });
         lbl.append(chk, document.createTextNode('Try SillyTavern+'));
-        const desc = el('div', 'plus-desc', 'Tidier layout beside the chat, searchable preset library, edge panels, radial wheel, chat search, Prompt IDE & Node Studio. Switch off anytime.');
+        const desc = el('div', 'plus-desc', 'Everything beside the chat, the usual settings first, one search, better presets and prompts. Switch it off anytime.');
         info.append(lbl, desc);
         plusBox.append(pic, info);
 
@@ -588,10 +588,6 @@
             await persistState({ answered: true, track: 'experienced', step: 0, done: true });
             showAskHint();
             return;
-        }
-        // Per plan 17.2: newcomers ("No, I'm new") with SillyTavern+ get Basic settings on by default
-        if (track === 'new' && plusOn) {
-            try { await bridge()?.setPlus?.({ plus: true, basic: true }); } catch { /* ignore */ }
         }
         await persistState({ answered: true, track, step: 0, done: false });
         startTour(track, 0);

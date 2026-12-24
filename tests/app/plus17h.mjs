@@ -1,5 +1,5 @@
 // tests/app/plus17h.mjs — SillyTavern+ Batch 17H Final Overhaul Audit (dev + built exe):
-//   17H.1 Home #plusPop exposes all 10 granular SillyTavern+ switches synced with settings.plusParts;
+//   17H.1 Home has one switch for SillyTavern+ (its page: pluspage.mjs);
 //         toggling EACH piece off/on individually unmounts/restores only that piece live without reload;
 //         master plus=false removes every ST+ part, host, and body class.
 //   17H.2 Zero startup cost verified: CodeMirror 6 (cm6Loaded) and Node Studio (domMounted) remain unloaded at launch;
@@ -35,19 +35,7 @@ try {
         return txt && txt !== '—' && txt !== 'Checking...' ? { txt, ms: Date.now() - t0 } : null;
     }, 10000, 50);
 
-    // 17H.1a Verify Home #plusPop popover has all 10 switches synced
-    const popInfo = await a.launcher.ev(`(() => {
-        const ids = ['plusPartStrip', 'plusPartQuick', 'plusPartPicker', 'plusPartIntuitive', 'plusPartWheel', 'plusPartChatSearch', 'plusPartPromptPro', 'plusPartBasic', 'plusPartResume', 'plusPartCustomCss'];
-        const found = ids.map(id => {
-            const inp = document.getElementById(id);
-            const lbl = inp?.closest('label')?.querySelector('b')?.textContent?.trim() || '';
-            return { id, present: !!inp, checked: !!inp?.checked, lbl };
-        });
-        return { count: found.filter(x => x.present).length, promptProLbl: found.find(x => x.id === 'plusPartPromptPro')?.lbl, found };
-    })()`);
-    check('17H.1 Home SillyTavern+ popover lists all 10 granular switches with updated Prompt Pro / IDE / Studio label',
-        !!homeReady && popInfo.count === 10 && /IDE.*Studio/i.test(popInfo.promptProLbl || ''),
-        JSON.stringify({ homeReady, count: popInfo.count, promptProLbl: popInfo.promptProLbl }));
+    check('17H.1 Home is there', !!homeReady, JSON.stringify(homeReady));
 
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     P = await a.page('localhost:8123/', 240);
@@ -85,7 +73,6 @@ try {
 
     // 17H.1b Toggle EACH granular piece off & back on live without reload!
     const pieceChecks = [
-        { key: 'intuitive', parts: ['intuitive'], hostSel: '[data-stdesk-part="intuitive"]' },
         { key: 'wheel', parts: ['wheel'], hostSel: '[data-stdesk-part="wheel"]' },
         { key: 'chatSearch', parts: ['chatfind'], hostSel: '[data-stdesk-part="chatfind"]' },
         { key: 'promptPro', parts: ['promptmgr', 'ide', 'nodestudio', 'prompteditor'], hostSel: '[data-stdesk-part="prompteditor"], [data-stdesk-part="promptmgr"], [data-stdesk-part="nodestudio"], button.stdesk-ide-launch' },
@@ -120,7 +107,7 @@ try {
             ideBtns: document.querySelectorAll('button.stdesk-ide-launch').length,
             stay: window.__b17hStay === 'stay',
         })`);
-        const allOff = ['presets', 'layout', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'].every(p => st?.[p] === 'off');
+        const allOff = ['presets', 'layout', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'].every(p => st?.[p] === 'off');
         return allOff && dom.hosts === 0 && dom.ideBtns === 0 && dom.stay ? { st, dom } : null;
     }, 10000, 100);
     check('17H.1 master SillyTavern+ switch off cleanly unmounts all ST+ parts with zero reload',

@@ -3,9 +3,8 @@
 //        settings in all drawers, presets, characters, chats, lorebooks and their
 //        entries, slash commands, the words of the open chat (page/chatfind.js) and
 //        of all others; everyday words from the map. Its rules: shared/search.js.
-//   17.2 Basic / Everything: hides non-basic, unchanged SillyTavern settings
-//        with an "N more settings" footer button per drawer; changed-from-
-//        default settings and everything of extensions always stay visible.
+//   26   the usual settings of SillyTavern's panels first: page/panels.js; the page with
+//        our own settings: page/pluspage.js; the list of keys (Ctrl+/).
 //   17.3 Chats at hand: open character's chats and last 10 recent chats
 //        (pinned first) in the Characters panel, reading only what SillyTavern
 //        already lists.
@@ -16,20 +15,18 @@
 
     const PART = 'plus';
     const HOST_ATTR = 'data-stdesk-part';
-    const BASIC_BODY_CLASS = 'stdesk-plus-basic';
-    const BASIC_HIDE_CLASS = 'stdesk-basic-hide';
     const FLASH_CLASS = 'stdesk-plus-flash';
 
     const DRAWERS = [
-        { key: 'characters', label: 'Characters', sel: '#right-nav-panel', basicApply: true },
-        { key: 'persona', label: 'Persona', sel: '#PersonaManagement', basicApply: true },
-        { key: 'connection', label: 'Connection', sel: '#rm_api_block', basicApply: true },
-        { key: 'presets', label: 'Presets', sel: '#left-nav-panel', basicApply: true },
-        { key: 'formatting', label: 'Formatting', sel: '#AdvancedFormatting', basicApply: true },
-        { key: 'lorebooks', label: 'Lorebooks', sel: '#WorldInfo', basicApply: true },
-        { key: 'extensions', label: 'Extensions', sel: '#rm_extensions_block', basicApply: false },
-        { key: 'background', label: 'Background', sel: '#Backgrounds', basicApply: true },
-        { key: 'settings', label: 'Settings', sel: '#user-settings-block', basicApply: true },
+        { key: 'characters', label: 'Characters', sel: '#right-nav-panel' },
+        { key: 'persona', label: 'Persona', sel: '#PersonaManagement' },
+        { key: 'connection', label: 'Connection', sel: '#rm_api_block' },
+        { key: 'presets', label: 'Presets', sel: '#left-nav-panel' },
+        { key: 'formatting', label: 'Formatting', sel: '#AdvancedFormatting' },
+        { key: 'lorebooks', label: 'Lorebooks', sel: '#WorldInfo' },
+        { key: 'extensions', label: 'Extensions', sel: '#rm_extensions_block' },
+        { key: 'background', label: 'Background', sel: '#Backgrounds' },
+        { key: 'settings', label: 'Settings', sel: '#user-settings-block' },
     ];
     const DRAWER_BY_ID = new Map(DRAWERS.map(d => [d.sel.slice(1), d]));
     const DRAWER_SELECTOR = DRAWERS.map(d => d.sel).join(', ');
@@ -45,137 +42,6 @@
         sysprompt: 'system prompt',
         reasoning: 'reasoning template',
     };
-
-    const EXT_PREFIXES = ['ext-', 'exp-', 'sd-', 'tts-', 'qr-', 'tr-', 'cap-', 'sum-', 'rx-', 'vec-', 'extras-', 'nemo-'];
-
-    // Core navigation, search and action controls inside drawers that Basic
-    // mode must never hide even when map.json marks them basic: false.
-    const KEEP_ALWAYS_IDS = new Set([
-        'ch-sort', 'ch-search', 'ch-fav', 'ch-selected', 'ch-add-avatar', 'ch-back',
-        'ch-favorite', 'ch-create', 'ch-nav-list', 'ch-more', 'ch-export', 'ch-duplicate', 'ch-delete',
-        'ch-creator-notes-toggle', 'ch-styles', 'ch-notes',
-        'persona-search', 'persona-sort', 'persona-card', 'persona-image', 'persona-delete',
-        'persona-page-first', 'persona-page-prev', 'persona-page-next', 'persona-page-last', 'persona-page-size',
-        'conn-create-profile', 'conn-update-profile', 'conn-edit-profile', 'conn-reload-profile', 'conn-delete-profile',
-        'pr-import', 'pr-export', 'pr-delete', 'pr-update', 'pr-rename', 'pr-new',
-        'wi-search', 'wi-sort', 'wi-refresh', 'wi-delete', 'wi-duplicate', 'wi-export',
-        'bg-filter', 'bg-sort', 'bg-global', 'bg-chat', 'bg-example', 'bg-auto',
-        'set-search', 'set-theme-import', 'set-theme-export', 'set-theme-save', 'set-theme-update', 'set-theme-delete',
-    ]);
-
-    // Verified SillyTavern default values (from power-user.js, openai.js,
-    // world-info.js) so Basic mode keeps any setting the user changed.
-    // Checkboxes not listed here default to false.
-    const CONTROL_DEFAULTS = {
-        // User Settings (power-user.js)
-        fast_ui_mode: true,
-        confirm_message_delete: true,
-        'gestures-checkbox': true,
-        'swipes-checkbox': true,
-        auto_scroll_chat_to_bottom: true,
-        auto_fix_generated_markdown: true,
-        hotswapEnabled: true,
-        messageTimerEnabled: true,
-        messageTimestampsEnabled: true,
-        prefer_character_prompt: true,
-        prefer_character_jailbreak: true,
-        world_import_dialog: true,
-        restore_user_input: true,
-        compact_input_area: true,
-        forbid_external_media: true,
-        pin_styles: true,
-        experimental_macro_engine: true,
-        customCSSEnabled: true,
-        chat_width_slider: 50,
-        chat_width_slider_counter: 50,
-        blur_strength: 10,
-        blur_strength_counter: 10,
-        shadow_width: 2,
-        shadow_width_counter: 2,
-        chat_truncation: 100,
-        chat_truncation_counter: 100,
-        streaming_fps: 30,
-        streaming_fps_counter: 30,
-        auto_swipe_minimum_length: 0,
-        auto_swipe_blacklist_threshold: 2,
-        auto_continue_target_length: 400,
-        stscript_autocomplete_font_scale: 0.8,
-        stscript_autocomplete_font_scale_counter: 0.8,
-        avatar_style: '0',
-        chat_display: '0',
-        media_display: 'list',
-        toastr_position: 'toast-top-center',
-        send_on_enter: '0',
-        aux_field: 'character_version',
-        tag_import_setting: '0',
-        example_messages_behavior: 'normal',
-        image_overswipe: 'generate',
-        stscript_matching: 'fuzzy',
-        stscript_autocomplete_state: '2',
-        stscript_autocomplete_style: 'theme',
-        stscript_autocomplete_width_left: '1',
-        stscript_autocomplete_width_right: '1',
-        stscript_autocomplete_select: '3',
-        // OpenAI / Chat Completion presets (openai.js)
-        freq_pen_openai: 0,
-        freq_pen_counter_openai: 0,
-        pres_pen_openai: 0,
-        pres_pen_counter_openai: 0,
-        top_p_openai: 1,
-        top_p_counter_openai: 1,
-        top_k_openai: 0,
-        top_k_counter_openai: 0,
-        min_p_openai: 0,
-        min_p_counter_openai: 0,
-        top_a_openai: 0,
-        top_a_counter_openai: 0,
-        repetition_penalty_openai: 1,
-        repetition_penalty_counter_openai: 1,
-        seed_openai: -1,
-        n_openai: 1,
-        openai_media_inlining: true,
-        bind_preset_to_connection: true,
-        openai_inline_image_quality: 'auto',
-        openai_reasoning_effort: 'auto',
-        openai_verbosity: 'auto',
-        openrouter_middleout: 'on',
-        custom_prompt_post_processing: '',
-        continue_postfix_space: true,
-        // Formatting (power-user.js)
-        instruct_wrap: true,
-        instruct_macro: true,
-        instruct_sequences_as_stop_strings: true,
-        context_use_stop_strings: true,
-        context_names_as_stop_strings: true,
-        custom_stopping_strings_macro: true,
-        token_padding: 64,
-        reasoning_max_additions: 1,
-        // World Info (world-info.js)
-        world_info_include_names: true,
-        world_info_budget: 25,
-        world_info_budget_counter: 25,
-        world_info_budget_cap: 0,
-        world_info_budget_cap_counter: 0,
-        world_info_min_activations: 0,
-        world_info_min_activations_counter: 0,
-        world_info_min_activations_depth_max: 0,
-        world_info_min_activations_depth_max_counter: 0,
-        world_info_max_recursion_steps: 0,
-        world_info_max_recursion_steps_counter: 0,
-        world_info_character_strategy: '1',
-        // Persona
-        persona_show_notifications: true,
-        persona_description_position: '0',
-    };
-
-    const LAYOUT_CONTAINERS = new Set([
-        'UI-Theme-Block', 'user-settings-block-content', 'wiSliders', 'wiCheckboxes',
-        'wi-holder', 'wiTopBlock', 'world_popup', 'rm_characters_block',
-        'rm_ch_create_block', 'form_create', 'left-nav-panel', 'right-nav-panel',
-        'rm_api_block', 'AdvancedFormatting', 'WorldInfo', 'user-settings-block',
-        'Backgrounds', 'PersonaManagement', 'rm_extensions_block', 'openai_settings',
-        'user_avatar_block', 'avatar_div', 'charListFixedTop', 'rm_print_characters_block',
-    ]);
 
     const KIND_ICON = { words: 'fa-comment', chat: 'fa-comment', preset: 'fa-sliders', setting: 'fa-gear', lorebook: 'fa-book-atlas', command: 'fa-terminal', character: 'fa-user', group: 'fa-users' };
     const USED_KEY = 'stdesk-find-used';
@@ -250,48 +116,6 @@
         return out;
     }
 
-    function isControlChanged(el, defaults = CONTROL_DEFAULTS) {
-        if (!el || el.nodeType !== 1) return false;
-        const tag = el.tagName;
-        if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') return false;
-        const id = el.id || '';
-        const hasDef = id && Object.prototype.hasOwnProperty.call(defaults, id);
-        if (tag === 'INPUT') {
-            const type = String(el.type || 'text').toLowerCase();
-            if (type === 'hidden' || type === 'button' || type === 'submit' || type === 'file' || type === 'reset') return false;
-            if (type === 'checkbox' || type === 'radio') {
-                const def = hasDef ? Boolean(defaults[id]) : Boolean(el.defaultChecked);
-                return Boolean(el.checked) !== def;
-            }
-            if (type === 'number' || type === 'range') {
-                const cur = Number(el.value);
-                if (!Number.isFinite(cur)) return false;
-                if (hasDef) return Math.abs(cur - Number(defaults[id])) > 1e-4;
-                const attrVal = el.getAttribute ? el.getAttribute('value') : null;
-                if (attrVal != null && attrVal !== '' && Number.isFinite(Number(attrVal))) {
-                    return Math.abs(cur - Number(attrVal)) > 1e-4;
-                }
-                return false;
-            }
-            const cur = String(el.value || '').trim();
-            const def = hasDef ? String(defaults[id] ?? '').trim() : String(el.defaultValue || '').trim();
-            return cur !== def;
-        }
-        if (tag === 'TEXTAREA') {
-            const cur = String(el.value || '').trim();
-            const def = hasDef ? String(defaults[id] ?? '').trim() : String(el.defaultValue || '').trim();
-            return cur !== def;
-        }
-        if (tag === 'SELECT') {
-            const cur = String(el.value ?? '');
-            if (hasDef) return cur !== String(defaults[id]);
-            const opts = el.options ? [...el.options] : [];
-            const defOpt = opts.find(o => o.defaultSelected) || opts.find(o => !o.disabled);
-            return defOpt ? cur !== String(defOpt.value ?? '') : false;
-        }
-        return false;
-    }
-
     // ---- Shadow styles ----
     const FIND_SHADOW_CSS = `
         :host {
@@ -353,33 +177,9 @@
         .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     `;
 
-    const MORE_SHADOW_CSS = `
-        :host {
-            display: block;
-            font-family: var(--mainFontFamily, 'Noto Sans', sans-serif);
-            color: var(--SmartThemeBodyColor, #e8ebf0);
-        }
-        button {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            width: 100%;
-            padding: 7px 10px;
-            border: 1px dashed var(--SmartThemeBorderColor, #555);
-            border-radius: 7px;
-            background: transparent;
-            color: var(--SmartThemeBodyColor, #e8ebf0);
-            font: 600 12.5px/1.3 var(--mainFontFamily, 'Noto Sans', sans-serif);
-            cursor: pointer;
-            opacity: 0.9;
-        }
-        button:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); }
-    `;
-
     // ---- State ----
     let on = false;
-    let cfg = { strip: true, quickBar: true, picker: true, basic: false };
+    let cfg = { strip: true, quickBar: true, picker: true };
 
     // Find state
     let findHost = null;
@@ -405,11 +205,7 @@
     let flashEl = null;
     let flashTimer = 0;
 
-    // Basic state
-    const expandedDrawers = new Set();
-    const moreHosts = new Map(); // drawerSel -> { host, btn }
-    let basicTimer = 0;
-    let drawerClickTimer = 0;
+    let quiet = null;       // the panels: usual settings first (page/panels.js)
 
     // Subscriptions
     const docListeners = [];
@@ -525,10 +321,12 @@
 
     // Where a setting stands. Of several (every service has its own model and key) the one
     // that SillyTavern shows: what is folded, or in a panel that is closed, counts as shown.
-    const OPENS = '.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .' + BASIC_HIDE_CLASS;
+    const OPENS = '.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .stdesk-more-hide, .stdesk-folded';
     function hasPlace(node, drawer) {
         if (drawer.id === 'right-nav-panel') return true; // (our list stands in front of it: jumpToSetting brings it out)
+        const page = drawer.hasAttribute('data-stdesk-view'); // (our page stands in front of it: jumpToSetting puts it away)
         for (let e = node.parentElement; e && e !== drawer; e = e.parentElement) {
+            if (page && e.parentElement === drawer) continue;
             if (getComputedStyle(e).display === 'none' && !e.matches(OPENS)) return false;
         }
         return true;
@@ -557,7 +355,7 @@
 
         // 1. Settings across all drawers (from guide/map.json).
         const CM = window.__stDesktopCompletionMode;
-        const mode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all';
+        const mode = kit.parts.layout?.getCompletionMode?.() || 'all';
         const settingEntries = [];
         const nonGroupTitles = new Set();
         for (const entry of getMapPage()) {
@@ -706,8 +504,7 @@
         // 6. What SillyTavern+ itself has.
         const own = (id, title, words, runAction, boost = 25) => items.push({ kind: 'setting', id: `stplus:${id}`, title, sub: 'SillyTavern+', words, text: '', boost, runAction });
         const may = id => !CM || CM.isActionAllowedInMode(id, mode);
-        const { intuitive, wheel, chatfind, prompteditor, layout } = kit.parts;
-        if (intuitive?.isOn?.()) own('intuitive-customizer', 'Edge panels', 'configure intuitive ui edge reveal slide hover panel customizer left right top hud', () => intuitive.openCustomizer?.());
+        const { wheel, chatfind, prompteditor, layout } = kit.parts;
         if (wheel?.isOn?.()) own('wheel-customizer', 'Right-click wheel', 'customize radial pie wheel right click hold menu quick pick slices', () => wheel.openCustomizer?.());
         if (chatfind?.isOn?.()) {
             own('replace', 'Replace in this chat', 'search and replace find change words in chat ctrl h regex undo', () => chatfind.open({ replace: true }));
@@ -715,11 +512,9 @@
         }
         if (prompteditor?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', 'Edit prompts', 'all prompts browse search prompt manager editor selector migrate copy multi select sections', () => prompteditor.open());
         if (prompteditor?.isOn?.() && may('stplus:node-studio')) own('node-studio', 'Prompts as a graph', 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => prompteditor.open({ view: 'graph' }));
-        const setMode = next => () => (layout?.setCompletionMode ? layout.setCompletionMode(next) : window.__stDesktopCompletion?.setMode?.(next));
-        if (mode === 'all') own('mode-auto', 'Show only the settings of my connection', 'settings shown for automatic completion mode focus chat text', setMode('auto'), 20);
-        else own('mode-all', 'Show the settings of all connections', 'settings shown for both all completion modes chat text reset focus', setMode('all'), 20);
-        own('hub', 'SillyTavern+ settings', 'hub quick controls workspace preferences customizer center', () => openHub('hub'));
-        own('shortcuts', 'Keyboard shortcuts', 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl', () => openHub('shortcuts'));
+        if (document.body.classList.contains('stdesk-plus-layout')) own('focus', layout.isFocus() ? 'Leave Focus' : 'Focus', 'focus zen only the chat full screen reading hide panels header strip slim minimal alt z', () => layout.setFocus(!layout.isFocus()));
+        own('page', 'SillyTavern+ settings', 'hub quick controls preferences names beside the icons start in focus open where i stopped resume right click wheel own custom css reset tutorial', () => openPage());
+        own('shortcuts', 'Keyboard shortcuts', 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl', () => openKeys());
 
         return items;
     }
@@ -1084,6 +879,7 @@
     }
 
     async function jumpToSetting(item) {
+        page?.close();
         const drawer = await ensureDrawerOpen(item.drawerSel);
         if (!drawer) return;
         const target = placeOf(item) || firstMatchEl(item.sels);
@@ -1100,11 +896,8 @@
                 await new Promise(r => setTimeout(r, 80));
             }
         }
-        // If Basic mode hid this setting or an ancestor, expand this drawer first.
-        if (cfg.basic && (target.classList.contains(BASIC_HIDE_CLASS) || target.closest('.' + BASIC_HIDE_CLASS))) {
-            expandedDrawers.add(item.drawerSel);
-            applyBasicToDrawer(DRAWERS.find(d => d.sel === item.drawerSel));
-        }
+        // (it can be one of "All settings", or under a folded heading)
+        quiet?.show(target);
         // Expand any collapsed .inline-drawer ancestors (outermost first).
         const collapsed = [];
         let cur = target.parentElement;
@@ -1246,267 +1039,6 @@
         }
     }
 
-    // ---- 17.2 Basic / Everything ----
-    function isExtensionNode(node, entry, stopAt) {
-        if (entry) {
-            if (EXT_PREFIXES.some(p => entry.id.startsWith(p))) return true;
-            if (String(entry.text || '').startsWith('Third-party extension:')) return true;
-        }
-        if (!node || node.nodeType !== 1) return false;
-        let cur = node;
-        while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement) {
-            const id = cur.id || '';
-            if (id === 'rm_extensions_block' || id === 'extensions_settings' || id === 'extensions_settings2' || id === 'extensions_settings_top') return true;
-            if (cur === stopAt) break;
-            if (cur.hasAttribute?.('data-extension') || cur.hasAttribute?.('data-extension-name')) return true;
-            const cls = typeof cur.className === 'string' ? cur.className : '';
-            if (/\bextension[_-]settings\b/.test(cls)) return true;
-            if (!LAYOUT_CONTAINERS.has(id) && (/\bnemo-|preset-?card/i.test(cls) || /nemo|preset-?card/i.test(id))) return true;
-            cur = cur.parentElement;
-        }
-        return false;
-    }
-
-    function unitControls(unit) {
-        if (!unit || !unit.querySelectorAll) return [];
-        const list = [...unit.querySelectorAll('input, select, textarea')];
-        if (unit.tagName === 'INPUT' || unit.tagName === 'SELECT' || unit.tagName === 'TEXTAREA') list.unshift(unit);
-        return list;
-    }
-
-    function isUnitChanged(unit) {
-        return unitControls(unit).some(c => isControlChanged(c, CONTROL_DEFAULTS));
-    }
-
-    function hasAnyInSet(container, set) {
-        for (const el of set) {
-            if (el === container || container.contains(el)) return true;
-        }
-        return false;
-    }
-
-    function rowUnitFor(target, drawer, protectedEls) {
-        if (!target || target === drawer) return null;
-        if (hasAnyInSet(target, protectedEls)) return null;
-        const candidates = [];
-        const label = target.closest?.('label.checkbox_label');
-        if (label && drawer.contains(label)) candidates.push(label);
-        const rb = target.closest?.('.range-block');
-        if (rb && drawer.contains(rb)) candidates.push(rb);
-        // Small single-setting flex wrapper (e.g., Avatar Style, Chat Width, Blur Strength).
-        let p = target.parentElement;
-        for (let d = 0; p && p !== drawer && d < 2; d++, p = p.parentElement) {
-            if (LAYOUT_CONTAINERS.has(p.id)) break;
-            if (p.classList?.contains('inline-drawer') || p.classList?.contains('inline-drawer-content')) break;
-            if (p.classList?.contains('drawer-content') || p.classList?.contains('scrollableInner')) break;
-            const ctrls = unitControls(p);
-            // Allow 1 control, or 2 paired range+number inputs (data-for).
-            const paired = ctrls.length === 2 && ctrls.some(c => c.type === 'range') && ctrls.some(c => c.type === 'number');
-            if (ctrls.length === 1 || paired) candidates.push(p);
-        }
-        // Pick the outermost safe candidate that doesn't touch protected elements.
-        let chosen = target;
-        for (const c of candidates) {
-            if (LAYOUT_CONTAINERS.has(c.id)) continue;
-            if (hasAnyInSet(c, protectedEls)) continue;
-            if (isExtensionNode(c, null, drawer)) continue;
-            chosen = c;
-        }
-        return chosen;
-    }
-
-    function removeMoreFooter(drawerSel) {
-        const rec = moreHosts.get(drawerSel);
-        if (!rec) return;
-        moreHosts.delete(drawerSel);
-        try { rec.host.remove(); } catch { /* gone */ }
-    }
-
-    function ensureMoreFooter(drawer, drawerSel, hiddenCount, expanded) {
-        let rec = moreHosts.get(drawerSel);
-        const container = drawer.querySelector(':scope > .scrollableInner') || drawer;
-        if (!rec || !rec.host.isConnected) {
-            const host = document.createElement('div');
-            host.setAttribute(HOST_ATTR, 'basic-more');
-            host.dataset.drawer = drawerSel;
-            const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
-            const style = el('style');
-            style.textContent = MORE_SHADOW_CSS;
-            const btn = el('button');
-            btn.type = 'button';
-            btn.setAttribute('data-guide', 'ui-plus-basic-more');
-            btn.addEventListener('click', e => {
-                e.stopPropagation();
-                if (expandedDrawers.has(drawerSel)) expandedDrawers.delete(drawerSel);
-                else expandedDrawers.add(drawerSel);
-                applyBasicToDrawer(DRAWERS.find(d => d.sel === drawerSel));
-            });
-            root.append(style, btn);
-            container.appendChild(host);
-            rec = { host, btn };
-            moreHosts.set(drawerSel, rec);
-        }
-        rec.btn.textContent = expanded
-            ? 'Show basic settings only'
-            : `${hiddenCount} more ${hiddenCount === 1 ? 'setting' : 'settings'}`;
-        rec.btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    }
-
-    function clearBasicInDrawer(drawerSel) {
-        const drawer = document.querySelector(drawerSel);
-        if (drawer) {
-            for (const n of drawer.querySelectorAll('.' + BASIC_HIDE_CLASS)) n.classList.remove(BASIC_HIDE_CLASS);
-        }
-        removeMoreFooter(drawerSel);
-    }
-
-    function applyBasicToDrawer(d) {
-        if (!d || !d.basicApply) return;
-        const drawer = document.querySelector(d.sel);
-        if (!drawer) return;
-
-        const syncHideClasses = nextHide => {
-            for (const el of drawer.querySelectorAll('.' + BASIC_HIDE_CLASS)) {
-                if (!nextHide.has(el)) el.classList.remove(BASIC_HIDE_CLASS);
-            }
-            for (const el of nextHide) {
-                if (!el.classList.contains(BASIC_HIDE_CLASS)) el.classList.add(BASIC_HIDE_CLASS);
-            }
-        };
-
-        if (!on || !cfg.basic) {
-            syncHideClasses(new Set());
-            removeMoreFooter(d.sel);
-            return;
-        }
-
-        const mapPage = getMapPage();
-        const protectedEls = new Set();
-        const advEntries = [];
-
-        // Gather protected elements (basic: true, core nav/keep-always, extensions).
-        for (const entry of mapPage) {
-            if (!entry.sel || !entry.sel.length) continue;
-            const node = firstMatchEl(entry.sel);
-            if (!node || !drawer.contains(node)) continue;
-            if (entry.basic || KEEP_ALWAYS_IDS.has(entry.id) || isExtensionNode(node, entry, drawer)) {
-                protectedEls.add(node);
-            } else {
-                advEntries.push({ entry, node });
-            }
-        }
-        // Protect character spoiler-free wrapper and any extension DOM nodes inside
-        // the drawer that may not be in the map.
-        for (const extNode of drawer.querySelectorAll('#spoiler_free_desc, #extensions_settings, #extensions_settings2, #extensions_settings_top, .extension_settings, .extension-settings, [data-extension], [data-extension-name], [class*="nemo-"], [id*="nemo"], [class*="preset-card"], [id*="preset-card"], [data-stdesk-part]')) {
-            if (!LAYOUT_CONTAINERS.has(extNode.id)) protectedEls.add(extNode);
-        }
-        // Treat radio button groups atomically: if any radio in a group is protected
-        // or changed from its default, keep every radio in that name group visible.
-        const radiosByName = new Map();
-        for (const radio of drawer.querySelectorAll('input[type="radio"][name]')) {
-            const nm = radio.getAttribute('name');
-            if (!nm) continue;
-            if (!radiosByName.has(nm)) radiosByName.set(nm, []);
-            radiosByName.get(nm).push(radio);
-        }
-        for (const group of radiosByName.values()) {
-            if (group.some(r => protectedEls.has(r) || isControlChanged(r, CONTROL_DEFAULTS))) {
-                for (const r of group) protectedEls.add(r);
-            }
-        }
-
-        // Determine which non-basic units are unchanged from default and safe to hide.
-        // Never hide an .inline-drawer-toggle / .inline-drawer-header or grp-* entry
-        // standalone — whole inline-drawers only collapse when all their contents hide.
-        const hideUnits = new Set();
-        const unitSettingCount = new Map();
-        for (const { entry, node } of advEntries) {
-            if (protectedEls.has(node)) continue;
-            if (entry.id.startsWith('grp-')) continue;
-            if (node.matches?.('.inline-drawer-toggle, .inline-drawer-header') || node.closest?.('.inline-drawer-toggle, .inline-drawer-header')) continue;
-            const unit = rowUnitFor(node, drawer, protectedEls);
-            if (!unit || isUnitChanged(unit)) continue;
-            if (unit.matches?.('.inline-drawer-toggle, .inline-drawer-header')) continue;
-            hideUnits.add(unit);
-            unitSettingCount.set(unit, (unitSettingCount.get(unit) || 0) + 1);
-        }
-
-        const isCoveredByHideUnits = el => {
-            if (hideUnits.has(el)) return true;
-            for (const u of hideUnits) if (u.contains(el)) return true;
-            return false;
-        };
-
-        // Collapse whole .inline-drawer blocks only when they have no protected/extension/
-        // changed controls AND every non-hidden control inside is covered by hideUnits.
-        for (const idr of drawer.querySelectorAll('.inline-drawer')) {
-            if (hasAnyInSet(idr, protectedEls) || isExtensionNode(idr, null, drawer)) continue;
-            if (isUnitChanged(idr)) continue;
-            const ctrls = [...idr.querySelectorAll('input, select, textarea, button, .menu_button')].filter(c =>
-                !c.closest('.inline-drawer-toggle, .inline-drawer-header')
-                && !c.closest('[data-stdesk-part]')
-                && c.type !== 'hidden'
-                && !c.hidden
-                && c.style?.display !== 'none',
-            );
-            if (ctrls.length > 0 && !ctrls.every(isCoveredByHideUnits)) continue;
-            let insideCount = 0;
-            for (const u of [...hideUnits]) {
-                if (idr.contains(u)) insideCount += unitSettingCount.get(u) || 1;
-            }
-            if (insideCount > 0) {
-                for (const u of [...hideUnits]) {
-                    if (idr.contains(u)) { hideUnits.delete(u); unitSettingCount.delete(u); }
-                }
-                hideUnits.add(idr);
-                unitSettingCount.set(idr, insideCount);
-            }
-        }
-
-        // Drop nested hide units whose ancestor is already in hideUnits.
-        let hiddenSettings = 0;
-        const finalUnits = [];
-        for (const u of hideUnits) {
-            let nested = false;
-            for (const other of hideUnits) {
-                if (other !== u && other.contains(u)) { nested = true; break; }
-            }
-            if (!nested) {
-                finalUnits.push(u);
-                hiddenSettings += unitSettingCount.get(u) || 1;
-            }
-        }
-
-        if (hiddenSettings === 0) {
-            syncHideClasses(new Set());
-            removeMoreFooter(d.sel);
-            return;
-        }
-        const expanded = expandedDrawers.has(d.sel);
-        syncHideClasses(expanded ? new Set() : new Set(finalUnits));
-        ensureMoreFooter(drawer, d.sel, hiddenSettings, expanded);
-    }
-
-    function applyBasicAll() {
-        document.body.classList.toggle(BASIC_BODY_CLASS, Boolean(on && cfg.basic));
-        for (const d of DRAWERS) {
-            if (!d.basicApply) continue;
-            if (on && cfg.basic) applyBasicToDrawer(d);
-            else clearBasicInDrawer(d.sel);
-        }
-    }
-
-    function scheduleBasicRefresh(targetDrawer) {
-        if (!on || !cfg.basic) return;
-        if (basicTimer) clearTimeout(basicTimer);
-        basicTimer = setTimeout(() => {
-            basicTimer = 0;
-            if (!on || !cfg.basic) return;
-            if (targetDrawer) applyBasicToDrawer(targetDrawer);
-            else applyBasicAll();
-        }, 120);
-    }
-
     // ---- a chat found by its name (the list of characters and chats is page/people.js) ----
     async function openChatEntry(entry) {
         const ctx = getCtx();
@@ -1575,12 +1107,11 @@
     }
 
     // ---- SillyTavern+ Hub & Shortcuts Cheat Sheet (Batch 18C, zero startup DOM) ----
-    let hubHost = null;
-    let hubRoot = null;
-    let hubOpen = false;
-    let hubTab = 'hub';
+    let keysHost = null;
+    let keysRoot = null;
+    let keysOpen = false;
 
-    const HUB_CSS = `
+    const KEYS_CSS = `
         :host {
             all: initial;
             position: fixed;
@@ -1620,17 +1151,6 @@
             padding: 11px 14px;
             border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
         }
-        .hub-tabs { display: inline-flex; gap: 4px; background: rgba(0, 0, 0, 0.18); padding: 3px; border-radius: 9px; }
-        .hub-tab {
-            height: 28px; padding: 0 12px; border-radius: 7px; font-weight: 600; font-size: 13px; opacity: 0.78;
-        }
-        .hub-tab:hover { opacity: 1; }
-        .hub-tab.active {
-            opacity: 1;
-            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
-            color: var(--SmartThemeBodyColor, #eef1f7);
-            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
-        }
         .hub-close {
             width: 28px; height: 28px; border-radius: 7px;
             border: 1px solid var(--SmartThemeBorderColor, #444);
@@ -1639,33 +1159,6 @@
         .hub-close:hover { opacity: 1; border-color: var(--SmartThemeQuoteColor, #e18a24); }
         .hub-body { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
         .hub-sec { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.72; }
-        .hub-row {
-            display: flex; align-items: center; justify-content: space-between; gap: 12px;
-            padding: 9px 11px; border-radius: 9px;
-            border: 1px solid var(--SmartThemeBorderColor, #444);
-            background: rgba(255, 255, 255, 0.04);
-        }
-        .hub-row-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-        .hub-row-l b { font-size: 13.5px; }
-        .hub-row-l span { font-size: 12px; opacity: 0.72; }
-        .hub-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; border: 1px solid var(--SmartThemeBorderColor, #444); background: rgba(0, 0, 0, 0.16); }
-        .hub-seg button { height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; opacity: 0.75; }
-        .hub-seg button.active {
-            opacity: 1;
-            background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, var(--SmartThemeBlurTintColor, #1a1c24));
-            color: var(--SmartThemeBodyColor, #eef1f7);
-            box-shadow: inset 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
-        }
-        .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
-        .hub-card {
-            display: flex; flex-direction: column; gap: 3px; text-align: left;
-            padding: 10px 11px; border-radius: 9px;
-            border: 1px solid var(--SmartThemeBorderColor, #444);
-            background: rgba(255, 255, 255, 0.04);
-        }
-        .hub-card:hover { border-color: var(--SmartThemeQuoteColor, #e18a24); background: rgba(255, 255, 255, 0.09); }
-        .hub-card b { font-size: 13px; }
-        .hub-card span { font-size: 11.5px; opacity: 0.72; }
         .keys-list { display: flex; flex-direction: column; gap: 6px; }
         .key-row {
             display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1685,165 +1178,73 @@
     `;
 
     const SHORTCUTS_LIST = [
-        ['Ctrl + F', 'Search: words in the chat, characters, chats, presets, settings (Ctrl + Shift + K: names first)'],
+        ['Ctrl + F', 'Search: words in the chat, characters, chats, presets, settings'],
+        ['Ctrl + Shift + K', 'The same, names first'],
         ['Ctrl + H', 'Replace in this chat'],
-        ['Alt + Z', 'Toggle Zen reading mode (full-screen chat)'],
-        ['Shift + F1', 'Toggle Ask mode (click any control to explain it)'],
-        ['Ctrl + /', 'Open this Shortcuts & Gestures reference'],
-        ['Hold Right-Click', 'Open customizable Radial Pie Wheel (quick right-click keeps normal menu)'],
-        ['Aim at Left / Right / Top edge', 'Intuitive UI — slide in Presets, Characters, or Quick Settings HUD'],
-        ['Ctrl + Click / Shift + Click', 'Choose several prompts or presets'],
-        ['Shift + A  (Graph)', 'Quick-add a new prompt node'],
-        ['M  (Graph)', 'Mute / unmute selected prompt node'],
-        ['Ctrl + J  (Graph)', 'Group selected nodes into a collapsible Frame'],
-        ['Alt + Drag  (Graph)', 'Slice / disconnect macro wires'],
-        ['Alt + ↑ / ↓  (Prompts)', 'Move the chosen prompts up or down'],
+        ['Alt + Z', 'Focus: only the chat'],
+        ['Shift + F1', 'Ask mode: click anything to have it explained'],
+        ['Ctrl + /', 'This list'],
+        ['Hold right-click', 'The wheel', 'wheel'],
+        ['Ctrl / Shift + Click', 'Choose several prompts or presets'],
+        ['Alt + ↑ / ↓  (Prompts)', 'Move the chosen prompts'],
         ['Alt + ← / →  (Prompts)', 'Other version of the prompt'],
+        ['Shift + A  (Graph)', 'New prompt'],
+        ['M  (Graph)', 'Switch the chosen prompt on or off'],
+        ['Ctrl + J  (Graph)', 'Put the chosen ones in a frame'],
+        ['Alt + Drag  (Graph)', 'Cut wires'],
     ];
     // (the same in our lists of prompts, regexes, presets and chats)
     const listKeys = () => (window.__stDesktopListKeys?.KEYS || []).map(k => [k.keys, k.says]);
 
-    function closeHub() {
-        hubOpen = false;
-        if (hubHost) { try { hubHost.remove(); } catch { /* gone */ } }
-        hubHost = null;
-        hubRoot = null;
+    function closeKeys() {
+        keysOpen = false;
+        if (keysHost) { try { keysHost.remove(); } catch { /* gone */ } }
+        keysHost = null;
+        keysRoot = null;
     }
 
-    function renderHub() {
-        if (!hubOpen || !hubRoot) return;
-        const body = hubRoot.querySelector('.hub-body');
-        if (!body) return;
-        for (const t of hubRoot.querySelectorAll('.hub-tab')) {
-            const act = t.dataset.tab === hubTab;
-            t.classList.toggle('active', act);
-            t.setAttribute('aria-selected', String(act));
-        }
-        body.replaceChildren();
-
-        if (hubTab === 'shortcuts') {
-            body.append(el('div', 'hub-sec', 'Keyboard shortcuts & mouse gestures'));
-            for (const [head, keys] of [['', SHORTCUTS_LIST], ['In the lists of prompts, regexes, presets and chats', listKeys()]]) {
-                if (!keys.length) continue;
-                if (head) body.append(el('div', 'hub-sec', head));
-                const list = el('div', 'keys-list');
-                for (const [kbd, desc] of keys) {
-                    const r = el('div', 'key-row');
-                    r.append(el('span', 'key-desc', desc), el('span', 'key-kbd', kbd));
-                    list.append(r);
-                }
-                body.append(list);
-            }
-            return;
-        }
-
-        // Hub tab
-        const curMode = kit.parts.layout?.getCompletionMode?.() || cfg.completionMode || 'all', choice = kit.parts.layout?.getCompletionChoice?.();
-        const modeRow = el('div', 'hub-row');
-        const modeL = el('div', 'hub-row-l');
-        modeL.append(el('b', '', 'Settings shown for'), el('span', '', 'Automatic: only what your connection uses.'));
-        const seg = el('div', 'hub-seg');
-        for (const [m, lbl] of [['auto', 'Automatic'], ['all', 'Both']]) {
-            const b = el('button', m === choice ? 'active' : '', lbl);
-            b.type = 'button';
-            b.dataset.mode = m;
-            b.setAttribute('data-guide', 'ui-plus-hub');
-            b.addEventListener('click', async () => {
-                if (kit.parts.layout?.setCompletionMode) await kit.parts.layout.setCompletionMode(m);
-                else try { await window.__stDesktopCompletion?.setMode?.(m); } catch { /* ignore */ }
-                renderHub();
-            });
-            seg.append(b);
-        }
-        modeRow.append(modeL, seg);
-        if (choice) body.append(el('div', 'hub-sec', 'Workspace focus'), modeRow);
-
-        if (kit.parts.layout?.getQuickPrefs) {
-            const qp = kit.parts.layout.getQuickPrefs();
-            const two = (key, title, choices) => {
-                const row = el('div', 'hub-row'), l = el('div', 'hub-row-l'), s = el('div', 'hub-seg');
-                l.append(el('b', '', title));
-                for (const [val, lbl] of choices) {
-                    const b = el('button', qp[key] === val ? 'active' : '', lbl);
-                    b.type = 'button';
-                    b.dataset.pref = `${key}:${val}`;
-                    b.setAttribute('data-guide', 'ui-plus-hub');
-                    b.addEventListener('click', () => { kit.parts.layout.setQuickPrefs({ [key]: val }); renderHub(); });
-                    s.append(b);
-                }
-                row.append(l, s);
-                return row;
-            };
-            body.append(two('names', 'Names beside the icons', [[false, 'Off'], [true, 'On']]), two('minimal', 'Header', [[false, 'Standard'], [true, 'Slim']]));
-        }
-
-        body.append(el('div', 'hub-sec', 'Quick tools & customizers'));
-        const grid = el('div', 'hub-grid');
-        const addCard = (title, desc, onClick) => {
-            const b = el('button', 'hub-card');
-            b.type = 'button';
-            b.setAttribute('data-guide', 'ui-plus-hub');
-            b.append(el('b', '', title), el('span', '', desc));
-            b.addEventListener('click', () => { closeHub(); onClick(); });
-            grid.append(b);
-        };
-        if (kit.parts.intuitive?.isOn?.()) addCard('Intuitive UI edges…', 'Configure Left / Right / Top hover panels & delays', () => kit.parts.intuitive.openCustomizer());
-        if (kit.parts.wheel?.isOn?.()) addCard('Radial pie wheel…', 'Edit Hold-RMB slices, delay & actions', () => kit.parts.wheel.openCustomizer());
-        if (curMode !== 'text' && kit.parts.prompteditor?.isOn?.()) addCard('Edit prompts', 'As a list or a graph', () => kit.parts.prompteditor.open());
-        if (kit.parts.layout) {
-            const isZen = document.body.classList.contains('stdesk-plus-zen');
-            addCard(isZen ? 'Exit Zen mode' : 'Zen reading mode', 'Full-screen distraction-free chat (Alt+Z)', () => kit.parts.layout.setZen(!isZen));
-        }
-        if (kit.parts.layout) addCard('What is sent', 'The parts of the next prompt and their size', () => kit.parts.layout.openInspector?.());
-        addCard('Interactive tutorial', 'Reopen the welcome question or guided walkthrough', () => kit.parts.tutorial?.open?.({ restart: true }));
-        body.append(grid);
+    // Without our strip (switched off, or it can't run beside Custom CSS and the like) SillyTavern's panels stay as they are.
+    function layoutChanged() { if (on && document.body.classList.contains('stdesk-plus-strip')) quiet?.enable(); else quiet?.disable(); }
+    const searches = () => cfg.strip || cfg.wheel || cfg.chatSearch;
+    // The page "SillyTavern+" in Settings (page/pluspage.js).
+    let page = null;
+    function openPage() {
+        if (!on || document.documentElement.classList.contains('stdesk-guide-ask')) return false;
+        closeKeys();
+        if (findOpen) closeFind();
+        return page?.open() || false;
     }
 
-    function openHub(initialTab = 'hub') {
-        if (!on) return false;
-        if (document.documentElement.classList.contains('stdesk-guide-ask')) return false;
-        hubTab = initialTab === 'shortcuts' ? 'shortcuts' : 'hub';
-        if (kit.opening?.('plus-hub') === false) return false;
-        if (!hubHost) {
-            hubHost = document.createElement('div');
-            hubHost.setAttribute(HOST_ATTR, 'plus-hub');
-            hubHost.setAttribute('data-stdesk-no-wheel', '1');
-            hubRoot = kit.shadow ? kit.shadow(hubHost) : hubHost.attachShadow({ mode: 'open' });
-            const st = el('style');
-            st.textContent = HUB_CSS;
-            const bd = el('div', 'hub-bd');
-            const dlg = el('div', 'hub-dlg');
-            dlg.setAttribute('role', 'dialog');
-            dlg.setAttribute('aria-modal', 'true');
-            dlg.setAttribute('aria-label', 'SillyTavern+ Hub and Shortcuts');
-            const head = el('div', 'hub-head');
-            const tabs = el('div', 'hub-tabs');
-            tabs.setAttribute('role', 'tablist');
-            for (const [id, lbl] of [['hub', 'SillyTavern+ Hub'], ['shortcuts', 'Shortcuts & Gestures']]) {
-                const tb = el('button', 'hub-tab', lbl);
-                tb.type = 'button';
-                tb.setAttribute('role', 'tab');
-                tb.dataset.tab = id;
-                tb.setAttribute('data-guide', 'ui-plus-hub');
-                tb.addEventListener('click', () => { hubTab = id; renderHub(); });
-                tabs.append(tb);
-            }
-            const xBtn = el('button', 'hub-close', '×');
-            xBtn.type = 'button';
-            xBtn.title = 'Close (Esc)';
-            xBtn.setAttribute('data-guide', 'ui-plus-hub');
-            xBtn.addEventListener('click', closeHub);
-            head.append(tabs, xBtn);
-            const body = el('div', 'hub-body');
-            dlg.append(head, body);
-            bd.append(dlg);
-            bd.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target === bd) closeHub(); });
-            dlg.addEventListener('mousedown', e => e.stopPropagation());
-            hubRoot.append(st, bd);
-            document.body.append(hubHost);
+    function openKeys() {
+        if (!on || document.documentElement.classList.contains('stdesk-guide-ask')) return false;
+        if (kit.opening?.('plus-keys') === false) return false;
+        closeKeys();
+        keysHost = document.createElement('div');
+        keysHost.setAttribute(HOST_ATTR, 'plus-keys');
+        keysHost.setAttribute('data-stdesk-no-wheel', '1');
+        keysRoot = kit.shadow ? kit.shadow(keysHost) : keysHost.attachShadow({ mode: 'open' });
+        const st = el('style'), bd = el('div', 'hub-bd'), dlg = el('div', 'hub-dlg'), head = el('div', 'hub-head'), body = el('div', 'hub-body'), x = el('button', 'hub-close', '×');
+        st.textContent = KEYS_CSS;
+        for (const [k, v] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', 'Keys']]) dlg.setAttribute(k, v);
+        x.type = 'button';
+        x.title = 'Close (Esc)';
+        x.setAttribute('data-guide', 'ui-plus-keys');
+        x.addEventListener('click', closeKeys);
+        head.append(el('b', '', 'Keys'), x);
+        for (const [name, keys] of [['', SHORTCUTS_LIST.filter(([, , part]) => !part || kit.parts[part]?.isOn?.())], ['In the lists of prompts, regexes, presets and chats', listKeys()]]) {
+            if (!keys.length) continue;
+            if (name) body.append(el('div', 'hub-sec', name));
+            const list = el('div', 'keys-list');
+            for (const [kbd, desc] of keys) { const r = el('div', 'key-row'); r.append(el('span', 'key-desc', desc), el('span', 'key-kbd', kbd)); list.append(r); }
+            body.append(list);
         }
-        hubOpen = true;
-        renderHub();
+        dlg.append(head, body);
+        bd.append(dlg);
+        bd.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target === bd) closeKeys(); });
+        dlg.addEventListener('mousedown', e => e.stopPropagation());
+        keysRoot.append(st, bd);
+        document.body.append(keysHost);
+        keysOpen = true;
         return true;
     }
 
@@ -1851,7 +1252,7 @@
     function onWinKeyDown(e) {
         if (!on) return;
         if (document.documentElement.classList.contains('stdesk-guide-ask')) return;
-        if (!e.repeat && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
+        if (searches() && !e.repeat && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
             && (e.code === 'KeyK' || String(e.key || '').toLowerCase() === 'k')) {
             e.preventDefault();
             e.stopPropagation();
@@ -1865,32 +1266,11 @@
             if (!inText) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (hubOpen && hubTab === 'shortcuts') closeHub();
-                else openHub('shortcuts');
+                if (keysOpen) closeKeys();
+                else openKeys();
                 return;
             }
         }
-    }
-
-    function onDocChange(e) {
-        if (!on || !cfg.basic) return;
-        const d = drawerOfEl(e.target);
-        if (d && d.basicApply) scheduleBasicRefresh(d);
-    }
-
-    function onDocClick(e) {
-        if (!on || !cfg.basic) return;
-        const toggle = e.target?.closest?.('.drawer-toggle');
-        if (!toggle) return;
-        const drawerEl = toggle.closest('.drawer')?.querySelector(DRAWER_SELECTOR);
-        const d = drawerEl ? DRAWER_BY_ID.get(drawerEl.id) : null;
-        if (drawerClickTimer) clearTimeout(drawerClickTimer);
-        drawerClickTimer = setTimeout(() => {
-            drawerClickTimer = 0;
-            if (!on || !cfg.basic) return;
-            if (d && d.basicApply) applyBasicToDrawer(d);
-            else applyBasicAll();
-        }, 180);
     }
 
     const forgetChats = () => { findChatCache = { key: '', items: [] }; findRecentCache = []; };
@@ -1903,7 +1283,7 @@
             forgetChats();
         };
         const onSettingsChange = () => {
-            if (on && cfg.basic) scheduleBasicRefresh(null);
+            if (on) quiet?.soon();
         };
         for (const name of ['CHAT_CHANGED', 'CHAT_CREATED', 'CHAT_RENAMED', 'CHAT_DELETED']) {
             const k = types[name] || name.toLowerCase();
@@ -1923,7 +1303,7 @@
             const ctx = getCtx();
             if (ctx) {
                 attachStEvents(ctx);
-                if (cfg.basic) applyBasicAll();
+                quiet?.soon();
             } else {
                 scheduleCtx();
             }
@@ -1931,30 +1311,20 @@
     }
 
     function applyConfig(nextCfg) {
-        const CM = window.__stDesktopCompletionMode;
-        const mode = CM ? CM.cleanCompletionMode(nextCfg?.completionMode) : (nextCfg?.completionMode === 'chat' || nextCfg?.completionMode === 'text' ? nextCfg.completionMode : 'all');
-        cfg = {
-            strip: nextCfg?.strip !== false,
-            quickBar: nextCfg?.quickBar !== false,
-            picker: nextCfg?.picker !== false,
-            basic: nextCfg?.basic === true,
-            completionMode: mode,
-        };
-        if (!document.body.classList.contains('stdesk-plus-layout')) {
-            document.body.classList.toggle('stdesk-mode-chat', mode === 'chat');
-            document.body.classList.toggle('stdesk-mode-text', mode === 'text');
-        }
-        buildFindHost();
-        kit.esc?.register('plus-hub', 92, () => {
-            if (on && hubOpen) { closeHub(); return true; }
+        cfg = { strip: true, quickBar: true, picker: true, chatSearch: true, promptPro: true, resume: true, wheel: false, allowCustomCss: false, ...nextCfg };
+        if (searches()) buildFindHost(); else { if (findOpen) closeFind(); unmountFindHost(); }
+        kit.esc?.register('plus-keys', 92, () => {
+            if (on && keysOpen) { closeKeys(); return true; }
             return false;
         });
         kit.esc?.register('plus-find', 85, () => {
             if (on && findOpen) { closeFind(); return true; }
             return false;
         });
-        if (!cfg.basic) expandedDrawers.clear();
-        applyBasicAll();
+        quiet ??= kit.panels?.() || null;
+        layoutChanged();
+        page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), reset: () => quiet?.reset() }) || null;
+        setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
             findItems = gatherSyncItems();
             renderFindList();
@@ -1963,20 +1333,14 @@
 
     function turnOff() {
         on = false;
-        kit.esc?.unregister('plus-hub');
+        kit.esc?.unregister('plus-keys');
         kit.esc?.unregister('plus-find');
         clearFlash();
-        if (basicTimer) { clearTimeout(basicTimer); basicTimer = 0; }
-        if (drawerClickTimer) { clearTimeout(drawerClickTimer); drawerClickTimer = 0; }
+        quiet?.disable();
+        page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
-        expandedDrawers.clear();
-        document.body.classList.remove(BASIC_BODY_CLASS);
-        if (!document.body.classList.contains('stdesk-plus-layout')) {
-            document.body.classList.remove('stdesk-mode-chat', 'stdesk-mode-text');
-        }
-        for (const d of DRAWERS) clearBasicInDrawer(d.sel);
         unmountFindHost();
-        closeHub();
+        closeKeys();
         findChatCache = { key: '', items: [] };
         findRecentCache = [];
         for (const [type, fn, opts] of docListeners.splice(0)) document.removeEventListener(type, fn, opts);
@@ -1999,8 +1363,6 @@
                 const addDoc = (t, f, o) => { document.addEventListener(t, f, o); docListeners.push([t, f, o]); };
                 const addWin = (t, f, o) => { window.addEventListener(t, f, o); winListeners.push([t, f, o]); };
                 addWin('keydown', onWinKeyDown, true);
-                addDoc('change', onDocChange, true);
-                addDoc('click', onDocClick, true);
                 applyConfig(nextCfg);
                 const ctx = getCtx();
                 if (ctx) attachStEvents(ctx);
@@ -2020,6 +1382,8 @@
             turnOff();
         },
         isOn: () => on,
+        panels: () => quiet,
+        layoutChanged,
         openFind(opts) {
             return openFind(opts);
         },
@@ -2029,17 +1393,20 @@
         closeFind() {
             closeFind();
         },
-        openHub(tab) {
-            return openHub(tab);
+        openPage: () => openPage(),
+        closePage: () => page?.close(),
+        isPageOpen: () => !!page?.isOpen(),
+        openKeys() {
+            return openKeys();
         },
-        closeHub() {
-            closeHub();
+        closeKeys() {
+            closeKeys();
         },
         isFindOpen() {
             return findOpen;
         },
-        isHubOpen() {
-            return hubOpen;
+        isKeysOpen() {
+            return keysOpen;
         },
         // a chat got a new name or a pin: the next search reads them again
         forgetChats,
@@ -2047,8 +1414,6 @@
             pinKeyOf,
             parseTimeMs,
             sortChats,
-            isControlChanged,
-            CONTROL_DEFAULTS,
         },
     };
 })();

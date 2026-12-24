@@ -120,6 +120,7 @@
                 const i = el('i', r.icon || 'fa-solid fa-puzzle-piece');
                 i.setAttribute('aria-hidden', 'true');
                 b.append(i, el('span', '', r.label));
+                if (r.key) b.append(el('span', 'key', r.key));
                 if (r.off) b.setAttribute('aria-disabled', 'true');
                 b.addEventListener('click', () => { if (r.off) return; if (!r.fold) close(); r.run(); });
                 ln.append(b);
@@ -158,6 +159,7 @@
         const groups = C.groupOptions(rows), at = groups.findIndex(g => g.fold), more = at < 0 ? null : groups.splice(at, 1)[0];
         const foldRow = (id, label, icon) => ({ id, label, icon, fold: true, run: () => fold(id) });
         const last = [];
+        if (api.focus) { const now = api.focus(); last.push({ id: 'focus', label: now ? 'Leave Focus' : 'Focus', icon: `fa-solid ${now ? 'fa-compress' : 'fa-expand'}`, key: 'Alt+Z', run: () => api.focus(!now) }); }
         if (wandHas()) last.push(foldRow('extensions', 'Extensions', 'fa-solid fa-puzzle-piece'));
         if (more) last.push(foldRow('more', 'More', 'fa-solid fa-ellipsis'), ...(folds.has('more') ? more.rows : []));
         if (last.length) groups.push({ name: '', rows: last });

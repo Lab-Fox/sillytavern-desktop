@@ -28,11 +28,11 @@ test('Escape closes one thing, the topmost; broken parts are passed over', () =>
     assert.equal(press('Enter'), 0);
 });
 
-test('a window that opens closes the others, with all they have open; Zen and tools stay', () => {
-    const { shell } = load(), p = win(3), find = win(1), zen = win(1), studio = win(1);
-    for (const [id, w] of [['presets', p], ['plus-find', find], ['layout-zen', zen], ['nodestudio', studio]]) shell.esc.register(id, 1, w.close);
+test('a window that opens closes the others, with all they have open; Focus and tools stay', () => {
+    const { shell } = load(), p = win(3), find = win(1), focus = win(1), studio = win(1);
+    for (const [id, w] of [['presets', p], ['plus-find', find], ['layout-focus', focus], ['nodestudio', studio]]) shell.esc.register(id, 1, w.close);
     shell.opening('plus-find');
-    assert.deepEqual([p.n, find.n, zen.n, studio.n], [0, 1, 1, 1]);
+    assert.deepEqual([p.n, find.n, focus.n, studio.n], [0, 1, 1, 1]);
     shell.opening('nodestudio');
     assert.equal(find.n, 1, 'not one of the windows');
 });
@@ -42,20 +42,20 @@ test('unfinished work stays: no other window opens over it', () => {
     let busy = true;
     shell.esc.register('presets', 1, form.close, () => busy);
     shell.esc.register('plus-find', 2, find.close); shell.esc.register('layout-menu', 3, menu.close);
-    assert.equal(shell.opening('plus-hub'), false);
+    assert.equal(shell.opening('plus-keys'), false);
     assert.deepEqual([form.n, find.n, menu.n], [1, 1, 1], 'and nothing else is closed');
     assert.equal(shell.opening('presets'), true, 'its own dialogs are its own');
     busy = false;
-    assert.equal(shell.opening('plus-hub'), true);
+    assert.equal(shell.opening('plus-keys'), true);
     assert.equal(form.n, 0);
     form.n = 1; busy = true;
     assert.equal(press(), 1, 'Escape still closes it');
 });
 
-test('Escape goes by what is on top: Find, the hub and the presets are above the studio and the editor', () => {
+test('Escape goes by what is on top: Find, the keys and the presets are above the studio and the editor', () => {
     const code = fs.readdirSync(new URL('../../page/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(new URL(`../../page/${f}`, import.meta.url), 'utf8')).join('\n');
     const at = id => Number(new RegExp(`register\\('${id}', (\\d+)`).exec(code)[1]);
-    const order = ['chatfind', 'promptmgr', 'prompteditor', 'nodestudio', 'ide-modal', 'plus-find', 'layout-inspector', 'intuitive-customizer', 'wheel-customizer', 'plus-hub', 'presets', 'tutorial'];
+    const order = ['chatfind', 'promptmgr', 'prompteditor', 'nodestudio', 'ide-modal', 'plus-find', 'layout-inspector', 'wheel-customizer', 'plus-keys', 'presets', 'tutorial'];
     assert.deepEqual([...order].sort((a, b) => at(a) - at(b)), order);
     assert.equal(new Set(order.map(at)).size, order.length);
 });

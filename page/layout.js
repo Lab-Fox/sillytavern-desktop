@@ -27,17 +27,18 @@
     const QUICK_CLASS = 'stdesk-plus-quick';
     const NAMES_CLASS = 'stdesk-rail-names';
     const READ_CLASS = 'stdesk-read-page';
-    const ZEN_CLASS = 'stdesk-plus-zen';
+    const FOCUS_CLASS = 'stdesk-focus';
     const DOCK_KEY = 'stdesk-layout.dockWidth';
     const CARD_KEY = 'stdesk-layout.cardWidth';
     const CARD_W = 460;
     const RIGHT_KEY = 'stdesk-layout.rightWidth';
     const NAMES_KEY = 'stdesk-layout.names';
     const TABS_KEY = 'stdesk-layout.tabs';
-    const QUICK_PREFS_KEY = 'stdesk-layout.quickPrefs';
+    const FOCUS_KEY = 'stdesk-layout.focusStart';
+    const HINT_KEY = 'stdesk-layout.focusHint';
     const MIN_W = 240;
     const MAX_W = 560;
-    const DEFAULT_W = 340;
+    const DEFAULT_W = 400;
 
     // Each panel is SillyTavern's own drawer (a .drawer-content inside a
     // .drawer with a .drawer-toggle).
@@ -241,14 +242,15 @@
             left: 0;
             right: 0;
         }
-        .quick.minimal {
-            padding: 0 8px 0 12px;
-            background-color: color-mix(in srgb, var(--SmartThemeBlurTintColor) 78%, transparent);
-            backdrop-filter: blur(8px);
+        /* Focus: from the edges, over the chat */
+        .rail.over, .quick.over, .ptitle.over { box-shadow: 0 0 24px rgba(0, 0, 0, 0.45); }
+        .quick.over.alone { left: 0; right: 0; }
+        @media (prefers-reduced-motion: no-preference) {
+            .rail.over { animation: from-left 140ms ease-out; }
+            .quick.over { animation: from-top 140ms ease-out; }
         }
-        .quick.minimal .quick-chat { display: none; }
-        .quick.minimal .ai { height: 24px; }
-        .quick.minimal .find { height: 24px; }
+        @keyframes from-left { from { transform: translateX(-100%); } }
+        @keyframes from-top { from { transform: translateY(-100%); } }
         .quick-who { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex: 1 1 auto; }
         .quick-who button { padding: 0; margin: 0; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; text-align: left; }
         .quick-who button[hidden] { display: none; }
@@ -396,25 +398,22 @@
         .ai-panel hr { border: 0; border-top: 1px solid var(--SmartThemeBorderColor); margin: 6px 0; opacity: 0.6; }
         .ai-go { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 16px); height: 36px; margin: 0 -8px; padding: 0 8px; border-radius: 9px; }
 
-        .zen-exit {
-            position: fixed;
-            top: 10px;
-            right: 14px;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 5px 11px;
+        .hint {
+            position: absolute;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            max-width: min(560px, 92vw);
+            padding: 9px 16px;
             border: 1px solid var(--SmartThemeBorderColor);
-            border-radius: 999px;
+            border-radius: 12px;
             background-color: var(--SmartThemeBlurTintColor);
-            color: var(--SmartThemeBodyColor);
-            font-size: 12px;
-            opacity: 0.35;
-            transition: opacity 150ms ease;
-            pointer-events: auto;
+            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+            font-size: 13.5px;
+            text-align: center;
+            pointer-events: none;
             z-index: 30;
         }
-        .zen-exit:hover, .zen-exit:focus-visible { opacity: 1; border-color: var(--SmartThemeQuoteColor); color: var(--SmartThemeQuoteColor); }
 
         .inspector-backdrop {
             position: fixed;
@@ -550,11 +549,9 @@
     let allowCustomCss = false;
     let railNames = false;       // the names beside the strip's icons
     let lastTab = {};            // the tab last used of an icon with several
-    let zenMode = false;
-    let quickPrefs = { minimal: false };
+    let focus = false;           // only the chat (Alt+Z)
     let ctxInfo = { used: 0, maxCtx: 0, pct: 0 };
-    let completionMode = 'all';  // what is shown: chat, text or all
-    let modeChoice = 'auto';     // what is set: auto follows the connection
+    let completionMode = 'all';  // what is shown: chat or text, by the connection (all: not known yet)
     let host = null;
     let root = null;
     let ui = null;
@@ -697,9 +694,8 @@
     }
 
     // ---- dock / pin state on <body> ----
-    let autoHideChrome = false;
     let cancelActiveDrag = null;
-    const stripWidth = () => ((!showStrip || zenMode || autoHideChrome) ? 0 : (railNames && (window.innerWidth || 1280) >= 900 ? 148 : 60));
+    const stripWidth = () => (!showStrip ? 0 : (railNames && (window.innerWidth || 1280) >= 900 ? 148 : 60));
     function clampDrawerWidths() {
         const vw = window.innerWidth || 1280;
         const stripW = stripWidth();
@@ -721,15 +717,19 @@
     }
     function syncChromeVisibility() {
         if (!ui) return;
-        const hidden = zenMode || autoHideChrome;
-        ui.rail.hidden = hidden || !showStrip;
-        ui.quick.hidden = hidden || !showQuick;
-        ui.leftHandle.hidden = hidden || !leftKey || !showStrip;
-        ui.rightHandle.hidden = hidden || !pinnedKey || !showStrip;
-        ui.zenExit.hidden = !zenMode;
+        const left = !focus || peek.left || !!leftKey, top = !focus || peek.top;
+        ui.rail.hidden = !left || !showStrip;
+        ui.quick.hidden = !top || !showQuick;
+        ui.leftHandle.hidden = !leftKey || !showStrip;
+        ui.rightHandle.hidden = !pinnedKey || !showStrip;
+        for (const e of [ui.rail, ui.quick, ui.titles.left]) e.classList.toggle('over', focus);
+        ui.titles.left.querySelector('.pin').hidden = focus;
+        if (peek.left || peek.top) ui.hint.hidden = true;
+        ui.quick.classList.toggle('alone', focus && !left);
+        document.body.classList.toggle(FOCUS_CLASS + '-left', focus && left);
+        document.body.classList.toggle(FOCUS_CLASS + '-top', focus && top);
         ui.tip.hidden = true;
         syncTitles();
-        kit.parts.intuitive?.refresh?.();
     }
     // The character's form needs room: the panel has a width of its own while it is open.
     let wide = false, cardWidth = CARD_W;
@@ -752,8 +752,7 @@
     }
     function clearDock() {
         document.body.style.removeProperty('--stdesk-layout-dock');
-        if (ui) ui.leftHandle.hidden = true;
-        syncTitles();
+        syncChromeVisibility();
     }
     function applyRight() {
         if (!on || !showStrip) return;
@@ -763,8 +762,7 @@
     }
     function clearRight() {
         document.body.style.removeProperty('--stdesk-layout-right');
-        if (ui) ui.rightHandle.hidden = true;
-        syncTitles();
+        syncChromeVisibility();
     }
     function readNames() {
         try { return localStorage.getItem(NAMES_KEY) === '1'; } catch { return false; }
@@ -775,11 +773,90 @@
         if (ui) ui.rail.classList.toggle('names', railNames);
         clampDrawerWidths();
     }
-    function setZenMode(next) {
-        zenMode = Boolean(next);
-        document.body.classList.toggle(ZEN_CLASS, Boolean(on && zenMode));
+
+    // ---- Focus: only the chat. The left edge brings the strip (what it opens lies over the
+    // chat), the top edge the header. Alt+Z, + and Esc. ----
+    const EDGE = 6, NEAR = 28;
+    const peek = { left: false, top: false }, waits = { left: 0, top: 0 };
+    let focusBack = null, focusPin = null, hintTimer = 0;
+    // (a list or an open panel holds what it hangs on)
+    const held = side => (ui && !ui.menu.hidden) || (side === 'left' && !!leftKey);
+    function setPeek(side, next) {
+        clearTimeout(waits[side]); waits[side] = 0;
+        if (peek[side] === next || (!next && held(side))) return;
+        peek[side] = next;
         syncChromeVisibility();
-        if (zenMode) { closeMenu(); kit.chatscreen?.close(); }
+    }
+    function aim(side, near, ms) {
+        if (near === peek[side]) { clearTimeout(waits[side]); waits[side] = 0; return; }
+        waits[side] ||= setTimeout(() => { waits[side] = 0; if (on && focus) setPeek(side, near); }, ms);
+    }
+    function onFocusMove(e) {
+        if (!on || !focus) return;
+        if (e.buttons) { for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; } return; }
+        const top = (showQuick ? 46 : 0) + (showStrip ? 0 : 45), left = !showStrip ? false : e.clientX <= (peek.left ? stripWidth() + NEAR : EDGE);
+        const up = e.clientY <= (peek.top ? top + NEAR : EDGE);
+        aim('left', left, left ? 90 : 350);
+        aim('top', up, up ? 90 : 350);
+    }
+    // Over the edge and out of the page: there it is, long enough to come back.
+    function onFocusLeave(e) {
+        if (!on || !focus || e.buttons) return;
+        for (const [side, out] of [['left', showStrip && e.clientX <= EDGE], ['top', e.clientY <= EDGE]]) {
+            if (out) setPeek(side, true);
+            clearTimeout(waits[side]); waits[side] = 0;
+            aim(side, false, 900);
+        }
+    }
+    function sayHint() {
+        let n = 0;
+        try { n = Number(localStorage.getItem(HINT_KEY)) || 0; } catch { /* storage off */ }
+        if (n >= 2) return;
+        try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch { /* storage off */ }
+        ui.hint.hidden = false;
+        clearTimeout(hintTimer);
+        hintTimer = setTimeout(() => { if (ui) ui.hint.hidden = true; }, 7000);
+    }
+    function listenFocus(yes) {
+        window[yes ? 'addEventListener' : 'removeEventListener']('mousemove', onFocusMove, { passive: true, capture: true });
+        document.documentElement[yes ? 'addEventListener' : 'removeEventListener']('mouseleave', onFocusLeave);
+    }
+    // SillyTavern stops the AI with Escape, or closes one of its own: the message editor, a dialog, a floating window, the list of commands.
+    const FLOATS = '#curEditTextarea, #mes_stop, #dialogue_popup, #select_chat_popup, #character_popup, #dialogue_del_mes_cancel, #logprobsViewer, #cfgConfig, #floatingPrompt, .autoComplete-wrap, #movingDivs > div:has(.floating_panel_close, .dragClose), .draggable';
+    const needsEsc = () => document.body.dataset.generating === 'true' || !!kit.dialogOpen?.() || [...document.querySelectorAll(FLOATS)].some(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    function setFocus(next) {
+        if (!on || !ui || focus === !!next) return focus;
+        const chat = document.querySelector('#chat'), atEnd = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+        focus = !!next;
+        for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; peek[s] = false; }
+        closeMenu();
+        kit.chatscreen?.close();
+        listenFocus(focus);
+        document.body.classList.toggle(FOCUS_CLASS, focus);
+        clearTimeout(hintTimer);
+        ui.hint.hidden = true;
+        syncStay();
+        if (focus) {
+            // Nothing stays pinned: that panel opens like the others, and is pinned again afterwards.
+            focusBack = leftKey;
+            focusPin = pinnedKey;
+            if (pinnedKey) onTitleClose('right');
+            if (leftKey) openPanel(leftKey); // (closes it)
+            sayHint();
+        } else {
+            const pin = focusPin, back = leftKey && leftKey !== pin ? leftKey : focusBack;
+            focusBack = focusPin = null;
+            const again = () => { if (on && !focus && showStrip && back && back !== pinnedKey && !leftKey) openPanel(back); };
+            if (!pin || !showStrip) again();
+            else {
+                if (leftKey !== pin) openPanel(pin);
+                const wait = n => { if (!on || focus) return; const d = drawerElOf(panelByKey(pin)); if (d?.classList.contains('openDrawer')) { pinDrawer(pin, d); again(); } else if (n < 30) setTimeout(wait, 40, n + 1); };
+                wait(0);
+            }
+        }
+        syncChromeVisibility();
+        if (atEnd) chat.scrollTop = chat.scrollHeight;
+        return focus;
     }
     // The strip shows what is open; the panel's title has its tabs, pin and close.
     function syncTitles() {
@@ -789,32 +866,33 @@
             ui.rows[g.key].classList.toggle('active', act);
             ui.rows[g.key].setAttribute('aria-expanded', String(act));
         }
-        const hidden = zenMode || autoHideChrome || !showStrip;
+
         for (const side of ['left', 'right']) {
             const key = side === 'left' ? leftKey : pinnedKey, bar = ui.titles[side];
-            bar.hidden = hidden || !key;
+            bar.hidden = !showStrip || !key;
             const g = key && groupOf(key);
             if (!g) { bar.dataset.now = ''; continue; }
             const tabs = side === 'right' ? [key] : g.tabs.filter(k => k !== pinnedKey);
-            const now = `${key}|${tabs}`;
+            const page = key === 'settings' && !!kit.parts.plus?.isPageOpen?.(), now = `${key}|${tabs}|${page}`;
             if (bar.dataset.now === now) continue;
             bar.dataset.now = now;
             const wrap = bar.querySelector('.ptabs');
             wrap.replaceChildren(...tabs.map(k => {
-                const p = panelByKey(k), b = el('button', 'ptab' + (k === key ? ' active' : ''), p.label);
+                const p = panelByKey(k), b = el('button', 'ptab' + (k === key && !page ? ' active' : ''), p.label);
                 b.type = 'button';
                 b.title = p.label;
                 b.setAttribute('data-guide', 'layout-tab-' + k);
-                if (k === key) b.setAttribute('aria-current', 'true');
-                b.addEventListener('click', () => { if (k !== key) openPanel(k); });
+                if (k === key && !page) b.setAttribute('aria-current', 'true');
+                b.addEventListener('click', () => { if (k !== key) openPanel(k); else kit.parts.plus?.closePage?.(); });
                 return b;
             }));
-            if (side === 'left' && g.key === 'settings' && kit.parts.plus?.openHub) {
-                const b = el('button', 'ptab', 'SillyTavern+');
+            if (g.key === 'settings' && kit.parts.plus?.openPage) {
+                const b = el('button', 'ptab' + (page ? ' active' : ''), 'SillyTavern+');
+                if (page) b.setAttribute('aria-current', 'true');
                 b.type = 'button';
-                b.title = 'SillyTavern+ (Ctrl+/)';
+                b.title = 'SillyTavern+';
                 b.setAttribute('data-guide', 'layout-hub');
-                b.addEventListener('click', () => { if (on) kit.parts.plus?.openHub?.(); });
+                b.addEventListener('click', () => { if (on) kit.parts.plus?.openPage?.(); });
                 wrap.append(b);
             }
         }
@@ -828,9 +906,6 @@
         const drawer = drawerElOf(panel);
         const toggle = toggleOf(panel);
         if (!drawer || !toggle) return;
-        if (drawer.classList.contains('stdesk-int-peek')) {
-            try { kit.parts.intuitive?.hideEdge?.(true); } catch { /* ok */ }
-        }
         const wasOpen = drawer.classList.contains('openDrawer');
         internal(() => toggle.click());
         if (wasOpen) {
@@ -1062,7 +1137,7 @@
         for (const p of PANELS) {
             if (p.key === pinnedKey) continue;
             const d = drawerElOf(p);
-            if (d && d.classList.contains('openDrawer') && !d.classList.contains('stdesk-layout-pinned') && !d.classList.contains('stdesk-int-peek')) {
+            if (d && d.classList.contains('openDrawer') && !d.classList.contains('stdesk-layout-pinned')) {
                 openLeft = p;
                 break;
             }
@@ -1203,24 +1278,13 @@
         return String(Math.round(v));
     }
 
-    function readQuickPrefs() {
-        try { return { minimal: JSON.parse(localStorage.getItem(QUICK_PREFS_KEY) || 'null')?.minimal === true }; } catch { return { minimal: false }; }
-    }
-
-    function applyQuickPrefs() {
-        document.body.classList.toggle('stdesk-quick-minimal', Boolean(quickPrefs.minimal));
-        if (ui) ui.quick.classList.toggle('minimal', Boolean(quickPrefs.minimal));
-    }
-
-    function setQuickPrefs(patch) {
-        if (typeof patch?.minimal === 'boolean') quickPrefs.minimal = patch.minimal;
-        if (typeof patch?.names === 'boolean') {
-            setRailNames(patch.names);
-            try { localStorage.setItem(NAMES_KEY, railNames ? '1' : '0'); } catch { /* storage off */ }
-        }
-        try { localStorage.setItem(QUICK_PREFS_KEY, JSON.stringify(quickPrefs)); } catch { /* ignore */ }
-        applyQuickPrefs();
-        return { minimal: quickPrefs.minimal, names: railNames };
+    const readFocusStart = () => { try { return localStorage.getItem(FOCUS_KEY) === '1'; } catch { return false; } };
+    const getPrefs = () => ({ names: railNames, focusStart: readFocusStart() });
+    function setPrefs(patch) {
+        const keep = (key, value) => { try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* storage off */ } };
+        if (typeof patch?.names === 'boolean') { setRailNames(patch.names); keep(NAMES_KEY, patch.names); }
+        if (typeof patch?.focusStart === 'boolean') keep(FOCUS_KEY, patch.focusStart);
+        return getPrefs();
     }
 
     function activeMainApi(ctx) {
@@ -1235,24 +1299,15 @@
         return document.querySelector('#settings_preset_openai');
     }
 
-    const modeOf = choice => (choice === 'auto' ? (activeMainApi(getCtx()) === 'openai' ? 'chat' : 'text') : choice);
+    const modeNow = () => (activeMainApi(getCtx()) === 'openai' ? 'chat' : 'text');
     // Shows or hides what belongs to the other kind of connection. Never changes the connection,
     // and never touches the list of connections: that is where one changes it.
-    function applyCompletionMode(rawMode) {
-        const CM = window.__stDesktopCompletionMode;
-        modeChoice = CM ? CM.cleanCompletionMode(rawMode) : 'auto';
-        completionMode = modeOf(modeChoice);
+    function applyCompletionMode() {
+        completionMode = modeNow();
         document.body.classList.toggle('stdesk-mode-chat', completionMode === 'chat');
         document.body.classList.toggle('stdesk-mode-text', completionMode === 'text');
+        kit.parts.plus?.panels?.()?.soon();
         if (on && showQuick) refresh();
-        try { kit.parts.intuitive?.refresh?.(); } catch { /* that part is off */ }
-    }
-
-    async function setCompletionModeFromUi(mode) {
-        closeMenu();
-        applyCompletionMode(mode);
-        try { await window.__stDesktopCompletion?.setMode?.(modeChoice); } catch { /* ignore */ }
-        return modeChoice;
     }
 
     function contextSummary(ctx) {
@@ -1403,7 +1458,7 @@
         if (!ctx) { scheduleCtx(); return; }
         attachStEvents(ctx);
         // (SillyTavern sets the connection while it loads, without telling)
-        if (modeChoice === 'auto' && modeOf('auto') !== completionMode) applyCompletionMode('auto');
+        if (modeNow() !== completionMode) applyCompletionMode();
 
         // Character and chat name.
         let charName = '';
@@ -1809,7 +1864,7 @@
         const panel = panelByKey(key);
         const drawer = drawerElOf(panel);
         if (!drawer) return;
-        if (drawer.classList.contains('openDrawer') && !drawer.classList.contains('stdesk-int-peek')) return;
+        if (drawer.classList.contains('openDrawer')) return;
         if (showStrip) openPanel(key);
         else toggleOf(panel)?.click();
     }
@@ -1888,7 +1943,7 @@
     function onSelectChange(e) {
         if (!on) return;
         const target = e?.target;
-        if (target && target.id === 'main_api' && modeChoice === 'auto') applyCompletionMode('auto');
+        if (target && target.id === 'main_api') applyCompletionMode();
         refresh();
     }
 
@@ -1943,7 +1998,7 @@
             && (e.code === 'KeyZ' || String(e.key || '').toLowerCase() === 'z')) {
             e.preventDefault();
             e.stopPropagation();
-            setZenMode(!zenMode);
+            setFocus(!focus);
             return;
         }
     }
@@ -1952,7 +2007,7 @@
     // what has one of a few classes; this one has no look of its own. With little room it closes.
     const STAY = 'select2-results';
     function syncStay() {
-        document.querySelector('#sheld')?.classList.toggle(STAY, on && showStrip && (window.innerWidth || 1280) >= 900);
+        document.querySelector('#sheld')?.classList.toggle(STAY, on && showStrip && !focus && (window.innerWidth || 1280) >= 900);
     }
     function onResize() {
         syncStay();
@@ -1979,7 +2034,6 @@
             closeMenu();
             kit.parts.plus?.openFind?.();
         });
-        ui.zenExit.addEventListener('click', () => { if (on) setZenMode(false); });
         ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
         ui.inspectorClose.addEventListener('click', closeInspector);
         for (const g of STRIP) {
@@ -2021,9 +2075,11 @@
             if (on && ui && !ui.menu.hidden) { closeMenu(true); return true; }
             return false;
         });
-        kit.esc?.register('layout-zen', 10, () => {
-            if (on && zenMode) { setZenMode(false); return true; }
-            return false;
+        kit.esc?.register('layout-focus', 10, () => {
+            if (!on || !focus || needsEsc()) return false;
+            if (leftKey) { openPanel(leftKey); return true; }
+            setFocus(false);
+            return true;
         });
         addWin('stdesk:preset-icon-changed', () => { if (on) refresh(); });
         addWin('stdesk:preset-unsaved', () => { if (on) refreshAi(); });
@@ -2128,13 +2184,9 @@
         find.append(icon('fa-solid fa-magnifying-glass'));
         quick.append(quickWho, ai, find);
 
-        const zenExit = el('button', 'zen-exit');
-        zenExit.type = 'button';
-        zenExit.hidden = true;
-        zenExit.setAttribute('data-guide', 'layout-zen');
-        const exitIc = el('i', 'fa-solid fa-compress');
-        exitIc.setAttribute('aria-hidden', 'true');
-        zenExit.append(exitIc, el('span', '', 'Exit Zen (Alt+Z)'));
+        const hint = el('div', 'hint', 'Only the chat. Alt+Z or Esc: back. The left edge brings the panels, the top edge the header.');
+        hint.hidden = true;
+        hint.setAttribute('role', 'status');
 
         const inspectorBackdrop = el('div', 'inspector-backdrop');
         inspectorBackdrop.hidden = true;
@@ -2185,11 +2237,11 @@
         down.setAttribute('aria-hidden', 'true');
         scrollEnd.append(down);
 
-        root.append(fa, faSolid, style, rail, titles.left, titles.right, quick, tip, menu, leftHandle, rightHandle, scrollEnd, zenExit, inspectorBackdrop);
+        root.append(fa, faSolid, style, rail, titles.left, titles.right, quick, tip, menu, leftHandle, rightHandle, scrollEnd, hint, inspectorBackdrop);
         document.body.appendChild(host);
 
         ui = {
-            rail, rows, tip, titles, zenExit, quick, quickWho, quickChar, quickChat, chips, find, menu,
+            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, chips, find, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2206,7 +2258,6 @@
         document.body.classList.toggle(STRIP_CLASS, showStrip);
         document.body.classList.toggle(QUICK_CLASS, showQuick);
         document.body.classList.toggle(NAMES_CLASS, Boolean(showStrip && railNames));
-        document.body.classList.toggle(ZEN_CLASS, Boolean(zenMode));
         if (ui) {
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
             ui.find.hidden = !showStrip; // (Find comes with the strip)
@@ -2237,7 +2288,7 @@
             syncStay();
             if (ui) ui.scrollEnd.hidden = true;
         } else {
-            kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector });
+            kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector, focus: next => (next === undefined ? focus : setFocus(next)) });
             kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false });
             syncStay();
             watchNativePins();
@@ -2245,8 +2296,9 @@
             syncFromDom();
             onChatScroll();
         }
-        if ('completionMode' in (cfg || {})) applyCompletionMode(cfg.completionMode);
+        applyCompletionMode();
         if (showQuick) refresh();
+        kit.parts.plus?.layoutChanged?.();
     }
 
     // ---- enable / disable ----
@@ -2257,12 +2309,15 @@
         showStrip = true;
         showQuick = true;
         allowCustomCss = false;
-        zenMode = false;
-        autoHideChrome = false;
+        if (focus) listenFocus(false);
+        focus = false;
+        focusBack = focusPin = null;
+        clearTimeout(hintTimer);
+        for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; peek[s] = false; }
         if (cancelActiveDrag) cancelActiveDrag();
         kit.esc?.unregister('layout-inspector');
         kit.esc?.unregister('layout-menu');
-        kit.esc?.unregister('layout-zen');
+        kit.esc?.unregister('layout-focus');
         closeMenu();
         closeInspector();
         kit.chatscreen?.disable();
@@ -2308,9 +2363,9 @@
         leftKey = null;
         extras.forEach(dropExtra);
         restoreNativePins();
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, ZEN_CLASS, 'stdesk-quick-minimal', 'stdesk-mode-chat', 'stdesk-mode-text');
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, FOCUS_CLASS, FOCUS_CLASS + '-left', FOCUS_CLASS + '-top', 'stdesk-mode-chat', 'stdesk-mode-text');
+        kit.parts.plus?.layoutChanged?.();
         completionMode = 'all';
-        modeChoice = 'auto';
         document.body.style.removeProperty('--stdesk-layout-dock');
         document.body.style.removeProperty('--stdesk-layout-right');
         openaiMod = null;
@@ -2336,17 +2391,15 @@
                 rightWidth = readWidth(RIGHT_KEY);
                 railNames = readNames();
                 try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }
-                autoHideChrome = document.body.classList.contains('stdesk-intuitive-clean');
-                quickPrefs = readQuickPrefs();
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
                 setRailNames(railNames);
-                applyQuickPrefs();
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
                 const wc = window.SillyTavern?.getContext?.();
                 if (wc) attachStEvents(wc);
                 refresh();
+                if (readFocusStart()) setFocus(true);
                 return 'on';
             } catch (e) {
                 try { turnOff(); } catch { /* none */ }
@@ -2368,7 +2421,6 @@
         // dock state in sync.
         openDrawer(drawerSelector) {
             if (!on || !showStrip) return false;
-            if (zenMode) setZenMode(false);
             const panel = PANELS.find(p => p.drawer === drawerSelector);
             if (!panel) return false;
             const drawer = drawerElOf(panel);
@@ -2377,19 +2429,8 @@
             openPanel(panel.key);
             return true;
         },
-        setZen(next) {
-            if (!on) return false;
-            setZenMode(next);
-            return zenMode;
-        },
-        setAutoHideChrome(hide) {
-            if (!on || !ui) return false;
-            autoHideChrome = Boolean(hide);
-            document.body.classList.toggle('stdesk-intuitive-clean', autoHideChrome);
-            syncChromeVisibility();
-            clampDrawerWidths();
-            return autoHideChrome;
-        },
+        setFocus,
+        isFocus: () => on && focus,
         contextText,
         openInspector() {
             return openInspector();
@@ -2400,21 +2441,22 @@
         hasConflict() {
             return Boolean(findConflict());
         },
-        setCompletionMode(mode) {
-            return setCompletionModeFromUi(mode);
-        },
         getCompletionMode() {
             return completionMode;
         },
-        // what is set: auto or all. null: this part is off, so nobody follows the connection.
-        getCompletionChoice() {
-            return on ? modeChoice : null;
-        },
-        getQuickPrefs() {
-            return { minimal: quickPrefs.minimal, names: railNames };
-        },
-        setQuickPrefs(patch) {
-            return setQuickPrefs(patch);
+        getPrefs,
+        setPrefs,
+        titles() { if (on) syncTitles(); },
+        // (the page "SillyTavern+": as on the first day)
+        reset() {
+            for (const key of [DOCK_KEY, CARD_KEY, RIGHT_KEY, NAMES_KEY, TABS_KEY, FOCUS_KEY, HINT_KEY]) { try { localStorage.removeItem(key); } catch { /* storage off */ } }
+            dockWidth = rightWidth = DEFAULT_W;
+            cardWidth = CARD_W;
+            lastTab = {};
+            if (!on) return;
+            setRailNames(false);
+            if (leftKey) applyDock();
+            if (pinnedKey) applyRight();
         },
     };
 })();

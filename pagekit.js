@@ -14,7 +14,6 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { cleanCompletionMode } from './shared/completionmode.js';
 
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page');
 
@@ -23,8 +22,7 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   presets  SillyTavern+ preset library (Batch 14)
 //   layout   SillyTavern+ layout: icon strip, quick bar, menus (Batch 15)
 //   guide     the ask mode: click a control to have it explained (Batch 16)
-//   plus      SillyTavern+ finder, Basic/Everything, chats at hand (Batch 17)
-//   intuitive SillyTavern+ edge-reveal sliding panels (Batch 17B)
+//   plus      SillyTavern+ search, the usual settings first, the page "SillyTavern+" (Batches 17, 26)
 //   wheel     SillyTavern+ hold-RMB customizable radial pie wheel (Batch 17C)
 //   chatfind  SillyTavern+ Chat Search & Replace (Batch 17D)
 //   promptmgr  SillyTavern+ Prompt Manager Pro (Batch 17E)
@@ -32,17 +30,15 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   nodestudio SillyTavern+ Advanced Prompt Studio — Visual Node Graph (Batch 17G)
 //   prompteditor SillyTavern+ the one prompt editor: list, graph, what is sent (Batch 25)
 //   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'intuitive', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
+export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
     quickBar: true,
     picker: true,
-    basic: false,
     allowCustomCss: false,
     resume: true,
-    intuitive: true,
-    wheel: true,
+    wheel: false,
     chatSearch: true,
     promptPro: true,
 });
@@ -53,14 +49,21 @@ export function cleanPlusParts(raw) {
         strip: p.strip !== false,
         quickBar: p.quickBar !== false,
         picker: p.picker !== false,
-        basic: p.basic === true,
         allowCustomCss: p.allowCustomCss === true,
         resume: p.resume !== false,
-        intuitive: p.intuitive !== false,
-        wheel: p.wheel !== false,
+        wheel: p.wheel === true,
         chatSearch: p.chatSearch !== false,
         promptPro: p.promptPro !== false,
     };
+}
+
+// Settings from before Batch 26, once: the wheel was on for everybody. It stays with those who use
+// SillyTavern+ and is off for the others. "Basic" and the edge panels are gone.
+export function movePlusParts(settings) {
+    const s = settings && typeof settings === 'object' ? settings : {};
+    const old = s.plus && typeof s.plus === 'object' ? s.plus : null, on = old ? old.on === true : s.plus === true, raw = { ...(old || s.plusParts || {}) };
+    if (s.plusMoved !== 26) raw.wheel = on && raw.wheel !== false;
+    return { plus: on, plusParts: cleanPlusParts(raw), plusMoved: 26 };
 }
 
 function readPlus(setting) {
@@ -79,7 +82,6 @@ function readPlus(setting) {
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
 let plusParts = { ...DEFAULT_PLUS_PARTS };
-let completionMode = 'auto';
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -102,35 +104,31 @@ export function wanted(id, setting) {
         if (mode === 'custom') return p.custom?.smooth !== false;
         return true;
     }
-    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'intuitive' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide' || id === 'nodestudio' || id === 'prompteditor') {
+    if (id === 'presets' || id === 'layout' || id === 'plus' || id === 'wheel' || id === 'chatfind' || id === 'promptmgr' || id === 'ide' || id === 'nodestudio' || id === 'prompteditor') {
         const { on, parts } = readPlus(setting);
         if (!on) return false;
         if (id === 'presets') return parts.picker;
         if (id === 'layout') return parts.strip || parts.quickBar;
-        if (id === 'intuitive') return parts.intuitive;
         if (id === 'wheel') return parts.wheel;
         if (id === 'chatfind') return parts.chatSearch;
         if (id === 'promptmgr' || id === 'ide' || id === 'nodestudio' || id === 'prompteditor') return parts.promptPro;
-        return parts.strip || parts.basic || parts.intuitive || parts.wheel || parts.chatSearch;
+        return true; // (plus: its page is the way back to what is switched off)
     }
     return false;
 }
 
 function partConfig(id, entry) {
-    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss, resume: plusParts.resume && entry?.first !== false, completionMode };
-    if (id === 'plus') return { ...plusParts, completionMode };
-    if (id === 'presets') return { completionMode };
-    if (id === 'intuitive') return { strip: plusParts.strip, quickBar: plusParts.quickBar, basic: plusParts.basic, completionMode };
-    if (id === 'wheel') return { basic: plusParts.basic, completionMode };
+    if (id === 'layout') return { strip: plusParts.strip, quickBar: plusParts.quickBar, allowCustomCss: plusParts.allowCustomCss, resume: plusParts.resume && entry?.first !== false };
+    if (id === 'plus') return { ...plusParts };
     if (id === 'chatfind') return { readOnly: !!entry?.instance?.readOnly };
-    if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly, completionMode };
-    if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly, completionMode };
+    if (id === 'promptmgr') return { readOnly: !!entry?.instance?.readOnly };
+    if (id === 'nodestudio') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'prompteditor') return { readOnly: !!entry?.instance?.readOnly };
     if (id === 'tutorial') return { readOnly: !!entry?.instance?.readOnly, remote: entry?.instance?.kind === 'remote' };
     return undefined;
 }
 
-// Reads `performance`, `plus`, `plusParts` and `completionMode` from the settings and brings
+// Reads `performance`, `plus` and `plusParts` from the settings and brings
 // every open page up to date, without a reload.
 export function update(settings) {
     const p = settings?.performance;
@@ -146,11 +144,6 @@ export function update(settings) {
     } else {
         plus = false;
         plusParts = { ...DEFAULT_PLUS_PARTS };
-    }
-    if (settings && typeof settings === 'object' && 'completionMode' in settings) {
-        completionMode = cleanCompletionMode(settings.completionMode);
-    } else if (!plus) {
-        completionMode = 'auto';
     }
     const jobs = [];
     for (const entry of [...pages.values()]) {
@@ -199,7 +192,7 @@ export function status(wc) {
 // Whether the SillyTavern+ finder (Ctrl+Shift+K) is enabled on this page.
 export function canTogglePlusFind(wc) {
     const entry = pages.get(wc);
-    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && (plusParts.strip || plusParts.intuitive || plusParts.wheel || plusParts.chatSearch));
+    return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on' && (plusParts.strip || plusParts.wheel || plusParts.chatSearch));
 }
 
 // Toggles SillyTavern+ Find (Ctrl+Shift+K, Batch 17.1) on the page if active.
@@ -227,6 +220,13 @@ export function toggleChatFind(wc, opts = {}) {
     if (!hasChatFind(wc)) return togglePlusFind(wc);
     const arg = JSON.stringify({ replace: !!opts.replace, fromShortcut: !!opts.fromShortcut });
     return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.toggle !== 'function') return false; try { return p.toggle(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+
+// The page "SillyTavern+" in SillyTavern's Settings (Batch 26).
+export function openPlusPage(wc) {
+    const entry = pages.get(wc);
+    if (!entry || wc?.isDestroyed?.() || entry.status.plus !== 'on') return Promise.resolve(false);
+    return wc.executeJavaScript(`(() => { try { return window.__stDesktopPageKit.parts.plus.openPage() !== false; } catch { return false; } })()`, true).catch(() => false);
 }
 
 // Opens or resumes the interactive tutorial on this SillyTavern page (Batch 18).
@@ -371,7 +371,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? ['chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -382,13 +382,13 @@ function wrapEnable(id, code, cfg) {
         // The map of controls is the guide and finder's data: put it in once per document.
         const map = readGuideMap();
         const cm = id === 'plus' ? readCompletionModeBundle() : null, se = id === 'plus' ? readSearchBundle() : null;
-        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${id === 'plus' ? listKeysCode() : ''}`;
+        prelude = `${se ? `if (!window.__stDesktopSearch) { ${se} }\n    ` : ''}${map != null ? `if (!window.__stDesktopGuideMap) window.__stDesktopGuideMap = ${map};\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${id === 'plus' ? listKeysCode() + usualCode() : ''}`;
     } else if (id === 'presets') {
         const cm = readCompletionModeBundle();
         const pc = readPresetCardBundle();
         const ai = readAiBundle();
         prelude = `${ai ? `if (!window.__stDesktopAi) { ${ai} }\n    ` : ''}${cm ? `if (!window.__stDesktopCompletionMode) { ${cm} }\n    ` : ''}${updateCode()}${listKeysCode()}${pc ? `if (!window.__stDesktopPresetCard) { ${pc} }\n    ` : ''}`;
-    } else if (id === 'layout' || id === 'intuitive' || id === 'wheel') {
+    } else if (id === 'layout' || id === 'wheel') {
         const cm = readCompletionModeBundle();
         if (cm != null) prelude = `if (!window.__stDesktopCompletionMode) { ${cm} }\n    `;
         const cs = id === 'layout' ? readChatScreenBundle() : null;
@@ -648,6 +648,15 @@ function listKeysCode() {
     } catch { listKeysBundle = ''; }
     return listKeysBundle ? `if (!window.__stDesktopListKeys) { ${listKeysBundle} }\n    ` : '';
 }
+let usualBundle = null;
+// The usual settings of SillyTavern's panels, and its own values (page/panels.js)
+function usualCode() {
+    if (usualBundle === null) try {
+        const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        usualBundle = `window.__stDesktopUsual = (() => {\n${file('stdefaults.js')}\n${file('usual.js')}\nreturn { PANELS, ST_DEFAULTS, changed, stateOf, hidden };\n})();`;
+    } catch { usualBundle = ''; }
+    return usualBundle ? `if (!window.__stDesktopUsual) { ${usualBundle} }\n    ` : '';
+}
 function versionsCode() {
     const rx = readPromptRegexBundle(), pv = readPromptVersionsBundle(), vr = readVersionRegexBundle();
     return rx && pv && vr ? `if (!window.__stDesktopPromptRegex) { ${rx} }\n    if (!window.__stDesktopPromptVersions) { ${pv} }\n    if (!window.__stDesktopVersionRegex) { ${vr} }\n    ` : '';
@@ -705,7 +714,7 @@ function readCompletionModeBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'completionmode.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { DEFAULT_COMPLETION_MODE, VALID_COMPLETION_MODES, cleanCompletionMode, migrateCompletionMode, apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
+        completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
     } catch { completionModeBundle = null; }
     return completionModeBundle;
 }

@@ -71,7 +71,7 @@ try {
     check('+ opens one menu with SillyTavern\'s entries in three groups, extensions beside it', !!m0 && m0.groups.join() === 'Write,Add,Chat' && m0.items.length > first.items.length && m0.inside && wand.shown && wand.inside && wand.st === 'none', JSON.stringify({ m0, wand }));
     check('without an AI, what needs one is grey', m0?.off === 3, String(m0?.off));
     const native = await P.ev(`[...document.querySelectorAll('#options .options-content > a')].filter(e => getComputedStyle(e).display !== 'none').length`);
-    check('nothing of SillyTavern\'s menu is lost', (m0?.items.length || 0) - 3 === native, `${m0?.items.length} of ${native} + attach and two folds`);
+    check('nothing of SillyTavern\'s menu is lost', (m0?.items.length || 0) - 4 === native, `${m0?.items.length} of ${native} + attach, Focus and two folds`);
     await key('Escape');
     const esc = await menu();
     await click(await mid(`document.querySelector('#options_button')`)); await click([700, 200]);
@@ -225,10 +225,10 @@ try {
     check('a line has at most about 75 letters', wide.letters >= 60 && wide.letters <= 78, JSON.stringify(wide));
 
     // Names, narrow
-    await P.ev(`window.__stDesktopPageKit.parts.layout.setQuickPrefs({ names: true }); 'ok'`); await sleep(300);
+    await P.ev(`window.__stDesktopPageKit.parts.layout.setPrefs({ names: true }); 'ok'`); await sleep(300);
     const strip = () => P.ev(`[Math.round(${L}.querySelector('.rail').getBoundingClientRect().width), Math.round(document.querySelector('#sheld').getBoundingClientRect().left), [...${L}.querySelectorAll('.row-btn')].length]`);
     const n1 = await strip();
-    await P.ev(`window.__stDesktopPageKit.parts.layout.setQuickPrefs({ names: false }); 'ok'`); await sleep(300);
+    await P.ev(`window.__stDesktopPageKit.parts.layout.setPrefs({ names: false }); 'ok'`); await sleep(300);
     const n2 = await strip();
     check('six icons, 60 px; with names 148', n1.join() === '148,148,6' && n2.join() === '60,60,6', JSON.stringify([n1, n2]));
     await size(480, 760); await sleep(700);

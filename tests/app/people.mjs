@@ -144,7 +144,7 @@ try {
     const saved = await until(`(await (await fetch('/api/characters/get', { method: 'POST', headers: SillyTavern.getContext().getRequestHeaders(), body: JSON.stringify({ avatar_url: '${made[1]}' }) })).json()).description === 'Changed by the test.'`, 10000);
     await on(`${R}.querySelector('.back')`); await sleep(400);
     const back = await P.ev(`({ ...${K}.state(), wide: Math.round(document.querySelector('#right-nav-panel').getBoundingClientRect().width) })`);
-    check('what is changed there is saved; Back shows the list again', saved && back.view === 'list' && back.wide < 400, JSON.stringify({ saved, back }));
+    check('what is changed there is saved; Back shows the list again', saved && back.view === 'list' && back.wide === 400, JSON.stringify({ saved, back }));
 
     // New character and out again
     await on(`${R}.querySelector('[data-guide="people-add"]')`); await on(item('New character')); await sleep(600);

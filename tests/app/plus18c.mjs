@@ -4,7 +4,6 @@
 //   2. Chat focus filters Text-only slash commands (/instruct, /sysprompt) out of Find.
 //   3. Preset Library Kind Switcher lets Text Completion users hop Text/Context/Instruct/System in one modal.
 //   4. Wheel promptStudio slice in Text mode falls back cleanly to Text Presets + friendly toast.
-//   5. SillyTavern+ Hub & Shortcuts Cheat Sheet: zero startup DOM, opens from rail button & Ctrl+/, Esc closes.
 //   6. Tutorial & Ask mode cards adapt cleanly when a light theme background is active.
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
 import { skipWelcome } from '../copilot/clone-setup.mjs';
@@ -40,23 +39,19 @@ try {
     await until(() => P.ev(`!!window.SillyTavern?.getContext && document.body.classList.contains('stdesk-plus-layout') && (!document.querySelector('#preloader') || getComputedStyle(document.querySelector('#preloader')).display === 'none')`), 90000);
     await sleep(600);
 
-    // 0. Zero startup DOM for Hub.
-    const noHubStartup = await P.ev(`!document.querySelector('[data-stdesk-part="plus-hub"]')`);
-    check('SillyTavern+ Hub has zero DOM on startup', !!noHubStartup);
+    // 0. Nothing of the page and the keys before somebody opens them.
+    check('the page SillyTavern+ and the keys have zero DOM on startup', !!await P.ev(`!document.querySelector('[data-stdesk-part="plus-page"], [data-stdesk-part="plus-keys"]')`));
 
     // 1. Switch to Text Completion via Top HUD -> Model chip must NOT show gpt-4-turbo!
-    await P.ev(`window.__stDesktopPageKit.parts.intuitive.revealEdge('top', { pin: true }); 'ok'`);
     await P.ev(`(() => { const api = document.querySelector('#main_api'); api.value = 'textgenerationwebui'; api.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })()`);
     await until(() => P.ev(`document.body.classList.contains('stdesk-mode-text')`), 5000);
     await sleep(300);
     const tcModel = await P.ev(`(() => {
         const layModel = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-model"] .chip-text')?.textContent?.trim() || '';
-        const hudChips = [...(document.querySelector('[data-stdesk-part="intuitive"]')?.shadowRoot?.querySelectorAll('.hud-chip') || [])].map(b => b.textContent.trim());
-        return { layModel, hudModel: hudChips[1] || '' };
+        return { layModel };
     })()`);
-    await P.ev(`window.__stDesktopPageKit.parts.intuitive.hideEdge(true); 'ok'`);
-    check('Text Completion Model chip and Top HUD show Text model/backend instead of stale gpt-4-turbo',
-        !!tcModel.layModel && !/gpt-4/i.test(tcModel.layModel) && !!tcModel.hudModel && !/gpt-4/i.test(tcModel.hudModel),
+    check('Text Completion Model chip shows Text model/backend instead of stale gpt-4-turbo',
+        !!tcModel.layModel && !/gpt-4/i.test(tcModel.layModel),
         JSON.stringify(tcModel));
 
     // 2. Preset Library Kind Switcher in Text Completion mode!
@@ -117,35 +112,7 @@ try {
     check('Chat Completion mode filters /instruct slash commands out of Find',
         findSlash && !findSlash.hasInstructCmd, JSON.stringify(findSlash));
 
-    // 5. SillyTavern+ Hub & Shortcuts Cheat Sheet (a tab of Settings + Ctrl+/ + Esc).
-    await P.ev(`document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('[data-guide="layout-open-settings"]').click(); 'ok'`);
-    await until(() => P.ev(`(() => { const b = document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.ptitle.left [data-guide="layout-hub"]'); if (!b) return false; b.click(); return true; })()`), 4000);
-    const hubInfo = await until(() => P.ev(`(() => {
-        const hr = document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot;
-        if (!hr) return null;
-        return {
-            open: window.__stDesktopPageKit.parts.plus.isHubOpen(),
-            cards: hr.querySelectorAll('.hub-card').length,
-            modeBtns: hr.querySelector('.hub-seg')?.querySelectorAll('button').length || 0,
-        };
-    })()`), 4000);
-    check('Hub opens from rail footer with completion focus and quick tool cards',
-        hubInfo?.open && hubInfo.cards >= 4 && hubInfo.modeBtns === 2, JSON.stringify(hubInfo));
-
-    // Switch to Shortcuts tab inside Hub
-    await P.ev(`document.querySelector('[data-stdesk-part="plus-hub"]').shadowRoot.querySelector('.hub-tab[data-tab="shortcuts"]').click(); 'ok'`);
-    const keysCount = await P.ev(`document.querySelector('[data-stdesk-part="plus-hub"]').shadowRoot.querySelectorAll('.key-row').length`);
-    check('Shortcuts & Gestures tab lists all desktop & SillyTavern+ shortcuts', keysCount >= 10, String(keysCount));
-
-    // Close via Escape, reopen via Ctrl+/
-    await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 'ok'`);
-    const closedHub = await until(() => P.ev(`!document.querySelector('[data-stdesk-part="plus-hub"]')`), 4000);
-    check('Escape closes Hub and unmounts its DOM cleanly', !!closedHub);
-
-    await P.ev(`document.body.focus?.(); window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', ctrlKey: true, bubbles: true })); 'ok'`);
-    const reopenedCtrlSlash = await until(() => P.ev(`document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot?.querySelector('.hub-tab[data-tab="shortcuts"]')?.classList?.contains('active')`), 4000);
-    check('Ctrl+/ opens Shortcuts & Gestures reference directly', !!reopenedCtrlSlash);
-    await P.ev(`window.__stDesktopPageKit.parts.plus.closeHub(); 'ok'`);
+    // (5. The page and the keys: pluspage.mjs)
 
     // 6. Light-theme adaptation on Tutorial & Ask mode!
     await P.ev(`

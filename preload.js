@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('desktop', {
     onboarding: () => invoke('onboarding'),
     onboardingSet: (user, on) => invoke('onboarding-set', user, on),
     showTutorial: () => invoke('show-tutorial'),
+    openPlusPage: () => invoke('open-plus-page'),
     profileTrash: id => invoke('profile-trash', id),
     // AI apps and models (aiapps.js)
     aiApps: () => invoke('ai-apps'),

@@ -118,7 +118,7 @@ export const TRACK_SOME = Object.freeze([
     {
         id: 'desktop-plus',
         title: 'SillyTavern+ workspace',
-        body: 'Turn on SillyTavern+ for docked side drawers, a quick-switch bar, searchable Preset Library, edge-reveal Intuitive UI, Hold-RMB Radial Wheel, Chat Search & Replace (Ctrl+F), Prompt IDE and visual Node Studio. Toggle any piece individually anytime.',
+        body: 'SillyTavern+ puts the panels beside the chat, shows the usual settings first and finds everything with Ctrl+F. Its few settings are a tab in Settings. Alt+Z leaves only the chat.',
         mapIds: ['layout-open-ai', 'top-config'],
         drawer: null,
         placement: 'auto',

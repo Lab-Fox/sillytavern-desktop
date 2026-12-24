@@ -377,37 +377,6 @@ try {
             note();
             plusPart.closeFind?.();
         }
-        // Also reveal Intuitive UI Top HUD and Customizer briefly so all 17B controls are verified.
-        const intPart = window.__stDesktopPageKit?.parts?.intuitive;
-        if (intPart && typeof intPart.revealEdge === 'function') {
-            intPart.revealEdge('top', { pin: true });
-            await wait(120);
-            const ir = document.querySelector('[data-stdesk-part="intuitive"]')?.shadowRoot;
-            if (ir) {
-                for (const el of ir.querySelectorAll(CONTROL)) {
-                    if (!vis(el)) continue;
-                    out.total++;
-                    const hit = resolveEl(el);
-                    if (hit) { out.mapped++; out.found.push(hit.id); }
-                    else out.unmapped.push(describe(el));
-                }
-            }
-            note();
-            intPart.hideEdge?.(true);
-            intPart.openCustomizer?.();
-            await wait(120);
-            if (ir) {
-                for (const el of ir.querySelectorAll(CONTROL)) {
-                    if (!vis(el)) continue;
-                    out.total++;
-                    const hit = resolveEl(el);
-                    if (hit) { out.mapped++; out.found.push(hit.id); }
-                    else out.unmapped.push(describe(el));
-                }
-            }
-            note();
-            intPart.closeCustomizer?.();
-        }
         // Also open Radial Pie Wheel and its Customizer briefly so all 17C controls are verified.
         const wheelPart = window.__stDesktopPageKit?.parts?.wheel;
         if (wheelPart && typeof wheelPart.openAt === 'function') {
@@ -640,23 +609,25 @@ try {
             tutPart.close?.();
             await wait(60);
         }
-        // Also exercise SillyTavern+ Hub & Shortcuts (Batch 18C) so ui-plus-hub is verified.
+        // The page "SillyTavern+" (also with something switched off and the question before a reset) and the keys.
         const hubPart = window.__stDesktopPageKit?.parts?.plus;
-        if (hubPart && typeof hubPart.openHub === 'function') {
-            hubPart.openHub('hub');
-            await wait(100);
-            const hr = document.querySelector('[data-stdesk-part="plus-hub"]')?.shadowRoot;
-            if (hr) {
-                for (const el of hr.querySelectorAll(CONTROL)) {
-                    if (!vis(el)) continue;
-                    out.total++;
-                    const hit = resolveEl(el);
-                    if (hit) { out.mapped++; out.found.push(hit.id); }
-                    else out.unmapped.push(describe(el));
-                }
+        for (const [part, open, close] of [['plus-page', 'openPage', 'closePage'], ['plus-keys', 'openKeys', 'closeKeys']]) {
+            hubPart?.[open]?.();
+            await wait(400);
+            const hr = document.querySelector('[data-stdesk-part="' + part + '"]')?.shadowRoot;
+            hr?.querySelector('[data-id="reset"]')?.click();
+            await wait(60);
+            let n = 0;
+            for (const el of hr?.querySelectorAll(CONTROL) || []) {
+                if (!vis(el)) continue;
+                n++; out.total++;
+                const hit = resolveEl(el);
+                if (hit) { out.mapped++; out.found.push(hit.id); }
+                else out.unmapped.push(describe(el));
             }
+            if (!n) out.unmapped.push({ s: part, label: 'did not open' });
             note();
-            hubPart.closeHub?.();
+            hubPart?.[close]?.();
             await wait(60);
         }
         return out;
@@ -667,13 +638,12 @@ try {
     await evA(`(() => { const lay = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot; const chip = lay?.querySelector('[data-guide="layout-chip-preset"]'); if (chip) chip.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok'; })()`);
     await sleep(300);
 
-    // Briefly turn Basic mode on so its drawer footer control is also verified in the map.
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: true } }); 'ok'`);
-    await until(() => evA(`!!document.querySelector('[data-stdesk-part="basic-more"]')?.shadowRoot`), 8000, 100);
+    // "All settings" at the end of the panels.
+    await until(() => evA(`!!document.querySelector('[data-stdesk-part="panel-more"]')?.shadowRoot`), 8000, 100);
     const basicOwn = await evA(`(() => {
         const { resolveEl, describe, vis, CONTROL, note } = window.__cov;
         const out = { total: 0, mapped: 0, unmapped: [] };
-        for (const h of document.querySelectorAll('[data-stdesk-part="basic-more"]')) {
+        for (const h of document.querySelectorAll('[data-stdesk-part="panel-more"]')) {
             const r = h.shadowRoot;
             if (!r) continue;
             for (const el of r.querySelectorAll(CONTROL)) {
@@ -685,9 +655,7 @@ try {
         note();
         return out;
     })()`);
-    check('Basic mode footer buttons all have a map entry', basicOwn.total > 0 && basicOwn.unmapped.length === 0, `${basicOwn.mapped}/${basicOwn.total}`);
-    await a.launcher.ev(`await D.saveSettings({ plusParts: { strip: true, quickBar: true, picker: true, basic: false } }); 'ok'`);
-    await until(() => evA(`!document.querySelector('[data-stdesk-part="basic-more"]')`), 8000, 100);
+    check('"All settings" has a map entry in every panel', basicOwn.total > 0 && basicOwn.unmapped.length === 0, `${basicOwn.mapped}/${basicOwn.total}`);
 
     // Main buttons: SillyTavern's top drawer icons, the send form, options menu, message buttons.
     const main = await evA(`(async () => {

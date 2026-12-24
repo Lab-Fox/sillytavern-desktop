@@ -33,13 +33,11 @@
         { id: 'chatSearch', label: 'Words in chat', icon: 'fa-search', group: 'Quick Actions' },
         { id: 'presetPicker', label: 'Presets', icon: 'fa-sliders', group: 'Quick Actions' },
         { id: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', group: 'Quick Actions' },
-        { id: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
-        { id: 'zen', label: 'Zen Mode', icon: 'fa-expand', group: 'Quick Actions' },
+        { id: 'scrollOrZen', label: 'End / Focus', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
+        { id: 'zen', label: 'Focus', icon: 'fa-expand', group: 'Quick Actions' },
         { id: 'contextInspector', label: 'Context', icon: 'fa-gauge-high', group: 'Quick Actions' },
-        { id: 'toggleBasic', label: 'Basic Mode', icon: 'fa-filter', group: 'Quick Actions' },
         { id: 'askMode', label: 'Ask Mode', icon: 'fa-circle-question', group: 'Quick Actions' },
         { id: 'newChat', label: 'New Chat', icon: 'fa-plus', group: 'Quick Actions' },
-        { id: 'intuitiveCustom', label: 'Edge Settings', icon: 'fa-wand-magic-sparkles', group: 'Quick Actions' },
         { id: 'wheelCustom', label: 'Edit Wheel', icon: 'fa-gear', group: 'Quick Actions' },
         { id: 'characters', label: 'Characters', icon: 'fa-address-book', group: 'Drawers' },
         { id: 'persona', label: 'Persona', icon: 'fa-face-smile', group: 'Drawers' },
@@ -64,10 +62,10 @@
         ['fa-search', 'Magnifier'],
         ['fa-sliders', 'Sliders'],
         ['fa-diagram-project', 'Nodes'],
-        ['fa-arrows-up-down', 'Scroll / Zen'],
-        ['fa-expand', 'Expand / Zen'],
+        ['fa-arrows-up-down', 'Scroll / Focus'],
+        ['fa-expand', 'Expand / Focus'],
         ['fa-gauge-high', 'Gauge / Tokens'],
-        ['fa-filter', 'Filter / Basic'],
+        ['fa-filter', 'Filter'],
         ['fa-circle-question', 'Question / Ask'],
         ['fa-address-book', 'Characters'],
         ['fa-face-smile', 'Persona'],
@@ -77,7 +75,7 @@
         ['fa-cubes', 'Extensions'],
         ['fa-panorama', 'Background'],
         ['fa-user-gear', 'Settings'],
-        ['fa-wand-magic-sparkles', 'Magic / Edges'],
+        ['fa-wand-magic-sparkles', 'Magic'],
         ['fa-plus', 'Plus / New'],
         ['fa-star', 'Star'],
         ['fa-terminal', 'Terminal'],
@@ -95,8 +93,8 @@
             { action: 'chatSearch', label: 'Words in chat', icon: 'fa-search', arg: '' },
             { action: 'presetPicker', label: 'Presets', icon: 'fa-sliders', arg: '' },
             { action: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', arg: '' },
-            { action: 'scrollOrZen', label: 'End / Zen', icon: 'fa-arrows-up-down', arg: '' },
-            { action: 'toggleBasic', label: 'Basic Mode', icon: 'fa-filter', arg: '' },
+            { action: 'scrollOrZen', label: 'End / Focus', icon: 'fa-arrows-up-down', arg: '' },
+            { action: 'lorebooks', label: 'Lorebooks', icon: 'fa-book-atlas', arg: '' },
             { action: 'askMode', label: 'Ask Mode', icon: 'fa-circle-question', arg: '' },
             { action: 'characters', label: 'Characters', icon: 'fa-address-book', arg: '' },
         ],
@@ -744,20 +742,16 @@
             if (c && c.scrollTop + c.clientHeight < c.scrollHeight - 30) {
                 try { c.scrollTo({ top: c.scrollHeight, behavior: 'smooth' }); } catch { c.scrollTop = c.scrollHeight; }
             } else {
-                const isZen = document.body.classList.contains('stdesk-plus-zen');
-                kit.parts.layout?.setZen?.(!isZen);
+                kit.parts.layout?.setFocus?.(!kit.parts.layout.isFocus());
             }
             return;
         }
         if (act === 'zen') {
-            const isZen = document.body.classList.contains('stdesk-plus-zen');
-            kit.parts.layout?.setZen?.(!isZen);
+            kit.parts.layout?.setFocus?.(!kit.parts.layout.isFocus());
             return;
         }
         if (act === 'contextInspector') { kit.parts.layout?.openInspector?.(); return; }
-        if (act === 'toggleBasic') { await callStore('toggleBasic'); return; }
         if (act === 'askMode') { await callStore('toggleAsk'); return; }
-        if (act === 'intuitiveCustom') { kit.parts.intuitive?.openCustomizer?.(); return; }
         if (act === 'wheelCustom') { openCustomizer(); return; }
         if (act === 'newChat') {
             try {

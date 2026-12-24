@@ -2,28 +2,12 @@
 // Zero external dependencies. Used by main.js, pagekit.js, Node unit tests, and injected into
 // SillyTavern+ page parts as window.__stDesktopCompletionMode.
 
-// auto: follows the connection in use (page/layout.js works out which: "chat" or "text");
-// all: shows both. (Until 1.9.1 one could fix it to one of them. With the other kind
-// connected that hides what is in use, so it is "auto" now.)
-export const DEFAULT_COMPLETION_MODE = 'auto';
-export const VALID_COMPLETION_MODES = Object.freeze(['auto', 'all']);
-
+// What is shown follows the connection in use (page/layout.js works out which: "chat" or "text").
 const TEXT_APIS = new Set(['textgenerationwebui', 'kobold', 'koboldhorde', 'novel']);
 const CHAT_ONLY_PRESET_KINDS = new Set(['openai']);
 const TEXT_ONLY_PRESET_KINDS = new Set(['textgenerationwebui', 'kobold', 'koboldhorde', 'novel', 'context', 'instruct', 'sysprompt']);
 
-export function cleanCompletionMode(raw) {
-    const v = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-    return VALID_COMPLETION_MODES.includes(v) ? v : DEFAULT_COMPLETION_MODE;
-}
-
-// Until 1.9.1 "all" was the default nobody had picked: it becomes "auto" once.
-export function migrateCompletionMode(settings) {
-    const mode = settings.completionAuto || settings.completionMode !== 'all' ? cleanCompletionMode(settings.completionMode) : 'auto';
-    return { completionMode: mode, completionAuto: true };
-}
-
-// What a check goes by: "chat" or "text"; anything else, also "auto" not worked out yet, shows everything.
+// What a check goes by: "chat" or "text"; anything else shows everything.
 const known = mode => { const m = String(mode || '').trim().toLowerCase(); return m === 'chat' || m === 'text' ? m : 'all'; };
 
 export function apiToCompletionMode(mainApi) {

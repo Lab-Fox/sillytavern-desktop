@@ -41,13 +41,11 @@ import * as crx from './chromeext.js';
 import * as pagekit from './pagekit.js';
 import * as pluspresets from './pluspresets.js';
 import * as presetorigins from './presetorigins.js';
-import * as plusintuitive from './plusintuitive.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
-import { DEFAULT_COMPLETION_MODE, cleanCompletionMode, migrateCompletionMode } from './shared/completionmode.js';
 import * as perfmode from './perfmode.js';
 import { GUARD as KEPT_READY_GUARD } from './keptready.js';
 import { attachNoZip, isOwnServerUrl } from './nozip.js';
@@ -159,26 +157,19 @@ const DEFAULT_SETTINGS = {
     civitaiKey: null,           // { enc } (safeStorage) — Civitai API key for picture-model downloads; never sent to the launcher
     performance: { mode: 'auto', custom: {} }, // Off / Auto / High / Custom (pagekit.js, perfmode.js); custom: { smooth: bool, … }
     plus: false,                // SillyTavern+ (pagekit.js, page/presets.js, page/layout.js, page/plus.js); off until asked
-    plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // per-piece SillyTavern+ toggles (Batch 17.4): strip, quickBar, picker, basic
-    completionMode: DEFAULT_COMPLETION_MODE, // 'auto' (follows the connection) | 'all'
-    completionAuto: true, // (settings from before "auto" don't have it: shared/completionmode.js)
+    plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, // its switches; most are on the page "SillyTavern+" in SillyTavern's Settings (page/pluspage.js)
+    plusMoved: 26,              // (settings from before Batch 26 don't have it: pagekit.movePlusParts)
     tutorial: { ...DEFAULT_TUTORIAL_STATE }, // Interactive Tutorial progress (Batch 18)
 };
 function loadSettings() {
     try {
         const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')), s = { ...DEFAULT_SETTINGS, ...raw };
-        if (s.plus && typeof s.plus === 'object') {
-            s.plusParts = pagekit.cleanPlusParts(s.plus);
-            s.plus = s.plus.on === true;
-        } else {
-            s.plus = s.plus === true;
-            s.plusParts = pagekit.cleanPlusParts(s.plusParts);
-        }
-        Object.assign(s, migrateCompletionMode({ ...s, completionAuto: 'completionAuto' in raw }));
+        Object.assign(s, pagekit.movePlusParts(raw));
+        delete s.completionMode; delete s.completionAuto; // (what is shown always follows the connection now)
         s.tutorial = cleanTutorialState(s.tutorial);
         return s;
     } catch {
-        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, completionMode: DEFAULT_COMPLETION_MODE, tutorial: { ...DEFAULT_TUTORIAL_STATE } };
+        return { ...DEFAULT_SETTINGS, plusParts: { ...pagekit.DEFAULT_PLUS_PARTS }, tutorial: { ...DEFAULT_TUTORIAL_STATE } };
     }
 }
 // Write then rename: a crash mid-write must not wipe the settings.
@@ -291,7 +282,6 @@ pagekit.init({ logLine });
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
 presetorigins.init({ userData: USER_DATA, logLine });
-plusintuitive.init({ userData: USER_DATA, logLine });
 pluswheel.init({ userData: USER_DATA, logLine });
 pluschatfind.init({ userData: USER_DATA, logLine });
 pluspromptmgr.init({ userData: USER_DATA, logLine });
@@ -1525,7 +1515,7 @@ function createStWindow(instance, extra = {}) {
         sidePanel: (w, at, id) => side.toggle(w, id, at),
         guideMap: guideBarMap,
         // (with the header of SillyTavern+ the page has its own button for the same box)
-        chatSearchEnabled: () => !!(settings.plus && (settings.plusParts?.strip === false || settings.plusParts?.quickBar === false) && ['chatSearch', 'intuitive', 'wheel'].some(p => settings.plusParts[p] !== false)),
+        chatSearchEnabled: () => !!(settings.plus && (settings.plusParts?.strip === false || settings.plusParts?.quickBar === false) && ['chatSearch', 'wheel'].some(p => settings.plusParts[p] !== false)),
         // Remember size and full screen — saved once on close, not on every resize
         // (not from windows made for a dragged-out tab or never-shown kept-ready pages)
         onClose: ({ width, height, fullScreen }) => {
@@ -1640,7 +1630,7 @@ function stWindowMenu(w) {
         { label: t('Show the tutorial'), click: () => { const wc = w.active?.view?.webContents; if (wc && !wc.isDestroyed()) pagekit.openTutorial(wc, { restart: false }); } },
         { type: 'separator' },
         { label: t('SillyTavern+'), type: 'checkbox', checked: !!settings.plus, click: () => setPlus(!settings.plus) },
-        { label: t('SillyTavern+ …'), submenu: plusPartsMenu() },
+        { label: t('SillyTavern+ settings'), enabled: !!settings.plus, click: () => { const wc = w.active?.view?.webContents; if (wc && !wc.isDestroyed()) pagekit.openPlusPage(wc); } },
         { type: 'separator' },
         { label: t('New SillyTavern'), submenu: newSillyTavernMenu(w) },
         ...(settings.profiles.length > 1 ? [{ label: t('Switch profile'), submenu: profileMenu() }] : []),
@@ -1661,46 +1651,6 @@ function setTabs(on) {
 
 // SillyTavern+ (Batches 14, 15, 17): page parts switch at once, no reload;
 // the SillyTavern window menu and the launcher's Home switch follow.
-function plusPartsMenu() {
-    const p = pagekit.cleanPlusParts(settings.plusParts);
-    const item = (key, label) => ({
-        label: t(label),
-        type: 'checkbox',
-        checked: !!p[key],
-        click: () => setPlusPart(key, !p[key]),
-    });
-    return [
-        ...(!settings.plus ? [{ label: t('Turn on SillyTavern+ to use these'), enabled: false }, { type: 'separator' }] : []),
-        item('strip', 'Panel strip'),
-        item('quickBar', 'Quick bar'),
-        item('picker', 'Preset library'),
-        item('intuitive', 'Intuitive UI (edge reveal)'),
-        item('wheel', 'Radial pie wheel (hold right-click)'),
-        item('chatSearch', 'Words in the chat (Ctrl+F, Ctrl+H)'),
-        item('promptPro', 'Prompt Manager Pro, IDE & Node Studio'),
-        { type: 'separator' },
-        item('basic', 'Basic settings only'),
-        item('resume', 'Open where I stopped'),
-        item('allowCustomCss', 'Allow layout with custom CSS'),
-        { type: 'separator' },
-        {
-            label: t('Settings shown for'),
-            submenu: [
-                { label: t('Automatic'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'auto', click: () => setCompletionMode('auto') },
-                { label: t('Both'), type: 'radio', checked: cleanCompletionMode(settings.completionMode) === 'all', click: () => setCompletionMode('all') },
-            ],
-        },
-    ];
-}
-async function setCompletionMode(mode) {
-    settings.completionMode = cleanCompletionMode(mode);
-    saveSettings(settings);
-    await pagekit.update(settings);
-    stWins.forEach(w => w.push());
-    broadcast('settings', publicSettings());
-    logLine(`SillyTavern+ completion focus set to ${settings.completionMode}.`);
-    return settings.completionMode;
-}
 async function setPlus(on) {
     settings.plus = !!on;
     saveSettings(settings);
@@ -1710,13 +1660,13 @@ async function setPlus(on) {
     logLine(settings.plus ? 'SillyTavern+ turned on.' : 'SillyTavern+ turned off.');
     return settings.plus;
 }
-async function setPlusPart(key, on) {
-    settings.plusParts = pagekit.cleanPlusParts({ ...settings.plusParts, [key]: !!on });
+async function setPlusParts(patch) {
+    settings.plusParts = pagekit.cleanPlusParts({ ...settings.plusParts, ...patch });
     saveSettings(settings);
     await pagekit.update(settings);
     stWins.forEach(w => w.push());
     broadcast('settings', publicSettings());
-    logLine(`SillyTavern+ ${key} turned ${settings.plusParts[key] ? 'on' : 'off'}.`);
+    logLine(`SillyTavern+: ${Object.keys(patch).map(k => `${k} ${settings.plusParts[k] ? 'on' : 'off'}`).join(', ')}.`);
     return settings.plusParts;
 }
 
@@ -1996,11 +1946,6 @@ ipcMain.handle('guide:ask', (e, text) => {
     side.send('copilot', { type: 'ask', text: String(text ?? '').slice(0, 2000) });
     return true;
 });
-ipcMain.handle('plus:set-completion-mode', async (e, mode) => {
-    const inst = pageInstances.get(e.sender);
-    if (!inst || inst.anyWeb) return DEFAULT_COMPLETION_MODE;
-    return setCompletionMode(mode);
-});
 // Interactive Tutorial (Batch 18): progress, live Try SillyTavern+ switch, Ask mode, and Settings reopen.
 ipcMain.handle('tutorial:load', e => {
     const inst = pageInstances.get(e.sender);
@@ -2028,7 +1973,6 @@ ipcMain.handle('tutorial:set-plus', async (e, patch) => {
     if (!inst || inst.anyWeb) return false;
     const p = patch && typeof patch === 'object' ? patch : {};
     if (typeof p.plus === 'boolean') await setPlus(p.plus);
-    if (typeof p.basic === 'boolean') await setPlusPart('basic', p.basic);
     return true;
 });
 ipcMain.handle('tutorial:ask', e => {
@@ -2036,6 +1980,13 @@ ipcMain.handle('tutorial:ask', e => {
     if (!w || w.isDestroyed() || !pageInstances.get(e.sender)) return false;
     w.setAsk(true);
     return true;
+});
+// "SillyTavern+ settings" on Home: the page is in SillyTavern itself.
+ipcMain.handle('open-plus-page', async () => {
+    const w = [...stWins].find(x => !x.isDestroyed() && !x.hidden), wc = w?.active?.view?.webContents;
+    if (!w || !wc || wc.isDestroyed() || !settings.plus) return { ok: false };
+    w.focus();
+    return { ok: await pagekit.openPlusPage(wc) === true };
 });
 ipcMain.handle('show-tutorial', async () => {
     // If a SillyTavern window is already open, trigger the tutorial right on its active tab;
@@ -2633,7 +2584,7 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
 const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
-    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts', 'completionMode'];
+    'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
         t('Look, start-up, updates and SillyTavern window options go back to their defaults. Your SillyTavern folders, profiles, phone access, server options and programs stay as they are.'),
@@ -2767,16 +2718,15 @@ ipcMain.handle('save-settings', async (_e, s) => {
         }
     }
     if ('plusParts' in s) settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...(s.plusParts || {}) });
-    if ('completionMode' in s) settings.completionMode = cleanCompletionMode(s.completionMode);
     saveSettings(settings);
     if ('port' in s || 'https' in s || 'host' in s) {
         mainInstance();
         if (readOnlyInst) readOnlyInstance();
     }
     syncTray();
-    if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s || 'completionMode' in s) stWins.forEach(w => w.push());
+    if ('themeAnimations' in s || 'plus' in s || 'plusParts' in s) stWins.forEach(w => w.push());
     // Page parts (pagekit.js) switch at once, without a reload.
-    if ('performance' in s || 'plus' in s || 'plusParts' in s || 'completionMode' in s) await pagekit.update(settings);
+    if ('performance' in s || 'plus' in s || 'plusParts' in s) await pagekit.update(settings);
     // A mode (or Auto's "start the server with the app") may now want -
     // or no longer want - SillyTavern kept ready (Batch 13.3).
     if ('performance' in s || 'autoStart' in s) {
@@ -2825,28 +2775,17 @@ ipcMain.handle('plus:came', async (e, op, args) => {
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
-// SillyTavern+ Intuitive UI (plusintuitive.js, Batch 17B): edge-reveal config & HUD Basic toggle.
-const INTUITIVE_OPS = new Set(['load', 'save', 'reset', 'setBasic']);
-ipcMain.handle('plus:intuitive', async (e, op, args) => {
+// The page "SillyTavern+" (page/pluspage.js, Batch 26): its switches are the app's.
+ipcMain.handle('plus:parts', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
-    if (settings.plusParts && settings.plusParts.intuitive === false) return { error: 'Intuitive UI is off' };
-    if (typeof op !== 'string' || !INTUITIVE_OPS.has(op)) return { error: 'unknown operation' };
     const inst = pageInstances.get(e.sender);
     if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
-    const list = Array.isArray(args) ? args : [];
-    try {
-        if (op === 'setBasic') {
-            await setPlusPart('basic', !!list[0]);
-            return { basic: !!settings.plusParts?.basic };
-        }
-        return plusintuitive[op](...list);
-    } catch (err) {
-        logLine(`ERROR: intuitive UI: ${err && err.message || err}`);
-        return { error: String(err && err.message || err).slice(0, 200) };
-    }
+    if (op === 'reset') return setPlusParts({ ...pagekit.DEFAULT_PLUS_PARTS });
+    const patch = Object.fromEntries(Object.entries((Array.isArray(args) && args[0]) || {}).filter(([k, v]) => Object.hasOwn(pagekit.DEFAULT_PLUS_PARTS, k) && typeof v === 'boolean'));
+    return op === 'set' && Object.keys(patch).length ? setPlusParts(patch) : { error: 'unknown operation' };
 });
-// SillyTavern+ Radial Pie Wheel (pluswheel.js, Batch 17C): config store & Ask/Basic actions.
-const WHEEL_OPS = new Set(['load', 'save', 'reset', 'toggleBasic', 'toggleAsk']);
+// SillyTavern+ Radial Pie Wheel (pluswheel.js, Batch 17C): config store & the Ask action.
+const WHEEL_OPS = new Set(['load', 'save', 'reset', 'toggleAsk']);
 ipcMain.handle('plus:wheel', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
     if (settings.plusParts && settings.plusParts.wheel === false) return { error: 'Radial pie wheel is off' };
@@ -2855,10 +2794,6 @@ ipcMain.handle('plus:wheel', async (e, op, args) => {
     if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
     const list = Array.isArray(args) ? args : [];
     try {
-        if (op === 'toggleBasic') {
-            await setPlusPart('basic', !settings.plusParts?.basic);
-            return { basic: !!settings.plusParts?.basic };
-        }
         if (op === 'toggleAsk') {
             const win = windowOf(e.sender);
             if (win && typeof win.setAsk === 'function') {

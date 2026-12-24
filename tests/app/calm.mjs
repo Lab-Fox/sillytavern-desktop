@@ -15,7 +15,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], hub: [15, 90],
+    chat: [13, 20], message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34],
     'prompt editor': [16, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
 
@@ -67,6 +67,7 @@ try {
     await count('presets', { open: `${K}.layout.openDrawer('#left-nav-panel')`, close: drawer('ai').close });
     await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });
     await count('settings', drawer('settings'));
+    await count('SillyTavern+', { open: `${K}.plus.openPage()`, only: '[data-stdesk-part="plus-page"] >> .page', close: drawer('settings').close });
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
     // The prompt editor (what every prompt has, a switch and its name, is counted once), and the large editor for a card's field.
     await P.ev(`await ${K}.prompteditor.open({ id: 'main' }); 'ok'`); await sleep(1500);
@@ -83,14 +84,14 @@ try {
     await P.ev(`${K}.plus.openFind(); 'ok'`); await sleep(200);
 
     // One window at a time, and one Escape for each.
-    const open = () => P.ev(`(() => { const vis = (p, s) => { const e = document.querySelector('[data-stdesk-part="' + p + '"]')?.shadowRoot?.querySelector(s); return !!e && !e.hidden && e.getBoundingClientRect().height > 0; }; return { find: !!${K}.plus.isFindOpen?.(), hub: !!${K}.plus.isHubOpen(), chatfind: ${K}.chatfind.getState().open, wheel: vis('wheel', '.wheel-wrap') }; })()`);
-    await P.ev(`${K}.plus.openHub(); 'ok'`); await sleep(200);
+    const open = () => P.ev(`(() => { const vis = (p, s) => { const e = document.querySelector('[data-stdesk-part="' + p + '"]')?.shadowRoot?.querySelector(s); return !!e && !e.hidden && e.getBoundingClientRect().height > 0; }; return { find: !!${K}.plus.isFindOpen?.(), keys: !!${K}.plus.isKeysOpen(), chatfind: ${K}.chatfind.getState().open, wheel: vis('wheel', '.wheel-wrap') }; })()`);
+    await P.ev(`${K}.plus.openKeys(); 'ok'`); await sleep(200);
     const one = await open();
     await P.ev(`${K}.chatfind.open({ replace: true }); 'ok'`); await sleep(200);
     const two = await open();
     await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(200);
     const none = await open();
-    check('a window that opens closes the one before; Escape closes the last', one.hub && !one.find && two.chatfind && !two.hub && !Object.values(none).some(Boolean), JSON.stringify({ one, two, none }));
+    check('a window that opens closes the one before; Escape closes the last', one.keys && !one.find && two.chatfind && !two.keys && !Object.values(none).some(Boolean), JSON.stringify({ one, two, none }));
     // On top of the prompt studio: Escape closes Find, then the studio. A half-typed name isn't thrown away.
     const esc = async () => { await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(250); };
     const st = () => P.ev(`({ find: !!${K}.plus.isFindOpen(), studio: document.body.classList.contains('stdesk-nodestudio-open') })`);
@@ -102,13 +103,13 @@ try {
     const form = await P.ev(`await (async () => { const r = document.querySelector('[data-stdesk-part="presets"]').shadowRoot, wait = ms => new Promise(x => setTimeout(x, ms));
         r.querySelector('.list').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 500, clientY: 500 })); await wait(200);
         const b = [...r.querySelectorAll('.menu-item')].find(x => /new folder/i.test(x.textContent)); if (!b) return { noButton: true };
-        b.click(); await wait(300); const i = r.querySelector('.modal input'); if (!i) return { noInput: true }; i.value = 'half a na'; ${K}.plus.openFind(); ${K}.plus.openHub(); await wait(200);
-        return { kept: r.querySelector('.modal input')?.value, find: !!${K}.plus.isFindOpen(), hub: !!${K}.plus.isHubOpen() }; })()`);
-    check('a name being typed stays when another window is asked for', form.kept === 'half a na' && !form.find && !form.hub, JSON.stringify(form));
+        b.click(); await wait(300); const i = r.querySelector('.modal input'); if (!i) return { noInput: true }; i.value = 'half a na'; ${K}.plus.openFind(); ${K}.plus.openKeys(); await wait(200);
+        return { kept: r.querySelector('.modal input')?.value, find: !!${K}.plus.isFindOpen(), keys: !!${K}.plus.isKeysOpen() }; })()`);
+    check('a name being typed stays when another window is asked for', form.kept === 'half a na' && !form.find && !form.keys, JSON.stringify(form));
     await esc(); await esc(); await esc();
     const ring = await P.ev(`await (async () => { ${K}.plus.openFind(); await new Promise(x => setTimeout(x, 250)); const i = document.querySelector('[data-stdesk-part="plus"]').shadowRoot.querySelector('input'); i.focus(); const o = getComputedStyle(i).outlineStyle; ${K}.plus.closeFind(); return o; })()`);
     check('a text box has no second ring around it', ring === 'none', ring);
-    await count('hub', { open: `${K}.plus.openHub()`, close: `${K}.plus.closeHub()` });
+    await count('keys', { open: `${K}.plus.openKeys()`, close: `${K}.plus.closeKeys()` });
 
     // The same look everywhere, and a page one can read.
     const look = await P.ev(`(() => { const out = []; for (const h of document.querySelectorAll('[data-stdesk-part]')) if (h.shadowRoot) { const f = getComputedStyle(h).fontFamily; if (!/noto sans/i.test(f)) out.push(h.dataset.stdeskPart + ' ' + f); }

@@ -45,7 +45,7 @@ try {
     const long = n => Array.from({ length: n }, (_, i) => (i === 3 ? 'The *copper* bell rings.' : i === n - 4 ? 'She lifts the <i>lantern</i> and\n**waits**. A lantern is not enough.' : i === n - 8 ? 'The lantern swings once, twice.' : `Line ${i}.`));
     made = await addPeople(P, CLONE, [
         { name: 'SB Ilse', avatar: '#5a7ea8', chats: [{ file: 'The ferry at night', ago: 3, say: long(150) }, { file: 'Storm', ago: 9000, say: ['Rain on the deck.'] }] },
-        { name: 'SB Marten', avatar: '#a8785a', chats: [{ file: 'Clockmaker', ago: 200, say: ['The brass hinge is warm, says the text.', 'Is it?', 'It ticks because you listen, near the velvet curtain.'] }] },
+        { name: 'SB Marten', avatar: '#a8785a', chats: [{ file: 'Clockmaker', ago: 5, say: ['The brass hinge is warm, says the text.', 'Is it?', 'It ticks because you listen, near the velvet curtain.'] }] },
         { name: 'SB Émile Zola', avatar: '#6aa85a' },
         { name: 'SB Lantern Keeper', avatar: '#a85a8c' },
     ]);
@@ -201,7 +201,7 @@ try {
     await key('Escape');
     const c5 = await jump('first message', 'First message');
     check('a field of the character card is still found and shown', c5.shown, JSON.stringify(c5));
-    const lost = await P.ev(`await (async () => { const out = []; ${K}.plus.openFind(); for (const e of window.__stDesktopGuideMap.page) { if (!e.sel?.length) continue; const all = e.sel.flatMap(s => { try { return [...document.querySelectorAll(s)]; } catch { return []; } }), d = all[0]?.closest('.drawer-content'); if (!d || d.id === 'right-nav-panel') continue; let by = ''; for (const n of all) { by = ''; for (let p = n.parentElement; p && p !== d; p = p.parentElement) if (getComputedStyle(p).display === 'none' && !p.matches('.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .stdesk-basic-hide')) { by = p.id || p.className.slice(0, 40) || p.tagName; break; } if (!by) break; } if (by) out.push(e.id + ' < ' + by); } ${K}.plus.closeFind(); return out; })()`);
+    const lost = await P.ev(`await (async () => { const out = []; ${K}.plus.openFind(); for (const e of window.__stDesktopGuideMap.page) { if (!e.sel?.length) continue; const all = e.sel.flatMap(s => { try { return [...document.querySelectorAll(s)]; } catch { return []; } }), d = all[0]?.closest('.drawer-content'); if (!d || d.id === 'right-nav-panel') continue; let by = ''; for (const n of all) { by = ''; for (let p = n.parentElement; p && p !== d; p = p.parentElement) if (getComputedStyle(p).display === 'none' && !p.matches('.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .stdesk-more-hide, .stdesk-folded')) { by = p.id || p.className.slice(0, 40) || p.tagName; break; } if (!by) break; } if (by) out.push(e.id + ' < ' + by); } ${K}.plus.closeFind(); return out; })()`);
     console.log(`     (settings without a place now, ${lost.length}: ${lost.join(' | ').slice(0, 3000)})`);
 
     // Used last
