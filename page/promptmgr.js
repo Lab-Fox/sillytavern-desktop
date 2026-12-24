@@ -302,6 +302,8 @@
             font-size: 12.5px;
         }
         .ctx-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        .ctx-item[aria-pressed]::after { content: '✓'; color: var(--SmartThemeQuoteColor, #f59e0b); }
+        .ctx-line { display: flex; align-items: center; } .ctx-line .ctx-item { flex: 1 1 auto; min-width: 0; } .ctx-more { width: 28px; height: 28px; border-radius: 6px; opacity: 0.5; } .ctx-more:hover, .ctx-more:focus-visible { opacity: 1; background: rgba(255, 255, 255, 0.1); }
         .ctx-item.accent { color: var(--SmartThemeQuoteColor, #f59e0b); font-weight: 600; }
         .ctx-item.danger { color: #fca5a5; }
         .ctx-item:disabled { opacity: 0.35; cursor: default; }
@@ -466,7 +468,7 @@
     let lastClickedId = null;
 
     let barOpen = false; // the toolbar shows its rest
-    let ctxOpen = false;
+    let ctxOpen = false, menuFrom = null;
     let migrateOpen = false;
     let migrateSourceIds = [];
     let migrateTargetName = '';
@@ -571,7 +573,7 @@
     }
 
     // ---- Toast ----
-    let toastTimer = null;
+    let toastTimer = null, menuField = null; // menuField(keep, whether the menu goes on): a name is being typed in the menu
     function showToast(msg, { warn = false, undo = false, ms = 7000 } = {}) {
         if (!ovUi) return;
         clearTimeout(toastTimer);
@@ -579,10 +581,26 @@
         ovUi.toast.className = 'toast' + (warn ? ' warn' : '');
         ovUi.toastMsg.textContent = msg;
         ovUi.toastUndo.hidden = !undo;
+        for (const b of ovUi.toast.querySelectorAll('.own')) b.remove();
         if (ms > 0) {
             toastTimer = setTimeout(() => { if (ovUi) ovUi.toast.hidden = true; }, ms);
         }
     }
+
+    // A notice of the prompt editor's own functions (page/prompteditor.js inList). buttons: [words, run][]
+    function say(text, buttons = []) {
+        if (!ovUi) return;
+        if (!text) { ovUi.toast.hidden = true; return; }
+        showToast(text, { ms: buttons.length ? 9000 : 4500 });
+        for (const [words, run] of buttons) {
+            const b = el('button', 'bbtn primary own', words);
+            b.type = 'button'; b.setAttribute('data-guide', 'ui-plus-pe-undo');
+            b.addEventListener('click', () => { ovUi.toast.hidden = true; run(); });
+            ovUi.toast.insertBefore(b, ovUi.toast.lastChild);
+        }
+    }
+    // The prompt editor's functions, for this list too: one way to duplicate, delete and change versions.
+    const editorList = () => (kit.parts.prompteditor?.isOn?.() ? kit.parts.prompteditor.inList : null);
 
     // ---- Prompt Data Snapshot ----
     async function getPromptData() {
@@ -714,48 +732,12 @@
         syncSelectionDom();
     }
 
+    // (deleting and duplicating are the prompt editor's own: with versions and regexes, and with Undo)
     async function bulkDelete(ids) {
+        if (!ids.length || !await editorList()?.remove(ids)) return;
         const data = await getPromptData();
-        if (!data || !ids.length) return;
-        const { pm, byId } = data;
-        const deletable = ids.map(id => byId.get(id)).filter(p => p && pm.isPromptDeletionAllowed(p));
-        const protectedCount = ids.length - deletable.length;
-        if (!deletable.length) {
-            showToast('Built-in system/marker prompts cannot be deleted.', { warn: true });
-            return;
-        }
-        const ok = window.confirm(`Delete ${deletable.length} prompt${deletable.length === 1 ? '' : 's'} from this preset?${protectedCount ? `\n(${protectedCount} system prompt${protectedCount === 1 ? '' : 's'} will be kept.)` : ''}`);
-        if (!ok) return;
-        for (const p of deletable) {
-            pm.detachPrompt(p, pm.activeCharacter);
-            const idx = pm.getPromptIndexById(p.identifier);
-            if (idx >= 0) pm.serviceSettings.prompts.splice(Number(idx), 1);
-            selectedIds.delete(p.identifier);
-        }
-        await refreshPMRender(pm);
-        showToast(`Deleted ${deletable.length} prompt${deletable.length === 1 ? '' : 's'}.`);
+        for (const id of ids) if (!data?.byId.has(id)) selectedIds.delete(id);
         syncSelectionDom();
-    }
-
-    async function duplicatePrompt(id) {
-        const data = await getPromptData();
-        if (!data) return;
-        const { pm, byId, order } = data;
-        const src = byId.get(id);
-        if (!src) return;
-        const newId = pm.getUuidv4();
-        const copy = JSON.parse(JSON.stringify(src));
-        copy.identifier = newId;
-        copy.name = `${String(src.name || 'Prompt').trim()} (copy)`;
-        copy.system_prompt = false;
-        copy.marker = false;
-        pm.serviceSettings.prompts.push(copy);
-        const curIdx = order.findIndex(o => o.identifier === id);
-        if (curIdx >= 0) order.splice(curIdx + 1, 0, { identifier: newId, enabled: false });
-        else order.unshift({ identifier: newId, enabled: false });
-        await refreshPMRender(pm);
-        showToast(`Duplicated "${src.name}".`);
-        return newId;
     }
 
     async function editPromptById(id) {
@@ -883,6 +865,28 @@
         syncTimer = setTimeout(() => { if (on) syncListDom(); }, delay);
     }
 
+    // Versions of a prompt: the same small branch as in the prompt editor (page/promptversions.js).
+    function drawBranch(li, id, rec, own) {
+        let b = li.querySelector(`.stdesk-pm-ver[${OWN_ATTR}]`);
+        if (!rec) { b?.remove(); return; }
+        if (!b) {
+            b = document.createElement('button');
+            b.type = 'button'; b.className = 'stdesk-pm-ver'; b.setAttribute(OWN_ATTR, '1'); b.setAttribute('data-guide', 'ui-plus-pe-versions'); b.setAttribute('aria-haspopup', 'menu');
+            const i = document.createElement('i'); i.className = 'fa-solid fa-code-branch'; i.setAttribute('aria-hidden', 'true');
+            b.append(i, document.createTextNode(''));
+            b.addEventListener('mousedown', e => e.stopPropagation()); // (not the start of a drag)
+            b.addEventListener('click', e => {
+                if (e.ctrlKey || e.shiftKey || e.metaKey || document.documentElement.classList.contains('stdesk-guide-ask')) return;
+                e.preventDefault(); e.stopPropagation();
+                const r = b.getBoundingClientRect(), byKey = e.detail === 0 ? b : null, show = items => showMenu(items, r.left, r.bottom + 4, byKey);
+                closeContextMenu(); show(editorList()?.items(id, show) || []);
+            });
+            (li.querySelector('.completion_prompt_manager_prompt_name') || li).append(b);
+        }
+        const name = rec.list.find(v => v.id === rec.on).name;
+        b.lastChild.data = own.place(rec); b.title = name; b.setAttribute('aria-label', `Versions: ${name}`);
+    }
+
     async function syncListDom() {
         if (!on) return;
         const list = getListEl();
@@ -896,7 +900,10 @@
         if (!data) return;
         const { pm, prompts, order, byId, orderMap, tokens } = data;
 
-        // Disconnect observer while we touch our own injected DOM elements
+        const own = editorList(), versions = own && await own.ready() ? own.versions() : {};
+        if (!on) return;
+
+        // Disconnect observer while we touch our own injected DOM elements (nothing may be waited for until it is back)
         if (listObs) listObs.disconnect();
         try {
             // 1. Remove stale section headers before re-rendering them cleanly
@@ -905,7 +912,7 @@
             const rows = [...list.querySelectorAll('li.completion_prompt_manager_prompt[data-pm-identifier]')];
             const rowById = new Map(rows.map(li => [li.dataset.pmIdentifier, li]));
 
-            // 2. Inject left checkboxes & filter visibility
+            // 2. Inject left checkboxes, the branch of prompts with versions & filter visibility
             const q = filterQuery.trim().toLowerCase();
             let visibleCount = 0;
             for (const li of rows) {
@@ -926,6 +933,7 @@
                     if (nameSlot) nameSlot.prepend(chk);
                     else li.prepend(chk);
                 }
+                drawBranch(li, id, versions[id], own);
                 const p = byId.get(id);
                 const oe = orderMap.get(id);
                 const tok = Number(tokens[id]) || 0;
@@ -1301,54 +1309,64 @@
         if (!p) return;
 
         const targetIds = selectedIds.size > 1 && selectedIds.has(id) ? [...selectedIds] : [id];
-        const multi = targetIds.length > 1;
-        const menu = ovUi.ctxMenu;
-        menu.replaceChildren();
-
-        menu.append(el('div', 'ctx-hdr', multi ? `${targetIds.length} selected prompts` : (p.name || id)));
-
-        const addItem = (label, fn, { cls = '', disabled = false } = {}) => {
-            const b = el('button', 'ctx-item' + (cls ? ` ${cls}` : ''), label);
-            b.type = 'button';
-            b.disabled = disabled;
-            b.setAttribute('data-guide', 'ui-plus-pm-ctx');
-            b.addEventListener('click', () => { closeContextMenu(); fn(); });
-            menu.append(b);
-        };
-        const addSep = () => menu.append(el('div', 'ctx-sep'));
-
-        if (!multi) {
-            addItem('Edit prompt', () => editPromptById(id), { disabled: !pm.isPromptEditAllowed?.(p) });
-        }
+        const multi = targetIds.length > 1, n = targetIds.length, own = editorList();
         const curOn = Boolean(orderMap.get(id)?.enabled);
-        addItem(multi ? `Enable all (${targetIds.length})` : (curOn ? 'Disable prompt' : 'Enable prompt'),
-            () => bulkSetEnabled(targetIds, multi ? 'enable' : (curOn ? 'disable' : 'enable')));
-        if (multi) addItem(`Disable all (${targetIds.length})`, () => bulkSetEnabled(targetIds, 'disable'));
-        if (!multi) addItem('Duplicate prompt', () => duplicatePrompt(id));
-
-        addSep();
-        addItem('Move to Top', () => bulkMoveTo(targetIds, 'top'));
-        addItem('Move Before Chat History', () => bulkMoveTo(targetIds, 'before:chatHistory'));
-        addItem('Move After Chat History', () => bulkMoveTo(targetIds, 'after:chatHistory'));
-        addItem('Move to Bottom', () => bulkMoveTo(targetIds, 'bottom'));
-        addItem('Group into Section…', () => openGroupDialog(targetIds));
-
-        addSep();
-        addItem(multi ? `Copy ${targetIds.length} prompts to another preset…` : 'Copy to another preset…',
-            () => openMigrateDialog(targetIds), { cls: 'accent', disabled: readOnly });
-        if (!multi) {
-            addItem('Copy Prompt JSON', () => {
+        showMenu([
+            { head: multi ? `${n} selected prompts` : (p.name || id) },
+            !multi && ['Edit prompt', () => editPromptById(id), { off: !pm.isPromptEditAllowed?.(p) }],
+            [multi ? `Enable all (${n})` : (curOn ? 'Disable prompt' : 'Enable prompt'), () => bulkSetEnabled(targetIds, multi ? 'enable' : (curOn ? 'disable' : 'enable'))],
+            multi && [`Disable all (${n})`, () => bulkSetEnabled(targetIds, 'disable')],
+            own && targetIds.some(x => !byId.get(x)?.marker) && [multi ? 'New versions' : 'New version', () => own.add(targetIds), { off: readOnly }],
+            own && !multi && !p.marker && ['Duplicate prompt', () => own.duplicate(id), { off: readOnly }],
+            '-',
+            ['Move to Top', () => bulkMoveTo(targetIds, 'top')],
+            ['Move Before Chat History', () => bulkMoveTo(targetIds, 'before:chatHistory')],
+            ['Move After Chat History', () => bulkMoveTo(targetIds, 'after:chatHistory')],
+            ['Move to Bottom', () => bulkMoveTo(targetIds, 'bottom')],
+            ['Group into Section…', () => openGroupDialog(targetIds)],
+            '-',
+            [multi ? `Copy ${n} prompts to another preset…` : 'Copy to another preset…', () => openMigrateDialog(targetIds), { cls: 'accent', off: readOnly }],
+            !multi && ['Copy Prompt JSON', () => {
                 try {
                     navigator.clipboard?.writeText?.(JSON.stringify(p, null, 2));
                     showToast(`Copied JSON for "${p.name || id}".`);
                 } catch { showToast('Clipboard unavailable.', { warn: true }); }
-            });
-        }
+            }],
+            '-',
+            [multi ? `Detach ${n} from order` : 'Detach from order', () => bulkDetach(targetIds), { cls: 'danger' }],
+            own && [multi ? `Delete ${n} prompts` : 'Delete prompt', () => bulkDelete(targetIds), { cls: 'danger', off: readOnly }],
+        ], x, y);
+    }
 
-        addSep();
-        addItem(multi ? `Detach ${targetIds.length} from order` : 'Detach from order', () => bulkDetach(targetIds), { cls: 'danger' });
-        addItem(multi ? `Delete ${targetIds.length} prompts…` : 'Delete prompt…', () => bulkDelete(targetIds), { cls: 'danger' });
-
+    // items as in the prompt editor: [words, run, { on, off, cls, more, peek }] | '-' | { head } | { field, done }
+    // byKey: what had the focus, when it was opened with the keyboard
+    function showMenu(items, x, y, byKey = null) {
+        if (!ovUi) return;
+        const menu = ovUi.ctxMenu;
+        menuField = null;
+        menu.replaceChildren(...items.filter(Boolean).map(it => {
+            if (it === '-') return el('div', 'ctx-sep');
+            if (it.head !== undefined) return el('div', 'ctx-hdr', it.head);
+            if (it.field !== undefined) {
+                const i = el('input', 'd-inp');
+                i.value = it.field; i.setAttribute('data-guide', 'ui-plus-pe-versions'); i.setAttribute('aria-label', 'Name');
+                menuField = (keep, on) => { menuField = null; closeContextMenu(); it.done(keep ? i.value : null, on); };
+                i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); menuField?.(true, true); } });
+                return i;
+            }
+            const [text, run, { on: ticked, off, cls = '', more, peek } = {}] = it, b = el('button', `ctx-item${cls ? ` ${cls}` : ''}`, text);
+            b.type = 'button'; b.disabled = Boolean(off); b.setAttribute('role', 'menuitem');
+            b.setAttribute('data-guide', 'ui-plus-pm-ctx');
+            if (ticked) b.setAttribute('aria-pressed', 'true');
+            if (peek) b.title = peek.length > 600 ? `${peek.slice(0, 600)}…` : peek;
+            b.addEventListener('click', () => { closeContextMenu(); run(); });
+            if (!more) return b;
+            const line = el('div', 'ctx-line'), dots = el('button', 'ctx-more', '⋯');
+            dots.type = 'button'; dots.setAttribute('data-guide', 'ui-plus-pm-ctx'); dots.setAttribute('aria-label', `More for ${text}`);
+            dots.addEventListener('click', () => { closeContextMenu(); more(); });
+            line.append(b, dots);
+            return line;
+        }));
         menu.hidden = false;
         ctxOpen = true;
         // Clamp to viewport
@@ -1356,6 +1374,17 @@
         const mh = menu.offsetHeight || 300;
         menu.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, Math.round(x)))}px`;
         menu.style.top = `${Math.max(8, Math.min(window.innerHeight - mh - 8, Math.round(y)))}px`;
+        const field = menu.querySelector('input');
+        if (field) { field.focus(); field.select(); }
+        else if (byKey) (menu.querySelector('.ctx-item[aria-pressed]') || menu.querySelector('.ctx-item:not(:disabled)'))?.focus();
+        menuFrom = byKey;
+        menu.onkeydown = e => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            const all = [...menu.querySelectorAll('button:not(:disabled)')], i = all.indexOf(ovUi.ctxMenu.getRootNode().activeElement);
+            if (!all.length) return;
+            e.preventDefault(); e.stopPropagation();
+            all[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + all.length) % all.length].focus();
+        };
     }
 
     function closeContextMenu() {
@@ -1625,6 +1654,8 @@
         ovHost = document.createElement('div');
         ovHost.setAttribute(HOST_ATTR, PART);
         ovHost.setAttribute('data-stdesk-no-wheel', '1');
+        // (SillyTavern closes the panel with the list when something outside it is pressed: ours belongs to it)
+        for (const t of ['mousedown', 'touchstart']) ovHost.addEventListener(t, e => e.stopPropagation(), { passive: true });
         ovRoot = kit.shadow ? kit.shadow(ovHost) : ovHost.attachShadow({ mode: 'open' });
         const st = el('style');
         st.textContent = OVERLAY_CSS;
@@ -1832,14 +1863,15 @@
             if (!on) return;
             if (ctxOpen) {
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-                if (!path.includes(ovUi?.ctxMenu)) closeContextMenu();
+                if (!path.includes(ovUi?.ctxMenu)) { if (menuField) menuField(true, false); else closeContextMenu(); }
             }
         };
 
         window.addEventListener('mousedown', onMouseDown, true);
         kit.esc?.register('promptmgr', 75, () => {
             if (!on) return false;
-            if (ctxOpen) { closeContextMenu(); return true; }
+            if (menuField) { menuField(false, true); return true; }
+            if (ctxOpen) { const from = menuFrom; closeContextMenu(); if (from?.isConnected) from.focus(); return true; }
             if (ovUi && !ovUi.grpBackdrop.hidden) { ovUi.grpBackdrop.hidden = true; return true; }
             if (migrateOpen) { closeMigrateDialog(); return true; }
             if (selectedIds.size > 0) { clearSelection(); return true; }
@@ -1950,6 +1982,7 @@
         openMigrateDialog,
         closeMigrateDialog,
         openContextMenu,
+        say,
         closeContextMenu,
         openGroupDialog,
         sync: syncListDom,

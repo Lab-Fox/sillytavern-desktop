@@ -135,6 +135,16 @@ test('the selected preset: its working copy changes too; an unsaved edit in that
     assert.equal(s.read('Default').temperature, 1);
 });
 
+test('a prompt with versions: the shown one is changed, the others wait as they were', async () => {
+    const s = fakePresets(), versions = { tone: { on: 'b', list: [{ id: 'original', name: 'Original', body: { role: 'system', content: 'Keep it "as is".' } }, { id: 'b', name: 'Mine' }] } };
+    s.write('Story', preset({ extensions: { st_desktop_versions: versions } })); const h0 = sha(s.file('Story'));
+    const r = await apply.applyProposal(s.api, await stamped(s, { op: 'edit_preset_prompt', name: 'Story', identifier: 'tone', find: 'light', replace: 'dark', why: 'x' }));
+    assert.equal(r.ok, true, r.error);
+    assert.equal(s.read('Story').prompts.find(x => x.identifier === 'tone').content, 'Keep it dark.');
+    assert.equal(JSON.stringify(s.read('Story').extensions.st_desktop_versions), JSON.stringify(versions));
+    assert.equal((await apply.undoChange(s.api, r.change)).ok, true); assert.equal(sha(s.file('Story')), h0);
+});
+
 test('a prompt\'s text, and Undo after another change to the file puts back only that prompt', async () => {
     const s = fakePresets();
     const r = await apply.applyProposal(s.api, await stamped(s, { op: 'edit_preset_prompt', name: 'Story', identifier: 'tone', find: 'light', replace: 'dark', why: 'x' }));

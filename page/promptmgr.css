@@ -21,6 +21,23 @@
     transition: width 100ms ease, opacity 100ms ease, margin 100ms ease;
 }
 
+#completion_prompt_manager_list .stdesk-pm-ver {
+    flex: 0 0 auto;
+    margin: 0 0 0 8px;
+    padding: 1px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85em;
+    white-space: nowrap;
+    opacity: 0.7;
+    cursor: pointer;
+}
+#completion_prompt_manager_list .stdesk-pm-ver i { margin-right: 4px; font-size: 0.9em; }
+#completion_prompt_manager_list .stdesk-pm-ver:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); }
+
 #completion_prompt_manager_list li.completion_prompt_manager_prompt:hover .stdesk-pm-chk,
 #completion_prompt_manager_list.stdesk-pm-has-sel .stdesk-pm-chk,
 #completion_prompt_manager_list.stdesk-pm-show-chk .stdesk-pm-chk,
