@@ -3,7 +3,8 @@
 // side's; a text both changed stays as the user has it, and the maker's new one is a version behind it. Nothing is changed in place.
 import { FIRST, KEY, versionsIn, withBody, withVersion } from './promptversions.js';
 import { carryOver, isOn, previousPreset, readSettings, writeSetting } from './presetsettings.js';
-import { LINKS, baseOf, carryRegexes, withLinks } from './promptregex.js';
+import { LINKS, asMeant, baseOf, carryRegexes, linksIn, withLinks } from './promptregex.js';
+import { applied, joinedLike } from './versionregex.js';
 import { movedIds } from './prompteditor.js';
 import { FIXED, cleanBody, fieldsOf, isConnection, isStock, orderIn, promptsIn, sameBody, sameField, sameText, sameValue, versionsOf } from './presetcame.js';
 
@@ -126,22 +127,26 @@ function merged(c, w, n, text) {
 }
 function freeName(list, name) { const names = new Set(list.map(v => v.name)); let out = name; for (let i = 2; names.has(out); i++) out = `${name} ${i}`; return out; }
 // (alt: the text as it came before the user's values went into it: either one is untouched)
+// Regexes that are only for a version (shared/versionregex.js): the user's when the user changed that, else the maker's.
+const sameIds = (a, b) => { const x = Array.isArray(a) ? a : [], y = Array.isArray(b) ? b : []; return x.length === y.length && x.every(i => y.includes(i)); };
+const like = (v, src) => { const { regexes, off, mineRx, ...rest } = v; return { ...rest, ...(src?.regexes ? { regexes: src.regexes } : {}), ...(src?.off ? { off: src.off } : {}), ...(src?.mineRx ? { mineRx: true } : {}) }; };
+const rxOf = (c, w, n) => (w && !(sameIds(c?.regexes, w.regexes) && sameIds(c?.off, w.off)) ? w : n);
 const untouched = (w, c) => sameText(w.body.content, c.body.content) || (c.alt !== undefined && sameText(w.body.content, c.alt));
 // c, w, n: all versions as the prompt came, as it is, in the new file. choice: 'mine' | 'theirs' | nothing.
-// Gives { on, list, both: the maker and the user changed the same text }
-function mergeVersions(c, w, n, choice, newId) {
+// waits(version id): the same choice for one that waits. Gives { on, list, both: the maker and the user changed the same text }
+function mergeVersions(c, w, n, choice, newId, waits = () => undefined) {
     const at = (v, id) => v.list.find(x => x.id === id), out = [], mineAt = new Map();
     let both = false;
-    const keep = (id, name, body) => { const v = { id: newId(), name: '', body }; mineAt.set(id, v.id); extra.push([v, name]); }, extra = [];
+    const keep = (id, name, body) => { const v = like({ id: newId(), name: '', body }, at(w, id)); mineAt.set(id, v.id); extra.push([v, name]); }, extra = [];
     for (const v of n.list) {
-        const cv = at(c, v.id), wv = at(w, v.id);
+        const cv = at(c, v.id), wv = at(w, v.id), as = x => like(x, rxOf(cv, wv, v));
         if (!wv) { if (!cv || !sameBody(cv.body, v.body)) out.push(copy(v)); continue; } // (deleted by the user, and the maker did nothing with it: it stays away)
         const name = cv && wv.name !== cv.name ? wv.name : v.name;
-        if (!cv) { if (!sameBody(wv.body, v.body)) { both = true; keep(v.id, wv.name, wv.body); } out.push({ ...copy(v), name }); continue; }
-        const mine = !untouched(wv, cv), theirs = !sameText(v.body.content, cv.body.content);
-        if (mine && theirs && !sameText(wv.body.content, v.body.content)) { both = true; keep(v.id, wv.name, wv.body); out.push({ ...copy(v), name: v.name }); } else out.push({ ...copy(v), name, body: merged(cv.body, wv.body, v.body, mine ? wv.body.content : v.body.content) });
+        if (!cv) { if (!sameBody(wv.body, v.body)) { both = true; keep(v.id, wv.name, wv.body); } out.push(as({ ...copy(v), name })); continue; }
+        const mine = !untouched(wv, cv) || (v.id !== w.on && waits(v.id) === 'mine'), theirs = !sameText(v.body.content, cv.body.content);
+        if (mine && theirs && !sameText(wv.body.content, v.body.content) && !untouched(wv, cv)) { both = true; keep(v.id, wv.name, wv.body); out.push(as({ ...copy(v), name: v.name })); } else out.push(as({ ...copy(v), name, body: merged(cv.body, wv.body, v.body, mine ? wv.body.content : v.body.content) }));
     }
-    for (const v of w.list) if (!at(n, v.id)) { const cv = at(c, v.id); if (!cv || !sameBody(cv.body, v.body)) out.push(copy(v)); }
+    for (const v of w.list) if (!at(n, v.id)) { const cv = at(c, v.id); if (!cv || !sameBody(cv.body, v.body) || waits(v.id) === 'mine') out.push(copy(v)); }
     for (const [v, name] of extra) out.push({ ...v, name: freeName(out, name === 'Original' ? 'Mine' : name) });
     const chosen = w.on !== c.on || mineAt.has(w.on) ? mineAt.get(w.on) ?? w.on : n.on, list = out.length ? out : copy(n.list);
     let on = list.some(v => v.id === chosen) ? chosen : list.some(v => v.id === n.on) ? n.on : list[0].id;
@@ -150,10 +155,10 @@ function mergeVersions(c, w, n, choice, newId) {
     if (shown && !sameBody(list.find(v => v.id === on).body, shown.body)) {
         const now = list.find(v => v.id === on), there = list.find(v => sameBody(v.body, shown.body));
         if (there) on = there.id;
-        else if (choice === 'mine') { const v = { id: newId(), name: freeName(list, 'Mine'), body: copy(shown.body) }; list.push(v); on = v.id; } else {
+        else if (choice === 'mine') { const v = like({ id: newId(), name: freeName(list, 'Mine'), body: copy(shown.body) }, shown); list.push(v); on = v.id; } else {
             // (the maker's under "Original", the mixed or own one behind it)
-            const id = newId(); list.push({ id, name: freeName(list, now.name === 'Original' ? 'Mine' : now.name), body: now.body });
-            now.body = copy(shown.body); now.name = at(n, n.on).name;
+            const id = newId(); list.push(like({ id, name: freeName(list, now.name === 'Original' ? 'Mine' : now.name), body: now.body }, now));
+            list[list.indexOf(now)] = like({ ...now, body: copy(shown.body), name: shown.name }, shown);
         }
     }
     // (two of the same are one)
@@ -195,6 +200,26 @@ const once = l => { const seen = new Set(); return l.filter(e => !seen.has(e.ide
 // rx: how its regexes came (baseOf, page/presetcame.js), when it is known better than from came.
 export function planUpdate(came, now, next, { newId = () => crypto.randomUUID(), rx = null } = {}) {
     const from = { came: came || now, now, next: cleanBody(next), rx, newId };
+    // (several prompts were put into one: the others are read as if they were, too, so each text meets its own)
+    if (Object.values(versionsIn(now.extensions, promptsIn(now))).some(r => r.list.some(v => v.from))) {
+        const first = pairPrompts(from.came, from.next), there = byId(from.next), had = byId(from.came), was = new Map(), mine = promptsIn(now);
+        for (const p of mine) for (const v of versionsOf(now, p).list) if (v.from?.id) was.set(v.from.id, v);
+        // (nobody knows how it came: the same id counts when name or text agree; some makers use an id again for another prompt)
+        const to = id => { const q = there.get(id), v = was.get(id); return first.get(id) || (q && !had.has(id) && (!v || nameKey(q) === nameKey({ name: v.from.name }) || sameText(q.content, v.body.content) || likeness(pieces(q.content), pieces(v.body.content)) >= 0.4) ? id : null); };
+        // Behind a prompt of the user's own there is no such row at the maker's: its texts are looked at one by one
+        const loose = new Map(), used = new Set();
+        for (const p of mine) if (!p.marker && !had.has(p.identifier) && !there.has(p.identifier)) {
+            const L = { c: [], n: [] };
+            for (const v of versionsOf(now, p).list) {
+                const c = v.from?.id && !mine.some(x => x.identifier === v.from.id) && had.get(v.from.id), n = c && there.get(to(v.from.id)), as = (b, x) => { const all = versionsOf(b, x), y = all.list.find(z => z.id === v.from.version) || all.list.find(z => z.id === all.on); return { ...copy(v), from: { ...copy(v.from), id: x.identifier }, body: copy(y.body) }; };
+                if (!c || c.marker) continue;
+                L.c.push(as(from.came, c)); used.add(`c${c.identifier}`); if (n && !n.marker) { L.n.push(as(from.next, n)); used.add(`n${n.identifier}`); }
+            }
+            if (L.c.length) loose.set(p.identifier, L);
+        }
+        const less = (b, k) => (loose.size ? { ...b, prompts: b.prompts.filter(p => !used.has(k + p?.identifier)), prompt_order: (Array.isArray(b.prompt_order) ? b.prompt_order : []).map(o => (Array.isArray(o?.order) ? { ...o, order: o.order.filter(e => !used.has(k + e?.identifier)) } : o)) } : b);
+        from.next = less(joinedLike(from.next, now, to), 'n'); from.came = less(joinedLike(from.came, now), 'c'); from.loose = loose;
+    }
     const pairs = pairPrompts(from.came, from.next), inCame = byId(from.came), inNext = byId(from.next), taken = new Set(pairs.values());
     // Made by the user: the same one can have come with the new version, too (somebody copied it from there)
     for (const p of promptsIn(now)) if (!inCame.has(p.identifier)) {
@@ -212,7 +237,7 @@ export function planUpdate(came, now, next, { newId = () => crypto.randomUUID(),
 //   prompts: changed, new, gone (maker); kept, own, out, left (you: left = the maker took it out, yours is in the preset but not in the list); both
 //   the rest: switched, moved, setting, regexes
 export function applyUpdate({ from, pairs }, choices = {}) {
-    const { came, now, next, newId } = from, C = byId(came), W = byId(now), N = byId(next), items = [], back = new Map([...pairs].map(([a, b]) => [b, a]));
+    const { came, now, next, newId, loose = new Map() } = from, C = byId(came), W = byId(now), N = byId(next), items = [], back = new Map([...pairs].map(([a, b]) => [b, a]));
     const orderC = orderIn(came) || [], orderW = orderIn(now) || [], orderN = orderIn(next);
     const withValues = (p, r) => (p && r?.contents.has(p.identifier) ? { ...p, content: r.contents.get(p.identifier) } : p);
     const pick = key => (Object.hasOwn(choices, key) ? choices[key] : undefined);
@@ -234,7 +259,7 @@ export function applyUpdate({ from, pairs }, choices = {}) {
     const ids = new Map(pairs), prompts = [], records = [], absent = new Set(), notListed = new Set(), wanted = new Set(), stays = new Set(), used = new Set(N.keys());
     const listed = l => new Set(l.map(e => e.identifier)), wasListed = listed(orderC), isListed = listed(orderW), listedN = listed(orderN || []);
     const put = (p, id, v) => { const on = v.list.find(x => x.id === v.on); prompts.push({ ...withBody({ ...p, identifier: id }, on.body) }); if (v.list.length > 1) records.push([id, { on: v.on, list: v.list.map(x => { const { body, ...more } = x; return x.id === v.on ? more : { ...more, body }; }) }]); };
-    const label = p => String(p?.name ?? '').trim() || 'No name';
+    const label = p => String(p?.name ?? '').trim() || 'No name', gone = (key, base, w, C_, W_, N_) => { for (const v of W_) { const cv = C_.find(x => x.id === v.id); if (cv && !N_.some(x => x.id === v.id) && sameBody(cv.body, v.body)) say(`${key}/${v.id}`, 'gone', 'maker', { ...base, name: `${label(w)} (${v.name})`, mine: v.body.content }); } }, theirsNot = v => { for (const x of v.list) if (x.regexes || x.off) x.mineRx = true; return v; };
     for (const n of promptsIn(next)) {
         const id = back.get(n.identifier), c = id && C.get(id), wNow = id && W.get(id), w = wNow && !c && !wNow.marker && isStock(wNow) ? null : wNow, key = id ? `p:${id}` : `n:${n.identifier}`, base = { name: label(w || n), id: n.identifier };
         if (n.marker) { // (it has no text, but how it is sent can be changed)
@@ -250,9 +275,9 @@ export function applyUpdate({ from, pairs }, choices = {}) {
             if (!FIXED.has(id)) say(key, 'out', 'you', { ...base, name: label(n), theirs: n.content });
             continue;
         }
-        const n2 = withValues(n, kept), c2 = withValues(c, known), vW = versionsOf(now, w), vN = versionsOf(next, n2), vC = c2 ? versionsOf(came, c2) : { on: vN.on, list: [] };
+        const n2 = withValues(n, kept), c2 = withValues(c, known), vW = theirsNot(versionsOf(now, w)), vN = versionsOf(next, n2), vC = c2 ? versionsOf(came, c2) : { on: vN.on, list: [] };
         if (c2 && c2 !== c) for (const v of vC.list) if (v.id === vC.on) v.alt = c.content;
-        const v = mergeVersions(vC, vW, vN, pick(key), newId), mineName = c && label(c) !== label(w) && pick(key) !== 'theirs';
+        const v = mergeVersions(vC, vW, vN, pick(key), newId, x => pick(`${key}/${x}`)), mineName = c && label(c) !== label(w) && pick(key) !== 'theirs';
         put({ ...copy(n2), name: mineName ? w.name : n.name }, n.identifier, v);
         const inC = vC.list.find(x => x.id === vC.on), shownW = vW.list.find(x => x.id === vW.on).body, shownN = vN.list.find(x => x.id === vN.on).body;
         const mine = !inC || !(sameBody(shownW, inC.body) || sameBody({ ...shownW, content: '' }, { ...inC.body, content: '' }) && untouched({ body: shownW }, inC)) || vW.on !== vC.on, theirs = !inC || !sameBody(shownN, inC.body), differ = !sameBody(shownW, shownN);
@@ -260,13 +285,24 @@ export function applyUpdate({ from, pairs }, choices = {}) {
         const dropped = !!orderN && !listedN.has(n.identifier) && isListed.has(id) && wasListed.has(id);
         if (dropped) { if (pick(key) === 'mine') stays.add(n.identifier); say(key, mine ? 'left' : 'gone', mine ? 'both' : 'maker', { ...base, mine: shownW.content, theirs: shownN.content }); continue; }
         if (v.both || mine || theirs || mineName) if (differ || v.both || mineName) say(key, v.both ? 'both' : mine && theirs && differ ? 'both' : mine || (mineName && !theirs) ? 'kept' : 'changed', v.both || (mine && theirs) ? 'both' : mine || (mineName && !theirs) ? 'you' : 'maker', { ...base, mine: shownW.content, theirs: shownN.content });
+        // (texts that wait and only the maker changed)
+        for (const x of vN.list) { const cv = vC.list.find(y => y.id === x.id), wv = vW.list.find(y => y.id === x.id); if (x.id !== vN.on && x.id !== vW.on && cv && wv && untouched(wv, cv) && !sameText(x.body.content, cv.body.content)) say(`${key}/${x.id}`, 'changed', 'maker', { ...base, name: `${label(w)} (${wv.name})`, mine: wv.body.content, theirs: x.body.content }); }
+        gone(key, base, w, vC.list, vW.list, vN.list);
     }
     for (const w of promptsIn(now)) {
         if (pairs.has(w.identifier)) continue;
         const c = C.get(w.identifier), key = `p:${w.identifier}`, base = { name: label(w), id: w.identifier, mine: w.content };
-        const vW = versionsOf(now, w), vC = c ? versionsOf(came, withValues(c, known)) : null;
+        const vW = theirsNot(versionsOf(now, w)), vC = c ? versionsOf(came, withValues(c, known)) : null;
         if (vC) for (const v of vC.list) if (v.id === vC.on) v.alt = c.content;
         const touched = !vC || vW.on !== vC.on || vW.list.length !== vC.list.length || vW.list.some(v => { const x = vC.list.find(y => y.id === v.id); return !x || !(untouched(v, x) && sameBody({ ...x.body, content: '' }, { ...v.body, content: '' })); });
+        // (texts of the maker behind one of the user's own)
+        const L = c ? null : loose.get(w.identifier);
+        if (L) {
+            const m = mergeVersions({ on: vW.on, list: L.c }, vW, { on: vW.on, list: L.n }, undefined, newId, x => pick(`${key}/${x}`)), at = v => { const i = vW.list.findIndex(x => x.id === v.id); return i < 0 ? Infinity : i; };
+            for (const n of L.n) { const cv = L.c.find(x => x.id === n.id), wv = vW.list.find(x => x.id === n.id); if (!sameText(n.body.content, cv.body.content) && !sameText(n.body.content, wv.body.content)) say(`${key}/${n.id}`, untouched(wv, cv) ? 'changed' : 'both', untouched(wv, cv) ? 'maker' : 'both', { ...base, name: `${label(w)} (${wv.name})`, mine: wv.body.content, theirs: n.body.content }); }
+            gone(key, base, w, L.c, vW.list, L.n);
+            vW.on = m.on; vW.list = m.list.map((v, i) => [at(v), i, v]).sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0])).map(x => x[2]);
+        }
         const stay = () => { let id = w.identifier; if (used.has(id)) id = newId(); used.add(id); ids.set(w.identifier, id); if (w.marker) prompts.push({ ...copy(w), identifier: id }); else put(copy(w), id, vW); return id; };
         // (SillyTavern puts its own ones into every preset: nobody made them, and nobody misses them)
         if (FIXED.has(w.identifier)) { if (!c || touched || w.marker) stay(); continue; }
@@ -311,19 +347,29 @@ export function applyUpdate({ from, pairs }, choices = {}) {
         if (mine && !(k in eN && !(k in eC) && sameValue(eN[k], eW[k]))) ext[k] = copy(eW[k]); else if (k in eN) ext[k] = copy(eN[k]);
     }
     delete ext[KEY];
-    let rx = baseOf({ prompts: promptsIn(next), extensions: eN });
+    let rx = baseOf({ prompts: promptsIn(next), extensions: eN }), there_ = null;
     if (!('regex_scripts' in eN)) delete ext.regex_scripts;
     if (!(LINKS in eN)) delete ext[LINKS];
     if (pick('regexes') !== 'theirs') {
         const r = carryRegexes({ prompts: promptsIn(now), order: orderW, extensions: eW }, { prompts, order: list, extensions: eN }, from.rx || baseOf({ prompts: promptsIn(came), extensions: eC }), { newId, to });
+        there_ = r?.ids; if (Array.isArray(ext.regex_scripts)) ext.regex_scripts = asMeant(ext.regex_scripts, eN);
         if (r) { if (r.any) ext = withLinks({ ...ext, regex_scripts: r.scripts }, r.links); rx = r.base; }
         if (r && (r.any || r.lost.length)) say('regexes', 'regexes', 'you', { kept: r.kept, lost: r.lost });
-    } else say('regexes', 'regexes', 'you', { kept: [], lost: [] });
-    for (const [id, rec] of records) ext = withVersion(ext, id, rec);
+    } else { say('regexes', 'regexes', 'you', { kept: [], lost: [] }); if (Array.isArray(ext.regex_scripts)) ext.regex_scripts = asMeant(ext.regex_scripts, eN); }
+    // (what is only for a version of the user has the ids it has there)
+    for (const [id, rec] of records) ext = withVersion(ext, id, { ...rec, list: rec.list.map(v => { if (!v.regexes && !v.off) return v; const to_ = l => (v.mineRx ? l.map(x => there_?.get(x) ?? x) : l), out = like(v, null); return like(out, { regexes: to_(v.regexes || []), off: to_(v.off || []) }); }) });
+    // (and it is attached to its prompt, also when the maker's one was attached to the prompt it was)
+    if (records.length && Array.isArray(ext.regex_scripts)) {
+        const links = linksIn(ext, ext.regex_scripts, prompts), more = {};
+        for (const [id] of records) for (const v of versionsIn(ext, prompts.filter(p => p.identifier === id))[id]?.list || []) for (const x of v.regexes || []) if (!links[x] && ext.regex_scripts.some(s => s?.id === x)) more[x] = [id];
+        if (Object.keys(more).length) ext = withLinks(ext, { ...links, ...more });
+    }
+    const list_ = b => (Array.isArray(b.regex_scripts) ? b.regex_scripts : []);
+    ext = applied(ext, prompts, [...list_(eN), ...list_(eW)]);
     if (Object.keys(ext).length || 'extensions' in now || 'extensions' in next) body.extensions = ext;
 
     const out = { body, ids, rx, items };
-    return { ...out, problems: checkResult(out, { came, now, next, choices }) };
+    return { ...out, problems: checkResult(out, { came, now, next, choices, loose }) };
 }
 
 // Before anything is written: is it a whole preset, and is nothing of the user missing? Gives what is wrong, in words for a log.
@@ -336,7 +382,7 @@ function valueLost(name, now, { prompts, order }) {
     if (!is) return true;
     return mine.kind === 'prompts' ? mine.names[mine.choices.indexOf(mine.value)] !== is.names?.[is.choices.indexOf(is.value)] : String(mine.value) !== String(is.value) && !(mine.kind === 'switch' && isOn(mine.value) === isOn(is.value));
 }
-export function checkResult({ body, ids }, { came, now, next = null, choices = {} }) {
+export function checkResult({ body, ids }, { came, now, next = null, choices = {}, loose = new Map() }) {
     const out = [], list = Array.isArray(body?.prompts) ? body.prompts : [], seen = new Set();
     for (const p of list) { if (!isObject(p) || !p.identifier) out.push('a prompt without an id'); else if (seen.has(p.identifier)) out.push('a prompt twice'); else seen.add(p.identifier); }
     for (const o of body?.prompt_order || []) { const l = (o?.order || []).map(e => e?.identifier); if (new Set(l).size !== l.length) out.push('a prompt twice in the list'); if (l.some(id => !seen.has(id))) out.push('the list names a prompt that is not there'); }
@@ -352,7 +398,7 @@ export function checkResult({ body, ids }, { came, now, next = null, choices = {
     for (const w of promptsIn(now)) {
         if (w.marker && C.has(w.identifier) && ids.has(w.identifier) && choices[`p:${w.identifier}`] !== 'theirs') { const is = promptsIn(body).find(p => p.identifier === ids.get(w.identifier)); if (is && fieldsOf(w).some(k => !sameField(w, C.get(w.identifier), k) && !sameField(w, is, k))) out.push('how the user sends an entry is missing'); }
         if (w.marker || (FIXED.has(w.identifier) && !C.has(w.identifier))) continue;
-        const c = C.get(w.identifier), was = c ? versionsOf(came, c).list : [];
+        const c = C.get(w.identifier), was = c ? versionsOf(came, c).list : loose.get(w.identifier)?.c || [];
         for (const v of versionsOf(now, w).list) {
             if (was.some(x => sameText(x.body.content, v.body.content)) || !String(v.body.content ?? '').trim()) continue;
             const id = ids.get(w.identifier), t = String(v.body.content).replace(/\r\n?/g, '\n');

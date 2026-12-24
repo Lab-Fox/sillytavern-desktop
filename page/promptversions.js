@@ -1,10 +1,10 @@
 // page/promptversions.js — versions of a prompt (V1): one row, one text sent, the others wait behind a small branch.
 // Goes into the page with page/prompteditor.js (pagekit.js readPart), which calls kit.promptVersions(api). SillyTavern's
 // own list (page/promptmgr.js) shows the same branch and uses the same functions. Where they are kept, and the rules:
-// shared/promptversions.js.
+// shared/promptversions.js; regexes of single versions and several prompts put into one: shared/versionregex.js.
 (() => {
-    const kit = window.__stDesktopPageKit, V = window.__stDesktopPromptVersions, PG = window.__stDesktopPromptGraph;
-    if (!kit || kit.promptVersions || !V) return;
+    const kit = window.__stDesktopPageKit, V = window.__stDesktopPromptVersions, Y = window.__stDesktopVersionRegex, PG = window.__stDesktopPromptGraph;
+    if (!kit || kit.promptVersions || !V || !Y) return;
 
     const LOOK = `
         .nm { display: flex; align-items: center; gap: 6px; min-width: 0; } .nm .name { flex: 1 1 auto; }
@@ -42,8 +42,13 @@
         }
         const withText = (ids, run) => { const list = ids.map(api.promptOf).filter(p => p?.nemoPromptBody); return list.length ? fetched(list, run) : run(); };
         const nameIn = (rec, vid) => rec?.list.find(v => v.id === vid)?.name || '';
-        const put = (id, rec) => { api.settings().extensions = V.withVersion(ext(), id, rec); };
-        const show = (id, r) => { const list = api.prompts(), i = list.findIndex(p => p?.identifier === id); if (r.prompt !== list[i]) { list[i] = r.prompt; api.fresh(); } put(id, r.record); };
+        const keep = e => { if (e !== ext()) api.settings().extensions = e; };
+        // (another one is shown: its regexes go on, those of the others off)
+        const put = (id, rec) => keep(Y.follow(ext(), id, of(id), rec));
+        const text = (id, p) => { const list = api.prompts(), i = list.findIndex(x => x?.identifier === id); if (p !== list[i]) { list[i] = p; api.fresh(); } };
+        const show = (id, r) => { text(id, r.prompt); put(id, r.record); };
+        const state = () => ({ prompts: api.prompts(), order: api.order(), extensions: ext() });
+        const putAll = r => { api.prompts().splice(0, Infinity, ...r.prompts); api.setOrder(r.order); keep(r.extensions); api.fresh(); };
         const allowed = ids => ids.filter(id => { const p = api.promptOf(id); return p && !p.marker && api.canEdit(p); });
 
         // ---- For Undo ----
@@ -66,10 +71,11 @@
             if (api.act(() => { for (const id of ids) put(id, V.addVersion(full(api.promptOf(id)), of(id), { id: api.newId() })); }, what) && one && !api.closed()) { api.select(ids[0]); api.write(); }
         }
         // (the settings in a text belong to its version: another prompt may read one that is gone now)
-        function lost(id, now) {
-            if (!api.isOn(id)) return '';
-            const others = api.prompts().filter(p => p?.identifier !== id && !p?.marker && api.isOn(p?.identifier)).map(p => ({ content: api.body(p) }));
-            const names = V.lostVariables(api.body(api.promptOf(id)), now, others, PG.analyzePromptMacros);
+        function lost(id, now, more = []) {
+            const all = [id, ...more].filter(api.isOn);
+            if (!all.length) return '';
+            const others = api.prompts().filter(p => !all.includes(p?.identifier) && !p?.marker && api.isOn(p?.identifier)).map(p => ({ content: api.body(p) }));
+            const names = V.lostVariables(all.map(x => api.body(api.promptOf(x))).join('\n'), now, others, PG.analyzePromptMacros);
             return names.length ? `${names.map(n => `“${n}”`).join(', ')} ${names.length === 1 ? 'is' : 'are'} no longer set, and another prompt reads ${names.length === 1 ? 'it' : 'them'}.` : '';
         }
         const choose = (id, vid) => withText([id], () => chooseNow(id, vid));
@@ -113,12 +119,30 @@
         const remove = (id, vid) => withText([id], () => removeNow(id, vid));
         function removeNow(id, vid) {
             const rec = of(id), r = V.removeVersion(full(api.promptOf(id)), rec, vid);
-            if (r) api.act(() => { if (vid === rec.on) show(id, r); else put(id, r.record); }, `“${nameIn(rec, vid)}” deleted.`);
+            if (!r) return;
+            const d = Y.dropped(ext(), id, rec, r.record, vid, { prompts: api.prompts() });
+            api.act(() => { if (vid === rec.on || r.prompt.name !== api.promptOf(id).name) text(id, r.prompt); keep(d.extensions); }, `“${nameIn(rec, vid)}” deleted${d.gone ? `, with its ${d.gone === 1 ? 'regex' : `${d.gone} regexes`}` : ''}.`);
         }
-        const toOwn = (id, vid) => withText([id], () => toOwnNow(id, vid));
-        function toOwnNow(id, vid) {
-            const to = api.newId(), p = V.asPrompt(full(api.promptOf(id)), of(id), vid, to);
-            if (api.act(() => { api.prompts().push(p); api.insert(to, id, false); api.doubled(id, to); }, `“${p.name}” stands below it, switched off.`)) api.select(to);
+        // It leaves its prompt; one that was a prompt before several were put into one is that again.
+        const toOwn = (id, vid) => withText([id], () => {
+            const r = Y.apart(state(), id, vid, { newId: api.newId });
+            if (r && api.act(() => putAll(r), `“${r.name}” is its own prompt now, below this one and switched off.`)) api.select(r.id);
+        });
+
+        // ---- Several prompts into one ----
+        // (a setting in the panel of the AI can switch between prompts: they have to stay what they are)
+        const settingOf = id => { try { const s = window.__stDesktopPresetSettings.readSettings(api.prompts(), api.order()).find(x => x.kind === 'prompts' && x.choices.includes(id)); return s ? s.label || s.name : ''; } catch { return ''; } };
+        function join(ids) {
+            const list = api.order().map(o => o.identifier).filter(id => ids.includes(id)).map(api.promptOf).filter(Boolean), fixed = p => !api.canRemove(p), why = Y.whyNotJoined(list, { fixed, setting: settingOf, nameOf: api.plainName });
+            if (why) { api.say(why); return; }
+            withText(ids, () => {
+                const r = Y.joined(state(), ids, { newId: api.newId, fixed, nameOf: api.plainName });
+                if (!r) return;
+                const now = String(r.prompts.find(p => p?.identifier === r.id).content ?? ''), says = [r.sent > 1 ? `Only “${r.shown}” is sent now.` : `${list.length} prompts are one now.`, lost(r.id, now, r.gone)].filter(Boolean).join(' ');
+                if (!api.act(() => { putAll(r); api.letGo(); }, says)) return;
+                api.select(r.id);
+                if (!r.named && !fixed(api.promptOf(r.id)) && !api.closed()) api.write(true); // (nothing in common to call it by: its name can be typed)
+            });
         }
         // Prompts are deleted: theirs go too. Gives the words for the notice.
         function deleted(ids) {
@@ -144,7 +168,7 @@
             const page = field => [...rec.list.map(v => (field === v.id
                 ? { field: v.name, done: (name, on) => { if (name !== null) rename(id, v.id, name); if (on) show_(items(id, show_)); } }
                 : [v.name, () => choose(id, v.id), { on: v.id === rec.on, peek: v.id === rec.on ? null : V.versionText(p, rec, v.id), more: () => show_([
-                    ['Rename', () => show_(page(v.id)), { off: api.readOnly() }], ['Duplicate as its own prompt', () => toOwn(id, v.id), { off: api.readOnly() }], '-', ['Delete', () => remove(id, v.id), { off: api.readOnly() }],
+                    ['Rename', () => show_(page(v.id)), { off: api.readOnly() }], ['Make it its own prompt', () => toOwn(id, v.id), { off: api.readOnly() }], '-', ['Delete', () => remove(id, v.id), { off: api.readOnly() }],
                 ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }]];
             return page('');
         }
@@ -189,6 +213,6 @@
             return out;
         }
 
-        return { LOOK, all, of, shot, restore, add, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
+        return { LOOK, all, of, shot, restore, add, join, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
     };
 })();

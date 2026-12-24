@@ -8,8 +8,8 @@
 // moved (when messages look the same after it) and deleted with it. The list in SillyTavern's settings is never
 // changed in place: SillyTavern can hold the same list in the saved preset, and Undo keeps the old one.
 (() => {
-    const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, M = window.__stDesktopRegexMaker;
-    if (!kit || kit.promptRegex || !X || !M) return;
+    const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, Y = window.__stDesktopVersionRegex, M = window.__stDesktopRegexMaker;
+    if (!kit || kit.promptRegex || !X || !Y || !M) return;
 
     const KIND = { screen: 'On screen', ai: 'What the AI gets', both: 'On screen and what the AI gets', chat: 'The chat itself' };
     const LOOK = `
@@ -98,6 +98,8 @@
 
         // ---- Which prompt ----
         const texts = () => api.prompts().filter(Boolean).map(p => ({ identifier: p.identifier, marker: p.marker, content: api.body(p) }));
+        // (what a version says that waits: nothing is gone while one of them names it)
+        const waiting = () => api.prompts().flatMap(p => (p?.identifier && !p.marker ? (api.versions(p.identifier)?.list || []).filter(v => v.body).map(v => ({ content: v.body.content })) : []));
         function look() {
             const now = texts();
             links = attached();
@@ -110,7 +112,12 @@
             return now;
         }
         const goes = s => own.get(s) || [];
-        const at = id => list().filter(s => goes(s).includes(id));
+        // Those only for versions that wait are not there: "All regexes" has them, with the name of the version.
+        const at = id => { const r = api.versions(id), shown = r && Y.regexesOf(r.list.find(v => v.id === r.on)); return list().filter(s => goes(s).includes(id) && (!r || shown.includes(s.id) || !heldIn(r, s).length)); };
+        const heldIn = (r, s) => (links[s.id]?.length === 1 ? r.list.filter(v => Y.regexesOf(v).includes(s.id)) : []);
+        const quoted = l => l.map(v => `“${v.name}”`).join(', ');
+        // The versions of its prompt, when it goes with one that has some
+        const versionsFor = s => { const to = goes(s), r = to.length === 1 ? api.versions(to[0]) : null; return r && { id: to[0], r, held: heldIn(r, s) }; };
         const names = s => goes(s).map(id => api.promptOf(id)).filter(Boolean).map(p => api.plainName(p));
 
         // ---- Changing them (each with its own step back) ----
@@ -118,9 +125,13 @@
         // (a click right out of a field: the field was kept first, and that made a new one of it)
         const latest = s => (all().includes(s) ? s : byKey(keyOf.get(s)) ?? s);
         const change = (was, more, what) => { const s = latest(was); return api.act(() => put(all().map(x => (x === s ? { ...x, ...more } : x))), what); };
-        function remove(was) { const s = latest(was); api.act(() => { put(all().filter(x => x !== s)); open = ''; }, `“${nameOf(s)}” deleted.`); }
+        const letGo = (id, but) => { const s = api.settings(), e = Y.release(s.extensions, api.prompts(), [id], but); if (e !== s.extensions) s.extensions = e; };
+        function remove(was) { const s = latest(was); api.act(() => { put(all().filter(x => x !== s)); if (!all().some(x => x?.id === s.id)) letGo(s.id); open = ''; }, `“${nameOf(s)}” deleted.`); }
         // more: [regex, prompt ids][]; no ids: it is let go
         function link(more, what) {
+            // (it is off only because its version waits, and that ends here)
+            const e = api.settings()?.extensions, meant = X.asMeant(all(), e), off = more.filter(([was]) => { const i = all().indexOf(latest(was)); return all()[i]?.disabled && !meant[i]?.disabled; }).length;
+            if (off) what += off === 1 ? ' It is off now.' : ` ${off} are off now.`;
             api.act(() => {
                 let next = all(); const to = { ...attached() };
                 for (const [was, ids] of more) {
@@ -129,7 +140,24 @@
                     if (ids.length) to[id] = ids; else delete to[id];
                 }
                 put(next, to);
+                for (const [was, ids] of more) letGo(latest(was).id, ids.length === 1 ? ids[0] : ''); // (one that goes with something else is no longer only for a version)
             }, what);
+        }
+        // For all versions of its prompt, or only for the one that is shown (it gets a copy, the others keep the old one).
+        function forVersions(was) {
+            const s = latest(was), x = versionsFor(s);
+            if (!x) return null;
+            const pick = el('select'), shown = x.r.list.find(v => v.id === x.r.on), only = x.held.length === 1 && x.held[0] === shown, add = (v, t) => { const o = el('option', '', t); o.value = v; pick.append(o); };
+            add('all', 'All versions'); if (x.held.length && !only) add('*', `Only ${quoted(x.held)}`); add('one', `Only “${shown.name}”`);
+            pick.value = !x.held.length ? 'all' : only ? 'one' : '*'; pick.dataset.guide = 'ui-plus-pe-regex-version'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', 'For which versions');
+            pick.addEventListener('change', () => {
+                const now = versionsFor(latest(s)), e = api.settings().extensions, more = { newId: api.newId, prompts: api.prompts() };
+                if (!now || pick.value === '*') return;
+                if (pick.value === 'all') { api.act(() => { api.settings().extensions = Y.everyone(e, now.id, now.r, latest(s), more); }, `“${nameOf(s)}” is for all versions now.`); return; }
+                const r = Y.only(e, now.id, now.r, latest(s), more);
+                if (r) { open = r.id; api.act(() => { api.settings().extensions = r.extensions; }, `This one is only for “${shown.name}”. The other versions keep the old one.`); }
+            });
+            return pick;
         }
         function attach(those, id) {
             const more = those.map(s => [s, [...new Set([...goes(s), id])]]), many = more.filter(m => m[1].length > 1).length, one = those.length === 1;
@@ -159,9 +187,9 @@
             sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', nameOf(s)); sw.disabled = api.readOnly();
             const name = btn('name', nameOf(s), 'ui-plus-pe-regex', () => { open = open === key ? '' : key; api.draw(); }), with_ = names(s);
             name.title = nameOf(s); name.setAttribute('aria-expanded', String(open === key));
-            const small = el('small', '', full ? (with_.length > 1 ? `${with_.length} prompts` : with_[0] || '') : KIND[X.kindOf(s)]);
-            small.title = full ? with_.join(', ') : '';
-            if (links[s.id] && sign) { small.prepend(clip()); small.title = `Attached to ${with_.join(', ')}`; }
+            const held = versionsFor(s)?.held || [], of = held.length ? ` · ${held.map(v => v.name).join(', ')}` : '', small = el('small', '', (full ? (with_.length > 1 ? `${with_.length} prompts` : with_[0] || '') : KIND[X.kindOf(s)]) + of);
+            small.title = full || of ? `${with_.join(', ')}${of}` : '';
+            if (links[s.id] && sign) { small.prepend(clip()); small.title = `Attached to ${with_.join(', ')}${of}`; }
             if (full) { const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move'; row.append(grip); }
             row.append(sw, name, small); box.append(row);
             if (open === key) {
@@ -171,6 +199,7 @@
                 if (full) for (const id of goes(s)) { const p = api.promptOf(id); if (p) foot.append(btn('hot', api.plainName(p), 'ui-plus-pe-regex', () => api.select(id))); }
                 const del = btn('', 'Delete', 'ui-plus-pe-regex', () => remove(s)); del.disabled = api.readOnly();
                 if (!full) { const b = links[s.id] ? btn('hot', 'Detach', 'ui-plus-pe-regex-attach', () => link([[s, links[s.id].filter(id => id !== api.at())]], 'Detached. It stays when the prompt goes.')) : btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach([s], api.at())); b.disabled = api.readOnly(); foot.append(b); if (!api.readOnly()) foot.append(btn('hot', 'Edit', 'ui-plus-pe-regex-edit', () => api.all(key))); }
+                const which = !full && forVersions(s); if (which) foot.append(which);
                 foot.append(del); more.append(foot); box.append(more);
                 if (full) more.append(testing(`edit ${key}`, () => edited(key), slow => tried(key, slow))); // (last: what comes in later moves no button)
             }
@@ -211,6 +240,7 @@
             write('Puts there', 'replaceString', String(s.replaceString ?? ''), { empty: 'Nothing' });
             choose('Changes', 'kind', [['screen', KIND.screen], ['ai', KIND.ai], ['both', KIND.both], ['chat', 'The chat itself, for good']], X.kindOf(s), flags);
             row('Attached to', attachTo(s));
+            { const which = forVersions(s); if (which) row('For', which); }
             const fold = btn('', moreOpen ? 'Less' : 'More', FIELD, () => { moreOpen = !moreOpen; api.draw(); }); fold.setAttribute('aria-expanded', String(moreOpen));
             const at = el('div', 'set'); at.append(fold); row('', at);
             if (!moreOpen) return form;
@@ -401,7 +431,7 @@
         function drawAt(into, p) {
             if (!works() || !tied || p.marker || (!list().length && api.readOnly())) { into.replaceChildren(); return false; }
             const now = look(), mine = at(p.identifier), off = mine.filter(s => s.disabled).length, kids = [];
-            const lost = allowed() ? X.lostTies(list(), known.get(api.preset()), tied, now, links).filter(l => l.prompts.includes(p.identifier)) : [];
+            const lost = allowed() ? X.lostTies(list(), known.get(api.preset()), tied, [...now, ...waiting()], links).filter(l => l.prompts.includes(p.identifier)) : [];
             if (lost.length > 2) kids.push(el('div', 'hint', `${lost.length} regexes look for something that is gone from this prompt.`));
             else for (const l of lost) kids.push(el('div', 'hint', `The regex “${l.name}” looks for ${l.mark}, which is gone from this prompt.`));
             if (mine.length) {
@@ -592,11 +622,19 @@
             const left = was.filter(s => !d.gone.includes(s));
             return { count: d.gone.length, run: () => put(left, d.links), keep: () => { if (all() !== left) return false; put(was); return true; } };
         }
-        // Another prompt just like it: its regexes belong to both.
+        // Another prompt just like it: its regexes belong to both. One that is only for the version shown is copied.
         function doubled(id, copy) {
             if (!works()) return;
-            const now = attached(), to = Object.entries(now).filter(([, l]) => l.includes(id));
-            if (to.length) put(raw(), { ...now, ...Object.fromEntries(to.map(([k, l]) => [k, [...l, copy]])) });
+            const now = attached(), r = api.versions(id), held = new Set((r?.list || []).flatMap(Y.regexesOf)), shown = r ? Y.regexesOf(r.list.find(v => v.id === r.on)) : [], to = { ...now };
+            let next = raw(), any = false;
+            for (const [k, l] of Object.entries(now)) {
+                if (!l.includes(id) || (held.has(k) && !shown.includes(k))) continue;
+                any = true;
+                if (!held.has(k)) { to[k] = [...l, copy]; continue; }
+                const twin = { ...structuredClone(all().find(s => s?.id === k)), id: api.newId() };
+                next = next.flatMap(s => (s?.id === k ? [s, twin] : [s])); to[twin.id] = [copy];
+            }
+            if (any) put(next, to);
         }
 
         function plain(html) { const t = new DOMParser().parseFromString(String(html), 'text/html').body.textContent; return t.replace(/\u200b/g, '').replace(/\n\s*\n+/g, '\n').trim(); }

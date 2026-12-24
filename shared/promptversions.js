@@ -2,7 +2,8 @@
 // The chosen version IS the prompt in SillyTavern's own list, so whoever edits it (SillyTavern's form, the co-pilot, a
 // phone) edits that version, and without this app the preset works with it. The others are kept in the preset, next to
 // its regexes: extensions.st_desktop_versions = { [prompt id]: { on, list: [{ id, name, body }] } }; the chosen one
-// has no body there. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
+// has no body there. Regexes that are only for one version (regexes, off): shared/versionregex.js. from: the prompt it was
+// before several were put into one. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptVersions.
 
 export const KEY = 'st_desktop_versions', FIRST = 'original';
@@ -66,11 +67,12 @@ export function withVersion(extensions, id, record) {
 
 // ---- Changing (new objects; the old ones stay as they are) ----
 const shownIn = (record, id) => record?.list.find(v => v.id === id) || null;
+const sameRegexes = v => (Array.isArray(v?.regexes) && v.regexes.length ? { regexes: [...v.regexes] } : {});
 
 // The text as it is goes on as the new version; the one before waits.
 export function addVersion(prompt, record, { id, name = '' }) {
     const list = (record?.list || [{ id: FIRST, name: 'Original' }]).map(v => (!record || v.id === record.on ? { ...v, body: bodyOf(prompt) } : v));
-    return { on: id, list: [...list, { id, name: name.trim() || nextName(list) }] };
+    return { on: id, list: [...list, { id, name: name.trim() || nextName(list), ...sameRegexes(shownIn(record, record?.on)) }] };
 }
 
 export function switchTo(prompt, record, id) {
@@ -98,6 +100,9 @@ export function removeVersion(prompt, record, id) {
     if (i < 0) return null;
     if (id === record.on) { const r = switchTo(prompt, record, record.list[i > 0 ? i - 1 : 1].id); prompt = r.prompt; record = r.record; } // (the one before it is shown)
     const list = record.list.filter(v => v.id !== id);
+    // (one is left of several prompts that were put into one: it has its own name again, unless the user gave the row another one)
+    const from = list.length === 1 ? list[0].from : null;
+    if (from && typeof from.name === 'string' && from.as !== undefined && from.as === prompt.name) prompt = { ...prompt, name: from.name };
     return { prompt, record: list.length > 1 ? { ...record, list } : null };
 }
 
@@ -109,7 +114,7 @@ export function asItCame(prompt, record, came, { id, same }) {
     if (there) return switchTo(prompt, record, there.id);
     if (!record) return { prompt: withBody(prompt, came), record: { on: FIRST, list: [{ id: FIRST, name: 'Original' }, { id, name: 'Version 2', body: bodyOf(prompt) }] } };
     const names = new Set(record.list.map(v => v.name));
-    return { prompt: withBody(prompt, came), record: { on: id, list: [...record.list.map(v => (v.id === record.on ? { ...v, body: bodyOf(prompt) } : v)), { id, name: names.has('As it came') ? nextName(record.list) : 'As it came' }] } };
+    return { prompt: withBody(prompt, came), record: { on: id, list: [...record.list.map(v => (v.id === record.on ? { ...v, body: bodyOf(prompt) } : v)), { id, name: names.has('As it came') ? nextName(record.list) : 'As it came', ...sameRegexes(shownIn(record, FIRST) || shownIn(record, record.on)) }] } };
 }
 
 // ---- Looking ----

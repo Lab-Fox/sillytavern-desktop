@@ -8,6 +8,8 @@
 //
 // Works identically in Node.js (unit tests) and in the SillyTavern page (injected by pagekit.js).
 
+import { onlyShown, pruned } from './versionregex.js';
+
 export const PNG_KEYWORD = 'stpreset';
 export const EXT_KEY = 'st_desktop_preset';
 export const SCHEMA_VERSION = 1;
@@ -334,6 +336,7 @@ export function buildExportPackage({
     const inc = {
         settings: include.settings !== false,
         prompts: include.prompts !== false,
+        versions: include.versions !== false,
         icon: include.icon !== false,
         meta: include.meta !== false,
         sections: include.sections !== false,
@@ -347,9 +350,12 @@ export function buildExportPackage({
     }
     let out = {};
     if (kind === 'openai') {
+        // (nobody shares old texts without knowing it: versions of deleted prompts stay here, the others can)
+        if (clean.extensions && Array.isArray(clean.prompts)) clean.extensions = pruned(inc.versions ? clean.extensions : onlyShown(clean.extensions, clean.prompts), clean.prompts);
         const { samplerData, promptData } = splitOpenAiPreset(clean);
         if (inc.settings) Object.assign(out, samplerData);
         if (inc.prompts) Object.assign(out, promptData);
+        withPromptParts(inc.prompts ? clean : null, out);
     } else if (inc.settings) {
         out = deepClone(clean);
     }
@@ -464,10 +470,11 @@ export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'js
     };
 }
 
-// The regexes of a preset belong to its prompts (the formats they draw are written there), so they come from where those do.
-function withRegexesOf(from, preset) {
+// The regexes of a preset belong to its prompts (the formats they draw are written there), and so do the versions of those:
+// they come from where the prompts do.
+function withPromptParts(from, preset) {
     const ext = { ...(preset.extensions && typeof preset.extensions === 'object' ? preset.extensions : {}) };
-    for (const k of ['regex_scripts', 'st_desktop_regex']) if (from?.extensions?.[k] === undefined) delete ext[k]; else ext[k] = deepClone(from.extensions[k]);
+    for (const k of ['regex_scripts', 'st_desktop_regex', 'st_desktop_versions']) if (from?.extensions?.[k] === undefined) delete ext[k]; else ext[k] = deepClone(from.extensions[k]);
     if (Object.keys(ext).length) preset.extensions = ext; else delete preset.extensions;
     return preset;
 }
@@ -485,16 +492,16 @@ export function mergePresetForImport({ existingPreset = null, incomingClean = {}
         if (incSettings && !incPrompts) {
             if (base) {
                 const { promptData: basePrompts } = splitOpenAiPreset(base);
-                return withRegexesOf(base, { ...deepClone(samplerData), ...deepClone(basePrompts) });
+                return withPromptParts(base, { ...deepClone(samplerData), ...deepClone(basePrompts) });
             }
-            return deepClone(samplerData);
+            return withPromptParts(null, deepClone(samplerData));
         }
         // !incSettings && incPrompts
         if (base) {
             const { samplerData: baseSampler } = splitOpenAiPreset(base);
-            return withRegexesOf(clean, { ...deepClone(baseSampler), ...deepClone(promptData) });
+            return withPromptParts(clean, { ...deepClone(baseSampler), ...deepClone(promptData) });
         }
-        return deepClone(promptData);
+        return withPromptParts(clean, deepClone(promptData));
     }
 
     if (!incSettings) return null;

@@ -5,6 +5,7 @@ import { pairPrompts, inCommon, planUpdate, applyUpdate, checkResult, compareVer
 import { versionsIn, addVersion, switchTo, withVersion, FIRST, KEY } from '../../shared/promptversions.js';
 import { baseOf, linksIn, withLinks } from '../../shared/promptregex.js';
 import { orderIn } from '../../shared/presetcame.js';
+import { only, follow, joined } from '../../shared/versionregex.js';
 
 const pr = (identifier, content, more = {}) => ({ identifier, name: identifier.toUpperCase(), role: 'system', content, system_prompt: false, marker: false, ...more });
 const chat = { identifier: 'chatHistory', name: 'Chat History', system_prompt: true, marker: true };
@@ -216,4 +217,61 @@ test('sections and the graph go along to new ids', () => {
 test('which is which, and how much two presets have in common', () => {
     const div = (i, n = '———') => pr(i, '', { name: n }), A = preset([div('d1'), pr('a', 'One two three four five six seven eight', { name: 'Style' }), div('d2'), pr('b', 'x', { name: 'Same' })]), B = preset([div('e1'), pr('z', 'One two three four five six seven ten', { name: 'Look' }), div('e2'), pr('y', 'q', { name: '✨ same ✨' })]);
     assert.deepEqual([...pairPrompts(A, B)].filter(([k]) => k !== 'chatHistory').sort(), [['a', 'z'], ['b', 'y'], ['d1', 'e1'], ['d2', 'e2']]); assert.equal(inCommon(A, B), 1); assert.equal(inCommon(A, preset([pr('o', 'Nothing of that at all, really')])), 0); assert.equal(inCommon({}, A), 0);
+});
+
+// ---- Regexes of single versions, prompts that were put into one (V2) ----
+const rx = (id, by = id, more = {}) => ({ id, scriptName: `R ${id}`, findRegex: '/<thoughts>([\\s\\S]*?)<\\/thoughts>/g', replaceString: `<b>${by}</b>`, trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, ...more });
+const withRx = (p, scripts, links) => change(p, c => { c.extensions = withLinks({ ...c.extensions, regex_scripts: scripts }, links); });
+const lit = r => (r.body.extensions.regex_scripts || []).filter(s => !s.disabled).map(s => s.id).join(), held = (r, id) => versionsIn(r.body.extensions, r.body.prompts)[id].list.map(v => `${v.name}:${(v.regexes || []).join('+')}${v.off ? `-${v.off}` : ''}`).join(' ');
+
+test('a regex that is only for my version stays with it, whatever the maker does to the others', () => {
+    const came = withRx(V1, [rx('t')], { t: ['a'] }); ids = 50; const rec = addVersion(came.prompts[0], null, { id: 'v2', name: 'Mine' });
+    let now = change(came, (p, at) => { at('a').content = 'A mine'; p.extensions = withVersion(p.extensions, 'a', rec); }); const o = only(now.extensions, 'a', rec, 't', { newId: () => 'own', prompts: now.prompts }); now = { ...now, extensions: change({ ...now, extensions: o.extensions }, p => { p.extensions.regex_scripts.find(s => s.id === 'own').replaceString = 'MINE'; }).extensions };
+    const next = change(withRx(V1, [rx('t', 'new look')], { t: ['a'] }), (p, at) => { at('a').content = 'A two'; }), r = run(came, now, next);
+    assert.equal(r.vers('a'), 'Original=A two|*Mine'); assert.equal(held(r, 'a'), 'Original:t Mine:own'); assert.equal(lit(r), 'own'); assert.equal(r.body.extensions.regex_scripts.find(s => s.id === 't').replaceString, '<b>new look</b>');
+    // the maker gives it another id
+    const other = run(came, now, change(withRx(V1, [rx('t9', 't', { scriptName: 'R t' })], { t9: ['a'] }), (p, at) => { at('a').content = 'A two'; })); assert.equal(held(other, 'a'), 'Original:t9 Mine:own'); assert.equal(lit(other), 'own');
+    // the maker takes it out
+    const none = run(came, now, change(V1, (p, at) => { at('a').content = 'A two'; })); assert.equal(held(none, 'a'), 'Original: Mine:own'); assert.equal(lit(none), 'own');
+    // nothing new: nothing changes, and switching is no change of mine
+    const same = run(came, now, came); assert.deepEqual(same.body, now); assert.ok(!same.items.some(i => i.kind === 'regexes' && i.kept.length > 1), JSON.stringify(same.items));
+    // the maker's text asked for: its regex goes on with it
+    const theirs = run(came, now, next, { 'p:a': 'theirs' }); assert.equal(theirs.text('a'), 'A two'); assert.equal(lit(theirs), 't');
+});
+
+test('the maker ships regexes for single versions: they come with them', () => {
+    const rec = { on: FIRST, list: [{ id: FIRST, name: 'Original', regexes: ['t'] }, { id: 'm', name: 'Short', regexes: ['m'], body: { role: 'system', content: 'A short' } }] }, next = change(withRx(V1, [rx('t'), rx('m', 'm', { disabled: true })], { t: ['a'], m: ['a'] }), p => { p.extensions = withVersion(p.extensions, 'a', rec); });
+    const r = run(V1, V1, next); assert.deepEqual(r.body, next); const s = switchTo(next.prompts[0], rec, 'm'), now = change(next, p => { p.prompts[0] = s.prompt; p.extensions = follow(next.extensions, 'a', rec, s.record); }); assert.equal(now.extensions.regex_scripts.filter(x => !x.disabled).map(x => x.id).join(), 'm');
+    const v3 = change(next, p => { p.extensions.regex_scripts[1].replaceString = 'm2'; p.extensions[KEY].a.list[1].body.content = 'A shorter'; }), u = run(next, now, v3); assert.equal(u.text('a'), 'A shorter'); assert.equal(lit(u), 'm'); assert.equal(u.body.extensions.regex_scripts[1].replaceString, 'm2'); assert.ok(!u.items.some(i => i.kind === 'regexes'), JSON.stringify(u.items));
+});
+
+test('prompts I put into one: the maker\'s new texts go into their versions', () => {
+    const came = withRx(V1, [rx('ra'), rx('rb')], { ra: ['a'], rb: ['b'] }); ids = 0;
+    const j = joined({ prompts: came.prompts, order: came.prompt_order[0].order, extensions: came.extensions }, ['a', 'b'], { newId: () => `j${++ids}` }), now = { ...copy(came), prompts: copy(j.prompts), prompt_order: [{ character_id: 100001, order: copy(j.order) }], extensions: copy(j.extensions) };
+    const next = change(came, (p, at) => { at('a').content = 'A two'; at('b').content = 'B two'; p.extensions.regex_scripts[1].replaceString = 'new'; }), r = run(came, now, next);
+    assert.equal(r.vers('a'), '*A=A two|B=B two'.replace('=A two', '')); assert.equal(r.text('a'), 'A two'); assert.equal(r.list, 'a c chatHistory'); assert.equal(held(r, 'a'), 'A:ra B:rb'); assert.equal(lit(r), 'ra'); assert.equal(r.body.extensions.regex_scripts[1].replaceString, 'new'); assert.ok(r.kinds.includes('changed:A (B)'), r.kinds.join()); assert.ok(!r.kinds.some(k => /^(out|new|gone):/.test(k)), r.kinds.join());
+    assert.deepEqual(run(came, now, came).body, now); assert.deepEqual(run(came, now, came).kinds, []);
+    // I changed the waiting one: both stay
+    const mine = change(now, p => { p.extensions[KEY].a.list[1].body.content = 'B mine'; }); assert.equal(run(came, mine, next).vers('a'), '*A|B=B two|B 2=B mine'); assert.equal(run(came, mine, came).vers('a'), '*A|B=B mine');
+    // new ids at the maker's, and nobody knows how it came
+    const ids2 = change(next, p => { for (const x of p.prompts) if (!x.marker) x.identifier += '9'; for (const e of p.prompt_order[0].order) if (e.identifier !== 'chatHistory') e.identifier += '9'; p.extensions = withLinks(p.extensions, { ra: ['a9'], rb: ['b9'] }); }); const o = run(came, now, ids2); assert.equal(o.vers('a9'), '*A|B=B two'); assert.equal(held(o, 'a9'), 'A:ra B:rb'); assert.equal(o.list, 'a9 c9 chatHistory');
+    const u = planUpdate(null, now, next, { newId: () => `u${++ids}` }); assert.deepEqual(u.first.problems, []); assert.equal(orderIn(u.first.body).map(e => e.identifier).join(' '), 'a c chatHistory');
+    // Mine for the waiting text
+    const keep = run(came, now, next, { [r.items.find(i => i.name === 'A (B)').key]: 'mine' }); assert.equal(keep.vers('a'), '*A|B=B one');
+});
+
+test('put together, and the maker uses an id again for another prompt: that one is new', () => {
+    const came = preset([pr('s', 'Write short sentences and stop early every time', { name: 'Style: Short' }), pr('l', 'Write long and rich replies with many details', { name: 'Style: Long' })]); ids = 0; const j = joined({ prompts: came.prompts, order: came.prompt_order[0].order, extensions: {} }, ['s', 'l'], { newId: () => `j${++ids}` }), now = { ...copy(came), prompts: copy(j.prompts), prompt_order: [{ character_id: 100001, order: copy(j.order) }], extensions: copy(j.extensions) };
+    const next = change(came, (p, at) => { Object.assign(at('l'), { name: 'Combat rules', content: 'When a fight begins roll the dice for everybody' }); }), r = run(came, now, next); assert.ok(r.kinds.includes('new:Combat rules'), r.kinds.join()); assert.ok(r.body.prompts.some(p => p.name === 'Combat rules')); assert.equal(r.vers('s'), ''); assert.ok(r.kinds.includes('gone:Style (Long)'), r.kinds.join()); assert.match(run(came, now, next, { [r.items.find(i => i.name === 'Style (Long)').key]: 'mine' }).vers('s'), /Long=Write long and rich/);
+    const u = planUpdate(null, now, next, { newId: () => `u${++ids}` }).first; assert.ok(u.body.prompts.some(p => p.name === 'Combat rules')); assert.deepEqual(u.problems, []);
+});
+test('a prompt of the maker behind one of mine gets the new text too', () => {
+    const came = withRx(preset([pr('l', 'Long one', { name: 'Style: Long' }), pr('b', 'B one')]), [rx('rl')], { rl: ['l'] }), mine = change(came, (p, at, o) => { p.prompts.unshift(pr('me', 'My text', { name: 'Style: Mine' })); o.unshift({ identifier: 'me', enabled: true }); }); ids = 0;
+    const j = joined({ prompts: mine.prompts, order: mine.prompt_order[0].order, extensions: mine.extensions }, ['me', 'l'], { newId: () => `j${++ids}` }), now = { ...copy(mine), prompts: copy(j.prompts), prompt_order: [{ character_id: 100001, order: copy(j.order) }], extensions: copy(j.extensions) }, next = change(came, (p, at) => { at('l').content = 'Long two'; });
+    const r = run(came, now, next); assert.equal(r.vers('me'), '*Mine|Long=Long two'); assert.equal(r.text('me'), 'My text'); assert.equal(r.list, 'me b chatHistory'); assert.ok(!r.kinds.some(k => /^(out|gone|new):/.test(k)), r.kinds.join()); assert.ok(r.kinds.includes('changed:Style (Long)'), r.kinds.join()); assert.deepEqual(linksIn(r.body.extensions, r.body.extensions.regex_scripts, r.body.prompts).rl, ['me']); assert.equal(held(r, 'me'), 'Mine: Long:rl');
+    { const by = l => [...l].sort((x, y) => (x.identifier < y.identifier ? -1 : 1)); assert.deepEqual(by(run(came, now, came).body.prompts), by(now.prompts)); } const touched = change(now, p => { p.extensions[KEY].me.list[1].body.content = 'Long mine'; }); assert.equal(run(came, touched, next).vers('me'), '*Mine|Long=Long two|Long 2=Long mine'); const without = run(came, now, change(V1, () => {})); assert.equal(without.vers('me'), ''); assert.equal(without.text('me'), 'My text'); assert.ok(without.kinds.includes('gone:Style (Long)'));
+});
+test('a copy for one version that I only switched off stays off', () => {
+    const came = withRx(V1, [rx('t')], { t: ['a'] }); ids = 50; const rec = addVersion(came.prompts[0], null, { id: 'v2', name: 'Mine' }), base = change(came, p => { p.extensions = withVersion(p.extensions, 'a', rec); }), o = only(base.extensions, 'a', rec, 't', { newId: () => 'own', prompts: base.prompts }), now = change({ ...base, extensions: o.extensions }, p => { p.extensions.regex_scripts.find(s => s.id === 'own').disabled = true; });
+    const r = run(came, now, came); assert.equal(lit(r), ''); assert.equal(held(r, 'a'), 'Original:t Mine:own'); assert.deepEqual(r.body, now);
 });

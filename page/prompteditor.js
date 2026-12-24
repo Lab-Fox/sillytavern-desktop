@@ -399,7 +399,7 @@
     function promptItems(ids) {
         const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), at = visibleIds().indexOf(ids[0]);
         return [
-            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), one && !p?.marker && ['Duplicate', () => duplicate(ids[0])],
+            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), one && !p?.marker && ['Duplicate', () => duplicate(ids[0])],
             at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 }], at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓' }],
             ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
             ['New section', () => newSection(ids)],
@@ -924,7 +924,7 @@
         },
         // (the preset of its maker is fetched first: it can be large)
         async came(id) { await vs?.loadCame(); const x = vs?.cameItem(id); return x && [x[0], () => fromOutside(x[1]), x[2]]; },
-        add: ids => fromOutside(() => vs.add(ids)), duplicate: id => fromOutside(() => duplicate(id)), remove: ids => fromOutside(() => takeOut(ids, true)),
+        add: ids => fromOutside(() => vs.add(ids)), join: ids => fromOutside(() => vs.join(ids)), duplicate: id => fromOutside(() => duplicate(id)), remove: ids => fromOutside(() => takeOut(ids, true)),
     };
     function fromList(e) {
         if (!on || readOnly || e.button || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey || document.documentElement.classList.contains('stdesk-guide-ask')) return;
@@ -1014,7 +1014,7 @@
             on = true;
             rx = kit.promptRegex?.({
                 el, btn, icon, swap, act, say, select, openMenu, closeMenu, draw, prompts, order, promptOf, body: bodyOf, plainName: R.plainName,
-                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
+                settings: () => mgr?.serviceSettings, preset: () => presetName, saved: () => presetManager()?.getCompletionPresetByName?.(presetName), readOnly: () => readOnly, isOpen: () => isOpen, at: () => current, newId: () => mgr.getUuidv4(), now: nameNow, versions: id => vs?.of(id) || null, step: () => undo.at(-1), hasStep: s => undo.includes(s), busy: () => !!ui && !ui.toast.hidden && !!ui.toast.querySelector('button'),
                 along,
                 undo: () => undoLast(), typed: () => { if (ui) ui.save.disabled = readOnly; },
                 hold: () => setTimeout(() => { if (countTimer) { clearTimeout(countTimer); countTimer = setTimeout(count, 1500); } }, 0), // (a new pattern is tried before the prompt is counted with it)
@@ -1023,9 +1023,9 @@
                 chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
             }) || null;
             vs = kit.promptVersions?.({
-                el, btn, icon, act, say, select, prompts, promptOf, insert, body: bodyOf, plainName: R.plainName, canEdit: can.edit, readOnly: () => readOnly,
+                el, btn, icon, act, say, select, prompts, promptOf, order, setOrder, body: bodyOf, plainName: R.plainName, canEdit: can.edit, canRemove: can.remove, letGo: () => { picked.clear(); many = false; }, readOnly: () => readOnly,
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
-                doubled: (id, to) => rx?.doubled(id, to), fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: () => ed?.view.focus(), undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
+                fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else ed?.view.focus(); }, undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
             }) || null;
             kit.came?.use('prompteditor', true);
             window.addEventListener('click', fromList, true);

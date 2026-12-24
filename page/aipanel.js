@@ -53,7 +53,7 @@
         try { localStorage.setItem(OWN, JSON.stringify(own)); } catch { /* storage off */ }
     }
     // How the regexes of each preset came: page/presetcame.js.
-    const X = window.__stDesktopPromptRegex;
+    const X = window.__stDesktopPromptRegex, V = window.__stDesktopVersionRegex;
     function onRenamed(e) {
         if (e?.apiId !== 'openai' || !e.oldName || !e.newName || e.oldName === e.newName) return;
         if (Object.hasOwn(own, e.oldName)) { const { [e.oldName]: mine, ...rest } = own; own = { ...rest, [e.newName]: mine }; try { localStorage.setItem(OWN, JSON.stringify(own)); } catch { /* storage off */ } }
@@ -206,7 +206,7 @@
         if (note && r?.rx && (apply || !r.rx.any)) note.rx = r.rx.base;
         if (!r || !worth(r)) return null;
         if (apply) {
-            if (r.rx?.any) body.extensions = X.withLinks({ ...(body.extensions || {}), regex_scripts: r.rx.scripts }, r.rx.links);
+            if (r.rx?.any) { const was = body.extensions?.regex_scripts; body.extensions = V.orphaned(V.applied(X.withLinks({ ...(body.extensions || {}), regex_scripts: r.rx.scripts }, r.rx.links), body.prompts, was), body.prompts, r.old?.extensions, r.rx.ids, was); }
             for (const p of body.prompts) if (r.contents.has(p?.identifier)) p.content = r.contents.get(p.identifier);
             for (const e of order || []) if (r.enabled.has(e?.identifier)) e.enabled = r.enabled.get(e.identifier);
             remember(name, r.kept.map(k => [k.name, k.raw]));
@@ -246,14 +246,15 @@
         for (const [id, content] of r.contents) { const was = m.serviceSettings.prompts.find(p => p?.identifier === id)?.content; put(m, id, content, t => (t === was ? content : t)); }
         switchPrompts(m, r.enabled);
         remember(offered.to, r.kept.map(k => [k.name, k.raw]));
-        if (r.rx?.any) useRegexes(m, offered.to, r.rx);
+        if (r.rx?.any) useRegexes(m, offered.to, r.rx, offered.old);
         offered = null;
         store(m);
         sync(true);
     }
-    async function useRegexes(m, name, rx) {
+    async function useRegexes(m, name, rx, old) {
         const first = !m.serviceSettings.extensions?.regex_scripts?.length, at = X.baseOf(presetNow(name));
-        m.serviceSettings.extensions = X.withLinks({ ...(m.serviceSettings.extensions || {}), regex_scripts: rx.scripts }, rx.links);
+        const was = m.serviceSettings.extensions?.regex_scripts;
+        m.serviceSettings.extensions = V.orphaned(V.applied(X.withLinks({ ...(m.serviceSettings.extensions || {}), regex_scripts: rx.scripts }, rx.links), m.serviceSettings.prompts, was), m.serviceSettings.prompts, old?.extensions, rx.ids, was);
         kit.came?.keepRx(name, X.baseWith(kit.came.rx(name) || at, at, rx.base), kit.came.rxSeen(name) || at);
         try {
             // (the preset had none, so nobody was asked whether its regexes may run)

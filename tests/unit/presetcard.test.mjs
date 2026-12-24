@@ -244,3 +244,19 @@ test('regexes come and stay with the prompts, not with the settings', () => {
     // a version without any: the old ones don't stay behind
     assert.equal('extensions' in pc.mergePresetForImport({ existingPreset: P('old', 'old'), incomingClean: { prompts: [] }, kind: 'openai', include: { settings: false, prompts: true } }), false);
 });
+
+test('versions and regexes go with the prompts, out and in; other versions only when wanted', () => {
+    const V = 'st_desktop_versions', prompts = [{ identifier: 'a', name: 'A', content: 'shown', system_prompt: false, marker: false }], ver = (id, more = {}) => ({ [id]: { on: 'x', list: [{ id: 'x', name: 'X', regexes: ['rx'] }, { id: 'y', name: 'Y', regexes: ['ry'], body: { content: 'draft' } }] }, ...more });
+    const re = (id, disabled) => ({ id, scriptName: id, findRegex: '/<m>/g', replaceString: id, placement: [2], disabled, markdownOnly: true }), p = { temperature: 1, prompts, prompt_order: [], extensions: { other: 1, regex_scripts: [re('rx', false), re('ry', true)], st_desktop_regex: { links: { rx: ['a'], ry: ['a'] } }, [V]: ver('a', ver('gone')) } };
+    const out = include => pc.buildExportPackage({ name: 'P', kind: 'openai', presetData: p, include: { icon: false, meta: false, sections: false, studio: false, ...include } }).data;
+    assert.deepEqual(Object.keys(out({}).extensions[V]), ['a']); assert.equal(JSON.stringify(out({ versions: false })).includes('draft'), false); assert.deepEqual(out({ versions: false }).extensions.regex_scripts.map(r => r.id), ['rx']); assert.equal(JSON.stringify(p.extensions[V]).includes('gone'), true);
+    assert.deepEqual(Object.keys(out({ settings: false }).extensions).sort(), ['regex_scripts', 'st_desktop_regex', V]); assert.deepEqual(out({ prompts: false }).extensions, { other: 1 });
+    // coming in: settings only leaves those that are there, prompts only brings the new ones
+    const old = { ...p, extensions: { ...p.extensions, other: 2 } }, now = { temperature: 2, prompts: [{ identifier: 'b', content: 'B' }], prompt_order: [], extensions: { other: 3, [V]: ver('b') } }, go = include => pc.mergePresetForImport({ existingPreset: old, incomingClean: now, kind: 'openai', include });
+    assert.deepEqual(go({ settings: true, prompts: false }).extensions[V], old.extensions[V]); assert.deepEqual(go({ settings: false, prompts: true }).extensions, { other: 2, [V]: ver('b') });
+});
+
+test('a file with prompts only, imported as a new preset: its versions and regexes are there; with settings only they are not', () => {
+    const ext = { other: 1, regex_scripts: [{ id: 'r' }], st_desktop_regex: { links: { r: ['a'] } }, st_desktop_versions: { a: { on: 'x', list: [] } } }, file = { temperature: 1, prompts: [{ identifier: 'a', content: 'A' }], prompt_order: [], extensions: ext }, go = include => pc.mergePresetForImport({ existingPreset: null, incomingClean: file, kind: 'openai', include });
+    assert.deepEqual(Object.keys(go({ settings: false, prompts: true }).extensions).sort(), ['regex_scripts', 'st_desktop_regex', 'st_desktop_versions']); assert.deepEqual(go({ settings: true, prompts: false }).extensions, { other: 1 });
+});

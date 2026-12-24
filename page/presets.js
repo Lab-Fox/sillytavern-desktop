@@ -1195,11 +1195,12 @@
         const n = Number(v);
         return Number.isFinite(n) ? n.toLocaleString() : String(v);
     }
-    function settingsFor(name, selected) {
-        const p = pm();
+    // (k: also asked for while the window is closed, from the prompt editor)
+    function settingsFor(name, selected, k = kind) {
+        const p = pm(k);
         if (!p) return null;
         try {
-            if (kind === 'openai') {
+            if (k === 'openai') {
                 if (selected && openaiMod?.getChatCompletionPreset) {
                     const s = openaiMod.oai_settings || ctx()?.chatCompletionSettings;
                     if (s) return openaiMod.getChatCompletionPreset(s);
@@ -2033,8 +2034,7 @@
         ui.iconInput.click();
     }
 
-    async function rawExportPreset(name) {
-        const k = kind;
+    async function rawExportPreset(name, k = kind || 'openai') {
         const p = pm(k);
         if (!p) return;
         const selected = p.getSelectedPresetName();
@@ -2075,8 +2075,9 @@
     async function loadPresetExtrasForExport(name, k) {
         await ensureIconsLoaded(k);
         const iconDataUrl = getIconUrl(k, name);
-        const m = metaOf(name);
-        const folder = m?.folder ? folderById(m.folder) : null;
+        if (!libs.has(k)) { const r = await storeOp('load'); if (r?.kinds) libs.set(k, kindSlice(r, k)); }
+        const own = libs.get(k), m = own?.presets?.[name] || null;
+        const folder = m?.folder ? own.folders?.find(f => f.id === m.folder) || null : null;
         const meta = (m && (m.note || m.star || folder)) ? {
             note: m.note || '',
             star: !!m.star,
@@ -2105,7 +2106,8 @@
         const p = pm(k);
         if (!p) throw new Error('SillyTavern preset manager not found.');
         const sel = p.getSelectedPresetName() === name;
-        const presetData = settingsFor(name, sel);
+        if (k === 'openai') { try { await ensureOpenAI(); } catch { /* the saved one */ } }
+        const presetData = settingsFor(name, sel, k);
         if (!presetData) throw new Error('Preset data not found.');
         const extras = await loadPresetExtrasForExport(name, k);
         const format = opts.format === 'png' ? 'png' : 'json';
@@ -2147,15 +2149,14 @@
         setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
-    async function exportPreset(name) {
+    async function exportPreset(name, k = kind || 'openai') {
         const PC = window.__stDesktopPresetCard;
-        if (!PC) { return rawExportPreset(name); }
-        const k = kind;
+        if (!PC) { return rawExportPreset(name, k); }
         const p = pm(k);
         if (!p) return;
         const sel = p.getSelectedPresetName() === name;
         if (k === 'openai') { try { await ensureOpenAI(); } catch { /* ok */ } }
-        const presetData = settingsFor(name, sel);
+        const presetData = settingsFor(name, sel, k);
         if (!presetData) { notify('Preset not found.'); return; }
         const extras = await loadPresetExtrasForExport(name, k);
         const promptCount = k === 'openai' ? promptLists(presetData).prompts.length : 0;
@@ -2233,6 +2234,8 @@
         const chkPrompts = k === 'openai'
             ? mkChk('prompts', 'Prompt list & order', `${promptCount} prompts`, { checked: true, disabled: promptCount === 0 })
             : null;
+        const waiting = k === 'openai' ? window.__stDesktopVersionRegex?.countWaiting(presetData.extensions, presetData.prompts) || 0 : 0;
+        const chkVersions = waiting ? mkChk('versions', 'Other versions of prompts', String(waiting), { checked: true }) : null;
         const chkIcon = mkChk('icon', 'Icon picture', customCoverUrl ? 'Custom picture' : (chosenFormat === 'png' ? 'Auto monogram cover' : 'None set'), {
             checked: !!customCoverUrl || chosenFormat === 'png',
             disabled: !customCoverUrl && chosenFormat === 'json',
@@ -2266,6 +2269,7 @@
         const readInclude = () => ({
             settings: !!chkSettings.cb.checked,
             prompts: chkPrompts ? !!chkPrompts.cb.checked : false,
+            versions: chkVersions ? !!chkVersions.cb.checked : true,
             icon: !!chkIcon.cb.checked,
             meta: !!chkMeta.cb.checked,
             sections: chkSections ? !!chkSections.cb.checked : false,
@@ -2292,7 +2296,7 @@
         };
         const syncNote = () => {
             const inc = readInclude();
-            const anyExtras = inc.icon || inc.meta || inc.sections || inc.studio;
+            const anyExtras = inc.icon || inc.meta || inc.sections || inc.studio || (inc.prompts && !!chkVersions?.cb.checked);
             if (chosenFormat === 'png') {
                 noteEl.textContent = 'Saves a standard PNG image with your preset JSON embedded in a stpreset chunk (same method as Character Cards). Drop it back onto SillyTavern+ to import.';
             } else if (anyExtras) {
@@ -2336,7 +2340,7 @@
                 { label: 'Cancel', value: CANCEL, cancel: true },
             ],
         });
-        if (res === 'raw') { await rawExportPreset(name); return; }
+        if (res === 'raw') { await rawExportPreset(name, k); return; }
         if (res !== 'export') return;
 
         try {
@@ -2863,7 +2867,14 @@
         const seen = new Set();
         for (const p of listA.prompts) { if (!seen.has(p.identifier)) { seen.add(p.identifier); allIds.push(p.identifier); } }
         for (const p of listB.prompts) { if (!seen.has(p.identifier)) { seen.add(p.identifier); allIds.push(p.identifier); } }
-        const promptDiffs = [];
+        const promptDiffs = [], V = window.__stDesktopPromptVersions, versA = V?.versionsIn(settingsA?.extensions, listA.prompts) || {}, versB = V?.versionsIn(settingsB?.extensions, listB.prompts) || {};
+        // (which version is shown, how many there are)
+        const versionTag = id => {
+            const a = versA[id], b = versB[id], shown = r => r.list.find(v => v.id === r.on).name, rest = r => JSON.stringify(r.list.filter(v => v.body).map(v => [v.name, v.body]));
+            if (!a && !b) return null;
+            const text = a?.list.length !== b?.list.length ? `Versions: ${a?.list.length || 1} → ${b?.list.length || 1}` : shown(a) !== shown(b) ? `“${shown(a)}” → “${shown(b)}”` : rest(a) !== rest(b) ? 'Other version edited' : '';
+            return text && { cls: 'edited', text };
+        };
         const textOf = p => typeof p?.content === 'string' ? p.content : (typeof p?.system_prompt === 'string' ? p.system_prompt : '');
         for (const id of allIds) {
             const pA = mapA.get(id);
@@ -2888,6 +2899,7 @@
                 const sign = delta > 0 ? `+${delta}` : String(delta);
                 tags.push({ cls: 'edited', text: `Edited (${sign} chars)` });
             }
+            const vt = versionTag(id); if (vt) tags.push(vt);
             if (tags.length) promptDiffs.push({ id, name, tags });
         }
         return { paramDiffs, promptDiffs };

@@ -92,13 +92,13 @@ try {
     check('a name being typed is kept when one goes on with Alt+←', /Half typed=/.test(halfway) && /\*My taste$/.test(await rec('pv-style')), `${halfway} / ${await rec('pv-style')}`);
     await on(`${E}.querySelector('.vname')`); await key('a', 2); await type('Closing'); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300); const shut = await rec('pv-style'); await open('pv-style'); await P.ev(`${E}.querySelector('.win').focus(); 'ok'`); await key('z', 2); check('and when the window is closed', /\*Closing$/.test(shut) && /\*My taste$/.test(await rec('pv-style')), `${shut} / ${await rec('pv-style')}`);
     await on(`${E}.querySelector('.vof')`); check('the number opens the same menu', await items() === 'Original|*My taste|New version', await items());
-    await on(moreOf(/^Original/)); check('each has its ⋯', await items() === 'Rename|Duplicate as its own prompt|Delete', await items()); await on(item(/^Rename/));
+    await on(moreOf(/^Original/)); check('each has its ⋯', await items() === 'Rename|Make it its own prompt|Delete', await items()); await on(item(/^Rename/));
     check('Rename: a field in the menu', await P.ev(`${E}.activeElement?.matches('.menu input')`) === true); await key('a', 2); await type('As it came'); await key('Enter');
     check('named', await rec('pv-style') === `As it came=${LONG}|*My taste` && await items() === 'As it came|*My taste|New version', `${await rec('pv-style')} ${await items()}`); await key('Escape');
 
     // ---- One of its own, delete ----
-    await on(`${row('pv-style')}.querySelector('.branch')`); await on(moreOf(/^As it came/)); await on(item(/^Duplicate/));
-    const own = await P.ev(`${S}.prompts.find(p => p.name === 'Writing style (As it came)')?.identifier`); check('a version as a prompt of its own: below it, switched off', !!own && await textOf(own) === LONG && (await orderNow()).includes(`pv-style -${own}`) && await branch(own) === '' && (await st()).current === own, await orderNow()); await key('z', 2);
+    await on(`${row('pv-style')}.querySelector('.branch')`); await on(moreOf(/^As it came/)); await on(item(/^Make it/));
+    const own = await P.ev(`${S}.prompts.find(p => p.name === 'Writing style (As it came)')?.identifier`); check('a version as a prompt of its own: below it, switched off', !!own && await textOf(own) === LONG && (await orderNow()).includes(`pv-style -${own}`) && await branch(own) === '' && await branch('pv-style') === '' && (await st()).current === own, await orderNow()); await key('z', 2);
     await on(`${row('pv-style')}.querySelector('.branch')`); await on(item(/^New version/)); check('a third one', await nav() === 'Version 3 3/3', await nav()); const third = await whole();
     await on(`${E}.querySelector('.vof')`); await on(moreOf(/^Version 3/)); await on(item(/^Delete/)); check('the shown one deleted: the one before it is there', await nav() === 'My taste 2/2' && /“Version 3” deleted/.test(await toast()), `${await nav()} ${await toast()}`);
     await toastButton('Undo'); check('Undo', await whole() === third); await on(`${E}.querySelector('.vof')`); await on(moreOf(/^Version 3/)); await on(item(/^Delete/)); await on(`${E}.querySelector('.vof')`); await on(moreOf(/^As it came/)); await on(item(/^Delete/));
