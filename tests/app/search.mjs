@@ -177,8 +177,8 @@ try {
     const l1 = (await rows()).find(r => r.kind === 'lorebook');
     check('entries of the lorebooks in use are found', l1?.title === 'The cellar' && l1.sub === `in lorebook ${LORE}`, JSON.stringify(l1));
     await P.ev(`${F}.querySelector('.row[data-kind="lorebook"]').click(); 'ok'`);
-    await until(`!!document.querySelector('#world_popup_entries_list [uid="1"].stdesk-plus-flash')`, 6000);
-    const l2 = await P.ev(`({ book: document.querySelector('#world_editor_select').selectedOptions[0]?.textContent, open: document.querySelector('#WorldInfo').classList.contains('openDrawer'), lit: !!document.querySelector('#world_popup_entries_list [uid="1"].stdesk-plus-flash') })`);
+    await until(`document.querySelector('[data-stdesk-part="lore"]')?.shadowRoot.querySelector('.side:not([hidden]) .title')?.value === 'The cellar'`, 6000);
+    const l2 = await P.ev(`({ book: document.querySelector('#world_editor_select').selectedOptions[0]?.textContent, open: document.querySelector('#WorldInfo').classList.contains('openDrawer'), lit: document.querySelector('[data-stdesk-part="lore"]')?.shadowRoot.querySelector('.side:not([hidden]) .title')?.value === 'The cellar' })`);
     check('and the book opens at the entry', l2.book === LORE && l2.open && l2.lit, JSON.stringify(l2));
     await shortcut('k', true); await type('sb emile');
     check('without the accent', (await rows())[0]?.title === 'SB Émile Zola');

@@ -173,6 +173,30 @@ body #toast-container > .toast.stdesk-plain {
 #WorldInfo.stdesk-lore #WIMultiSelector,
 #WorldInfo.stdesk-lore #world_popup > :not(#world_popup_entries_list),
 #WorldInfo.stdesk-lore #WIEntryHeaderTitlesPC,
-#WorldInfo.stdesk-lore:not([data-stdesk-lore="entry"]) #world_popup {
+#WorldInfo.stdesk-lore:not([data-stdesk-lore="all"]) #world_popup {
     display: none !important;
+}
+
+/* A wide panel: the list and the entry side by side. (weak on purpose: an extension that hides #wi-holder wins) */
+:where(#WorldInfo.stdesk-lore-wide) #wi-holder {
+    display: grid;
+    grid-template: auto auto minmax(300px, 1fr) / clamp(300px, 34%, 470px) minmax(0, 1fr);
+    height: var(--stdesk-lore-h, 70vh);
+}
+
+#WorldInfo.stdesk-lore-wide #wiTopBlock {
+    grid-column: 1 / -1;
+}
+
+#WorldInfo.stdesk-lore-wide #world_popup {
+    grid-column: 2;
+    grid-row: 3;
+    min-width: 0;
+    padding: 0 10px 0 16px;
+    overflow-y: auto;
+}
+
+/* One entry fills a narrow panel: the settings for all lorebooks belong to the list */
+#WorldInfo.stdesk-lore:not(.stdesk-lore-wide):is([data-stdesk-lore="entry"], [data-stdesk-lore="all"]) [data-stdesk-part="panel-more"] {
+    display: none;
 }

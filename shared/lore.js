@@ -38,12 +38,14 @@ export const FILTERS = [['on', 'On'], ['used', 'In the last reply'], ['untitled'
 // used: Set of uids that went out with the last reply
 export const passes = (e, filter, used) => (filter === 'on' ? !e.disable : filter === 'used' ? !!used?.has(Number(e.uid)) : filter === 'untitled' ? !flat(e.comment) : true);
 
-// Moved in the user's own order: the uids anew. to: the uid it stands before, null: at the end
+// Moved in the user's own order: the uids anew. uid: one or several (they stay together); to: the uid they stand before, null: at the end
 export function moved(uids, uid, to) {
-    if (uid === to || !uids.includes(uid)) return uids;
-    const rest = uids.filter(u => u !== uid), at = to === null ? rest.length : rest.indexOf(to);
+    const go = new Set([uid].flat()), mine = uids.filter(u => go.has(u)); let next = to;
+    while (next !== null && go.has(next)) { const i = uids.indexOf(next) + 1; next = i > 0 && i < uids.length ? uids[i] : null; } // (dropped on one that goes along)
+    if (!mine.length || (mine.length === 1 && uid === to)) return uids;
+    const rest = uids.filter(u => !go.has(u)), at = next === null ? rest.length : rest.indexOf(next);
     if (at < 0) return uids;
-    rest.splice(at, 0, uid);
+    rest.splice(at, 0, ...mine);
     return rest;
 }
 
@@ -89,4 +91,58 @@ export function why(e, { came, text, settings = {}, pass = true, fill = s => s }
 export function usedWords(u, { person = '' } = {}) {
     const l = [u.all && 'everywhere', (u.card || u.person) && `with ${person || 'this character'}`, u.chat && 'in this chat', u.you && 'with you'].filter(Boolean);
     return l.length ? `Used ${l.join(', ')}` : 'Not in use';
+}
+
+// ---- The entry beside the list (Batch 33) ----
+// Where it stands in the prompt: SillyTavern's position, in the chat with its role
+export const PLACES = [['0', 'Before the character'], ['1', 'After the character'], ['5', 'Before the example messages'], ['6', 'After the example messages'], ['2', "Above the author's note"], ['3', "Below the author's note"], ['4:0', 'In the chat, as system'], ['4:1', 'In the chat, as you'], ['4:2', 'In the chat, as the AI'], ['7', 'Where a macro asks for it']];
+export const placeOf = e => (Number(e?.position) === 4 ? `4:${Number(e.role) || 0}` : String(Number(e?.position) || 0));
+export function placed(id) { const [position, role] = String(id).split(':').map(Number); return { position, role: position === 4 ? role || 0 : null }; }
+export const chanceOf = e => (e?.useProbability === false || e?.probability === null || e?.probability === undefined ? 100 : Number(e.probability));
+
+// What is set beyond the few fields of our form, in words
+export function extras(e) {
+    const out = [], n = k => Number(e?.[k]) || 0, other = e?.selective !== false ? list(e?.keysecondary) : [];
+    if (other.length) out.push(`${['needs one of', 'not when all are there:', 'not together with', 'needs all of'][Number(e.selectiveLogic) || 0]} ${some(other)}`);
+    if (Array.isArray(e?.characterFilter) ? e.characterFilter.length : e?.characterFilter?.names?.length || e?.characterFilter?.tags?.length) out.push('only for some characters');
+    if (e?.triggers?.length) out.push('only for some kinds of replies');
+    if (n('sticky')) out.push(`stays for ${n('sticky')} messages`); if (n('cooldown')) out.push(`rests for ${n('cooldown')} messages`); if (n('delay')) out.push(`waits for ${n('delay')} messages`);
+    if (flat(e?.group)) out.push(`group “${flat(e.group)}”`);
+    if (e?.delayUntilRecursion) out.push('only when another entry brings it along'); else if (e?.excludeRecursion) out.push('no other entry brings it along'); if (e?.preventRecursion) out.push('brings no others along');
+    if (typeof e?.scanDepth === 'number') out.push(`looks at ${e.scanDepth} messages`); if (typeof e?.caseSensitive === 'boolean' || typeof e?.matchWholeWords === 'boolean') out.push('its own way to read keywords');
+    if (['matchPersonaDescription', 'matchCharacterDescription', 'matchCharacterPersonality', 'matchCharacterDepthPrompt', 'matchScenario', 'matchCreatorNotes'].some(k => e?.[k])) out.push('keywords count outside the chat too');
+    if (e?.ignoreBudget) out.push('always finds room'); if (Number(e?.position) === 7) out.push(flat(e.outletName) ? `outlet “${flat(e.outletName)}”` : 'its outlet has no name yet'); if (flat(e?.automationId)) out.push('starts a quick reply');
+    return out;
+}
+// What all of them have, undefined: not the same
+export const common = (entries, get) => { const l = entries.map(get); return l.length && l.every(x => x === l[0]) ? l[0] : undefined; };
+
+// ---- Titles for those without ----
+const isRegex = k => /^\/[\w\W]+\/[gimsuy]*$/.test(k), capital = s => s.replace(/^\p{Ll}/u, c => c.toUpperCase());
+function begins(text) {
+    const line = str(text).split(/\r?\n/).map(l => l.replace(/^[^\p{L}\p{N}{]+/u, '').trim()).find(Boolean) || '', head = /^([^:\]=>.!?]{3,48})[:\]=>.!?]/.exec(line)?.[1] || line;
+    return flat(head.length <= 48 ? head : head.slice(0, 48).replace(/\s+\S*$/, ''));
+}
+// Its first keyword (a pattern or a macro says nothing), else how its text begins. Two that would be called the same get more of it.
+export function titlesFor(entries, only = entries) {
+    const taken = new Set(entries.map(e => low(flat(e?.comment))).filter(Boolean)), out = [];
+    for (const e of only) {
+        if (flat(e?.comment)) continue;
+        const keys = list(e?.key).filter(k => !isRegex(k) && !k.includes('{{')), first = keys[0] || begins(e?.content); if (!first) continue;
+        let t = capital(first), i = 2; if (taken.has(low(t)) && keys[1]) t = capital(`${keys[0]}, ${keys[1]}`);
+        for (const base = t; taken.has(low(t)); i++) t = `${base} ${i}`;
+        taken.add(low(t)); out.push({ uid: e.uid, title: t });
+    }
+    return out;
+}
+
+// ---- The clipboard: into another lorebook, or as text elsewhere ----
+export const CLIP = 'application/x-stdesk-entries';
+export function toClip(entries, mark) {
+    return { n: entries.length, text: entries.map(e => [flat(e.comment), list(e.key).join(', '), str(e.content).trim()].filter(Boolean).join('\n')).join('\n\n\n'), data: JSON.stringify({ v: 1, mark, entries }) };
+}
+export function readClip(data, mark) {
+    let d = null; try { d = JSON.parse(data); } catch { return null; }
+    if (!mark || d?.v !== 1 || d.mark !== mark || !Array.isArray(d.entries)) return null;
+    const l = d.entries.filter(e => e && typeof e === 'object' && !Array.isArray(e) && typeof e.content === 'string' && Array.isArray(e.key)); return l.length ? l : null;
 }

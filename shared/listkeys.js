@@ -1,18 +1,18 @@
 // The keys Windows users know, the same in each of our lists: prompts and regexes (page/prompteditor.js, page/promptregex.js),
-// presets (page/presets.js), chats (page/people.js). What a key means, where it goes, its words in the menus and on the page of
+// presets (page/presets.js), chats (page/people.js), lorebooks (page/lore.js). What a key means, where it goes, its words in the menus and on the page of
 // Ctrl+/ (page/plus.js). Copy, cut and paste come as events of the clipboard (shared/promptclip.js).
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopListKeys.
 
 export const KEYS = [
     { id: 'rename', keys: 'F2', says: 'Rename' },
     { id: 'delete', keys: 'Delete', short: 'Del', says: 'Delete, with Undo' },
-    { id: 'copy', keys: 'Ctrl + C / X / V', short: 'Ctrl+C', says: 'Copy, cut and paste prompts, also into another preset' },
-    { id: 'duplicate', keys: 'Ctrl + D', short: 'Ctrl+D', says: 'Duplicate (prompts, regexes, presets)' },
-    { id: 'all', keys: 'Ctrl + A', short: 'Ctrl+A', says: 'Choose all (prompts, presets)' },
-    { id: 'toggle', keys: 'Space', says: 'Switch on or off (prompts, regexes)' },
-    { id: 'open', keys: 'Enter', says: 'Go into the text of a prompt, Esc comes back' },
+    { id: 'copy', keys: 'Ctrl + C / X / V', short: 'Ctrl+C', says: 'Copy, cut and paste prompts or lorebook entries, also into another preset or lorebook' },
+    { id: 'duplicate', keys: 'Ctrl + D', short: 'Ctrl+D', says: 'Duplicate (prompts, regexes, presets, lorebook entries)' },
+    { id: 'all', keys: 'Ctrl + A', short: 'Ctrl+A', says: 'Choose all (prompts, presets, lorebook entries)' },
+    { id: 'toggle', keys: 'Space', says: 'Switch on or off (prompts, regexes, lorebook entries)' },
+    { id: 'open', keys: 'Enter', says: 'Go into the text of a prompt or an entry, Esc comes back' },
     { id: 'jump', keys: 'Home / End / letters', says: 'Go to the first, the last, or a name' },
-    { id: 'range', keys: 'Shift + arrows, Home, End', says: 'Choose several prompts' },
+    { id: 'range', keys: 'Shift + arrows, Home, End', says: 'Choose several prompts or lorebook entries' },
     { id: 'menu', keys: 'Shift + F10', says: 'The right-click menu (prompts, presets)' },
     { id: 'drag', keys: 'Ctrl + Drag', says: 'Drag a copy of a prompt' },
 ];

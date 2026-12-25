@@ -1010,8 +1010,8 @@
             if (ed) {
                 const opt = [...ed.options].find(o => o.textContent.trim() === item.loreName);
                 const old = document.querySelector('#world_popup_entries_list [uid]');
-                if (opt && item.uid != null) lore?.aim(item.loreName, item.uid);
-                if (opt) { selectDomOption(ed, opt.value); if (item.uid != null) await toEntry(item, old); }
+                const ours = opt && item.uid != null && lore?.aim(item.loreName, item.uid);
+                if (opt) { selectDomOption(ed, opt.value); if (item.uid != null && !ours) await toEntry(item, old); }
             }
             return;
         }
