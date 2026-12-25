@@ -1668,7 +1668,7 @@
             else preset_names[name] = value;
             const rawSel = typeof p.select === 'string' ? document.querySelector(p.select) : p.select;
             const sel = (rawSel && rawSel.tagName === 'SELECT') ? rawSel
-                : (rawSel && rawSel[0] && rawSel[0].tagName === 'SELECT' ? rawSel[0] : selectFor(k));
+                : (rawSel && rawSel[0] && rawSel[0].tagName === 'SELECT' ? rawSel[0] : null);
             if (sel && sel.tagName === 'SELECT') {
                 const opt = document.createElement('option');
                 opt.value = keyed ? name : String(value);

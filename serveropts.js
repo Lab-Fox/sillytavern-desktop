@@ -137,7 +137,9 @@ export function certificate(dir, names = []) {
     try {
         const x = new crypto.X509Certificate(fs.readFileSync(certPath));
         const fresh = new Date(x.validTo) - Date.now() > 30 * 864e5;
-        const covered = names.every(n => (x.subjectAltName || '').includes(n));
+        // (exactly these: 192.168.1.1 isn't in a certificate for 192.168.1.10)
+        const has = new Set((x.subjectAltName || '').split(/,\s*/).map(s => s.replace(/^(DNS|IP Address):/, '').toLowerCase()));
+        const covered = names.every(n => has.has(String(n).toLowerCase()));
         if (fresh && covered && fs.existsSync(keyPath)) return info(x, certPath, keyPath);
     } catch { /* make one */ }
     fs.mkdirSync(dir, { recursive: true });
@@ -157,4 +159,5 @@ export function httpsEnv(cert) {
 }
 
 // For the system report: a path without the user's own folder.
-export const privatePath = p => String(p || '').split(os.homedir()).join('%USERPROFILE%');
+// (Windows doesn't care about capitals, so the same folder is written in more than one way)
+export const privatePath = p => { const home = os.homedir(); return home ? String(p || '').replace(new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '%USERPROFILE%') : String(p || ''); };

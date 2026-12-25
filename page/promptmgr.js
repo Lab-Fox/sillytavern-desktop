@@ -195,7 +195,7 @@
 
         /* Floating Bulk Action Bar */
         .bulk-bar {
-            position: fixed;
+            position: absolute;
             left: 50%;
             bottom: 18px;
             transform: translateX(-50%);
@@ -247,7 +247,7 @@
 
         /* Toast Banner */
         .toast {
-            position: fixed;
+            position: absolute;
             right: 18px;
             bottom: 68px;
             max-width: min(460px, calc(100vw - 36px));

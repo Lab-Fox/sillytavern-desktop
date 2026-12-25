@@ -477,6 +477,8 @@ export function fingerprint(id) {
     for (const f of ['theme.css', 'bar.css']) {
         try { h.update(fs.readFileSync(path.join(dirOf(id), f))); } catch { /* not in this theme */ }
     }
+    // What lies in front of the content is asked about too. (a theme without such a picture keeps the answer it has)
+    for (const { url, ...l } of (read(id)?.layers || []).filter(l => l.z === 'above')) { h.update(JSON.stringify(l)); try { h.update(fs.readFileSync(path.join(dirOf(id), ...l.src.split('/')))); } catch { /* read() has seen it */ } }
     return `${id}:${sceneHash(id, h)}`;
 }
 

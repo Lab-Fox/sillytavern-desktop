@@ -109,7 +109,7 @@
                     add(T.GENERATION_STARTED, (type, _o, dry) => { if (!dry) run = { type: String(type || ''), chat: chatNow() }; });
                     for (const name of [T.MESSAGE_RECEIVED, T.IMPERSONATE_READY, T.GENERATION_STOPPED]) add(name, () => { run = null; });
                     // (the reply that failed was for the chat before)
-                    add(T.CHAT_CHANGED, () => { if (run && run.chat !== chatNow()) { run = null; for (const b of document.querySelectorAll(`.${PLAIN} button[data-act="again"]`)) b.remove(); } });
+                    add(T.CHAT_CHANGED, () => { if (run && run.chat !== chatNow()) { run = null; for (const b of document.querySelectorAll(`.${PLAIN} button:is([data-act="again"], [data-act="bare"])`)) b.remove(); } });
                 }
             },
             disable() {

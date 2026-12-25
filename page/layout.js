@@ -283,7 +283,7 @@
         .quick-who { align-items: center; }
         .quick-who .quick-chat, .quick-who .quick-new { display: flex; align-items: center; height: 30px; padding: 0 9px; border-radius: 9px; font-size: 13.5px; opacity: 0.8; white-space: nowrap; }
         .quick-who .quick-chat { min-width: 0; gap: 7px; margin-left: -9px; } .quick-who .quick-char + .quick-chat { margin-left: 0; } .quick-chat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .quick-chat i { font-size: 9.5px; opacity: 0.7; }
-        .quick-who .quick-new { flex: 0 0 auto; gap: 7px; opacity: 0.65; } .quick-new i { font-size: 11.5px; }
+        .quick-who .quick-new { flex: 0 0 auto; gap: 7px; opacity: 0.82; } .quick-new i { font-size: 11.5px; }
         .quick-who :is(.quick-chat, .quick-new):hover, .quick-who .quick-chat[aria-expanded="true"] { opacity: 1; text-decoration: none; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .ai { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 16px; overflow: hidden; }
         .chip { min-width: 0; height: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13.5px; }
@@ -448,7 +448,7 @@
 
         .inspector-backdrop {
             position: fixed;
-            inset: 0;
+            left: 0; top: 0; width: 100vw; height: 100dvh;
             background: rgba(0, 0, 0, 0.45);
             display: flex;
             align-items: flex-start;

@@ -142,15 +142,32 @@ export async function unzip(file, dest, strip) {
 
 // Old copy → .old, new copy in place, then the old one goes. A copy still in
 // use (a server running on it) can't be renamed; the caller stops servers first.
-export function swapIn(tmp, dest) {
-    const old = `${dest}.old`;
-    ofs.rmSync(old, { recursive: true, force: true });
-    if (ofs.existsSync(dest)) ofs.renameSync(dest, old);
-    try { ofs.renameSync(tmp, dest); } catch (e) {
-        if (ofs.existsSync(old)) ofs.renameSync(old, dest);
+// keep: folders in it that are the user's. They change places last, and stay in the old install when anything goes wrong.
+export function swapIn(tmp, dest, keep = []) {
+    const old = `${dest}.old`, there = p => ofs.existsSync(p);
+    // (a swap that was cut off: with only the old one there, that is the install; with both, the user's files in it are put aside)
+    if (there(old)) {
+        if (!there(dest)) ofs.renameSync(old, dest);
+        else if (keep.some(k => there(path.join(old, k)))) ofs.renameSync(old, `${old}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
+        else ofs.rmSync(old, { recursive: true, force: true });
+    }
+    if (there(dest)) ofs.renameSync(dest, old);
+    const moved = [];
+    try {
+        ofs.renameSync(tmp, dest);
+        for (const k of keep) if (there(path.join(old, k))) {
+            ofs.rmSync(path.join(dest, k), { recursive: true, force: true });
+            ofs.renameSync(path.join(old, k), path.join(dest, k));
+            moved.push(k);
+        }
+    } catch (e) {
+        // The old install again, with all that is the user's
+        for (const k of moved) ofs.renameSync(path.join(dest, k), path.join(old, k));
+        if (there(old)) { if (there(dest)) ofs.renameSync(dest, tmp); ofs.renameSync(old, dest); }
         throw e;
     }
-    ofs.rmSync(old, { recursive: true, force: true });
+    // (the new one is in place: a file still in use is no reason to call it failed)
+    try { ofs.rmSync(old, { recursive: true, force: true }); } catch { /* gone with the next update */ }
 }
 
 // Downloads Node.js and/or Git (which = ['node', 'git']). onProgress(text).

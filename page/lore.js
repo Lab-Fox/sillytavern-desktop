@@ -27,21 +27,21 @@
         .sq { width: 38px; padding: 0; text-align: center; }
         input[type="search"], textarea, select { min-width: 0; padding: 7px 11px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--fg) 4%, transparent); color: inherit; font: inherit; } input[type="search"] { flex: 1 1 auto; width: 100%; height: 38px; } textarea { width: 100%; min-height: 62px; resize: vertical; }
         select { flex: 0 1 auto; height: 38px; max-width: 44%; padding: 6px 8px; } select option { background: var(--SmartThemeBlurTintColor, #171717); color: var(--fg); } input:focus, textarea:focus, select:focus { outline: none; border-color: var(--hi); }
-        .use { display: block; margin: 5px 0 9px; padding: 1px 3px; font-size: 0.87em; opacity: 0.75; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; } .use:hover { opacity: 1; }
+        .use { display: block; margin: 5px 0 9px; padding: 1px 3px; font-size: 0.87em; opacity: 0.82; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; } .use:hover { opacity: 1; }
         .chips { flex-wrap: wrap; gap: 6px; } .chip { padding: 3px 11px; border-radius: 14px; background: var(--soft); font-size: 0.87em; } .chip:hover { background: color-mix(in srgb, var(--fg) 17%, transparent); } .chip[aria-pressed="true"] { background: var(--hi); color: oklch(from var(--hi) clamp(0, (0.62 - l) * 1000, 1) 0 0); }
-        .none, .hint { padding: 14px 6px; opacity: 0.75; } .hint { padding: 6px 3px 0; font-size: 0.87em; }
+        .none, .hint { padding: 14px 6px; opacity: 0.82; } .hint { padding: 6px 3px 0; font-size: 0.87em; }
         .e { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto 30px; align-items: center; gap: 0 10px; min-height: 52px; padding: 5px 4px 5px 6px; border-radius: 9px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 52px; }
         .e { user-select: none; } .e:hover { background: var(--soft); } .e.sel { background: color-mix(in srgb, var(--hi) 24%, transparent); } .e:focus-visible { outline: 2px solid var(--hi); outline-offset: -2px; } .e.now { background: color-mix(in srgb, var(--hi) 13%, transparent); } .e.lit { animation: lit 1.6s ease-out; } @keyframes lit { from { background: color-mix(in srgb, var(--hi) 34%, transparent); } }
-        .t { min-width: 0; } .t b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; } .t b.keys { font-style: italic; font-weight: 400; } .t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.84em; opacity: 0.65; }
-        .off .t, .off .dot, .off .size { opacity: 0.5; } .size { font-size: 0.87em; opacity: 0.6; font-variant-numeric: tabular-nums; } .came .t small { opacity: 1; color: var(--hi); }
+        .t { min-width: 0; } .t b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; } .t b.keys { font-style: italic; font-weight: 400; } .t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.84em; opacity: 0.82; }
+        .off .t, .off .dot, .off .size { opacity: 0.5; } .size { font-size: 0.87em; opacity: 0.82; font-variant-numeric: tabular-nums; } .came .t small { opacity: 1; color: var(--hi); }
         .dot { width: 9px; height: 9px; border-radius: 50%; background: #41c07a; } .dot.always { background: #4a8df0; } .dot.meaning { background: #b27cf0; }
         .sw { appearance: none; position: relative; flex: 0 0 auto; width: 32px; height: 19px; margin: 0; border-radius: 10px; background: color-mix(in srgb, var(--fg) 22%, transparent); cursor: pointer; } .sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 13px; height: 13px; border-radius: 50%; background: var(--fg); transition: transform 120ms ease; } .sw:checked { background: var(--hi); } .sw:checked::after { transform: translateX(13px); background: #fff; }
-        .dots { width: 30px; height: 30px; border-radius: 7px; text-align: center; opacity: 0.6; } .dots:hover, .dots[aria-expanded="true"] { opacity: 1; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+        .dots { width: 30px; height: 30px; border-radius: 7px; text-align: center; opacity: 0.82; } .dots:hover, .dots[aria-expanded="true"] { opacity: 1; background: color-mix(in srgb, var(--fg) 14%, transparent); }
         .mine .e { padding-left: 20px; } .grip { position: absolute; left: 0; top: 0; bottom: 0; width: 18px; display: grid; place-items: center; opacity: 0; cursor: grab; touch-action: none; } .grip::before { content: '⠿'; } .e:hover .grip, .e:focus .grip { opacity: 0.55; } .e.drag { opacity: 0.45; } .e.before::before, .e.after::before { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--hi); } .e.before::before { top: -1px; } .e.after::before { bottom: -1px; }
-        .b { grid-template-columns: minmax(0, 1fr) auto; } .b .ev { display: flex; align-items: center; gap: 8px; padding: 6px; font-size: 0.84em; cursor: pointer; } .b .ev span { opacity: 0.65; }
+        .b { grid-template-columns: minmax(0, 1fr) auto; } .b .ev { display: flex; align-items: center; gap: 8px; padding: 6px; font-size: 0.84em; cursor: pointer; } .b .ev span { opacity: 0.82; }
         .menu { position: fixed; z-index: 20; min-width: 210px; max-width: min(330px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: var(--back); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); font-size: 0.95em; }
-        .menu button { display: flex; gap: 9px; width: 100%; padding: 7px 10px; border-radius: 7px; } .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--soft); outline: none; } .menu button:disabled { opacity: 0.45; cursor: default; } .menu button::before { content: attr(data-mark); flex: 0 0 1em; color: var(--hi); } .menu small { display: block; opacity: 0.65; } .menu hr { margin: 5px 8px; border: 0; border-top: 1px solid var(--line); } .menu .plain::before { display: none; }
-        .pos { flex: 1 1 auto; font-size: 0.87em; opacity: 0.75; } .bar { padding: 5px 5px 5px 12px; border-radius: 9px; background: color-mix(in srgb, var(--hi) 15%, transparent); } .bar b { flex: 1 1 auto; font-weight: 600; } .bar .btn { min-height: 32px; } .menu input { width: 100%; margin-bottom: 5px; }
+        .menu button { display: flex; gap: 9px; width: 100%; padding: 7px 10px; border-radius: 7px; } .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--soft); outline: none; } .menu button:disabled { opacity: 0.45; cursor: default; } .menu button::before { content: attr(data-mark); flex: 0 0 1em; color: var(--hi); } .menu small { display: block; opacity: 0.82; } .menu hr { margin: 5px 8px; border: 0; border-top: 1px solid var(--line); } .menu .plain::before { display: none; }
+        .pos { flex: 1 1 auto; font-size: 0.87em; opacity: 0.82; } .bar { padding: 5px 5px 5px 12px; border-radius: 9px; background: color-mix(in srgb, var(--hi) 15%, transparent); } .bar b { flex: 1 1 auto; font-weight: 600; } .bar .btn { min-height: 32px; } .menu input { width: 100%; margin-bottom: 5px; }
         :host([data-wide]) .said { grid-column: 1 / -1; grid-row: 3; align-self: end; bottom: 10px; }
         .said { position: sticky; bottom: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 8px auto 0; width: fit-content; max-width: 100%; padding: 8px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--back); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); } .said button { color: var(--hi); font-weight: 600; }
     ${kit.loreEntry.CSS}`;
@@ -67,8 +67,9 @@
         const note = (n, d) => { if (!d?.entries) return; recent = [{ n, d }, ...recent.filter(r => r.d !== d)].slice(0, 12); };
         // SillyTavern draws a lorebook: these are all its entries, before the filter
         function seen(arr) {
-            const mine = d => (arr.length ? d?.entries?.[arr[0].uid] === arr[0] : !!d?.entries && !Object.keys(d.entries).length);
-            const r = mine(live) ? null : recent.find(x => mine(x.d));
+            // (one without entries looks like every other one without: there its name decides)
+            const shown = W.world_names?.[Number(chooser()?.value)], bare = d => !!d?.entries && !Object.keys(d.entries).length, mine = d => (arr.length ? d?.entries?.[arr[0].uid] === arr[0] : bare(d));
+            const r = mine(live) && (arr.length || !shown || name === shown) ? null : (!arr.length && shown && recent.find(x => x.n === shown && bare(x.d))) || recent.find(x => mine(x.d));
             if (r) {
                 const other = r.n !== name; if (other) form?.leave?.(); flush(); // (what one was typing belongs to the lorebook before)
                 name = r.n; live = r.d; known = new Set(arr.map(e => e.uid));
@@ -135,7 +136,7 @@
             at = next.slice(i).find(u => !uids.has(u)) ?? next.slice(0, Math.max(0, i)).findLast(u => !uids.has(u)) ?? null; letGo();
             if (uids.has(chosen)) { const all_ = whole(); chosen = wide ? at : null; if (chosen === null) pane = ''; if (all_) { redrawTheirs(); if (whole()) unfoldSoon(); } }
             save(); draw(); focusRow();
-            return d => { for (const e of es) if (!d.entries[e.uid]) d.entries[e.uid] = e; const o = d.originalData?.entries; if (Array.isArray(o)) for (const s of saved) if (!o.some(y => y.uid === s.uid)) o.push(s); at = es[0].uid; };
+            return d => { for (const e of es) if (!d.entries[e.uid]) d.entries[e.uid] = e; const o = d.originalData?.entries; if (Array.isArray(o)) for (const s of saved) if (!o.some(y => y.uid === s.uid)) o.push(s); if (d === live) at = es[0].uid; };
         }
         function remove(es, says = 'deleted') {
             if (!es.length) return; const book = name, text = called(es), back = takeOut(es);
@@ -146,8 +147,9 @@
             if (!es.length || !live) return; const book = name, had = es.map(e => structuredClone(e)), d = await W.loadWorldInfo(to); if (!d?.entries) { say(`“${to}” can't be read.`); return; }
             await flush(); let last = Math.max(-1, ...Object.values(d.entries).map(e => Number(e?.displayIndex) || 0)); const uids = [];
             for (const e of had) { const uid = W.getFreeWorldEntryUid(d); if (!Number.isInteger(uid)) break; d.entries[uid] = { ...structuredClone(e), uid, displayIndex: ++last }; uids.push(uid); }
+            if (uids.length !== had.length) { say(`“${to}” has no room for them. Nothing was changed.`); return; }
             const same = (a, b) => a?.content === b?.content && a?.comment === b?.comment; let safe = false;
-            try { await W.saveWorldInfo(to, d, true); const r = await fetch('/api/worldinfo/get', { method: 'POST', headers: S.getRequestHeaders(), body: JSON.stringify({ name: to }), cache: 'no-cache' }), disk = r.ok ? await r.json() : null; safe = uids.length === had.length && uids.every((u, i) => same(disk?.entries?.[u], had[i])); } catch (err) { console.warn('[SillyTavern+] lorebook:', err); }
+            try { await W.saveWorldInfo(to, d, true); const r = await fetch('/api/worldinfo/get', { method: 'POST', headers: S.getRequestHeaders(), body: JSON.stringify({ name: to }), cache: 'no-cache' }), disk = r.ok ? await r.json() : null; safe = uids.every((u, i) => same(disk?.entries?.[u], had[i])); } catch (err) { console.warn('[SillyTavern+] lorebook:', err); }
             if (!safe) { W.worldInfoCache.delete(to); say(`“${to}” could not be saved. Nothing was taken out here.`); return; }
             // (somebody wrote this lorebook meanwhile, or another one is open: then it stays here too)
             const here = move && name === book ? es.map(e => live.entries[e.uid]).filter((e, i) => same(e, had[i])) : [], back = here.length ? takeOut(here) : null; if (!move) { letGo(); draw(); }

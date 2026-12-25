@@ -26,7 +26,7 @@
     const up = e => { const l = []; for (let x = e; x; x = x.parentNode || x.host) l.push(x); return l; };
     function counts() {
         const c = ctx(), n = s => document.querySelectorAll(s).length;
-        return { messages: c?.chat?.length, shown: n('#chat .mes'), prompts: c?.chatCompletionSettings?.prompts?.length, entries: n('#world_popup_entries_list .world_entry'), characters: c?.characters?.length, personas: Object.keys(c?.powerUserSettings?.personas || {}).length };
+        return { messages: c?.chat?.length, shown: n('#chat .mes'), prompts: c?.chatCompletionSettings?.prompts?.length, entries: kit.parts.plus?.lore?.()?.now?.().n || n('#world_popup_entries_list .world_entry'), characters: c?.characters?.length, personas: Object.keys(c?.powerUserSettings?.personas || {}).length };
     }
     const size = () => [innerWidth, innerHeight];
 
@@ -75,7 +75,7 @@
         const c = e.composedPath()[0], path = e.composedPath();
         if (!e.isTrusted || !c?.matches?.('input, select, textarea') || !seen(c)) return;
         const panel = path.find(x => x.nodeType === 1 && (x.matches('.drawer-content, dialog') || x.hasAttribute('data-stdesk-part'))), t = tokens(path);
-        setTimeout(() => { if (on && c.isConnected && !seen(c) && (!panel || panel.hasAttribute('data-stdesk-part') ? !!panel?.isConnected : seen(panel))) note({ k: 'gone', tokens: t }); }, 600);
+        setTimeout(() => { if (on && c.isConnected && !seen(c) && (!panel || (panel.hasAttribute('data-stdesk-part') ? panel.isConnected : seen(panel)))) note({ k: 'gone', tokens: t }); }, 600);
     }
 
     // ---- What is cut off or too narrow to read, once for each panel and width ----
@@ -102,7 +102,7 @@
     // ---- F8: something's wrong here ----
     const CSS = `
         :host { all: initial; } * { box-sizing: border-box; } [hidden] { display: none !important; }
-        .box { position: fixed; z-index: 2147483000; inset: auto auto 26px 50%; translate: -50%; width: min(440px, calc(100vw - 24px)); margin: 0; padding: 14px 16px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 13px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); color: var(--SmartThemeBodyColor, #e8ebf0); font: 14px/1.45 var(--mainFontFamily, sans-serif); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55); }
+        .box { position: fixed; z-index: 2147483000; left: 50%; top: calc(100dvh - 26px); translate: -50% -100%; width: min(440px, calc(100vw - 24px)); margin: 0; padding: 14px 16px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 13px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); color: var(--SmartThemeBodyColor, #e8ebf0); font: 14px/1.45 var(--mainFontFamily, sans-serif); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55); }
         b { display: block; margin-bottom: 9px; } textarea { display: block; width: 100%; height: 62px; resize: vertical; padding: 8px 10px; border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 9px; background: rgba(0, 0, 0, 0.3); color: inherit; font: inherit; }
         label { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; cursor: pointer; } input { margin: 0; accent-color: var(--SmartThemeQuoteColor, #e18a24); }
         .end { display: flex; justify-content: flex-end; gap: 8px; } button { height: 32px; padding: 0 15px; border: 0; border-radius: 9px; font: inherit; color: inherit; cursor: pointer; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 11%, transparent); }
@@ -155,7 +155,7 @@
                 for (let i = 0; i < 120 && !ctx()?.characters?.length; i++) await new Promise(r => setTimeout(r, 500));
                 if (!on) return;
                 let st = ''; try { st = (await (await fetch('/version')).json()).pkgVersion; } catch { /* unknown */ }
-                note({ k: 'start', st, plus: !!kit.parts.plus, motion: !document.body.classList.contains('reduced-motion'), size: size(), zoom: devicePixelRatio, extensions: [...new Set([...document.querySelectorAll('script[src*="/scripts/extensions/third-party/"]')].map(s => { try { return decodeURIComponent(new URL(s.src).pathname.split('/third-party/')[1].split('/')[0]); } catch { return ''; } }).filter(Boolean))], counts: counts() });
+                note({ k: 'start', st, plus: !!kit.parts.plus?.isOn?.(), motion: !document.body.classList.contains('reduced-motion'), size: size(), zoom: devicePixelRatio, extensions: [...new Set([...document.querySelectorAll('script[src*="/scripts/extensions/third-party/"]')].map(s => { try { return decodeURIComponent(new URL(s.src).pathname.split('/third-party/')[1].split('/')[0]); } catch { return ''; } }).filter(Boolean))], counts: counts() });
             })();
             return 'on';
         },

@@ -93,7 +93,8 @@ export function pick(d, source, model, id) {
     const set = d.sets.find(s => s.id === id), here = o => o.source === source && low(o.is) === low(model);
     d.off = d.off.filter(o => !here(o));
     if (find(d, source, model)?.set.id === (set?.id ?? undefined)) return;
-    for (const s of d.sets) if (!s.source || s.source === source) s.ties = s.ties.filter(t => low(t.is) !== low(model));
+    // (a set for every service loses it only to another one for every service: find() takes this service's own first, and "off" counts here alone)
+    for (const s of d.sets) if (s.source ? s.source === source : set && !set.source) s.ties = s.ties.filter(t => low(t.is) !== low(model));
     const now = find(d, source, model);
     if (set) { if (now?.set.id !== set.id) set.ties.push({ is: model }); } else if (now) d.off.push({ source, is: model });
 }

@@ -503,7 +503,7 @@ async function startServerNow() {
     if (settings.lanAccess) tailscaleOn = (await tunnel.tailscale()).running;
     const extraEnv = mainServerEnv();
     if (settings.lanAccess) {
-        const where = lan.phoneAddresses(settings.port).map(a => a.url).join(' or ');
+        const where = lan.phoneAddresses(settings.port, scheme()).map(a => a.url).join(' or ');
         logLine(where ? `Phone access is on: open ${where} on a device on the same network.` : 'Phone access is on, but this PC is not on a home network right now.');
         const older = dl.olderStatus(instances.describe(stRoot).version);
         if (older) logLine(`WARNING: phone access is on with SillyTavern ${instances.describe(stRoot).version}, which is ${older.newer} release${older.newer === 1 ? '' : 's'} behind ${older.latest}${older.fixes.length ? ', and newer releases fixed security problems' : ''}. Other devices on your network can reach it; update it or turn phone access off.`);
@@ -2878,11 +2878,11 @@ ipcMain.handle('plus:chatfind', async (e, op, args) => {
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
-// SillyTavern+ Prompt Manager Pro (pluspromptmgr.js, Batch 17E): virtual sections & migration backups.
+// SillyTavern+: the prompt list (pluspromptmgr.js, Batch 17E): virtual sections & migration backups.
 const PROMPTMGR_OPS = new Set(['loadGroups', 'saveGroups', 'renameGroups', 'backupPreset', 'finishPresetBackup', 'restorePresetBackup']);
 ipcMain.handle('plus:promptmgr', async (e, op, args) => {
     if (!settings.plus) return { error: 'SillyTavern+ is off' };
-    if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'Prompt Manager Pro is off' };
+    if (settings.plusParts && settings.plusParts.promptPro === false) return { error: 'The prompt list of SillyTavern+ is off' };
     if (typeof op !== 'string' || !PROMPTMGR_OPS.has(op)) return { error: 'unknown operation' };
     const inst = pageInstances.get(e.sender);
     if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };

@@ -181,11 +181,9 @@ export const APPS = [
             fs.rmSync(zip, { force: true });
             flatten(tmp);
             if (!fs.existsSync(path.join(tmp, 'textgen.bat')) && !fs.existsSync(path.join(tmp, 'start_windows.bat'))) throw new Error(t('the download has no {file}', { file: 'textgen.bat' }));
-            // An update keeps the user's chats, presets and characters.
-            const keep = path.join(dir, 'user_data');
-            if (ofs.existsSync(keep)) { ofs.rmSync(path.join(tmp, 'user_data'), { recursive: true, force: true }); ofs.renameSync(keep, path.join(tmp, 'user_data')); }
             writeMeta(tmp, { version: rel.tag_name, asset: src.name });
-            swapIn(tmp, dir);
+            // An update keeps the user's chats, presets and characters. (never in .partial: that is deleted when something fails)
+            swapIn(tmp, dir, ['user_data']);
         },
         latest: async () => (await latestRelease('oobabooga/text-generation-webui')).tag_name,
         async command(dir, o, port) {
@@ -652,8 +650,13 @@ async function fetchResume(url, file, p, report) {
     const tmp = `${file}.partial`;
     let have = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0;
     if (p.size && have > p.size) { fs.rmSync(tmp); have = 0; }
+    // (all of it is there: it was cut off while it was checked)
+    if (p.size && have === p.size) { await checked(tmp, file, p); dl.done += have; report(); return; }
     dl.abort = new AbortController();
-    const res = await net.fetch(url, { headers: { ...(p.headers || {}), ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: dl.abort.signal });
+    const ask = () => net.fetch(url, { headers: { ...(p.headers || {}), ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: dl.abort.signal });
+    let res = await ask();
+    // "There is nothing after this place": what is there isn't this file, or all of it. From the beginning.
+    if (res.status === 416 && have) { fs.rmSync(tmp, { force: true }); have = 0; res = await ask(); }
     if (!res.ok) throw new Error(t('{site} answered {status}', { site: new URL(url).hostname, status: String(res.status) }));
     if (/text\/html/i.test(res.headers.get('content-type') || '')) throw new Error(t('{site} sent a web page instead of the file (it may need a sign-in or an API key).', { site: new URL(url).hostname }));
     if (have && res.status !== 206) have = 0; // no resume: start over
@@ -673,14 +676,17 @@ async function fetchResume(url, file, p, report) {
         await new Promise(r => out.end(r));
     }
     if (p.size && got !== p.size) throw new Error(t('the download stopped early ({got} of {size} bytes); start it again to continue', { got: String(got), size: String(p.size) }));
+    await checked(tmp, file, p);
+    dl.done = base + got;
+    report();
+}
+async function checked(tmp, file, p) {
     if (p.sha256) {
         const hash = crypto.createHash('sha256');
         await new Promise((resolve, reject) => fs.createReadStream(tmp).on('data', d => hash.update(d)).on('end', resolve).on('error', reject));
         if (hash.digest('hex') !== p.sha256) { fs.rmSync(tmp, { force: true }); throw new Error(t('the file does not match its published SHA256')); }
     }
     fs.renameSync(tmp, file);
-    dl.done = base + got;
-    report();
 }
 
 // ---------- picture models (shared by the image apps) ----------

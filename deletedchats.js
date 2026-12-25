@@ -19,8 +19,9 @@ const fail = (what, e) => { logLine(`ERROR: deleted chats, ${what}: ${e?.message
 const text = (v, max = 300) => String(v ?? '').slice(0, max);
 // SillyTavern's data can be elsewhere (dataRoot in its config.yaml): a file under <folder>/data is an old one then
 function dataIsHere(folder) {
+    // (SillyTavern asks its environment first)
     let said = process.env.SILLYTAVERN_DATAROOT || '';
-    try { said = /^dataRoot:[ \t]*(.*)$/m.exec(fs.readFileSync(path.join(folder, 'config.yaml'), 'utf8'))?.[1] || said; } catch { /* no config yet: its default */ }
+    if (!said) try { said = /^dataRoot:[ \t]*(.*)$/m.exec(fs.readFileSync(path.join(folder, 'config.yaml'), 'utf8'))?.[1] || ''; } catch { /* no config yet: its default */ }
     said = said.trim().replace(/^(["'])(.*?)\1.*$/, '$2').replace(/\s+#.*$/, '').trim();
     return !said || path.resolve(folder, said).toLowerCase() === path.resolve(folder, 'data').toLowerCase();
 }
@@ -46,7 +47,7 @@ export async function done({ id } = {}) {
 }
 // A character got another file name, and its folder of chats with it.
 export async function renamed({ folder, from, to } = {}) {
-    const dir = f => String(f || '').replace('.png', ''), a = dir(from), b = dir(to);
+    const dir = f => String(f || '').replace(/\.png$/i, ''), a = dir(from), b = dir(to);
     if (!journal || !folder || !a || !b || /[\\/]|\.\./.test(a + b)) return { error: 'name' };
     let count = 0;
     try {

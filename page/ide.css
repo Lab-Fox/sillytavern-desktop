@@ -61,9 +61,10 @@ textarea.stdesk-ide-replaced {
 
 .stdesk-ide-host-inline.stdesk-ide-fullscreen {
     position: fixed !important;
-    inset: 18px !important;
-    width: auto !important;
-    height: auto !important;
+    left: 18px !important;
+    top: 18px !important;
+    width: calc(100vw - 36px) !important;
+    height: calc(100dvh - 36px) !important;
     z-index: 5098 !important;
     margin: 0 !important;
 }

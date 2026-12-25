@@ -219,12 +219,20 @@ export async function run(scanId, keys, policy, onProgress = () => {}) {
     const id = stamp();
     const dir = path.join(journalsDir(s.dst), id);
     const journal = { id, at: Date.now(), from: s.src, fromUser: s.srcUser, to: s.dst, toUser: s.dstUser, policy, added: [], replaced: [], items: keys.length, done: false };
-    const writeJournal = () => fs.writeFileSync(path.join(dir, 'journal.json'), JSON.stringify(journal, null, 1));
+    // (whole or not at all: Undo reads it, also after the app was cut off)
+    let noted = 0, notedAt = 0;
+    const writeJournal = () => {
+        const f = path.join(dir, 'journal.json'), now = JSON.stringify(journal, null, 1);
+        fs.writeFileSync(`${f}.tmp`, now);
+        // (held for a moment, by a virus scanner for example: that must not stop the copying)
+        try { fs.renameSync(`${f}.tmp`, f); } catch { fs.writeFileSync(f, now); fs.rmSync(`${f}.tmp`, { force: true }); }
+        noted = done; notedAt = Date.now();
+    };
+    let done = 0;
     fs.mkdirSync(dir, { recursive: true });
     writeJournal();
     current = { cancelled: false };
     const job = current;
-    let done = 0;
     let copied = 0;
     let lastSent = 0;
     log(`Migrating ${todo.length} files (${(bytes / 1024 ** 2).toFixed(0)} MB) from ${s.src}${s.srcUser !== 'default-user' ? ` (user ${s.srcUser})` : ''} to ${s.dst}${s.dstUser !== 'default-user' ? ` (user ${s.dstUser})` : ''} ...`);
@@ -247,10 +255,10 @@ export async function run(scanId, keys, policy, onProgress = () => {}) {
             await fs.promises.utimes(to, new Date(), new Date(f.mtime)).catch(() => {});
             done++;
             copied += f.size;
+            if (done - noted >= 100 || Date.now() - notedAt > 1000) writeJournal();
             if (Date.now() - lastSent > 120) {
                 lastSent = Date.now();
                 onProgress({ done, total: todo.length, bytes: copied, totalBytes: bytes, file: f.dstRel.split('/').slice(2).join('/') });
-                if (done % 200 === 0) writeJournal();
             }
         }
     } catch (e) {

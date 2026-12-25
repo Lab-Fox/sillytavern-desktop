@@ -4,6 +4,7 @@
 import { execFile } from 'child_process';
 import os from 'os';
 import { t } from './i18n.js';
+import { privatePath } from './serveropts.js';
 
 const run = (file, args, timeout = 8000) => new Promise(resolve => {
     execFile(file, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? '' : String(stdout)));
@@ -80,8 +81,7 @@ export function vpns() {
 // A report to paste into a bug report: versions and settings, nothing private
 // (the user's own folder becomes %USERPROFILE%, passwords and logins are left out).
 export function report(parts) {
-    const home = os.homedir();
-    const clean = v => String(v ?? '').split(home).join('%USERPROFILE%');
+    const clean = v => privatePath(v ?? '');
     const lines = [];
     for (const [title, rows] of parts) {
         lines.push(`## ${title}`);

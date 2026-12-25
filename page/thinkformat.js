@@ -89,9 +89,10 @@
 
         // ---- The last reply ----
         function lastReply() { const c = ctxOf(), i = (c?.chat?.length || 0) - 1, m = c?.chat?.[i]; return m && !m.is_user && !m.is_system ? { c, i, m } : null; }
+        const busyNow = () => document.body.dataset.generating === 'true' || !!document.querySelector('#curEditTextarea');
         async function putApart(format, at = lastReply()) {
             const r = at && F.split(at.m.mes, format), chatId = at?.c.getCurrentChatId?.();
-            if (!r || !['apart', 'unopened'].includes(r.state) || document.body.dataset.generating === 'true' || document.querySelector('#curEditTextarea')) return false;
+            if (!r || !['apart', 'unopened'].includes(r.state) || busyNow()) return false;
             const { c, i, m } = at, was = { mes: m.mes, extra: structuredClone(m.extra || {}) };
             const [st, rx] = await Promise.all([import('/script.js'), import('/scripts/extensions/regex/engine.js').catch(() => null)]);
             const put = async (mes, extra) => { m.mes = mes; m.extra = extra; st.syncMesToSwipe?.(i); c.updateMessageBlock(i, m); await c.saveChat(); };
@@ -99,7 +100,13 @@
             try { thoughts = rx?.getRegexedString?.(thoughts, rx.regex_placement.REASONING) ?? thoughts; } catch { /* as they are */ }
             await put(r.content, { ...was.extra, reasoning: thoughts, reasoning_type: 'parsed' });
             const after = m.mes;
-            kit.chatscreen?.sayUndo?.('The thoughts are apart.', () => { if (ctxOf()?.getCurrentChatId?.() === chatId && ctxOf().chat[i] === m && m.mes === after) put(was.mes, was.extra); });
+            const back = () => {
+                if (ctxOf()?.getCurrentChatId?.() !== chatId || ctxOf().chat[i] !== m || m.mes !== after) return;
+                // (not while the AI writes, and no text of a message being edited is lost: once more then)
+                if (busyNow()) { kit.chatscreen?.sayUndo?.('Finish the message first.', back); return; }
+                put(was.mes, was.extra);
+            };
+            kit.chatscreen?.sayUndo?.('The thoughts are apart.', back);
             return true;
         }
 
@@ -133,7 +140,7 @@
             const others = [];
             for (const f of [...(own ? [own] : []), ...templates(), ...['think', 'thinking', 'thought', 'cot', 'reasoning'].map(n => ({ prefix: `<${n}>`, suffix: `</${n}>` }))]) if (![...found, ...others].some(x => F.same(x, f))) others.push(f);
             group('This preset names', found);
-            const mine = el('option', '', 'My own …'); mine.value = 'own'; group('Only this preset', others).append(mine); if (writing) mine.selected = true;
+            const mine = el('option', '', 'My own …'); mine.value = 'own'; const rest = group('Only this preset', others) || select.appendChild(Object.assign(el('optgroup'), { label: 'Only this preset' })); rest.append(mine); if (writing) mine.selected = true;
             select.id = label.htmlFor = 'thinking'; select.dataset.guide = 'ui-preset-thinking';
             select.addEventListener('change', () => { trying = false; writing = select.value === 'own'; if (writing) { draw(true); root.querySelector('.own input')?.focus(); } else keep(list[Number(select.value)]); });
             row.append(label, select);
@@ -198,9 +205,11 @@
             const touched = e => { if (e.target?.closest?.('#left-nav-panel, #AdvancedFormatting')) drawSoon(); };
             document.addEventListener('change', touched, true); offs.push(() => document.removeEventListener('change', touched, true));
         }
+        let waiting = 0;
         return {
-            enable() { on = true; hear(); if (!offs.length) { setTimeout(() => { if (on) { hear(); look(); } }, 1000); } look(); },
-            disable() { on = false; clearTimeout(soon); for (const f of offs.splice(0)) f(); sync(); host?.remove(); host = root = null; drawn = ''; trying = writing = false; },
+            // (a slow start: until SillyTavern is there)
+            enable() { on = true; hear(); clearInterval(waiting); if (!offs.length) { let n = 0; waiting = setInterval(() => { if (on) hear(); if (offs.length || ++n > 360) { clearInterval(waiting); look(); } }, 500); } look(); },
+            disable() { on = false; clearInterval(waiting); clearTimeout(soon); for (const f of offs.splice(0)) f(); sync(); host?.remove(); host = root = null; drawn = ''; trying = writing = false; },
             now: () => use,
         };
     };

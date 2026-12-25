@@ -123,18 +123,25 @@ export function findMatches(text, compiled, { maxMatches = MAX_MATCHES_PER_TEXT 
     return out;
 }
 
-function expandReplacement(matchText, replacement, compiled, preserve) {
+// at: where the match begins in str. Matched there again, so that what stands around it counts ("foo(?=bar)")
+function expandReplacement(str, at, matchText, replacement, compiled, preserve) {
     const rep = String(replacement ?? '');
     let expanded = rep;
     if (compiled && compiled.regex) {
-        try {
-            const single = new RegExp(compiled.re.source, compiled.re.flags.replace('g', ''));
-            expanded = matchText.replace(single, rep);
-        } catch {
-            expanded = rep;
-        }
+        let m = null;
+        try { const re = new RegExp(compiled.re.source, compiled.re.flags.replace('g', '') + 'y'); re.lastIndex = at; m = re.exec(str); } catch { /* as it stands */ }
+        if (m && m[0] === matchText) expanded = fillIn(rep, m, str);
     }
     return preserve ? preserveCase(matchText, expanded) : expanded;
+}
+// $&, $1, $<name>, $$, $` and $' as in JavaScript's own replace()
+function fillIn(rep, m, str) {
+    const n = m.length - 1, of = i => m[i] ?? '';
+    return rep.replace(/\$(?:([$&`'])|(\d\d?)|<([^>]*)>)/g, (all, sign, num, name) => {
+        if (sign) return sign === '$' ? '$' : sign === '&' ? m[0] : sign === '`' ? str.slice(0, m.index) : str.slice(m.index + m[0].length);
+        if (num) { const two = Number(num), one = Number(num[0]); return two >= 1 && two <= n ? of(two) : num.length === 2 && one >= 1 && one <= n ? of(one) + num[1] : all; }
+        return m.groups ? m.groups[name] ?? '' : all;
+    });
 }
 
 export function replaceAt(text, start, end, replacement, { preserve = false, compiled = null } = {}) {
@@ -143,7 +150,7 @@ export function replaceAt(text, start, end, replacement, { preserve = false, com
         return { text: str, hit: null };
     }
     const was = str.slice(start, end);
-    const now = expandReplacement(was, replacement, compiled, preserve);
+    const now = expandReplacement(str, start, was, replacement, compiled, preserve);
     const next = str.slice(0, start) + now + str.slice(end);
     return { text: next, hit: [start, now.length, was] };
 }
@@ -157,7 +164,7 @@ export function replaceAllInText(text, compiled, replacement, { preserve = false
     let at = 0;
     for (const m of matches) {
         out += str.slice(at, m.start);
-        const now = expandReplacement(m.text, replacement, compiled, preserve);
+        const now = expandReplacement(str, m.start, m.text, replacement, compiled, preserve);
         hits.push([out.length, now.length, m.text]);
         out += now;
         at = m.end;

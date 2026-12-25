@@ -106,6 +106,8 @@ export async function keep(folder, name, what = {}) {
     const next = clean({ ...(old || { at: clock() }), missingSince: 0, ...(made ? { file: made, at: clock() } : {}), ...Object.fromEntries(['how', 'rx', 'rxSeen', 'seen', 'base', 'own'].filter(k => k in what).map(k => [k, what[k]])) });
     lib[name] = next;
     const ok = write();
+    // (not saved: the list on the disk still names the file there was)
+    if (!ok) { if (old) lib[name] = old; else delete lib[name]; if (made) dropFile(made); return { ...done(ok), record: old ? shown(old) : null }; }
     if (was && was !== next.file) dropFile(was);
     return { ...done(ok), record: shown(next) };
 }
@@ -128,7 +130,7 @@ export function rename(folder, from, to) {
     if (!r || !nameOf(to) || from === to) return { ok: true };
     const was = recordOf(lib, to);
     delete lib[from]; lib[to] = { ...r, missingSince: 0 };
-    const ok = write(); filesOf(was).forEach(dropFile);
+    const ok = write(); if (ok) filesOf(was).forEach(dropFile); else { lib[from] = r; if (was) lib[to] = was; else delete lib[to]; }
     return done(ok);
 }
 export function copy(folder, from, to) {
@@ -136,14 +138,14 @@ export function copy(folder, from, to) {
     if (!r || !nameOf(to) || from === to) return { ok: true };
     const was = recordOf(lib, to);
     lib[to] = { ...clean(r), missingSince: 0, before: null, prior: null, held: null };
-    const ok = write(); filesOf(was).forEach(dropFile);
-    return { ...done(ok), record: shown(lib[to]) };
+    const ok = write(); if (ok) filesOf(was).forEach(dropFile); else if (was) lib[to] = was; else delete lib[to];
+    return { ...done(ok), record: lib[to] ? shown(lib[to]) : null };
 }
 export function gone(folder, name) {
     const lib = libOf(folder), r = recordOf(lib, name);
     if (!r) return { ok: true };
     delete lib[name];
-    const ok = write(); filesOf(r).forEach(dropFile);
+    const ok = write(); if (ok) filesOf(r).forEach(dropFile); else lib[name] = r;
     return done(ok);
 }
 

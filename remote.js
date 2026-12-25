@@ -35,7 +35,7 @@ export function isPrivateHost(host) {
         const [a, b] = [Number(m[1]), Number(m[2])];
         return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
     }
-    return h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80');
+    return h.includes(':') && (h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h));
 }
 // Plain http to somewhere outside: the login and every chat travel unencrypted.
 export const insecure = url => { try { const u = new URL(url); return u.protocol === 'http:' && !isPrivateHost(u.hostname); } catch { return false; } };

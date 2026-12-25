@@ -302,7 +302,8 @@ export async function restoreBackup(stRoot, name, dir = backupsDir(stRoot)) {
     const dataDir = path.join(stRoot, 'data');
     const aside = path.join(backupsDir(stRoot), `data-before-restore-${stamp()}`);
     if (fs.existsSync(dataDir)) {
-        try { fs.renameSync(dataDir, aside); } catch (e) { log(`ERROR: could not move the current data folder aside: ${e.message}`); return false; }
+        // (a backup kept elsewhere: this folder may not be there yet)
+        try { fs.mkdirSync(path.dirname(aside), { recursive: true }); fs.renameSync(dataDir, aside); } catch (e) { log(`ERROR: could not move the current data folder aside: ${e.message}`); return false; }
         log(`Current data moved to backups/desktop/${path.basename(aside)} (kept, not deleted).`);
     }
     log(`Restoring ${path.basename(file)} ...`);

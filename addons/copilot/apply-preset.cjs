@@ -432,8 +432,8 @@ async function undoPreset(api, change, e, { choice } = {}) {
         const keys = item.kind === 'setting' ? [item.key] : [];
         const b = await load(api, t.name, keys, item.regex ? { prompt: null } : null);
         if (b.error) return fail(b.error);
-        const touch = change.touch || (item.kind === 'setting' ? { settings: [item.key] } : item.kind === 'order' || (item.kind === 'option' && item.key === 'enabled') ? { order: true } : { prompts: [item.identifier], order: !['prompt', 'option'].includes(item.kind) });
-        const working = change.working || (item.kind === 'setting' ? { settings: { [item.key]: item.before } } : { prompts: item.identifier ? [item.identifier] : [], order: !!touch.order });
+        const touch = change.touch || (item.regex ? { regex: true } : item.kind === 'setting' ? { settings: [item.key] } : item.kind === 'order' || (item.kind === 'option' && item.key === 'enabled') ? { order: true } : { prompts: [item.identifier], order: !['prompt', 'option'].includes(item.kind) });
+        const working = change.working || (item.regex ? { regex: true } : item.kind === 'setting' ? { settings: { [item.key]: item.before } } : { prompts: item.identifier ? [item.identifier] : [], order: !!touch.order });
         // The selected preset with unsaved edits in this item: those stay unless the user says so.
         const busy = unsaved(b, touch);
         if (busy && !mine) return { conflict: { current: busy, before: show(itemBefore(item)), after: show(itemAfter(item)) }, noMine: false };

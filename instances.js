@@ -188,12 +188,14 @@ export function startServer(stRoot, port, label, opts = {}) {
     return srv;
 }
 
-export function stopServer(srv) {
-    if (!srv || srv.exited) return Promise.resolve();
+// limit: a server that can't be stopped must not hold up quitting or an update for ever
+export function stopServer(srv, limit = 10000) {
+    if (!srv || srv.exited || !srv.child?.pid) return Promise.resolve();
     log(`[${srv.label} :${srv.port}] Stopping server...`);
     return new Promise(resolve => {
-        srv.child.once('exit', () => setTimeout(resolve, 300));
-        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(srv.child.pid), '/T', '/F'], { windowsHide: true });
+        const late = setTimeout(() => { log(`[${srv.label} :${srv.port}] WARN: the server did not stop.`); resolve(); }, limit);
+        srv.child.once('exit', () => { clearTimeout(late); setTimeout(resolve, 300); });
+        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(srv.child.pid), '/T', '/F'], { windowsHide: true }).on('error', e => log(`WARN: taskkill: ${e.message}`));
         else srv.child.kill('SIGTERM');
     });
 }
@@ -206,5 +208,5 @@ export function find(stRoot) {
 // Before an update or repair: servers running from that folder hold its files.
 export function stopAll(stRoot) {
     const list = [...servers].filter(s => !stRoot || path.resolve(s.stRoot).toLowerCase() === path.resolve(stRoot).toLowerCase());
-    return Promise.all(list.map(stopServer));
+    return Promise.all(list.map(s => stopServer(s)));
 }

@@ -4,6 +4,8 @@
 // other services are caught in the page.
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
 import { addProfile, openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 import { start } from '../copilot/fake-model.mjs';
@@ -12,7 +14,9 @@ if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.e
 skipWelcome(CLONE);
 const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : '';
 const SET = path.join(CLONE, 'data', 'default-user', 'settings.json'), saved = fs.readFileSync(SET), SEC = path.join(CLONE, 'data', 'default-user', 'secrets.json'), hadSec = fs.existsSync(SEC) ? fs.readFileSync(SEC) : null;
-const part = Number(process.argv[process.argv.indexOf('--part') + 1]) || 0, does = n => !part || part === n;
+const part = Number(process.argv[process.argv.indexOf('--part') + 1]) || 0, does = n => part === n;
+// (each part starts anew: without --part one after the other)
+if (!part) process.exit([1, 2].map(n => spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--part', n, ...process.argv.slice(2)], { stdio: 'inherit' }).status).some(Boolean) ? 1 : 0);
 // (NemoPresetExt and preset-cards change requests and settings themselves)
 { const s = JSON.parse(saved), e = s.extension_settings; e.disabledExtensions = [...new Set([...(e.disabledExtensions || []), 'third-party/NemoPresetExt', 'third-party/preset-cards'])]; delete e.st_desktop_params; delete s.oai_settings?.additional_parameters; fs.writeFileSync(SET, JSON.stringify(s, null, 4)); }
 

@@ -36,6 +36,8 @@ export function initExtensions(h) {
     return dir;
 }
 export const extensionsDir = () => dir;
+// (taken away twice: indexOf says -1 then, and that would be the last one of the list)
+export const drop = (list, x) => { const i = list.indexOf(x); if (i >= 0) list.splice(i, 1); };
 
 // ---------- discovery ----------
 function readManifest(id) {
@@ -187,13 +189,13 @@ function makeApi(id, entry) {
                 const s = { css: String(css), keys: new Map() };
                 reg.styles.push(s);
                 for (const wc of pages) applyStyle(wc, s);
-                return { remove: () => { removeStyle(s); reg.styles.splice(reg.styles.indexOf(s), 1); } };
+                return { remove: () => { removeStyle(s); drop(reg.styles, s); } };
             },
             addScript(code) {
                 const s = { code: String(code) };
                 reg.scripts.push(s);
                 for (const wc of pages) runIn(wc, s.code, id);
-                return { remove: () => { reg.scripts.splice(reg.scripts.indexOf(s), 1); } };
+                return { remove: () => { drop(reg.scripts, s); } };
             },
             run: code => Promise.all([...pages].map(wc => runIn(wc, String(code), id))),
             count: () => pages.size,
@@ -213,7 +215,7 @@ function makeApi(id, entry) {
                     click: item.click,
                 };
                 reg.context.push(it);
-                return { remove: () => { const i = reg.context.indexOf(it); if (i >= 0) reg.context.splice(i, 1); } };
+                return { remove: () => { drop(reg.context, it); } };
             },
         }),
         // Before changing SillyTavern's files: record the change (copies of the
@@ -240,7 +242,7 @@ function makeApi(id, entry) {
             add(item) {
                 const it = { label: String(item.label), click: item.click };
                 reg.menu.push(it);
-                return { remove: () => { reg.menu.splice(reg.menu.indexOf(it), 1); } };
+                return { remove: () => { drop(reg.menu, it); } };
             },
         }),
         // The add-on's side panel in the SillyTavern window (manifest "sidepanel").

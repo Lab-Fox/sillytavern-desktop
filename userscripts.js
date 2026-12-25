@@ -250,9 +250,10 @@ export function setupUserscripts({ userData, logLine }) {
         win.loadURL(url);
         const tabId = nextTabId++;
         tabs.set(tabId, win);
-        win.on('closed', () => tabs.delete(tabId));
         // Don't leak hidden windows if the page that opened them goes away.
-        e.sender.once('destroyed', () => { if (!win.isDestroyed()) win.close(); });
+        const from = e.sender, gone = () => { if (!win.isDestroyed()) win.close(); };
+        from.once('destroyed', gone);
+        win.on('closed', () => { tabs.delete(tabId); if (!from.isDestroyed()) from.removeListener('destroyed', gone); });
         return tabId;
     });
     ipcMain.handle('us:close-tab', (_e, tabId) => {

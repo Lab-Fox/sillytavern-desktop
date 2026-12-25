@@ -315,8 +315,7 @@ export function rename(folder, apiId, oldName, newName) {
     const m = sanitizeMeta({ ...old, missingSince: 0 });
     if (old.folder && !kind.folders.some(f => f.id === old.folder)) m.folder = null;
     kind.presets[to] = m;
-    writeStore();
-    if (prevToIcon && prevToIcon !== m.icon) removeIconIfOrphaned(prevToIcon);
+    if (writeStore() && prevToIcon && prevToIcon !== m.icon) removeIconIfOrphaned(prevToIcon);
     return { lib: clone(lib) };
 }
 
@@ -642,8 +641,7 @@ export function clearIcon(folder, apiId, name) {
     const prev = m.icon;
     m.icon = null;
     if (!m.folder && !m.star && !m.note && !m.icon && !m.lastUsed && !m.count && !m.missingSince) delete kind.presets[key];
-    writeStore();
-    removeIconIfOrphaned(prev);
+    if (writeStore()) removeIconIfOrphaned(prev);
     return { lib: clone(lib) };
 }
 

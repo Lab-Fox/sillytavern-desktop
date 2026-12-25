@@ -5,10 +5,10 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { addLorebook, keepClone, LORE, openTestChat, plainClone, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
-skipWelcome(CLONE);
+skipWelcome(CLONE); const putBack = keepClone(CLONE); plainClone(CLONE);
 const argAt = process.argv.indexOf('--shots'), SHOTS = argAt > 0 ? process.argv[argAt + 1] : '';
 let a, P;
 const K = 'window.__stDesktopPageKit.parts', part = p => `document.querySelector('[data-stdesk-part="${p}"]').shadowRoot`;
@@ -58,6 +58,14 @@ const SCREENS = {
     'prompt editor': { open: `${K}.prompteditor.open({})`, only: 'prompteditor', wait: 900 },
     graph: { open: `${K}.prompteditor.setView('graph')`, only: 'prompteditor,nodestudio', wait: 1500 },
     'what is sent': { open: `${K}.prompteditor.setView('sent')`, only: 'prompteditor', wait: 1500, close: `${K}.prompteditor.close()` },
+    // (Batches 30 to 34)
+    chats: { open: `${part('layout')}.querySelector('.quick-chat').click()`, only: 'layout', wait: 700, esc: 1 },
+    'chat menu': { open: `${part('layout')}.querySelector('.quick .more').click()`, only: 'layout', esc: 1 },
+    lorebooks: { open: `${K}.layout.openDrawer('#WorldInfo')`, only: 'lore,layout', wait: 900 },
+    'a lorebook': { open: `(s => { s.value = [...s.options].find(o => o.textContent === '${LORE}').value; $(s).trigger('change'); })(document.querySelector('#world_editor_select'))`, only: 'lore', wait: 1000 },
+    'a lorebook entry': { open: `${part('lore')}.querySelector('.list .t').click()`, only: 'lore', close: `${part('lore')}.querySelector('.back')?.click()` },
+    'thinking format': { open: `${K}.layout.openDrawer('#left-nav-panel')`, only: 'think-format', wait: 900 },
+    'extra parameters': { open: `${K}.layout.openDrawer('#rm_api_block'); setTimeout(() => (s => { s.value = [...s.options].find(o => /^New/.test(o.textContent)).value; s.dispatchEvent(new Event('change')); })(${part('params')}.querySelector('select')), 700)`, only: 'params,params-editor', wait: 1400, close: `${part('params-editor')}.querySelector('.x').click()` },
     'wheel editor': { open: `${K}.wheel.openCustomizer()`, only: 'wheel', close: `${K}.wheel.closeCustomizer()` },
     tutorial: { open: `${K}.tutorial.open({ restart: true })`, only: 'tutorial', wait: 500 },
     tour: { open: `${K}.tutorial.chooseTrack('new')`, only: 'tutorial', wait: 700, close: `${K}.tutorial.finishTour()` },
@@ -68,7 +76,7 @@ try {
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     P = await a.page('localhost:8123/', 240);
     await until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${K}?.prompteditor?.isOn?.() && !!${K}?.wheel?.isOn?.() && SillyTavern.getContext().characters.length > 0`, 90000);
-    await size(1600, 1000); await openTestChat(P, 6); await sleep(600);
+    await size(1600, 1000); await openTestChat(P, 6); await addLorebook(P); await P.ev(`await (await import('/scripts/world-info.js')).updateWorldInfoList(); 'ok'`); await sleep(600);
     const themeWas = await P.ev(`document.querySelector('#themes').value`), bad = { noName: new Map(), pale: new Map(), away: new Map() }; let seen = 0;
     const note = (kind, where, l) => { for (const x of l) { const m = bad[kind], k = kind === 'away' ? `${where}: ${x}` : x; m.set(k, `${m.has(k) ? '' : where}${m.get(k) || ''}`); } };
     for (const [look, theme, w, h, f] of [['dark', 'Dark Lite', 1600, 1000, 1], ['blue', 'Celestial Macaron', 1600, 1000, 1], ['light', 'LIGHT', 1600, 1000, 1], ['1024', 'Dark Lite', 1024, 700, 1], ['150%', 'Dark Lite', 911, 512, 1.5]]) {
@@ -101,5 +109,5 @@ try {
     const tab = async (n = 1) => { const l = []; for (let i = 0; i < n; i++) { for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); l.push(await P.ev(`(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return (e?.getAttribute?.('aria-label') || e?.title || e?.textContent || e?.id || '').trim().slice(0, 20); })()`)); } return l; };
     await P.ev(`document.activeElement?.blur?.(); ${part('layout')}.querySelector('.row-btn').focus(); 'ok'`); const way = await tab(9); check('Tab goes through the strip and on to the header', ['You', 'Lorebooks', 'AI', 'Extensions', 'Settings'].every(x => way.includes(x)) && way.length === new Set(way).size, way.join(' > '));
     P.close();
-} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); }
+} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); putBack(); }
 finish();

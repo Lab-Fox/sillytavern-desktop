@@ -54,7 +54,7 @@ test('a connection with parameters of its own wins, one without them leaves noth
 });
 test('chosen in the list: for this model from now on', () => {
     const d = D([S('g', [{ from: 'glm-' }]), S('h', [])]); pick(d, N, GLM, 'h'); assert.equal(find(d, N, GLM).set.id, 'h'); assert.equal(find(d, N, 'glm-4').set.id, 'g');
-    pick(d, N, GLM, ''); assert.equal(find(d, N, GLM), null); assert.deepEqual(d.sets[1].ties, []); pick(d, N, GLM, 'g'); assert.equal(find(d, N, GLM).set.id, 'g'); assert.deepEqual([d.off, d.sets[0].ties], [[], [{ from: 'glm-' }]]);
+    pick(d, N, GLM, ''); assert.equal(find(d, N, GLM), null); assert.equal(find(d, 'openrouter', GLM).set.id, 'h', 'none here says nothing about the other services'); pick(d, N, GLM, 'g'); assert.equal(find(d, N, GLM).set.id, 'g'); assert.deepEqual([d.off, d.sets[0].ties], [[], [{ from: 'glm-' }]]);
     pick(d, N, DS, ''); assert.deepEqual(d.off, []);
     const a = keep(d, { source: N, model: DS, field: T('{"n":1}'), id: 'n' }), b = keep(d, { source: N, model: DS, field: T('{"n":1}'), id: 'm' }), c = keep(d, { source: N, model: DS, field: T('{"n":2}'), id: 'o' });
     assert.equal(a, b); assert.deepEqual([a.name, a.ties, c.name, c.ties], ['deepseek-v4-pro', [{ is: DS }], 'deepseek-v4-pro 2', []]);
