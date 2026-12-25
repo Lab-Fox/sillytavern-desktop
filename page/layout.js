@@ -5,7 +5,9 @@
 //   .rail        left strip: six icons for SillyTavern's nine drawers
 //   .ptitle      the open drawer's title: its tabs (AI: Presets, Connection,
 //                Formatting), pin and close
-//   .quick       header above the chat: character, chat, preset and model, search
+//   .quick       header above the chat: character, chat, preset and model, search.
+//                It hides by itself; the mouse near the top edge brings it, its pin keeps it
+//   .top-grip    a small line where the header is hidden: for touch and the keyboard
 //   .menu        one small list under the button that was clicked
 //   .resize-handle.left/.right   drag a drawer's width (remembered)
 //   .scroll-end  "to the end" button while the chat is scrolled up
@@ -36,8 +38,15 @@
     const TABS_KEY = 'stdesk-layout.tabs';
     const FOCUS_KEY = 'stdesk-layout.focusStart';
     const HINT_KEY = 'stdesk-layout.focusHint';
+    const KEEP_KEY = 'stdesk-layout.headKeep';
+    const HEAD_HINT_KEY = 'stdesk-layout.headHint';
+    const WIDTHS_KEY = 'stdesk-layout.widths';
+    const HEAD_CLASS = 'stdesk-head-hides';
+    const BIG_CLASS = 'stdesk-layout-big';
+    const ROOMY_CLASS = 'stdesk-layout-roomy';
     const MIN_W = 240;
-    const MAX_W = 560;
+    const MIN_CHAT = 360;        // what a panel leaves the chat
+    const ROOMY_W = 900;         // from here on SillyTavern's own columns fit
     const DEFAULT_W = 400;
 
     // Each panel is SillyTavern's own drawer (a .drawer-content inside a
@@ -242,7 +251,22 @@
             left: 0;
             right: 0;
         }
-        /* Focus: from the edges, over the chat */
+        .find.keep.set { color: var(--SmartThemeQuoteColor); opacity: 1; }
+        /* The header is hidden: touch and the keyboard bring it here, the mouse needs no click. */
+        .top-grip {
+            position: absolute;
+            top: 0;
+            left: calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) - var(--right, 0px)) / 2 - 40px);
+            width: 80px;
+            height: 12px;
+            pointer-events: auto;
+        }
+        .top-grip::before { content: ''; position: absolute; left: 22px; top: 3px; width: 36px; height: 3px; border-radius: 2px; background: var(--SmartThemeBodyColor); opacity: 0.22; }
+        .top-grip:focus-visible { outline-offset: -1px; }
+        /* A panel over the whole page: only its title and the strip stay. */
+        :host(.big) .ptitle.left { width: calc(100vw - var(--stdesk-layout-strip, 60px)); }
+        :host(.big) :is(.ptitle.right, .resize-handle, .quick, .top-grip, .scroll-end) { display: none; }
+        /* Focus, and the header that hides: from the edges, over the chat */
         .rail.over, .quick.over, .ptitle.over { box-shadow: 0 0 24px rgba(0, 0, 0, 0.45); }
         .quick.over.alone { left: 0; right: 0; }
         @media (prefers-reduced-motion: no-preference) {
@@ -560,9 +584,12 @@
     let leftKey = null;          // drawer shown on the left (or about to open there)
     let pinnedKey = null;        // drawer pinned on the right
     let pinnedEl = null;
-    let dockWidth = DEFAULT_W;
-    let rightWidth = DEFAULT_W;
+    let firstWidth = DEFAULT_W;  // of a panel nobody has dragged yet
+    let widths = {};             // icon of the strip -> the width its panel was dragged to
+    let big = null;              // the panel over the whole page: { key, pinned: it was pinned at the right }
+    let keepHead = false;        // the header stays (its pin)
     let menuKind = '';
+    let menuByKey = false;       // opened with the keyboard
     let menuChip = null;
     let menuFilter = '';
     let menuEntries = [];
@@ -601,7 +628,7 @@
     function readWidth(key) {
         try {
             const v = Number(localStorage.getItem(key));
-            if (Number.isFinite(v) && v >= MIN_W && v <= MAX_W) return Math.round(v);
+            if (Number.isFinite(v) && v >= MIN_W) return Math.round(v);
         } catch { /* storage off */ }
         return DEFAULT_W;
     }
@@ -754,48 +781,67 @@
     // ---- dock / pin state on <body> ----
     let cancelActiveDrag = null;
     const stripWidth = () => (!showStrip ? 0 : (railNames && (window.innerWidth || 1280) >= 900 ? 148 : 60));
-    function clampDrawerWidths() {
-        const vw = window.innerWidth || 1280;
-        const stripW = stripWidth();
-        const minChat = 280;
-        const budget = Math.max(MIN_W, vw - stripW - minChat);
-        if (leftKey && pinnedKey) {
-            if (dockWidth + rightWidth > budget) {
-                const half = Math.max(MIN_W, Math.floor(budget / 2));
-                dockWidth = Math.min(dockWidth, Math.max(MIN_W, budget - Math.min(rightWidth, half)));
-                rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget - dockWidth));
-            }
-        } else if (leftKey) {
-            dockWidth = Math.min(dockWidth, Math.max(MIN_W, budget));
-        } else if (pinnedKey) {
-            rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget));
+    // Every panel has a width of its own (the tabs of one icon share it), as wide as the window
+    // allows: the chat keeps 360 pixels. What was dragged stays as it is when the window is too
+    // small for it; only what is shown is less.
+    const widthKey = key => groupOf(key)?.key || key;
+    const ownWidth = key => widths[widthKey(key)] ?? firstWidth;
+    const budget = () => Math.max(MIN_W, (window.innerWidth || 1280) - stripWidth() - MIN_CHAT);
+    function shownWidths() {
+        // (the character's form needs room: a width of its own while it is open)
+        const wish = key => (!key ? 0 : wide && key === 'characters' ? Math.max(ownWidth(key), cardWidth) : ownWidth(key));
+        const all = budget();
+        let left = Math.min(wish(leftKey), all), right = Math.min(wish(pinnedKey), all);
+        if (left && right && left + right > all) {
+            const half = Math.max(MIN_W, Math.floor(all / 2));
+            left = Math.min(left, Math.max(MIN_W, all - Math.min(right, half)));
+            right = Math.min(right, Math.max(MIN_W, all - left));
         }
-        if (leftKey && on && showStrip) setRoom('left', widthOf(leftKey, dockWidth));
-        if (pinnedKey && on && showStrip) setRoom('right', widthOf(pinnedKey, rightWidth));
+        return { left: Math.round(left), right: Math.round(right) };
+    }
+    function fitPanels() {
+        if (!on || !showStrip || (!leftKey && !pinnedKey)) return;
+        const w = shownWidths();
+        if (leftKey) setRoom('left', w.left);
+        if (pinnedKey) setRoom('right', w.right);
+        markPanels();
+    }
+    // Which panel has room for SillyTavern's own columns, and which one is over the whole page.
+    const marked = new Set();
+    function markPanels() {
+        const now = new Map();
+        const w = shownWidths(), isBig = !!big && big.key === leftKey;
+        for (const [key, px] of [[leftKey, isBig ? (window.innerWidth || 1280) - stripWidth() : w.left], [pinnedKey, w.right]]) { const e = key && drawerElOf(panelByKey(key)); if (e) now.set(e, [px >= ROOMY_W, isBig && key === leftKey]); }
+        for (const e of new Set([...marked, ...now.keys()])) {
+            const [roomy, whole] = now.get(e) || [false, false];
+            e.classList.toggle(ROOMY_CLASS, roomy); e.classList.toggle(BIG_CLASS, whole);
+            if (roomy || whole) marked.add(e); else marked.delete(e);
+        }
+        host?.classList.toggle('big', isBig);
     }
     function syncChromeVisibility() {
         if (!ui) return;
-        const left = !focus || peek.left || !!leftKey, top = !focus || peek.top;
+        // (another panel: it has its own size; the tabs of one icon go on in the same)
+        if (big && big.key !== leftKey) { if (leftKey && widthKey(leftKey) === widthKey(big.key)) big = { key: leftKey, pinned: false }; else big = null; }
+        const hides = headHides(), left = !focus || peek.left || !!leftKey, top = (!focus && !hides) || peek.top;
         ui.rail.hidden = !left || !showStrip;
         ui.quick.hidden = !top || !showQuick;
+        ui.grip.hidden = !hides || top;
         ui.leftHandle.hidden = !leftKey || !showStrip;
         ui.rightHandle.hidden = !pinnedKey || !showStrip;
-        for (const e of [ui.rail, ui.quick, ui.titles.left]) e.classList.toggle('over', focus);
-        ui.titles.left.querySelector('.pin').hidden = focus;
+        for (const e of [ui.rail, ui.titles.left]) e.classList.toggle('over', focus);
+        ui.quick.classList.toggle('over', focus || hides);
+        ui.keep.hidden = focus || !showStrip;
+        ui.titles.left.querySelector('.pin').hidden = focus || !!big;
         if (peek.left || peek.top) ui.hint.hidden = true;
         ui.quick.classList.toggle('alone', focus && !left);
         document.body.classList.toggle(FOCUS_CLASS + '-left', focus && left);
         document.body.classList.toggle(FOCUS_CLASS + '-top', focus && top);
         ui.tip.hidden = true;
+        markPanels();
         syncTitles();
     }
-    // The character's form needs room: the panel has a width of its own while it is open.
     let wide = false, cardWidth = CARD_W;
-    const widthOf = (key, w) => {
-        if (!wide || key !== 'characters') return Math.round(w);
-        const other = key === leftKey ? (pinnedKey ? rightWidth : 0) : leftKey ? dockWidth : 0;
-        return Math.round(Math.max(w, Math.min(cardWidth, (window.innerWidth || 1280) - stripWidth() - other - 280)));
-    };
     function setWide(next) {
         if (wide === !!next) return;
         wide = !!next;
@@ -804,8 +850,7 @@
     }
     function applyDock() {
         if (!on || !showStrip) return;
-        clampDrawerWidths();
-        setRoom('left', widthOf(leftKey, dockWidth));
+        fitPanels();
         syncChromeVisibility();
     }
     function clearDock() {
@@ -814,8 +859,7 @@
     }
     function applyRight() {
         if (!on || !showStrip) return;
-        clampDrawerWidths();
-        setRoom('right', widthOf(pinnedKey, rightWidth));
+        fitPanels();
         syncChromeVisibility();
     }
     function clearRight() {
@@ -829,16 +873,22 @@
         railNames = Boolean(next);
         document.body.classList.toggle(NAMES_CLASS, Boolean(on && showStrip && railNames));
         if (ui) ui.rail.classList.toggle('names', railNames);
-        clampDrawerWidths();
+        fitPanels();
     }
 
-    // ---- Focus: only the chat. The left edge brings the strip (what it opens lies over the
-    // chat), the top edge the header. Alt+Z, + and Esc. ----
-    const EDGE = 6, NEAR = 28;
+    // ---- What hides by itself ----
+    // The header, always (its pin keeps it): the chat begins at the top of the page, and the mouse
+    // near the top brings the header over it, so nothing jumps. Focus: only the chat. There the
+    // left edge brings the strip too (what it opens lies over the chat). Alt+Z, + and Esc.
+    const EDGE = 6, NEAR = 28, TOP = 32;
+    const headHides = () => on && showStrip && showQuick && !focus && !keepHead;
+    const watching = () => on && (focus || headHides());
     const peek = { left: false, top: false }, waits = { left: 0, top: 0 };
+    let mouse = null;            // where it was last: what a closed list left open goes then
     let focusBack = null, focusPin = null, hintTimer = 0;
     // (a list or an open panel holds what it hangs on)
-    const held = side => (ui && !ui.menu.hidden) || (side === 'left' && !!leftKey);
+    const typing = () => { const a = root?.activeElement; return !!a && ui.quick.contains(a) && a.matches(':focus-visible'); };
+    const held = side => (ui && !ui.menu.hidden) || (side === 'left' ? !!leftKey : typing());
     function setPeek(side, next) {
         clearTimeout(waits[side]); waits[side] = 0;
         if (peek[side] === next || (!next && held(side))) return;
@@ -847,49 +897,104 @@
     }
     function aim(side, near, ms) {
         if (near === peek[side]) { clearTimeout(waits[side]); waits[side] = 0; return; }
-        waits[side] ||= setTimeout(() => { waits[side] = 0; if (on && focus) setPeek(side, near); }, ms);
+        waits[side] ||= setTimeout(() => { waits[side] = 0; if (watching()) setPeek(side, near); }, ms);
     }
-    function onFocusMove(e) {
-        if (!on || !focus) return;
-        if (e.buttons) { for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; } return; }
-        const top = (showQuick ? 46 : 0) + (showStrip ? 0 : 45), left = !showStrip ? false : e.clientX <= (peek.left ? stripWidth() + NEAR : EDGE);
-        const up = e.clientY <= (peek.top ? top + NEAR : EDGE);
-        aim('left', left, left ? 90 : 350);
-        aim('top', up, up ? 90 : 350);
+    const dropWaits = () => { for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; } };
+    function onEdgeMove(e) {
+        if (!watching()) return;
+        mouse = { x: e.clientX, y: e.clientY };
+        if (e.buttons) { dropWaits(); return; }
+        nearEdges();
+    }
+    // (above the chat, not above a panel beside it)
+    const overChat = x => focus || (x >= stripWidth() + room.left && x <= (window.innerWidth || 1280) - room.right);
+    function nearEdges() {
+        const { x, y } = mouse, high = (showQuick ? 46 : 0) + (showStrip ? 0 : 45);
+        const up = overChat(x) && y <= (peek.top ? high + NEAR : TOP);
+        if (focus) { const left = showStrip && x <= (peek.left ? stripWidth() + NEAR : EDGE); aim('left', left, left ? 90 : 350); }
+        aim('top', up, up ? 120 : 400);
     }
     // Over the edge and out of the page: there it is, long enough to come back.
-    function onFocusLeave(e) {
-        if (!on || !focus || e.buttons) return;
-        for (const [side, out] of [['left', showStrip && e.clientX <= EDGE], ['top', e.clientY <= EDGE]]) {
+    function onEdgeLeave(e) {
+        if (!watching() || e.buttons) return;
+        for (const [side, out] of [['left', focus && showStrip && e.clientX <= EDGE], ['top', overChat(e.clientX) && e.clientY <= EDGE]]) {
             if (out) setPeek(side, true);
             clearTimeout(waits[side]); waits[side] = 0;
             aim(side, false, 900);
         }
     }
-    function sayHint() {
+    function sayHint(key, times, text) {
         let n = 0;
-        try { n = Number(localStorage.getItem(HINT_KEY)) || 0; } catch { /* storage off */ }
-        if (n >= 2) return;
-        try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch { /* storage off */ }
+        try { n = Number(localStorage.getItem(key)) || 0; } catch { /* storage off */ }
+        if (n >= times) return;
+        try { localStorage.setItem(key, String(n + 1)); } catch { /* storage off */ }
+        ui.hint.textContent = text;
         ui.hint.hidden = false;
         clearTimeout(hintTimer);
         hintTimer = setTimeout(() => { if (ui) ui.hint.hidden = true; }, 7000);
     }
-    function listenFocus(yes) {
-        window[yes ? 'addEventListener' : 'removeEventListener']('mousemove', onFocusMove, { passive: true, capture: true });
-        document.documentElement[yes ? 'addEventListener' : 'removeEventListener']('mouseleave', onFocusLeave);
+    function watchEdges() {
+        const yes = watching();
+        window[yes ? 'addEventListener' : 'removeEventListener']('mousemove', onEdgeMove, { passive: true, capture: true });
+        document.documentElement[yes ? 'addEventListener' : 'removeEventListener']('mouseleave', onEdgeLeave);
+        document.body.classList.toggle(HEAD_CLASS, headHides());
+        if (!yes) { dropWaits(); mouse = null; }
+    }
+    // (more or less room above the chat: its end stays its end)
+    function keepingEnd(run) {
+        const chat = document.querySelector('#chat'), atEnd = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+        run();
+        if (atEnd) chat.scrollTop = chat.scrollHeight;
+    }
+    function setKeepHead(next) {
+        if (keepHead === !!next) return;
+        keepHead = !!next;
+        try { if (keepHead) localStorage.setItem(KEEP_KEY, '1'); else localStorage.removeItem(KEEP_KEY); } catch { /* storage off */ }
+        if (!on || !ui) return;
+        syncKeep();
+        // (let go under the mouse it stays until the mouse is gone)
+        peek.top = !keepHead && !ui.quick.hidden;
+        keepingEnd(() => { watchEdges(); syncChromeVisibility(); });
+    }
+    function syncKeep() {
+        ui.keep.classList.toggle('set', keepHead);
+        ui.keep.setAttribute('aria-pressed', String(keepHead));
+        ui.keep.title = keepHead ? 'Let the header hide' : 'Keep the header here';
+        ui.keep.setAttribute('aria-label', 'Keep the header here');
+    }
+
+    // ---- One panel over the whole page ----
+    function setBig(side) {
+        if (!on || focus && side === 'right') return;
+        closeMenu();
+        if (big) {
+            const { key, pinned } = big;
+            big = null;
+            const e = drawerElOf(panelByKey(key));
+            if (pinned && leftKey === key && !pinnedKey && e?.classList.contains('openDrawer')) pinDrawer(key, e);
+        } else if (side === 'right') {
+            const key = pinnedKey;
+            unpinDrawer();
+            if (leftKey === key) big = { key, pinned: true };
+        } else if (leftKey) big = { key: leftKey, pinned: false };
+        syncChromeVisibility();
     }
     // SillyTavern stops the AI with Escape, or closes one of its own: the message editor, a dialog, a floating window, the list of commands.
     const FLOATS = '#curEditTextarea, #mes_stop, #dialogue_popup, #select_chat_popup, #character_popup, #dialogue_del_mes_cancel, #logprobsViewer, #cfgConfig, #floatingPrompt, .autoComplete-wrap, #movingDivs > div:has(.floating_panel_close, .dragClose), .draggable';
     const needsEsc = () => document.body.dataset.generating === 'true' || !!kit.dialogOpen?.() || [...document.querySelectorAll(FLOATS)].some(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
     function setFocus(next) {
         if (!on || !ui || focus === !!next) return focus;
-        const chat = document.querySelector('#chat'), atEnd = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
-        focus = !!next;
-        for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; peek[s] = false; }
+        keepingEnd(() => changeFocus(!!next));
+        return focus;
+    }
+    function changeFocus(next) {
+        focus = next;
+        dropWaits();
+        peek.left = peek.top = false;
+        big = null;
         closeMenu();
         kit.chatscreen?.close();
-        listenFocus(focus);
+        watchEdges();
         document.body.classList.toggle(FOCUS_CLASS, focus);
         clearTimeout(hintTimer);
         ui.hint.hidden = true;
@@ -900,7 +1005,7 @@
             focusPin = pinnedKey;
             if (pinnedKey) onTitleClose('right');
             if (leftKey) openPanel(leftKey); // (closes it)
-            sayHint();
+            sayHint(HINT_KEY, 2, 'Only the chat. Alt+Z or Esc: back. The left edge brings the panels, the top edge the header.');
         } else {
             const pin = focusPin, back = leftKey && leftKey !== pin ? leftKey : focusBack;
             focusBack = focusPin = null;
@@ -913,8 +1018,6 @@
             }
         }
         syncChromeVisibility();
-        if (atEnd) chat.scrollTop = chat.scrollHeight;
-        return focus;
     }
     // The strip shows what is open; the panel's title has its tabs, pin and close.
     function syncTitles() {
@@ -928,6 +1031,13 @@
         for (const side of ['left', 'right']) {
             const key = side === 'left' ? leftKey : pinnedKey, bar = ui.titles[side];
             bar.hidden = !showStrip || !key;
+            const size = bar.querySelector('.size'), whole = side === 'left' && !!big;
+            if (size.dataset.whole !== String(whole)) {
+                size.dataset.whole = String(whole);
+                size.title = whole ? 'Smaller (Esc)' : 'Enlarge';
+                size.setAttribute('aria-label', whole ? 'Make the panel smaller' : 'Enlarge the panel');
+                size.querySelector('i').className = whole ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
+            }
             const g = key && groupOf(key);
             if (!g) { bar.dataset.now = ''; continue; }
             const tabs = side === 'right' ? [key] : g.tabs.filter(k => k !== pinnedKey);
@@ -1202,7 +1312,7 @@
         }
         if (openLeft) {
             leftKey = openLeft.key;
-            if (room.left !== widthOf(leftKey, dockWidth)) {
+            if (room.left !== shownWidths().left) {
                 applyDock();
             } else {
                 syncChromeVisibility();
@@ -1220,33 +1330,18 @@
             if (e.button !== 0) return;
             e.preventDefault();
             if (cancelActiveDrag) cancelActiveDrag();
-            const startX = e.clientX;
-            const card = wide && (side === 'left' ? leftKey : pinnedKey) === 'characters';
-            const startW = card ? widthOf('characters', side === 'left' ? dockWidth : rightWidth) : side === 'left' ? dockWidth : rightWidth;
+            const startX = e.clientX, key = side === 'left' ? leftKey : pinnedKey;
+            if (!key) return;
+            const card = wide && key === 'characters', startW = shownWidths()[side];
             drag = { side, startX, startW };
             const move = ev => {
                 if (!drag || drag.side !== side) return;
-                const delta = ev.clientX - startX;
-                const vw = window.innerWidth || 1280;
-                const stripW = stripWidth();
-                const otherW = side === 'left' ? (pinnedKey ? rightWidth : 0) : (leftKey ? dockWidth : 0);
-                const dynMax = Math.max(MIN_W, Math.min(MAX_W, vw - stripW - otherW - 280));
-                const w = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, dynMax));
-                if (card) {
-                    // (the list is never wider than the form)
-                    cardWidth = w;
-                    if (side === 'left') dockWidth = Math.min(dockWidth, w); else rightWidth = Math.min(rightWidth, w);
-                    setRoom(side, w);
-                    saveWidth(CARD_KEY, w);
-                } else if (side === 'left') {
-                    dockWidth = w;
-                    if (leftKey) setRoom('left', w);
-                    saveWidth(DOCK_KEY, w);
-                } else {
-                    rightWidth = w;
-                    if (pinnedKey) setRoom('right', w);
-                    saveWidth(RIGHT_KEY, w);
-                }
+                const delta = ev.clientX - startX, w = shownWidths(), other = side === 'left' ? w.right : w.left;
+                const now = Math.round(clamp(side === 'left' ? startW + delta : startW - delta, MIN_W, Math.max(MIN_W, budget() - other)));
+                if (now === w[side]) return;
+                // (the list of characters is never wider than the form)
+                if (card) { cardWidth = now; if (ownWidth(key) > now) widths.characters = now; } else widths[widthKey(key)] = now;
+                fitPanels();
             };
             const up = () => {
                 drag = null;
@@ -1254,6 +1349,8 @@
                 window.removeEventListener('mousemove', move, true);
                 window.removeEventListener('mouseup', up, true);
                 window.removeEventListener('blur', up);
+                if (card) saveWidth(CARD_KEY, cardWidth);
+                try { localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); } catch { /* storage off */ }
             };
             cancelActiveDrag = up;
             window.addEventListener('mousemove', move, true);
@@ -1337,11 +1434,12 @@
     }
 
     const readFocusStart = () => { try { return localStorage.getItem(FOCUS_KEY) === '1'; } catch { return false; } };
-    const getPrefs = () => ({ names: railNames, focusStart: readFocusStart() });
+    const getPrefs = () => ({ names: railNames, focusStart: readFocusStart(), keepHead });
     function setPrefs(patch) {
         const keep = (key, value) => { try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* storage off */ } };
         if (typeof patch?.names === 'boolean') { setRailNames(patch.names); keep(NAMES_KEY, patch.names); }
         if (typeof patch?.focusStart === 'boolean') keep(FOCUS_KEY, patch.focusStart);
+        if (typeof patch?.keepHead === 'boolean') setKeepHead(patch.keepHead);
         return getPrefs();
     }
 
@@ -1611,6 +1709,9 @@
         stEventsAttached = true;
         const types = ctx.eventTypes || {};
         const notify = () => { if (on) refresh(); };
+        // (a chat chosen in the enlarged list: it is what one wants to see now)
+        const opened = types.CHAT_CHANGED || 'chat_id_changed', small = () => { if (on && big?.key === 'characters') setBig('left'); };
+        try { es.on(opened, small); stSubs.push({ es, key: opened, fn: small }); } catch { /* none */ }
         for (const name of ST_EVENTS) {
             const key = types[name] || String(name).toLowerCase();
             try {
@@ -1634,7 +1735,11 @@
             const inside = ui.menu.contains(ui.menu.getRootNode().activeElement);
             ui.menu.hidden = true;
             ui.menu.replaceChildren();
-            if (back === true && inside && chip?.isConnected) chip.closest('button')?.focus({ preventScroll: true });
+            // (opened with the mouse from a header that hides: there it would hold the header)
+            const hold = headHides() && !menuByKey && ui.quick.contains(chip);
+            if (back === true && inside && !hold && chip?.isConnected) chip.closest('button')?.focus({ preventScroll: true });
+            // (its list held the header there, the mouse may be gone long since)
+            if (chip && mouse && watching()) nearEdges();
         }
     }
 
@@ -1793,6 +1898,7 @@
         if (menuKind === kind && !ui.menu.hidden) { closeMenu(); return; }
         if (kit.opening?.('layout-menu') === false) return;
         menuKind = kind;
+        menuByKey = byKey;
         menuChip = chipEl;
         chipEl.setAttribute('aria-expanded', 'true');
         menuFilter = '';
@@ -2077,7 +2183,7 @@
     }
     function onResize() {
         syncStay();
-        clampDrawerWidths();
+        fitPanels();
         if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
         updateFormHeight();
     }
@@ -2108,7 +2214,12 @@
         for (const side of ['left', 'right']) {
             ui.titles[side].querySelector('.pin').addEventListener('click', () => onTitlePin(side));
             ui.titles[side].querySelector('.close').addEventListener('click', () => onTitleClose(side));
+            ui.titles[side].querySelector('.size').addEventListener('click', () => setBig(side));
         }
+        ui.keep.addEventListener('click', () => setKeepHead(!keepHead));
+        ui.grip.addEventListener('click', e => { setPeek('top', true); if (e.detail === 0) ui.quick.querySelector('button:not([hidden])')?.focus(); });
+        // (left with the keyboard, it goes)
+        ui.quick.addEventListener('focusout', () => setTimeout(() => { if (ui && headHides() && !typing() && !(mouse && overChat(mouse.x) && mouse.y <= 46 + NEAR)) aim('top', false, 300); }, 0));
         for (const [key, c] of Object.entries(ui.chips)) {
             c.btn.addEventListener('click', e => { if (c.ai?.contains(e.target)) toggleAi(c.btn); else onChipClick(key, c.btn); });
         }
@@ -2140,6 +2251,12 @@
         kit.esc?.register('layout-menu', 40, () => {
             if (on && ui && !ui.menu.hidden) { closeMenu(true); return true; }
             return false;
+        });
+        kit.esc?.register('layout-big', 30, () => {
+            // (an open list of choices in the panel closes first)
+            if (!on || !big || needsEsc() || document.querySelector('.select2-container--open')) return false;
+            setBig('left');
+            return true;
         });
         kit.esc?.register('layout-focus', 10, () => {
             if (!on || !focus || needsEsc()) return false;
@@ -2223,7 +2340,11 @@
             shut.setAttribute('aria-label', 'Close the panel');
             shut.setAttribute('data-guide', 'layout-panel-close');
             shut.append(icon('fa-solid fa-xmark'));
-            bar.append(el('div', 'ptabs'), pin, shut);
+            const size = el('button', 'pbtn size');
+            size.type = 'button';
+            size.setAttribute('data-guide', 'layout-enlarge');
+            size.append(icon('fa-solid fa-expand'));
+            bar.append(el('div', 'ptabs'), size, pin, shut);
             titles[side] = bar;
         }
 
@@ -2249,9 +2370,18 @@
         find.setAttribute('aria-label', 'Search');
         find.setAttribute('data-guide', 'layout-find');
         find.append(icon('fa-solid fa-magnifying-glass'));
-        quick.append(quickWho, ai, find);
+        const keep = el('button', 'find keep');
+        keep.type = 'button';
+        keep.setAttribute('data-guide', 'layout-keep');
+        keep.append(icon('fa-solid fa-thumbtack'));
+        quick.append(quickWho, ai, find, keep);
+        const grip = el('button', 'top-grip');
+        grip.type = 'button';
+        grip.hidden = true;
+        grip.setAttribute('aria-label', 'Show the header');
+        grip.setAttribute('data-guide', 'layout-top-grip');
 
-        const hint = el('div', 'hint', 'Only the chat. Alt+Z or Esc: back. The left edge brings the panels, the top edge the header.');
+        const hint = el('div', 'hint');
         hint.hidden = true;
         hint.setAttribute('role', 'status');
 
@@ -2304,11 +2434,11 @@
         down.setAttribute('aria-hidden', 'true');
         scrollEnd.append(down);
 
-        root.append(fa, faSolid, style, rail, titles.left, titles.right, quick, tip, menu, leftHandle, rightHandle, scrollEnd, hint, inspectorBackdrop);
+        root.append(fa, faSolid, style, rail, titles.left, titles.right, grip, quick, tip, menu, leftHandle, rightHandle, scrollEnd, hint, inspectorBackdrop);
         document.body.appendChild(host);
 
         ui = {
-            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, chips, find, menu,
+            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, chips, find, keep, grip, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2328,7 +2458,10 @@
         if (ui) {
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
             ui.find.hidden = !showStrip; // (Find comes with the strip)
+            syncKeep();
+            watchEdges();
             syncChromeVisibility();
+            if (headHides()) sayHint(HEAD_HINT_KEY, 1, 'The header hides by itself. The mouse at the top edge brings it back.');
         }
         ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }
@@ -2376,14 +2509,19 @@
         showStrip = true;
         showQuick = true;
         allowCustomCss = false;
-        if (focus) listenFocus(false);
         focus = false;
+        big = null;
+        for (const e of marked) e.classList.remove(ROOMY_CLASS, BIG_CLASS);
+        marked.clear();
+        watchEdges();
         focusBack = focusPin = null;
         clearTimeout(hintTimer);
-        for (const s of ['left', 'top']) { clearTimeout(waits[s]); waits[s] = 0; peek[s] = false; }
+        dropWaits();
+        peek.left = peek.top = false;
         if (cancelActiveDrag) cancelActiveDrag();
         kit.esc?.unregister('layout-inspector');
         kit.esc?.unregister('layout-menu');
+        kit.esc?.unregister('layout-big');
         kit.esc?.unregister('layout-focus');
         closeMenu();
         closeInspector();
@@ -2430,7 +2568,7 @@
         leftKey = null;
         extras.forEach(dropExtra);
         restoreNativePins();
-        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, FOCUS_CLASS, FOCUS_CLASS + '-left', FOCUS_CLASS + '-top', 'stdesk-mode-chat', 'stdesk-mode-text');
+        document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, FOCUS_CLASS, FOCUS_CLASS + '-left', FOCUS_CLASS + '-top', HEAD_CLASS, 'stdesk-mode-chat', 'stdesk-mode-text');
         kit.parts.plus?.layoutChanged?.();
         completionMode = 'all';
         dropRoom();
@@ -2454,9 +2592,11 @@
             if (why) return `not possible: ${why}`;
             on = true;
             try {
-                dockWidth = readWidth(DOCK_KEY);
+                firstWidth = Math.min(readWidth(DOCK_KEY), 560);
+                widths = {};
+                try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(WIDTHS_KEY)) || {})) if (Number.isFinite(v) && v >= MIN_W) widths[k] = v; } catch { /* none, or not ours */ }
+                try { keepHead = localStorage.getItem(KEEP_KEY) === '1'; } catch { keepHead = false; }
                 try { cardWidth = Number(localStorage.getItem(CARD_KEY)) || CARD_W; } catch { /* storage off */ }
-                rightWidth = readWidth(RIGHT_KEY);
                 railNames = readNames();
                 try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }
                 buildHost();
@@ -2516,10 +2656,15 @@
         getPrefs,
         setPrefs,
         titles() { if (on) syncTitles(); },
+        // Something in the chat is shown: no enlarged panel stands over it
+        showChat() { if (on && big) setBig('left'); },
         // (the page "SillyTavern+": as on the first day)
         reset() {
-            for (const key of [DOCK_KEY, CARD_KEY, RIGHT_KEY, NAMES_KEY, TABS_KEY, FOCUS_KEY, HINT_KEY]) { try { localStorage.removeItem(key); } catch { /* storage off */ } }
-            dockWidth = rightWidth = DEFAULT_W;
+            for (const key of [DOCK_KEY, CARD_KEY, RIGHT_KEY, WIDTHS_KEY, NAMES_KEY, TABS_KEY, FOCUS_KEY, HINT_KEY, HEAD_HINT_KEY]) { try { localStorage.removeItem(key); } catch { /* storage off */ } }
+            firstWidth = DEFAULT_W;
+            widths = {};
+            setKeepHead(false);
+            kit.thoughts?.reset();
             cardWidth = CARD_W;
             lastTab = {};
             if (!on) return;

@@ -63,6 +63,13 @@ body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick #sheld {
     height: calc(100dvh - var(--stdesk-quick-h, 46px));
 }
 
+/* The header hides by itself: the chat has its place too (page/layout.js brings it back over the chat). */
+body.stdesk-plus-layout.stdesk-plus-strip.stdesk-plus-quick.stdesk-head-hides #sheld {
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+}
+
 /* Quick bar on without the strip: sit cleanly below SillyTavern's top bar,
    and offset open drawers so the quick bar never overlaps their top header. */
 body.stdesk-plus-layout.stdesk-plus-quick:not(.stdesk-plus-strip) #sheld {
@@ -141,6 +148,12 @@ body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .draw
     z-index: 3002;
 }
 
+/* Enlarge: one panel over the whole page. The chat keeps its place below it, so nothing is laid out anew. */
+body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content.stdesk-layout-big {
+    width: calc(100vw - var(--stdesk-layout-strip, 60px)) !important;
+    z-index: 3003;
+}
+
 /* Focus (Batch 26): the chat over the whole page; page/layout.js brings the strip and the header
    from the edges. Last and more specific, so it wins over the room for strip, header and panels. */
 body.stdesk-plus-layout.stdesk-focus:not(.stdesk-focus-top):not(.stdesk-plus-strip) :is(#top-bar, #top-settings-holder > .drawer > .drawer-toggle) {
@@ -194,14 +207,15 @@ body.stdesk-mode-text [data-stdesk-part="promptmgr-bar"] {
     display: none !important;
 }
 
-/* One column in the panels (Batch 26). SillyTavern lays them out for the whole width of the window. */
-body.stdesk-plus-layout.stdesk-plus-strip :is(#user-settings-block-content, #persona-management-block, #wiTopBlock, #AdvancedFormatting > .flex-container, #rm_extensions_block .flex-container:has(> #extensions_settings)) {
+/* One column in the panels (Batch 26). SillyTavern lays them out for the whole width of the window:
+   a panel that is wide enough (roomy: page/layout.js markPanels) keeps its columns. */
+body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy) :is(#user-settings-block-content, #persona-management-block, #wiTopBlock, #AdvancedFormatting > .flex-container, #rm_extensions_block .flex-container:has(> #extensions_settings)) {
     flex-direction: column !important;
     flex-wrap: nowrap !important;
     gap: 12px;
 }
 
-body.stdesk-plus-layout.stdesk-plus-strip :is(#UI-Theme-Block, #UI-Customization, #power-user-options-block, #power-user-option-checkboxes, .persona_management_left_column, .persona_management_right_column, #wiTopBlock > *, #ContextSettings, #InstructSettingsColumn, #SystemPromptColumn, #extensions_settings, #extensions_settings2) {
+body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy) :is(#UI-Theme-Block, #UI-Customization, #power-user-options-block, #power-user-option-checkboxes, .persona_management_left_column, .persona_management_right_column, #wiTopBlock > *, #ContextSettings, #InstructSettingsColumn, #SystemPromptColumn, #extensions_settings, #extensions_settings2) {
     width: 100% !important;
     max-width: none !important;
     flex: 0 0 auto !important;
@@ -214,6 +228,118 @@ body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .draw
 /* (the list behind the field "Active worlds", out of sight: names with rare letters take long to lay out) */
 body.stdesk-plus-layout.stdesk-plus-strip #world_info.select2-hidden-accessible {
     content-visibility: hidden;
+}
+
+/* The entries of a lorebook (Batch 30): SillyTavern puts everything in one line, made for the whole window. Beside
+   the chat the name has a line of its own, the rest stands below it. Without a title SillyTavern shows the keywords
+   as a pale hint: they are the name then, and can be read. */
+#WorldInfo:not(.stdesk-layout-roomy) #world_popup_entries_list {
+    container: stdesk-entries / inline-size;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) #WIEntryHeaderTitlesPC {
+    display: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .inline-drawer-header {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 2px 7px;
+    padding-block: 5px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .inline-drawer-header > .world_entry_thin_controls,
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .inline-drawer-header > .world_entry_thin_controls > .flex-container {
+    display: contents;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEntryTitleAndStatus {
+    grid-column: 4 / -1;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls {
+    grid-column: 2 / 5;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls .world_entry_form_control {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls input {
+    width: 42px !important;
+    min-width: 0;
+    padding-inline: 2px;
+    text-align: center;
+}
+
+/* (its arrows take the room of a digit; the arrow keys still work) */
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls input::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+/* (SillyTavern keeps the place of a depth that isn't used) */
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls .world_entry_form_control:has(> input[name="depth"][style*="hidden"]) {
+    display: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .inline-drawer-header > .menu_button {
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    align-content: center;
+    text-align: center;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls :is(input, select) {
+    height: 28px;
+    padding-block: 2px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo:not(.stdesk-layout-roomy) .world_entry .WIEnteryHeaderControls select {
+    width: 80px !important;
+    min-width: 0;
+}
+
+@container stdesk-entries (min-width: 490px) {
+    body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo .world_entry .WIEnteryHeaderControls .WIEntryHeaderTitleMobile:not([for="position"]) {
+        display: block !important;
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+    }
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo .world_entry .WIEntryTitleAndStatus textarea[name="comment"] {
+    field-sizing: content;
+    min-height: 30px;
+    max-height: 7em;
+    resize: none;
+    font-size: var(--mainFontSize);
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo .world_entry .WIEntryTitleAndStatus textarea[name="comment"]:not(:hover, :focus) {
+    border-color: transparent;
+    background-color: transparent;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #WorldInfo .world_entry .WIEntryTitleAndStatus textarea[name="comment"]::placeholder {
+    color: var(--SmartThemeBodyColor) !important;
+    font-style: italic;
+    font-weight: 400;
+    opacity: 0.85 !important;
 }
 
 body.stdesk-plus-layout.stdesk-plus-strip #persona_sort_order {

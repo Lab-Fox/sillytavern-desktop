@@ -1529,6 +1529,7 @@
         const wasOpen = openState;
         if (kit.opening?.('chatfind') === false) return true;
         openState = true;
+        kit.parts.layout?.showChat?.();
         if (!wasOpen) anchor = lastInSight();
         positionBar();
         ui.bar.hidden = false;

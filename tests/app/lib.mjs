@@ -38,7 +38,8 @@ export const TEST_SETTINGS = { port: 8123, host: 'localhost', autoStart: false, 
 // ST_EXE tests a built app instead of the source. appData: run without
 // --user-data-dir (the app picks its own data folder) and with this folder
 // standing in for %APPDATA%\SillyTavern Desktop; the caller seeds it.
-export async function launch({ name, settings = {}, exe = process.env.ST_EXE, app = exe ? '-' : ROOT, args = [], before = [], keep = false, appData = null }) {
+// keepHead: SillyTavern+'s header is pinned, so it can be clicked by its place (false: it hides by itself, as for everybody).
+export async function launch({ name, settings = {}, exe = process.env.ST_EXE, app = exe ? '-' : ROOT, args = [], before = [], keep = false, appData = null, keepHead = true }) {
     const data = appData ? null : path.join(RUNS, name);
     if (data) {
         if (!keep) fs.rmSync(data, { recursive: true, force: true });
@@ -56,9 +57,14 @@ export async function launch({ name, settings = {}, exe = process.env.ST_EXE, ap
     const awake = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
     const proc = spawn(bin, [...before, ...(app === '-' ? [] : [app]), ...(data ? [`--user-data-dir=${data}`] : []), `--remote-debugging-port=${cdp}`, `--inspect=${ins}`, ...awake, ...args], { stdio: 'ignore', env });
     const list = async () => (await fetch(`http://127.0.0.1:${cdp}/json/list`)).json();
+    const ready = async (s, end) => {
+        // (the address is there before the page is: until the page itself has it)
+        for (let i = 0; keepHead && /:\d+\/$/.test(end) && i < 40; i++) { if (await s.ev(`location.port ? (localStorage.setItem('stdesk-layout.headKeep', '1'), window.__stDesktopPageKit?.parts?.layout?.setPrefs?.({ keepHead: true }), localStorage.getItem('stdesk-layout.headKeep')) : ''`).catch(() => '') === '1') break; await sleep(100); }
+        return s;
+    };
     const page = async (end, tries = 80) => {
         for (let i = 0; i < tries; i++) {
-            try { const p = (await list()).find(x => x.url.endsWith(end)); if (p) return socket(p.webSocketDebuggerUrl); } catch { /* starting */ }
+            try { const p = (await list()).find(x => x.url.endsWith(end)); if (p) return await ready(await socket(p.webSocketDebuggerUrl), end); } catch { /* starting */ }
             await sleep(500);
         }
         throw new Error(`no page ${end}`);

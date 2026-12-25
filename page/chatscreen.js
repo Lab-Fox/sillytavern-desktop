@@ -237,13 +237,13 @@
     // Deleted at once, with Undo beside the text box instead of a question.
     let undoBox = null, undoTimer = 0, undoing = false;
     function noUndo() { clearTimeout(undoTimer); undoBox?.remove(); undoBox = null; }
-    function sayUndo(text, run) {
+    function sayUndo(text, run, label = 'Undo') {
         noUndo();
         const box = $('#form_sheld')?.getBoundingClientRect();
         undoBox = el('div', 'undo');
         undoBox.setAttribute('role', 'status');
         undoBox.append(el('span', '', text));
-        if (run) { const b = el('button', '', 'Undo'); b.type = 'button'; b.setAttribute('data-guide', 'chat-undo'); b.addEventListener('click', () => { noUndo(); run(); }); undoBox.append(b); }
+        if (run) { const b = el('button', '', label); b.type = 'button'; b.setAttribute('data-guide', 'chat-undo'); b.addEventListener('click', () => { noUndo(); run(); }); undoBox.append(b); }
         Object.assign(undoBox.style, { left: `${box ? box.left + box.width / 2 : innerWidth / 2}px`, top: `${(box ? box.top : innerHeight - 60) - 8}px` });
         root.append(undoBox);
         undoTimer = setTimeout(noUndo, run ? 10000 : 5000);
@@ -473,6 +473,7 @@
         const ctx = getCtx();
         if (!ctx) return;
         buildForm();
+        kit.thoughts?.refresh();
         watchWriting();      // (here: SillyTavern's events come after the page part)
         watchDays();
         daysSoon();
@@ -509,8 +510,8 @@
     }
 
     kit.chatscreen = {
-        // one line with "Undo" above the text box (page/people.js: a deleted chat)
-        sayUndo: (text, run) => { if (on) sayUndo(text, run); },
+        // one line with "Undo" above the text box, or another word (page/people.js: a deleted chat)
+        sayUndo: (text, run, label) => { if (on) sayUndo(text, run, label); },
         noUndo: () => noUndo(),
         enable(given) {
             api = given || {};
@@ -535,6 +536,7 @@
             listen(document, 'mousedown', onDown, true);
             listen(window, 'resize', close);
             kit.esc?.register('chat-menu', 41, close);
+            kit.thoughts?.enable();
             applyStar();
             refresh();
         },
@@ -544,6 +546,7 @@
             noUndo();
             on = false;
             kit.esc?.unregister('chat-menu');
+            kit.thoughts?.disable();
             for (const off of offs.splice(0)) off();
             hearing = false;
             applyStar();

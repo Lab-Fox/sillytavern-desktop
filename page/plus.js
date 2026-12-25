@@ -206,7 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
-    let notices = null, drafts = null; // page/notices.js, page/drafts.js
+    let notices = null, drafts = null, thinking = null; // page/notices.js, page/drafts.js, page/thinkformat.js
 
     // Subscriptions
     const docListeners = [];
@@ -1326,6 +1326,7 @@
         layoutChanged();
         (notices ??= kit.notices?.() || null)?.enable();
         (drafts ??= kit.drafts?.() || null)?.enable();
+        (thinking ??= kit.thinkFormat?.() || null)?.enable();
         page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), reset: () => quiet?.reset() }) || null;
         setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
@@ -1342,6 +1343,7 @@
         quiet?.disable();
         notices?.disable();
         drafts?.disable();
+        thinking?.disable();
         page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         unmountFindHost();

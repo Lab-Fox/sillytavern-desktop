@@ -84,6 +84,41 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_reasoning_header:hover
     opacity: 1;
 }
 
+/* Opened they have a size of their own and scroll inside (page/thoughts.js). The lower edge can be
+   dragged; a click on it shows all. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes_reasoning_details:not(.stdesk-think-all) > .mes_reasoning {
+    max-height: min(40dvh, 320px);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes_reasoning_details.stdesk-think-long > .mes_reasoning {
+    margin-bottom: 0;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes_reasoning_details.stdesk-think-long::after {
+    content: 'Show all';
+    display: block;
+    height: 26px;
+    margin-bottom: 6px;
+    padding-top: 7px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--SmartThemeBodyColor);
+    background: linear-gradient(currentColor, currentColor) center 3px / 36px 3px no-repeat;
+    opacity: 0.45;
+    cursor: ns-resize;
+    user-select: none;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes_reasoning_details.stdesk-think-long:hover::after {
+    opacity: 0.8;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes_reasoning_details.stdesk-think-long.stdesk-think-all::after {
+    content: 'Show less';
+}
+
 /* Where the AI's memory starts. SillyTavern dots a line there; the words come from
    page/chatscreen.js. The first message of the chat needs none: the AI has it all. */
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext {

@@ -11,11 +11,15 @@ import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+// (the budget is for what SillyTavern and SillyTavern+ show, not for the extensions that happen to be in this clone)
+const SET = path.join(CLONE, 'data', 'default-user', 'settings.json'), saved = fs.readFileSync(SET), without = JSON.parse(saved), more = without.extension_settings ??= {};
+more.disabledExtensions = [...new Set([...(more.disabledExtensions || []), ...fs.readdirSync(path.join(CLONE, 'public', 'scripts', 'extensions', 'third-party')).map(n => `third-party/${n}`)])]; fs.writeFileSync(SET, JSON.stringify(without, null, 4));
+process.on('exit', () => fs.writeFileSync(SET, saved));
 const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : '';
 
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
-    chat: [14, 20], // (the name of the chat is always there since Batch 28)
+    chat: [10, 20], // (the header hides since Batch 30: with it 15)
     message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34],
     'prompt editor': [16, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
@@ -39,7 +43,7 @@ const COUNT = `(only, skipMessages) => {
 
 let a;
 try {
-    a = await launch({ name: 'calm', settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } }, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
+    a = await launch({ name: 'calm', keepHead: false, settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } }, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     const P = await a.page('localhost:8123/', 240);
     for (let i = 0; i < 300; i++) { if (await P.ev(`!!window.SillyTavern?.getContext && !document.querySelector('.splash-screen') && !!document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot && !!window.__stDesktopPageKit?.parts?.plus`).catch(() => 0)) break; await sleep(200); }

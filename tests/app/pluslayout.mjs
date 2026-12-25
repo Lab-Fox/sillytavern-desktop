@@ -237,7 +237,7 @@ try {
     await sleep(200);
     g = await geom();
     const loW1 = g.draws.find(d => d.sel === '#WorldInfo').r.w;
-    const stored1 = await evA(`localStorage.getItem('stdesk-layout.dockWidth')`);
+    const stored1 = await evA(`JSON.parse(localStorage.getItem('stdesk-layout.widths') || '{}').lorebooks`);
     check('dragging the drawer edge resizes it and saves the width', !handle.hidden && loW1 >= loW0 + 60 && loW1 <= loW0 + 120 && Number(stored1) === loW1 && g.chat.x === g.rail + loW1,
         JSON.stringify({ handle, loW0, loW1, stored1, chat: g.chat, rail: g.rail }));
     await rowClick('lorebooks');
@@ -250,7 +250,7 @@ try {
     await rowClick('lorebooks');
     await waitOpen('#WorldInfo', false);
 
-    // ---- 15.2: quick bar ----
+    // ---- 15.2: quick bar (pinned by lib.mjs; that it hides: tests/app/found30.mjs) ----
     const quick = await evA(`(() => {
         const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
         const t = s => root.querySelector(s)?.textContent.trim() || '';
