@@ -28,7 +28,7 @@ export const PANELS = {
     '#rm_api_block': {
         more: ['#view_connection_profile', '#reload_connection_profile', '#openai_proxy_preset', '#save_proxy', '#delete_proxy', '#openai_reverse_proxy_name', '#openai_reverse_proxy', '#openai_proxy_access_key', '#openai_proxy_access_key_show', '#openai_token_limit_parameter', '#openai_bypass_status_check', '#openai_show_external_models', '#custom_prompt_post_processing', '#cc_sort_models', '#cc_group_models', '#customize_additional_parameters',
             '#openrouter_use_fallback', '#openrouter_allow_fallbacks', '#openrouter_allow_fallbacks_textgenerationwebui', '.openrouter_providers', '.openrouter_quantizations', '#bypass_status_check_textgenerationwebui', '#context_size_derived', '#nanogpt_payg_override', '#horde_auto_adjust_context_length', '#horde_auto_adjust_response_length', '#horde_trusted_workers_only', '#featherless_category_selection', '#featherless_class_selection'],
-        keep: '.additional_parameters_active', stay: '#kobold_horde_block > ul',
+        stay: '#kobold_horde_block > ul', // (extra parameters in use stand in our own row, page/params.js)
     },
 };
 

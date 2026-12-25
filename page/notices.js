@@ -34,10 +34,12 @@
             connection: () => openPanel('#rm_api_block'),
             presets: () => openPanel('#left-nav-panel'),
             again: () => { if (!busy()) againButton()?.click(); },
+            // (once without the extra parameters, page/params.js)
+            bare: () => { if (busy()) return; const b = againButton(); if (b) { kit.extras?.once(); b.click(); } },
             save: () => ctxOf()?.saveChat?.(),
             saveSettings: async () => (await import('/script.js')).saveSettings?.(),
         };
-        const can = act => act !== 'again' || !!againButton();
+        const can = act => !['again', 'bare'].includes(act) || !!againButton();
 
         // An error in plain words, in SillyTavern's own notice
         function plainly($t, k, title, message) {
@@ -71,7 +73,7 @@
         }
         function show(type, message, title, options) {
             const t = window.toastr, make = own[type];
-            const key = typeof message === 'string' ? `${type}\n${title || ''}\n${message}` : '', plain = type === 'error' ? N.explain({ title, message }, tr) : null, id = plain ? `error\n${plain.id}` : key, was = id && there.get(id);
+            const key = typeof message === 'string' ? `${type}\n${title || ''}\n${message}` : '', plain = type === 'error' ? N.explain({ title, message }, tr, { extras: !!kit.extras?.had() && can('bare') }) : null, id = plain ? `error\n${plain.id}` : key, was = id && there.get(id);
             if (type === 'error' || type === 'warning') window.dispatchEvent(new CustomEvent('stdesk:notice', { detail: { type, id: plain?.id } })); // (for the recorder of the Developer app: its kind, not its words)
             // (one failure can be told twice at once, by two parts of SillyTavern: that isn't ×2)
             if (alive(was)) { if (Date.now() - was.at > 1200 || !plain) again(was); return was.$t; }

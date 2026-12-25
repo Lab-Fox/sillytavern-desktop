@@ -162,3 +162,8 @@ body #toast-container > .toast.stdesk-plain {
     font-weight: 600;
     opacity: 0.75;
 }
+
+/* Our row says which extra parameters are in use (page/params.js) */
+[data-stdesk-part="params"] ~ #additional_parameters_summary {
+    display: none;
+}

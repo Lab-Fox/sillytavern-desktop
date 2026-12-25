@@ -38,3 +38,8 @@ test('SillyTavern in another language: its own titles are found through its tran
     const tr = s => ({ 'API returned an error': 'API がエラーを返しました', 'Chat could not be saved': 'チャットを保存できませんでした' })[s] || s;
     assert.equal(explain({ title: 'API がエラーを返しました', message: 'Unauthorized' }, tr).id, 'key'); assert.equal(explain({ title: 'チャットを保存できませんでした', message: 'x' }, tr).id, 'chat'); assert.equal(explain({ title: 'API がエラーを返しました', message: 'Unauthorized' }), null);
 });
+test('refused with extra parameters in it: once without them', () => {
+    const e = message => explain({ title: 'Chat Completion API', message }, s => s, { extras: true });
+    for (const m of ['Bad Request', 'Invalid type for do_sample', 'thinking.clear_thinking must be a boolean', 'Unknown parameter: foo', '1 validation error for ChatRequest']) assert.deepEqual([e(m)?.id, e(m)?.step?.act], ['settings', 'bare'], m);
+    assert.equal(e('Unauthorized').id, 'key'); assert.equal(e('Unauthorized').step.act, 'connection'); assert.equal(explain({ title: 'Chat Completion API', message: 'Bad Request' }).step.act, 'presets');
+});

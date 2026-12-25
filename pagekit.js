@@ -377,7 +377,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -665,11 +665,11 @@ function usualCode() {
     return usualBundle ? `if (!window.__stDesktopUsual) { ${usualBundle} }\n    ` : '';
 }
 let calmBundle = null;
-// The notices, the unsent texts and the thinking format (page/notices.js, page/drafts.js, page/thinkformat.js)
+// The notices, the unsent texts, the thinking format and the extra parameters (page/notices.js, drafts.js, thinkformat.js, params.js)
 function calmCode() {
     if (calmBundle === null) try {
         const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();\nwindow.__stDesktopThinkFormat = (() => {\n${file('thinkformat.js')}\nreturn { KEY, clean, same, words, isThinkTag, foundIn, split, begins };\n})();`;
+        calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();\nwindow.__stDesktopThinkFormat = (() => {\n${file('thinkformat.js')}\nreturn { KEY, clean, same, words, isThinkTag, foundIn, split, begins };\n})();\nwindow.__stDesktopParams = (() => {\n${file('params.js')}\nreturn { KEY, texts, empty, print, clean, isUsed, find, decide, pick, freeName, shortName, keep, remember, guard, bodyError, quoted, unquote, names, nameList, fields, setField, usualFor, usualOf, note, typed, baseOf, sent, fileName, toFile, fromFile };\n})();`;
     } catch { calmBundle = ''; }
     return calmBundle ? `if (!window.__stDesktopDrafts) { ${calmBundle} }\n    ` : '';
 }

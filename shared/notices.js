@@ -47,14 +47,16 @@ const MEANS = [
     ['settings', /no endpoints found (matching|that)/i],
     ['model', /no endpoints found|not a valid model|model.{0,80}(not (found|exist|available)|does ?n.t exist|unknown|deprecated|retired)|(unknown|no such) model|^model: |^not found$|(?:^|(?:status|code|error|http)(?: code)?[\s:(\[]{0,3})404\b/i],
     ['forbidden', /forbidden|(?:^|(?:status|code|error|http)(?: code)?[\s:(\[]{0,3})403\b|permission|(country|region).{0,40}(not supported|unsupported)/i],
-    ['settings', /bad request|(?:^|(?:status|code|error|http)(?: code)?[\s:(\[]{0,3})400\b|unsupported (parameter|value)|not permitted|invalid (parameter|value|argument|request)|unrecognized|: range:/i],
+    ['settings', /bad request|(?:^|(?:status|code|error|http)(?: code)?[\s:(\[]{0,3})400\b|unsupported (parameter|value)|not permitted|invalid (parameter|value|argument|request)|unrecognized|: range:|invalid type|validation error|extra (inputs|fields)|(unknown|unexpected|extra) (field|parameter|property|argument)|must be (of type|one of|an? (boolean|bool|number|integer|string|object))/i],
 ];
 // tr: SillyTavern's translation of its own texts. null: nobody knows, it stays as it is.
-export function explain({ title, message } = {}, tr = s => s) {
+// extras: extra parameters went out with the request (page/params.js) and it can be sent again.
+export function explain({ title, message } = {}, tr = s => s, { extras = false } = {}) {
     const head = typeof title === 'string' ? title.trim() : '', text = typeof message === 'string' ? message.trim() : '', is = (s, x) => !!x && (x === s || x === tr(s));
     let id = '';
     for (const [s, k] of Object.entries(TITLES)) if (is(s, head)) id = k;
     for (const [s, k] of Object.entries(TEXTS)) if (is(s, text)) id = k;
     if (!id && text && API_TITLES.some(s => is(s, head))) id = (MEANS.find(([, re]) => re.test(text)) || [''])[0];
+    if (id === 'settings' && extras) return { id, ...KNOWN[id], hint: 'Extra parameters were sent with it.', step: { label: 'Try without them', act: 'bare' } };
     return id ? { id, ...KNOWN[id] } : null;
 }
