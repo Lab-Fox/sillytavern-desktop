@@ -14,6 +14,8 @@ const USER = path.join(CLONE, 'data', 'default-user'), SET = path.join(USER, 'se
 const base = JSON.parse(fs.readFileSync(path.join(CLONE, 'default', 'content', 'presets', 'openai', 'Default.json'), 'utf8'));
 const own = Array.from({ length: 6 }, (_, i) => ({ identifier: `f28-${i}`, name: `Long ${i}`, role: 'system', content: `# Heading ${i}\n${Array.from({ length: 90 }, (_, k) => `Line ${k} of prompt ${i}: the lantern above the bridge.`).join('\n')}`, system_prompt: false, marker: false }));
 base.prompts.push(...own); for (const o of base.prompt_order) o.order.push(...own.map(p => ({ identifier: p.identifier, enabled: true })));
+own[3].content = `Use ${Array.from({ length: 9 }, (_, i) => `<lamp${i}>`).join(' ')}\n${own[3].content}`;
+base.extensions = { regex_scripts: Array.from({ length: 9 }, (_, i) => ({ id: `f28-rx${i}`, scriptName: `Lamp ${i}`, findRegex: `/<lamp${i}>([\\s\\S]*?)<\\/lamp${i}>/g`, replaceString: '$1', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null })) };
 fs.writeFileSync(PRE, JSON.stringify(base));
 const PANELS = { persona: '#PersonaManagement', connection: '#rm_api_block', presets: '#left-nav-panel', formatting: '#AdvancedFormatting', lorebooks: '#WorldInfo', background: '#Backgrounds', settings: '#user-settings-block' };
 const K = 'window.__stDesktopPageKit.parts', L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, PE = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, PIN = `document.querySelector('[data-stdesk-part="panel-pin"]')`;
@@ -80,7 +82,7 @@ try {
     await P.ev(`${L}.querySelector('.quick-chat').click(); 'ok'`); await sleep(600); check('a click opens the chats', await P.ev(`document.querySelector('#right-nav-panel').classList.contains('openDrawer')`).catch(() => false));
 
     // ---- 28.2 A prompt opens at its beginning ----
-    await P.ev(`$('#settings_preset_openai option').filter((_, o) => o.textContent === 'Found 28').prop('selected', true).trigger('change'); 'ok'`); await sleep(2500);
+    await P.ev(`$('#settings_preset_openai option').filter((_, o) => o.textContent === 'Found 28').prop('selected', true).trigger('change'); 'ok'`); if (await until(`!!document.querySelector('dialog[open] .popup-button-ok')`, 5000)) await P.ev(`document.querySelector('dialog[open] .popup-button-ok').click(); 'ok'`); await sleep(2500);
     await P.ev(`${K}.prompteditor.open(); 'ok'`); await until(`${PE}.querySelectorAll('.list .row').length > 6`);
     const choose = async i => { await P.ev(`[...${PE}.querySelectorAll('.list .row')].find(r => r.dataset.id === 'f28-${i}').querySelector('.name').click(); 'ok'`); await until(`${PE}.querySelector('.text [data-stdesk-ide-editor]')?.shadowRoot.querySelector('.cm-content')?.textContent.includes('of prompt ${i}:')`); await sleep(250); };
     const ED = `${PE}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`, top = () => P.ev(`Math.round(${ED}.querySelector('.cm-scroller').scrollTop)`), roll = async y => { await P.ev(`${ED}.querySelector('.cm-scroller').scrollTop = ${y}; 'ok'`); await sleep(250); };
@@ -93,6 +95,14 @@ try {
     check('Undo: the text stays where it was', await P.ev(`${PE}.querySelectorAll('.list .row').length > 6`) && Math.abs(await top() - 500) < 25, String(await top()));
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300); await P.ev(`${K}.prompteditor.open(); 'ok'`); await sleep(900); await choose(1); check('opened anew: at the beginning', await top() === 0, String(await top()));
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300);
+
+    // ---- The regexes of a prompt with a long text: never squeezed (Fox, 2026-12-25) ----
+    await P.ev(`${K}.prompteditor.open(); 'ok'`); await sleep(900); await choose(3); await sleep(900);
+    const room = () => P.ev(`(() => { const r = ${PE}.querySelector('.regex'), t = ${PE}.querySelector('.text'), p = ${PE}.querySelector('.pane'); return { shown: !r.hidden, high: Math.round(r.getBoundingClientRect().height), needs: r.scrollHeight, text: Math.round(t.getBoundingClientRect().height), pane: p.clientHeight, rows: r.querySelectorAll('.rx').length, inside: t.getBoundingClientRect().bottom <= p.getBoundingClientRect().bottom + 1 }; })()`);
+    const shut = await room(); await shot('regex-folded', { x: 0, y: 0, width: 1600, height: 1000 }); check('folded: the whole line can be read', shut.shown && shut.high >= shut.needs && shut.high >= 30, JSON.stringify(shut));
+    await P.ev(`${PE}.querySelector('.regex .fold').click(); 'ok'`); await sleep(500); const wide = await room(); await shot('regex-open', { x: 0, y: 0, width: 1600, height: 1000 }); check('unfolded: all nine are in sight, and the text still has room', wide.rows === 9 && wide.high >= wide.needs && wide.text > 300 && wide.inside, JSON.stringify(wide));
+    await P.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 600, deviceScaleFactor: 1, mobile: false }); await sleep(500); const low = await room(); check('in a small window they share it, both can be used', low.high >= 120 && low.text >= 120 && low.inside, JSON.stringify(low)); await P.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await P.ev(`${PE}.querySelector('.regex .fold').click(); 'ok'`); await sleep(300); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300);
 
     // ---- 28.3 The row under a message, with "Expand message actions" ----
     await P.ev(`(() => { for (const x of document.querySelectorAll('#chat .extraMesButtons')) { const b = document.createElement('button'); b.type = 'button'; b.className = 'f28-ext menu_button'; b.title = 'From an extension'; b.innerHTML = '<i class="fa-solid fa-thumbtack"></i>'; const no = b.cloneNode(true); no.className = 'f28-no menu_button f28-off'; x.append(b, no); } document.head.insertAdjacentHTML('beforeend', '<style>.f28-off { display: none; }</style>'); })(); 'ok'`);

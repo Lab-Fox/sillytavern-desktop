@@ -90,7 +90,7 @@
         .where .only { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; }
         .note { flex: 0 0 auto; padding: 4px 16px 8px; opacity: 0.72; font-size: 13px; }
         .note button { color: var(--hot); }
-        .text { flex: 1 1 auto; min-height: 0; padding: 4px 10px 10px; }
+        .text { flex: 1 1 0; min-height: 0; padding: 4px 10px 10px; } /* (what is left: its own length must not push the regexes away) */
         .read, .sent, .changes { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 16px 18px; }
         .read pre, .block pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
         .block { padding: 10px 0 14px; border-bottom: 1px solid var(--line); }

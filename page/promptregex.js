@@ -13,7 +13,8 @@
 
     const KIND = { screen: 'On screen', ai: 'What the AI gets', both: 'On screen and what the AI gets', chat: 'The chat itself' };
     const LOOK = `
-        .regex { flex: 0 1 auto; max-height: 46%; overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
+        /* (never squeezed: beside a long text only a line of 11 pixels was left of it) */
+        .regex { flex: 0 0 auto; max-height: 50%; overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
         .regex .hint { padding: 2px 0 6px; opacity: 0.85; }
         .rxline { display: flex; align-items: center; gap: 12px; }
         .rxline .fold { height: 28px; padding: 0 9px; margin-left: -9px; border-radius: 7px; opacity: 0.75; display: flex; align-items: center; gap: 8px; }
