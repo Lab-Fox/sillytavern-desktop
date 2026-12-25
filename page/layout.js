@@ -5,7 +5,7 @@
 //   .rail        left strip: six icons for SillyTavern's nine drawers
 //   .ptitle      the open drawer's title: its tabs (AI: Presets, Connection,
 //                Formatting), pin and close
-//   .quick       header above the chat: character, chat, preset and model, search.
+//   .quick       header above the chat: character, chat (its list and ⋯: page/chatbar.js), new chat, preset and model, search.
 //                It hides by itself; the mouse near the top edge brings it, its pin keeps it
 //   .top-grip    a small line where the header is hidden: for touch and the keyboard
 //   .menu        one small list under the button that was clicked
@@ -280,7 +280,11 @@
         .quick-who button[hidden] { display: none; }
         .quick-who button:hover { opacity: 1; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
         .quick-char { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .quick-chat { font-size: 13.5px; opacity: 0.78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .quick-who { align-items: center; }
+        .quick-who .quick-chat, .quick-who .quick-new { display: flex; align-items: center; height: 30px; padding: 0 9px; border-radius: 9px; font-size: 13.5px; opacity: 0.8; white-space: nowrap; }
+        .quick-who .quick-chat { min-width: 0; gap: 7px; margin-left: -9px; } .quick-who .quick-char + .quick-chat { margin-left: 0; } .quick-chat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .quick-chat i { font-size: 9.5px; opacity: 0.7; }
+        .quick-who .quick-new { flex: 0 0 auto; gap: 7px; opacity: 0.65; } .quick-new i { font-size: 11.5px; }
+        .quick-who :is(.quick-chat, .quick-new):hover, .quick-who .quick-chat[aria-expanded="true"] { opacity: 1; text-decoration: none; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .ai { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 16px; overflow: hidden; }
         .chip { min-width: 0; height: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13.5px; }
         .chip:first-child { padding-left: 13px; flex: 0 1 auto; }
@@ -303,8 +307,9 @@
         .find:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         /* Narrow: first the chat's name goes, then the model. */
         .quick { container-type: inline-size; }
-        @container (max-width: 620px) { .quick-chat, .ai-words { display: none; } .chip .chip-text { max-width: 130px; } }
-        @container (max-width: 400px) { .chip-model { display: none; } .chip:first-child { padding-right: 13px; } }
+        @container (max-width: 760px) { .quick-new span { display: none; } }
+        @container (max-width: 620px) { .quick-chat span, .ai-words { display: none; } .quick-who { gap: 4px; } .chip .chip-text { max-width: 130px; } }
+        @container (max-width: 400px) { .quick-new { display: none !important; } .chip-model { display: none; } .chip:first-child { padding-right: 13px; } }
 
         .menu {
             position: absolute;
@@ -357,6 +362,7 @@
         }
         .menu-item::before { content: ''; width: 12px; flex: 0 0 auto; }
         .menu-item.active::before { content: '\\2713'; color: var(--SmartThemeQuoteColor); }
+        .menu-item .what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .menu-item small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; opacity: 0.75; color: var(--SmartThemeBodyColor); }
         .menu-item:hover, .menu-item.kb-active { box-shadow: inset 0 0 0 1px var(--SmartThemeBorderColor); background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
         .menu-item.active { color: var(--SmartThemeQuoteColor); font-weight: 600; }
         .menu-item.go { opacity: 0.75; border-bottom: 1px solid var(--SmartThemeBorderColor); border-radius: 6px 6px 0 0; margin-bottom: 4px; }
@@ -1632,8 +1638,10 @@
         try { chatId = String(ctx.getCurrentChatId?.() || ctx.chatId || ''); } catch { /* none */ }
         setQuickText(ui.quickChar, charName);
         // The name somebody gave, or its day and length as in the list of chats ("2026-5-12 @21h 32m" says nothing).
-        setQuickText(ui.quickChat, chatName(ctx, chatId, charName));
+        setQuickText(ui.quickChat.firstChild, chatName(ctx, chatId, charName));
         ui.quickChat.hidden = !ui.quickChat.textContent;
+        ui.quickNew.hidden = !showStrip || ui.quickChat.hidden || !charName;
+        ui.more.hidden = !showStrip || !charName;
         ui.quickChar.hidden = !charName;
         // SillyTavern's chat width untouched: a page of about 75 letters a line (page/chatscreen.css).
         document.body.classList.toggle(READ_CLASS, Number(ctx.powerUserSettings?.chat_width ?? 50) === 50);
@@ -1725,6 +1733,7 @@
     // back: by keyboard, so the focus goes back to where it was opened.
     function closeMenu(back = false) {
         const chip = menuChip;
+        kit.chatbar?.closed();
         menuKind = '';
         menuChip?.setAttribute('aria-expanded', 'false');
         menuChip = null;
@@ -1743,6 +1752,15 @@
         }
     }
 
+    // What a saved connection brings along: model, preset, and our extra parameters for that model
+    let apis = null;
+    function whatIn(ctx, p) {
+        const X = window.__stDesktopParams, d = ctx.extensionSettings?.st_desktop_params, model = String(p.model || '');
+        let set = null; try { set = X && d && model ? X.find(X.clean(d), apis?.[p.api]?.source || '', model)?.set : null; } catch { /* no sets */ }
+        // (one without a model only changes the service: model and preset stay)
+        const source = apis?.[p.api]?.source, service = model ? '' : (source && document.querySelector(`#chat_completion_source option[value="${CSS.escape(source)}"]`)?.textContent.trim()) || String(p.api || '');
+        return [service, X?.shortName?.(model) || model, p.preset, set && `Extra: ${set.name}`].filter(Boolean).join(' · ');
+    }
     function collectMenuEntries(ctx) {
         const entries = [];
         if (!ctx) return entries;
@@ -1763,7 +1781,7 @@
             const activeId = (sel && sel.value) || cm?.selectedProfile || '';
             if (cm) {
                 const list = [...cm.profiles].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
-                for (const p of list) entries.push({ value: String(p.id), text: String(p.name || p.id), active: p.id === activeId });
+                for (const p of list) entries.push({ value: String(p.id), text: String(p.name || p.id), sub: whatIn(ctx, p), active: p.id === activeId });
             }
         } else if (menuKind === 'preset') {
             const select = activePresetSelect(ctx);
@@ -1785,7 +1803,7 @@
         listEl.replaceChildren();
         const q = menuFilter.trim().toLowerCase();
         let filtered = q
-            ? menuEntries.filter(it => it.text.toLowerCase().includes(q) || it.value.toLowerCase().includes(q))
+            ? menuEntries.filter(it => it.text.toLowerCase().includes(q) || it.value.toLowerCase().includes(q) || it.sub?.toLowerCase().includes(q))
             : menuEntries.slice();
         // Pin active items at top when list is long (>8) and unfiltered.
         if (!q && menuEntries.length > 8) {
@@ -1806,7 +1824,7 @@
             b.dataset.value = it.value;
             b.setAttribute('role', 'menuitem');
             b.setAttribute('data-guide', 'layout-chip-' + menuKind);
-            b.textContent = it.text;
+            if (it.sub) { const t = el('span', 'what', it.text); t.append(el('small', '', it.sub)); b.append(t); b.title = `${it.text}\n${it.sub}`; } else b.textContent = it.text;
             frag.append(b);
         });
         listEl.append(frag);
@@ -1817,8 +1835,10 @@
         const ctx = getCtx();
         menuKbIdx = -1;
         ui.menu.replaceChildren();
-        ui.menu.setAttribute('role', menuKind === 'ai' ? 'dialog' : 'menu');
-        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : 'Choose');
+        const ofChat = menuKind === 'chats' || menuKind === 'more';
+        ui.menu.setAttribute('role', menuKind === 'ai' || ofChat ? 'dialog' : 'menu');
+        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : 'Choose');
+        if (ofChat) { menuEntries = []; kit.chatbar.draw(menuKind, ui.menu, { byKey }); return; }
         if (menuKind === 'ai') { menuEntries = []; kit.ai.draw(ui.menu, { byKey }); return; }
         menuEntries = collectMenuEntries(ctx);
         const needSearch = menuEntries.length > 8;
@@ -2173,6 +2193,14 @@
             setFocus(!focus);
             return;
         }
+        // The last chat, and back. (beside Alt+Z; AltGr is Ctrl+Alt, so no letter is lost)
+        if (showStrip && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && (e.code === 'KeyX' || String(e.key || '').toLowerCase() === 'x') && !kit.dialogOpen?.()) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeMenu();
+            kit.chatbar?.last();
+            return;
+        }
     }
     // A panel stands beside the chat: a click in the chat leaves it open, or the page would jump
     // sideways under the pointer. SillyTavern closes its panels on every click outside, except in
@@ -2301,7 +2329,7 @@
         root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const style = el('style');
-        style.textContent = SHADOW_CSS;
+        style.textContent = SHADOW_CSS + (kit.chatbar?.CSS || '');
 
         // Font Awesome's rules live in the page's stylesheets, which do not
         // cross into the shadow root.
@@ -2352,12 +2380,15 @@
         quick.setAttribute('data-guide', 'layout-quick-bar');
         const quickWho = el('div', 'quick-who');
         const quickChar = el('button', 'quick-char');
-        const quickChat = el('button', 'quick-chat');
+        const quickChat = el('button', 'quick-chat'), quickNew = el('button', 'quick-new');
+        quickChat.append(el('span'), icon('fa-solid fa-chevron-down'));
+        quickNew.append(icon('fa-solid fa-plus'), el('span', '', 'New chat'));
         for (const [b, guide, title, run] of [
             [quickChar, 'layout-quick-char', 'Open the character', () => { if (kit.people?.show('card')) return; ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
-            [quickChat, 'layout-quick-chat', 'All chats of this character', () => { if (!kit.people?.show('list', { all: true })) document.querySelector('#option_select_chat')?.click(); }],
+            [quickChat, 'layout-quick-chat', 'Chats: switch, find, rename, delete', e => { if (showStrip && kit.chatbar) openMenu('chats', quickChat, e.detail === 0); else document.querySelector('#option_select_chat')?.click(); }],
+            [quickNew, 'chat-bar-new', 'New chat', () => kit.people?.bar.add()],
         ]) { b.type = 'button'; b.title = title; b.setAttribute('data-guide', guide); b.addEventListener('click', run); }
-        quickWho.append(quickChar, quickChat);
+        quickWho.append(quickChar, quickChat, quickNew);
         const ai = el('div', 'ai');
         const chips = {
             preset: makeChip('preset', 'fa-solid fa-wand-magic-sparkles', 'Preset'),
@@ -2370,11 +2401,18 @@
         find.setAttribute('aria-label', 'Search');
         find.setAttribute('data-guide', 'layout-find');
         find.append(icon('fa-solid fa-magnifying-glass'));
+        const moreBtn = el('button', 'find more');
+        moreBtn.type = 'button';
+        moreBtn.title = 'This chat: go to a message, checkpoints, export …';
+        moreBtn.setAttribute('aria-label', 'More for this chat');
+        moreBtn.setAttribute('data-guide', 'chat-bar-more');
+        moreBtn.append(icon('fa-solid fa-ellipsis'));
+        moreBtn.addEventListener('click', e => openMenu('more', moreBtn, e.detail === 0));
         const keep = el('button', 'find keep');
         keep.type = 'button';
         keep.setAttribute('data-guide', 'layout-keep');
         keep.append(icon('fa-solid fa-thumbtack'));
-        quick.append(quickWho, ai, find, keep);
+        quick.append(quickWho, ai, find, moreBtn, keep);
         const grip = el('button', 'top-grip');
         grip.type = 'button';
         grip.hidden = true;
@@ -2438,7 +2476,7 @@
         document.body.appendChild(host);
 
         ui = {
-            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, chips, find, keep, grip, menu,
+            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, quickNew, chips, find, more: moreBtn, keep, grip, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2458,6 +2496,7 @@
         if (ui) {
             ui.quick.classList.toggle('quick-standalone', showQuick && !showStrip);
             ui.find.hidden = !showStrip; // (Find comes with the strip)
+            if (!showStrip) ui.more.hidden = ui.quickNew.hidden = true; // (and so do the chats: refresh() shows them)
             syncKeep();
             watchEdges();
             syncChromeVisibility();
@@ -2466,6 +2505,7 @@
         ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }
         kit.ai?.enable({
+            connection: () => (connectionManager(getCtx())?.profiles.length ? connectionLabel(getCtx()) : ''),
             model: () => modelLabel(getCtx()), preset: () => presetLabel(getCtx()), changed: refreshAi,
             pick: (key, byKey) => { const at = aiAnchor(); closeMenu(); onChipClick(key, at, byKey); },
             resized: () => { if (menuKind === 'ai') positionMenu(menuChip); },
@@ -2484,12 +2524,15 @@
             syncTitles();
             restoreNativePins();
             kit.chatscreen?.disable();
+            kit.chatbar?.disable();
             kit.people?.disable();
             syncStay();
             if (ui) ui.scrollEnd.hidden = true;
         } else {
             kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector, focus: next => (next === undefined ? focus : setFocus(next)) });
             kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false });
+            kit.chatbar?.enable({ close: closeMenu, resized: () => { if (menuKind === 'chats' || menuKind === 'more') positionMenu(menuChip); } });
+            if (!apis) import('/scripts/slash-commands.js').then(m => { apis = m.CONNECT_API_MAP || {}; }, () => { apis = {}; });
             syncStay();
             watchNativePins();
             syncExtras();
@@ -2526,6 +2569,7 @@
         closeMenu();
         closeInspector();
         kit.chatscreen?.disable();
+        kit.chatbar?.disable();
         kit.people?.disable();
         kit.ai?.disable();
         syncStay();

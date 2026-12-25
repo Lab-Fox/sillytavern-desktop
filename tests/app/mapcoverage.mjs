@@ -336,6 +336,10 @@ try {
         scan(pRoot); scan(lay.querySelector('.rail'));
         for (const id of ['people-add', 'people-filter']) { pRoot.querySelector('[data-guide="' + id + '"]').click(); await wait(150); scan(csRoot); cs.close(); }
         // a chat deleted, "Deleted lately", and back; an error with its button
+        // the chats in the header and its ⋯ (page/chatbar.js); a second chat, so there is one to go back to
+        { const press = async (s, ms = 700) => { lay.querySelector(s)?.click(); await wait(ms); scan(lay); }, bar = window.__stDesktopPageKit.people.bar; await bar.add(); await wait(900);
+          const all = SillyTavern.getContext().characters; all.push({ name: 'Somebody else', avatar: 'somebody-else.png', date_last_chat: Date.now(), data: {} }); // (only for this page: the clone may have a single one)
+          await press('.quick-chat'); all.pop(); await press('.cb-row.now [data-guide="chat-bar-rename"]', 200); window.__stDesktopPageKit.esc.run?.(); lay.querySelector('.quick-chat').click(); await wait(200); await press('.quick .more', 300); lay.querySelector('.quick .more').click(); await wait(200); await bar.back(); await wait(900); }
         { const bin = [...pRoot.querySelectorAll('.row.chat')].find(r => !r.classList.contains('now'))?.querySelector('[data-guide="people-delete"]'); bin?.click(); for (let i = 0; i < 60 && !pRoot.querySelector('.row.gone'); i++) await wait(100); pRoot.querySelector('.row.gone .open')?.click(); await wait(300); scan(pRoot); pRoot.querySelector('.row.back .put')?.click(); await wait(1500);
           window.toastr?.error('Unauthorized', 'Chat Completion API'); await wait(400); if (document.querySelector('.stdesk-steps')) scan(document.querySelector('.stdesk-steps')); window.toastr?.remove(); }
         people.show('card'); await wait(300); scan(pRoot);

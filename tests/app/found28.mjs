@@ -79,7 +79,7 @@ try {
     // ---- 28.4 The header says which chat it is ----
     const head = () => P.ev(`(b => ({ text: b.textContent, there: !b.hidden && b.getBoundingClientRect().width > 0 }))(${L}.querySelector('.quick-chat'))`);
     const h = await head(); check('a chat without a name of its own: its day and length', h.there && /, 6 messages$/.test(h.text), JSON.stringify(h));
-    await P.ev(`${L}.querySelector('.quick-chat').click(); 'ok'`); await sleep(600); check('a click opens the chats', await P.ev(`document.querySelector('#right-nav-panel').classList.contains('openDrawer')`).catch(() => false));
+    await P.ev(`${L}.querySelector('.quick-chat').click(); 'ok'`); await sleep(600); check('a click opens the chats', await P.ev(`!!${L}.querySelector('.menu .cb-row.now')`).catch(() => false)); await P.ev(`[...${L}.querySelectorAll('.cb-go')].at(-1).click(); 'ok'`); await sleep(600); check('from there to all of them', await P.ev(`document.querySelector('#right-nav-panel').classList.contains('openDrawer')`).catch(() => false));
 
     // ---- 28.2 A prompt opens at its beginning ----
     await P.ev(`$('#settings_preset_openai option').filter((_, o) => o.textContent === 'Found 28').prop('selected', true).trigger('change'); 'ok'`); if (await until(`!!document.querySelector('dialog[open] .popup-button-ok')`, 5000)) await P.ev(`document.querySelector('dialog[open] .popup-button-ok').click(); 'ok'`); await sleep(2500);

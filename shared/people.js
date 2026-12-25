@@ -141,3 +141,61 @@ export function lastWords(mes, { user = '', char = '' } = {}) {
         .replace(/[*~`]+|(^|\s)_+(?=\S)|(?<=\S)_+(?=\s|$)|^\s*[#>]+\s*/gm, '$1')
         .replace(/\s+/g, ' ').trim().slice(0, 160);
 }
+
+// ---- The chats in the header (page/chatbar.js, Batch 34) ----
+// SillyTavern writes into a branch or a checkpoint which chat it came from (parent). After a rename only its name says it.
+const MADE = / - (?:Branch|Checkpoint|Bookmark) #\d+$/;
+export function parentOf(chat, files) {
+    if (chat.parent && chat.parent !== chat.file && files.has(chat.parent)) return chat.parent;
+    const m = String(chat.file || '').replace(MADE, '');
+    return m !== chat.file && files.has(m) ? m : '';
+}
+// Each chat with its branches below it, depth: how far in. A family stands where its newest chat would; pinned ones first.
+export function familyOf(list) {
+    const files = new Map((list || []).map(c => [c.file, c])), kids = new Map(), roots = [];
+    const up = new Map([...files.values()].map(c => [c.file, parentOf(c, files)]));
+    // (two that name each other: neither is lost)
+    for (const f of files.keys()) { const seen = new Set([f]); for (let p = up.get(f); p; p = up.get(p)) { if (seen.has(p)) { up.set(f, ''); break; } seen.add(p); } }
+    for (const c of files.values()) { const p = up.get(c.file); if (p) kids.set(p, [...(kids.get(p) || []), c]); else roots.push(c); }
+    const newest = c => Math.max(c.ts || 0, ...(kids.get(c.file) || []).map(newest)), top = c => !!c.pinned || (kids.get(c.file) || []).some(top), out = [];
+    const put = (l, depth) => { for (const [c] of l.map(c => [c, top(c), newest(c)]).sort((a, b) => b[1] - a[1] || b[2] - a[2])) { out.push({ ...c, depth: Math.min(depth, 3) }); put(kids.get(c.file) || [], depth + 1); } };
+    put(roots, 0);
+    return out;
+}
+// Every word in its name, its file or its last message
+export function findChats(list, query) {
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    return words.length ? (list || []).filter(c => { const t = plain(`${c.label}\n${c.file}\n${c.mes || ''}`); return words.every(w => t.includes(w)); }).map(c => ({ ...c, depth: 0 })) : list || [];
+}
+
+// Where one was: [{ key, file }], the newest first
+const sameChat = (a, key, file) => a.key === key && a.file === file;
+export const visited = (list, key, file) => (key && file ? [{ key, file }, ...(list || []).filter(x => !sameChat(x, key, file))].slice(0, 12) : list || []);
+export const before = (list, key, file) => (list || []).filter(x => !sameChat(x, key, file));
+// from: a chat's old name, or somebody's old key (then file is not given)
+export function renamedIn(list, { key, from, to, person = '' }) {
+    const seen = new Set();
+    return (list || []).map(x => (person ? (x.key === person ? { ...x, key } : x) : sameChat(x, key, from) ? { key, file: to } : x)).filter(x => { const k = `${x.key}\n${x.file}`; return !seen.has(k) && !!seen.add(k); });
+}
+export const cleanVisits = raw => (Array.isArray(raw) ? raw : []).filter(x => typeof x?.key === 'string' && typeof x?.file === 'string' && x.key && x.file).map(({ key, file }) => ({ key, file })).slice(0, 12);
+
+// SillyTavern doesn't tell a branch when the chat it came from gets another name: we remember it. { "key\nold name": new name }
+export function nameNow(renames, key, file) { let f = file; for (let i = 0; i < 20 && Object.hasOwn(renames || {}, `${key}\n${f}`); i++) f = renames[`${key}\n${f}`]; return f; }
+export function remembered(renames, key, from, to) {
+    if (!key || !from || !to || from === to) return renames || {};
+    const { [`${key}\n${from}`]: _was, [`${key}\n${to}`]: _back, ...rest } = renames || {};
+    return Object.fromEntries([...Object.entries(rest).slice(-299), [`${key}\n${from}`, to]]);
+}
+
+// Checkpoints and branches made in this chat: [{ n: number of the message, file, kind }]
+export function marksIn(chat) {
+    const out = [];
+    (chat || []).forEach((m, n) => {
+        const x = m?.extra; if (!x) return;
+        if (typeof x.bookmark_link === 'string' && x.bookmark_link) out.push({ n, file: x.bookmark_link, kind: 'checkpoint' });
+        for (const file of Array.isArray(x.branches) ? x.branches : []) if (typeof file === 'string' && file && !out.some(o => o.file === file)) out.push({ n, file, kind: 'branch' });
+    });
+    return out;
+}
+// "12", "#12": the number SillyTavern shows. null: there is none like it
+export function messageNumber(text, count) { const m = /^\s*#?\s*(\d{1,7})\s*$/.exec(String(text ?? '')), n = m ? Number(m[1]) : NaN; return n >= 0 && n < count ? n : null; }

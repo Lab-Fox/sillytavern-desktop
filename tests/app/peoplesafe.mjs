@@ -157,11 +157,11 @@ try {
     await step('the chat\'s name in the header shows the open character, however long ago', async () => {
         // (SillyTavern saves a chat made outside of it when it opens it: used just now)
         await go('PS Old'); await P.ev(more); await P.ev(`(c => { c.characters[c.characterId].date_last_chat = 1.2e12; })(SillyTavern.getContext()); ${K}.refresh(); ${R}.querySelector('.scroll').scrollTop = 0; 'ok'`); await sleep(400);
-        await on(`${L}.querySelector('[data-guide="layout-quick-chat"]')`); await sleep(700);
+        await on(`${L}.querySelector('[data-guide="layout-quick-chat"]')`); await sleep(300); await on(`${L}.querySelector('[data-guide="chat-bar-all"]')`); await sleep(700);
         const seen = `(() => { const l = ${R}.querySelector('.scroll').getBoundingClientRect(), e = ${person('PS Old')}, c = ${chat('Long ago')}; return !!e && !!c && e.getBoundingClientRect().top >= l.top - 2 && c.getBoundingClientRect().bottom <= innerHeight; })()`;
         const one = await P.ev(seen), far = await P.ev(`${R}.querySelector('.scroll').scrollTop`);
         await P.ev(`${L}.querySelector('[data-stdesk-close], .ptitle.left .close').click(); 'ok'`); await sleep(500);
-        await on(`${L}.querySelector('[data-guide="layout-quick-chat"]')`); await sleep(900);
+        await on(`${L}.querySelector('[data-guide="layout-quick-chat"]')`); await sleep(300); await on(`${L}.querySelector('[data-guide="chat-bar-all"]')`); await sleep(900);
         const two = await P.ev(seen);
         const three = await P.ev(`await (async () => { const c = SillyTavern.getContext(); c.powerUserSettings.bogus_folders = true; c.tags.push({ id: 'ps-t', name: 'PS shut', folder_type: 'CLOSED' }); c.tagMap['${made[2]}'] = ['ps-t']; ${K}.show('list', { all: true }); await new Promise(r => setTimeout(r, 300)); const ok = !!${chat('Long ago')}; c.powerUserSettings.bogus_folders = false; c.tags.splice(c.tags.findIndex(t => t.id === 'ps-t'), 1); delete c.tagMap['${made[2]}']; return ok; })()`);
         await list();

@@ -1,6 +1,7 @@
 // page/aipanel.js — one button for the AI in SillyTavern+ (Batch 23). Goes into the page with
 // page/layout.js (pagekit.js readPart), whose small menu shows this panel.
 //
+//   Connection             a saved connection, with its model and preset (only when there are some)
 //   Model, Preset          open the lists the names in the bar open
 //   the preset's settings  values its maker marked in the prompts; a change is written there
 //   Limit                  SillyTavern's own "Max Response Length"
@@ -436,7 +437,7 @@
         limit.addEventListener('change', setLimit);
         limit.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); setLimit(); } });
         ui = {
-            box, limit, model: list('ai-model', 'model'), preset: list('ai-preset', 'preset'),
+            box, limit, connection: list('ai-connection', 'connection'), model: list('ai-model', 'model'), preset: list('ai-preset', 'preset'),
             save: button('ai-save', 'Save', 'ai-save', async () => { ui.save.disabled = true; try { await kit.parts.presets?.save?.(); } finally { if (ui) ui.save.disabled = false; sync(); } }),
             what: el('span', 'ai-what'),
             hint: el('div', 'ai-hint'),
@@ -452,11 +453,12 @@
         ui.unsaved.append(ui.what, ui.save);
         const tokens = el('span', 'ai-limit');
         tokens.append(limit, el('span', '', 'tokens'));
-        box.append(row('Model', ui.model), row('Preset', ui.preset), ui.unsaved, ui.group, row('Limit', tokens), row('Temperature', ui.style), ui.hint, el('hr'),
+        ui.saved = row('Connection', ui.connection);
+        box.append(ui.saved, row('Model', ui.model), row('Preset', ui.preset), ui.unsaved, ui.group, row('Limit', tokens), row('Temperature', ui.style), ui.hint, el('hr'),
             go('Edit prompts', 'ai-prompts', () => api.prompts()), go('All settings', 'ai-all', () => api.all()));
         into.append(box);
         sync();
-        if (byKey) ui.model.focus();
+        if (byKey) (ui.saved.hidden ? ui.model : ui.connection).focus();
     }
     // Only what differs is touched: a pressed button keeps the keyboard, a number being typed stays.
     function sync(force = false) {
@@ -465,6 +467,8 @@
         picking = null;
         if (!ui?.box.isConnected) { ui = null; return; }
         const ctx = getCtx(), put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+        const saved = api.connection?.() || '';
+        ui.saved.hidden = !saved; put(ui.connection.firstChild, saved); ui.connection.title = saved;
         put(ui.model.firstChild, api.model()); ui.model.title = api.model();
         put(ui.preset.firstChild, api.preset()); ui.preset.title = api.preset();
         const changed = kit.parts.presets?.unsaved?.() || [];
@@ -487,7 +491,7 @@
     }
 
     kit.ai = {
-        // a: { model(), preset(): their names; pick('model'|'preset'), prompts(), all(): opens them; changed(): the button says something else }
+        // a: { connection(), model(), preset(): their names; pick('connection'|'model'|'preset'), prompts(), all(): opens them; changed(): the button says something else }
         enable(a) { api = a || {}; if (!on) { on = true; kit.came?.use('ai', true); read(); readOwn(); if (!oai) import('/scripts/openai.js').then(m => { oai = m; sync(); }, () => { /* no settings then */ }); } listen(); },
         disable() {
             if (!on) return;

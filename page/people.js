@@ -7,6 +7,7 @@
 //   card   SillyTavern's own form for the character, with a way back on top
 //   own    SillyTavern's own list (sorting, grid, several at once), the same way back
 //   start  opens where you stopped, once per start of the app
+//   bar    the same chats and deeds for the header (page/chatbar.js), also while this list isn't on the screen
 // SillyTavern's own controls stay in the page: they are clicked, never copied.
 // Its rules (order, search, names) are in shared/people.js.
 (() => {
@@ -18,6 +19,8 @@
     const HOST_ATTR = 'data-stdesk-part';
     const VIEW = 'data-stdesk-view';          // on SillyTavern's panel: what it shows
     const LAST_KEY = 'stdesk-people.last';    // who was open
+    const NAMES_KEY = 'stdesk-people.renamed';
+    const BEFORE_KEY = 'stdesk-people.before'; // which chats were open, the newest first
     const TRY_KEY = 'stdesk-people.opening';  // set while we open it: a chat that breaks the page isn't tried twice
     const NEWEST = 40;                        // chats whose last words come in one go
     const PANEL = '#right-nav-panel';
@@ -44,6 +47,8 @@
     let newestAt = 0, soon = 0, raf = 0, wordsTimer = 0, asking = new Set();
     let resumed = false, removing = false;    // removing: a chat is being deleted
     let gone = new Map(), showGone = false;   // chats deleted lately, by character: the app can put them back
+    let visits = null;                        // the same, read once
+    let renames = null;                       // old names of chats: a branch only knows that one
     const LK = window.__stDesktopListKeys, typer = LK?.makeTyper();
 
     const CSS = `
@@ -205,11 +210,16 @@
             if (need.length) draw();
         }, 220);
     }
-    async function loadChats(p) {
+    // family: with the chat each one came from (SillyTavern reads the head of every file for it)
+    async function loadChats(p, { family = false } = {}) {
         const ctx = getCtx();
         if (!ctx || !p) return [];
-        const raw = p.kind === 'group' ? await post(ctx, '/api/chats/search', { query: '', group_id: p.id }) : await post(ctx, '/api/characters/chats', { avatar_url: p.id });
-        const list = (Array.isArray(raw) ? raw : []).filter(c => c?.file_name).map(c => ({ file: bare(c.file_name), count: Number(c.chat_items ?? c.message_count) || 0, ts: timeOf(c.last_mes, ctx), mes: c.mes ?? c.preview_message ?? '' }));
+        const raw = p.kind === 'group' ? await post(ctx, '/api/chats/search', { query: '', group_id: p.id }) : await post(ctx, '/api/characters/chats', { avatar_url: p.id, ...(family && { metadata: true }) });
+        const list = (Array.isArray(raw) ? raw : []).filter(c => c?.file_name).map(c => ({ file: bare(c.file_name), count: Number(c.chat_items ?? c.message_count) || 0, ts: timeOf(c.last_mes, ctx), mes: c.mes ?? c.preview_message ?? '', parent: String(c.chat_metadata?.main_chat || '') }));
+        const knew = new Map((chats.get(p.key) || []).map(c => [c.file, c.parent]));
+        // (a chat that has that name now is meant, before one that had it once)
+        const there = new Set(list.map(c => c.file));
+        for (const c of list) { const from = c.parent || knew.get(c.file) || ''; c.parent = there.has(from) ? from : nameNow(p.key, from); }
         if (Array.isArray(raw)) tidyPins(p, chats.get(p.key) || [], list, ctx);
         chats.set(p.key, list);
         stale.delete(p.key);
@@ -240,7 +250,7 @@
     function chatsOf(p, ctx) {
         const now = currentChat(ctx), pins = pinsOf(ctx);
         const list = (chats.get(p.key) || []).map(c => ({ ...c, pinned: pinKey(p, c.file) in pins }));
-        const live = { file: now, count: ctx.chat?.length || 0, ts: timeOf(ctx.chat?.at?.(-1)?.send_date, ctx) || Date.now() };
+        const live = { file: now, count: ctx.chat?.length || 0, ts: timeOf(ctx.chat?.at?.(-1)?.send_date, ctx) || Date.now(), parent: (from => (list.some(c => c.file === from) ? from : nameNow(p.key, from)))(String(ctx.chatMetadata?.main_chat || '')) };
         const cur = list.find(c => c.file === now);
         if (cur) Object.assign(cur, live); else if (now) list.push({ ...live, pinned: pinKey(p, now) in pins });
         return list.sort((a, b) => (b.pinned - a.pinned) || (b.ts - a.ts));
@@ -546,11 +556,14 @@
         const name = String(value ?? '').trim().replace(/\.jsonl$/i, '').trim(), ctx = getCtx(), p = find(currentKey(ctx));
         rebuild();
         if (!name || name === n.own || !p) return;
+        await rename(p, n.file, name);
+    }
+    async function rename(p, file, name) {
         await inTurn(async S => {
             // (somebody else is open by now: this chat isn't theirs)
             if (currentKey() !== p.key) return;
             if (writing()) { say(STOP); return; }
-            await S.renameGroupOrCharacterChat({ characterId: p.kind === 'group' ? undefined : getCtx().characterId, groupId: p.kind === 'group' ? p.id : undefined, oldFileName: n.file, newFileName: name, loader: false });
+            await S.renameGroupOrCharacterChat({ characterId: p.kind === 'group' ? undefined : getCtx().characterId, groupId: p.kind === 'group' ? p.id : undefined, oldFileName: file, newFileName: name, loader: false });
         });
         kit.parts.plus?.forgetChats?.();
         rebuildSoon(0);
@@ -733,6 +746,8 @@
         add(T.GROUP_CHAT_CREATED, touch);
         for (const t of [T.CHAT_CREATED, T.GROUP_CHAT_CREATED, T.CHAT_DELETED, T.GROUP_CHAT_DELETED]) add(t, () => { const k = currentKey(); chats.delete(k); reload(); });
         // SillyTavern writes its own copy of the pins, from its start, when it hears this; it may hear it after us.
+        add(T.CHAT_RENAMED, e => { const k = e?.groupId ? C.personKey('group', e.groupId) : e?.avatarId ? C.personKey('char', e.avatarId) : currentKey(); const from = bare(e?.oldFileName), to = bare(e?.newFileName); keepVisits(C.renamedIn(visitsNow(), { key: k, from, to })); renames = C.remembered(renamesNow(), k, from, to); try { localStorage.setItem(NAMES_KEY, JSON.stringify(renames)); } catch { /* storage off */ } });
+        add(T.CHARACTER_RENAMED, (from, to) => keepVisits(C.renamedIn(visitsNow(), { person: C.personKey('char', from), key: C.personKey('char', to) })));
         add(T.CHAT_RENAMED, e => { setTimeout(() => { if (on) renamed(e); }, 0); });
         const renamed = async e => {
             const key = e?.groupId ? C.personKey('group', e.groupId) : e?.avatarId ? C.personKey('char', e.avatarId) : currentKey(), p = find(key);
@@ -742,6 +757,7 @@
         };
         add(T.CHAT_CHANGED, () => {
             const k = currentKey();
+            keepVisits(C.visited(visitsNow(), k, currentChat(getCtx())));
             if (resumed) try { localStorage.setItem(LAST_KEY, k); } catch { /* storage off */ }
             // (a double-click opens the chat first, then names it)
             if (naming && naming.key !== k) naming = null;
@@ -760,7 +776,13 @@
         add(T.APP_READY, () => { resume(); });
         reload();
     }
+    const renamesNow = () => { if (!renames) { try { renames = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}') || {}; } catch { renames = {}; } } return renames; };
+    const nameNow = (key, file) => (file ? C.nameNow(renamesNow(), key, file) : '');
+    // Where one was, for the way back
+    const visitsNow = () => { if (!visits) { try { visits = C.cleanVisits(JSON.parse(localStorage.getItem(BEFORE_KEY) || '[]')); } catch { visits = []; } } return visits; };
+    function keepVisits(next) { if (next === visits) return; visits = next; try { localStorage.setItem(BEFORE_KEY, JSON.stringify(next)); } catch { /* storage off */ } }
     function reload() {
+        window.dispatchEvent(new Event('stdesk:chats'));
         rebuildSoon(0);
         if (!visible()) return;
         const ctx = getCtx();
@@ -815,7 +837,7 @@
             if (stayed) { say('SillyTavern did not delete this chat.'); reload(); return; }
             if (!went) return;
             chats.delete(key); reload();
-            for (let n = 0; n < 40 && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
+            for (let n = 0; n < 40 && visible() && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
             // (somebody may have put it back from the list meanwhile)
             if (kept?.id && !returned.has(kept.id)) kit.chatscreen?.sayUndo?.('Chat deleted.', () => putBack(key, { id: kept.id, file: c.file }, { open: wasOpen, blank }));
         } finally { removing = false; if (visible() && [document.body, host].includes(document.activeElement)) goTo(Math.min(i, rows.length - 1)); }
@@ -862,6 +884,52 @@
         if (only) { only = ''; rebuild(); return true; }
         return false;
     }
+
+    // ---- for the header (page/chatbar.js) ----
+    const allNow = ctx => C.peopleOf(ctx?.characters, ctx?.groups, { touched, pins: pinsOf(ctx), tagMap: ctx?.tagMap || {} });
+    // (its rows aren't on the screen: whoever is open is the one meant)
+    function stand() { const ctx = getCtx(), key = currentKey(ctx); people = allNow(ctx); if (!visible()) owner = key; return key; }
+    const bar = {
+        // { key, file, person, chats } of what is open now, from what was read last
+        now() {
+            const ctx = getCtx(), key = stand(), p = find(key) || null, list = p ? chatsOf(p, ctx) : [], names = p ? C.chatLabels(list, p.name, new Date(), locale(ctx)) : [];
+            list.forEach((c, i) => { c.label = names[i]; c.own = !!window.__stDesktopChatScreen?.chatTitle(c.file, p.name); c.when = C.agoLabel(c.ts, new Date(), locale(ctx)); c.draft = !!draft(key, c.file); });
+            return { key, file: currentChat(ctx), person: p, chats: list };
+        },
+        async load() { const p = find(stand()); if (p) await loadChats(p, { family: true }); },
+        // The others by last use. (who is in a closed folder stays out of sight, as in the list)
+        others(query, max) {
+            const ctx = getCtx(), key = stand(), tags = Array.isArray(ctx?.tags) ? ctx.tags : [];
+            const l = C.findPeople(people, { query, tags, folders: !!ctx?.powerUserSettings?.bogus_folders }).filter(p => p.key !== key && (query || p.ts));
+            return (query ? l : l.sort((a, b) => b.ts - a.ts)).slice(0, max).map(p => ({ key: p.key, name: p.name, group: p.kind === 'group', when: C.agoLabel(p.ts, new Date(), locale(ctx)) }));
+        },
+        nameNow: file => nameNow(currentKey(), file),
+        open(file) { stand(); return openChat(file); },
+        person(key) { stand(); return openPerson(key); },
+        add() { stand(); return newChat(); },
+        rename(file, name) { const p = find(stand()), n = String(name ?? '').trim().replace(/\.jsonl$/i, '').trim(); return p && n && n !== window.__stDesktopChatScreen?.chatTitle(file, p.name) ? rename(p, file, n) : Promise.resolve(); },
+        remove(c) { stand(); return deleteChat(c); },
+        // The chat before this one: { key, file, name }, or null
+        before() {
+            const ctx = getCtx(), key = currentKey(ctx), all = allNow(ctx), x = C.before(visitsNow(), key, currentChat(ctx)).find(v => all.some(p => p.key === v.key)), p = x && all.find(q => q.key === x.key);
+            return x ? { ...x, name: x.key === key ? window.__stDesktopChatScreen?.chatTitle(x.file, p.name) || C.chatLabels([(chats.get(key) || []).find(c => c.file === x.file) || { file: x.file, ts: 0, count: 0 }], p.name, new Date(), locale(ctx))[0] : p.name } : null;
+        },
+        // Back to it. One that was deleted meanwhile is passed over. (SillyTavern would begin an empty chat with its name)
+        async back() {
+            if (writing()) { say(STOP); return null; }
+            for (let x = bar.before(); x; x = bar.before()) {
+                stand();
+                const p = find(x.key), there = p && await loadChats(p).catch(() => null);
+                if (!there) return null;
+                if (!there.some(c => c.file === x.file)) { keepVisits(visitsNow().filter(v => !(v.key === x.key && v.file === x.file))); continue; }
+                if (currentKey() !== x.key && !await bar.person(x.key)) return null;
+                if (currentChat(getCtx()) !== x.file) await bar.open(x.file);
+                return currentChat(getCtx()) === x.file ? x : null;
+            }
+            return null;
+        },
+        inTurn, writing, stop: () => say(STOP),
+    };
 
     function build() {
         host = document.createElement('div');
@@ -951,7 +1019,7 @@
             words = new Map(); chats = new Map(); asking = new Set(); gone = new Map(); showGone = false;
             view = 'list';
         },
-        refresh, show, reveal, openPerson,
+        refresh, show, reveal, openPerson, bar,
         state: () => ({ on, view, query, only, people: people.length, rows: rows.length, drawn: drawn.size, where: host?.parentElement === start && start ? 'start' : 'panel' }),
     };
 })();

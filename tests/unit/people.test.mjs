@@ -1,7 +1,7 @@
 // The rules of the list of characters and chats (shared/people.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { peopleOf, findPeople, tagChoices, rowsOf, windowOf, agoLabel, chatLabels, lastWords, HEIGHTS } from '../../shared/people.js';
+import { before, chatLabels, cleanVisits, familyOf, findChats, findPeople, agoLabel, HEIGHTS, lastWords, marksIn, messageNumber, nameNow, peopleOf, remembered, renamedIn, rowsOf, tagChoices, visited, windowOf } from '../../shared/people.js';
 
 const NOW = new Date(2026, 11, 23, 15, 0, 0);
 const ago = (min) => +NOW - min * 60000;
@@ -143,4 +143,33 @@ test('the open one is in the list even when it is in a closed folder', () => {
     const list = peopleOf([{ avatar: 'a.png', name: 'Ann' }, { avatar: 'b.png', name: 'Bo' }], [], { tagMap: { 'a.png': ['x'], 'b.png': ['x'] } });
     const tags = [{ id: 'x', name: 'Shut', folder_type: 'CLOSED' }];
     assert.deepEqual(findPeople(list, { tags, folders: true, open: 'char:a.png' }).map(p => p.name), ['Ann']);
+});
+
+// ---- The chats in the header (Batch 34) ----
+test('branches stand below the chat they came from', () => {
+    const c = (file, ts, more = {}) => ({ file, ts, ...more }), t = l => familyOf(l).map(x => '  '.repeat(x.depth) + x.file);
+    assert.deepEqual(t([c('A', 5), c('B', 9), c('b1', 3, { parent: 'A' }), c('b2', 4, { parent: 'b1' })]), ['B', 'A', '  b1', '    b2']);
+    assert.deepEqual(t([c('A', 5), c('B', 7), c('A - Branch #1', 9)]), ['A', '  A - Branch #1', 'B'], 'a family stands where its newest one would; its name says it too');
+    assert.deepEqual(t([c('A - Checkpoint #2', 9, { parent: 'gone' }), c('X', 1, { parent: 'gone' })]), ['A - Checkpoint #2', 'X'], 'the chat it came from is gone');
+    assert.deepEqual(t([c('A', 9), c('B', 1, { pinned: true })]), ['B', 'A']); assert.deepEqual(t([]), []);
+    const loop = t([c('A', 2, { parent: 'B' }), c('B', 1, { parent: 'A' }), c('S', 3, { parent: 'S' })]); assert.equal(loop.length, 3, 'two that name each other are not lost');
+    assert.equal(familyOf([c('a', 1), c('b', 1, { parent: 'a' }), c('c', 1, { parent: 'b' }), c('d', 1, { parent: 'c' }), c('e', 1, { parent: 'd' })]).at(-1).depth, 3);
+});
+test('finding a chat: its name, its file, its last message', () => {
+    const l = [{ label: 'The ferry', file: 'x1', mes: 'Until the STORM comes.', depth: 1 }, { label: 'Café', file: 'x2' }];
+    assert.deepEqual(findChats(l, 'storm ferry').map(c => [c.file, c.depth]), [['x1', 0]]); assert.equal(findChats(l, 'cafe').length, 1); assert.equal(findChats(l, 'x').length, 2); assert.equal(findChats(l, ' ').length, 2); assert.equal(findChats(l, 'nothing').length, 0);
+});
+test('where one was: there and back', () => {
+    let v = []; for (const [k, f] of [['char:a', '1'], ['char:b', '1'], ['char:a', '1']]) v = visited(v, k, f);
+    assert.deepEqual(v, [{ key: 'char:a', file: '1' }, { key: 'char:b', file: '1' }]); assert.deepEqual(before(v, 'char:a', '1')[0], { key: 'char:b', file: '1' }); assert.deepEqual(before(v, '', '')[0], v[0], 'nothing open: the last one'); assert.equal(visited(v, 'char:a', ''), v);
+    for (let i = 0; i < 30; i++) v = visited(v, 'char:c', String(i)); assert.equal(v.length, 12);
+    assert.deepEqual(renamedIn([{ key: 'k', file: 'new' }, { key: 'k', file: 'old' }, { key: 'j', file: 'old' }], { key: 'k', from: 'old', to: 'new' }), [{ key: 'k', file: 'new' }, { key: 'j', file: 'old' }]); assert.deepEqual(renamedIn([{ key: 'char:a', file: '1' }], { person: 'char:a', key: 'char:b' }), [{ key: 'char:b', file: '1' }]);
+    assert.deepEqual(cleanVisits([{ key: 'a', file: 'b', x: 1 }, null, { key: 1 }, 'x']), [{ key: 'a', file: 'b' }]); assert.deepEqual(cleanVisits({}), []);
+});
+test('a chat that got another name is still found by the old one', () => {
+    let r = remembered({}, 'k', 'a', 'b'); r = remembered(r, 'k', 'b', 'c'); assert.equal(nameNow(r, 'k', 'a'), 'c'); assert.equal(nameNow(r, 'j', 'a'), 'a'); r = remembered(r, 'k', 'c', 'a'); assert.equal(nameNow(r, 'k', 'b'), 'a'); assert.equal(nameNow(r, 'k', 'a'), 'a', 'back to its first name'); assert.equal(nameNow(null, 'k', 'a'), 'a');
+});
+test('checkpoints, branches and message numbers', () => {
+    assert.deepEqual(marksIn([{}, { extra: { bookmark_link: 'c' } }, { extra: { branches: ['b', 'c', 3] } }, null]), [{ n: 1, file: 'c', kind: 'checkpoint' }, { n: 2, file: 'b', kind: 'branch' }]); assert.deepEqual(marksIn(null), []);
+    assert.deepEqual(['0', ' #12 ', '89', '90', '-1', '1.5', '', 'x', null].map(x => messageNumber(x, 90)), [0, 12, 89, null, null, null, null, null, null]);
 });

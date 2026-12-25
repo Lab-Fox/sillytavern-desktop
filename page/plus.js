@@ -1184,6 +1184,7 @@
         ['Ctrl + Shift + K', 'The same, names first'],
         ['Ctrl + H', 'Replace in this chat'],
         ['Alt + Z', 'Focus: only the chat'],
+        ['Alt + X', 'The last chat, and back'],
         ['Shift + F1', 'Ask mode: click anything to have it explained'],
         ['Ctrl + /', 'This list'],
         ['Hold right-click', 'The wheel', 'wheel'],
