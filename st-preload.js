@@ -22,6 +22,7 @@ if (process.isMainFrame) {
         came: (op, ...args) => ipcRenderer.invoke('plus:came', String(op), args),
         parts: (op, ...args) => ipcRenderer.invoke('plus:parts', String(op), args),
         deleted: (op, what) => ipcRenderer.invoke('plus:deleted', String(op), what),
+        recorder: (op, what) => ipcRenderer.invoke('plus:recorder', String(op), what),
         wheel: (op, ...args) => ipcRenderer.invoke('plus:wheel', String(op), args),
         chatfind: (op, ...args) => ipcRenderer.invoke('plus:chatfind', String(op), args),
         promptmgr: (op, ...args) => ipcRenderer.invoke('plus:promptmgr', String(op), args),

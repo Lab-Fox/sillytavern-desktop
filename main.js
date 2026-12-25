@@ -44,6 +44,7 @@ import * as presetorigins from './presetorigins.js';
 import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
 import * as deletedchats from './deletedchats.js';
+import * as recorder from './recorder.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
@@ -281,6 +282,7 @@ function logLine(line) {
     pendingLog.push(entry);
 }
 pagekit.init({ logLine });
+if (recorder.init({ userData: USER_DATA, version: app.getVersion(), env: process.env, on: settings.recorder !== false, logLine })) { recorder.watchApp(); pagekit.setRecorder(recorder.isOn()); app.on('will-quit', () => recorder.flush(true)); }
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
 presetorigins.init({ userData: USER_DATA, logLine });
@@ -1147,6 +1149,7 @@ function lockToServer(wc, host, instance) {
     if (!instance.anyWeb) {
         pageInstances.set(wc, instance);
         ext.attachPage(wc);
+        recorder.watchPage(wc);
         pagekit.attach(wc, instance);
         crx.attachSession(wc.session, instance.webPreferences?.partition || '');
     }
@@ -2794,6 +2797,21 @@ ipcMain.handle('plus:parts', async (e, op, args) => {
     if (op === 'reset') return setPlusParts({ ...pagekit.DEFAULT_PLUS_PARTS });
     const patch = Object.fromEntries(Object.entries((Array.isArray(args) && args[0]) || {}).filter(([k, v]) => Object.hasOwn(pagekit.DEFAULT_PLUS_PARTS, k) && typeof v === 'boolean'));
     return op === 'set' && Object.keys(patch).length ? setPlusParts(patch) : { error: 'unknown operation' };
+});
+// The recorder of the Developer app (recorder.js, Batch D1). It works without SillyTavern+ too; in other versions every call says so.
+ipcMain.handle('plus:recorder', async (e, op, what) => {
+    if (!recorder.available()) return { there: false };
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return { error: 'not a SillyTavern page' };
+    if (op === 'state') return { there: true, on: recorder.isOn() };
+    if (op === 'note') { recorder.note(what); return null; }
+    if (op === 'mark') return recorder.mark(what, e.sender);
+    if (op === 'folder') { fs.mkdirSync(recorder.folder(), { recursive: true }); shell.openPath(recorder.folder()); return { ok: true }; }
+    if (op !== 'set' || typeof what !== 'boolean') return { error: 'unknown operation' };
+    settings.recorder = what; saveSettings(settings); if (what) recorder.setOn(true);
+    pagekit.setRecorder(what); await pagekit.update(settings);
+    if (!what) { await new Promise(r => setTimeout(r, 300)); recorder.setOn(settings.recorder); } // (the pages say their last sums first)
+    return { there: true, on: recorder.isOn() };
 });
 // SillyTavern+ Radial Pie Wheel (pluswheel.js, Batch 17C): config store & the Ask action.
 const WHEEL_OPS = new Set(['load', 'save', 'reset', 'toggleAsk']);

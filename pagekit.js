@@ -30,7 +30,8 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   nodestudio SillyTavern+ Advanced Prompt Studio — Visual Node Graph (Batch 17G)
 //   prompteditor SillyTavern+ the one prompt editor: list, graph, what is sent (Batch 25)
 //   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
-export const PARTS = ['smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
+//   recorder   only in the Developer app: notes slow clicks and errors (recorder.js, Batch D1); first, to see the others start
+export const PARTS = ['recorder', 'smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -97,7 +98,10 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 // off off, custom follows its own switch (on unless it says false).
 // SillyTavern+ (presets, layout, plus) follows the master switch and the
 // per-piece toggles in plusParts (Batch 17.4).
+let recording = false;
+export function setRecorder(on) { recording = !!on; }
 export function wanted(id, setting) {
+    if (id === 'recorder') return recording;
     if (id === 'guide' || id === 'tutorial') return true; // always there; zero DOM until active
     if (id === 'smooth') {
         const p = setting && typeof setting === 'object' ? (setting.performance || setting) : perf;
@@ -476,7 +480,8 @@ function wrapEnable(id, code, cfg) {
     });
     ${prelude}${code}
     return kit.set(${JSON.stringify(id)}, true${cfgArg});
-})()`;
+})()
+//# sourceURL=stdesk/${id}.js`; // (a name for errors and traces)
 }
 
 let guideMap = null;

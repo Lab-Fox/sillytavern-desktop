@@ -38,7 +38,7 @@
 
     // api: { parts(): the app's switches, keys(): shows the list of keys, reset(): the looks of this page as on the first day }
     kit.plusPage = api => {
-        let host = null, root = null, asking = false, obs = null;
+        let host = null, root = null, asking = false, obs = null, rec = null; // rec: the recorder, only in the Developer app
         const block = () => document.querySelector(BLOCK), layout = () => kit.parts.layout, isOpen = () => !!host && block()?.getAttribute(VIEW) === 'plus';
         const save = patch => window.__stDesktopPlus?.parts?.('set', patch);
 
@@ -65,6 +65,10 @@
                 choice('wheel', 'Right-click wheel', p.wheel, v => save({ wheel: v }), 'Hold the right mouse button for quick actions. A short click gives the normal menu.'));
             if (p.wheel) box.lastChild.lastChild.before(button('wheelEdit', 'Edit', () => kit.parts.wheel?.openCustomizer?.()));
             box.append(choice('allowCustomCss', 'Keep this look with my own CSS', p.allowCustomCss, v => save({ allowCustomCss: v }), "SillyTavern's Custom CSS is made for its own layout. Off: with Custom CSS in use, icons and header step back."));
+            if (rec?.there) {
+                box.append(choice('recorder', 'Recorder', rec.on, async v => { rec = await window.__stDesktopPlus?.recorder?.('set', v) || rec; draw(); }, 'Notes slow clicks and errors in a file on this PC, never what is in chats, cards or prompts. F8 when something is wrong. Only in the Developer app.'));
+                box.lastChild.lastChild.before(button('recorderFolder', 'Open', () => window.__stDesktopPlus?.recorder?.('folder')));
+            }
             const more = el('div', 'more');
             if (kit.parts.chatfind?.isOn?.()) more.append(button('words', 'Word list', () => { kit.parts.chatfind.open({ replace: true }); kit.parts.chatfind.setScopeExpanded(true); }));
             more.append(button('keys', 'Keys', () => api.keys()), button('tutorial', 'Tutorial', () => kit.parts.tutorial?.open?.({ restart: true })), button('reset', 'Reset', () => { asking = !asking; draw(); (root.querySelector('[data-id="resetNo"]') || root.querySelector('[data-id="reset"]')).focus(); }));
@@ -91,7 +95,7 @@
             const b = block();
             if (!b.classList.contains('openDrawer')) { if (!layout()?.openDrawer?.(BLOCK)) b.closest('.drawer')?.querySelector('.drawer-toggle')?.click(); }
             // (SillyTavern opens it a moment later when another one closes first)
-            const show = n => { if (!host) return; if (!b.classList.contains('openDrawer') && n < 20) { setTimeout(show, 40, n + 1); return; } if (isOpen()) return; asking = false; draw(); b.setAttribute(VIEW, 'plus'); b.scrollTop = 0; layout()?.titles?.(); };
+            const show = n => { if (!host) return; if (!b.classList.contains('openDrawer') && n < 20) { setTimeout(show, 40, n + 1); return; } if (isOpen()) return; asking = false; draw(); window.__stDesktopPlus?.recorder?.('state')?.then?.(r => { if (r?.there && isOpen()) { rec = r; draw(); } }, () => {}); b.setAttribute(VIEW, 'plus'); b.scrollTop = 0; layout()?.titles?.(); };
             show(0);
             return true;
         }

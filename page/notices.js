@@ -72,6 +72,7 @@
         function show(type, message, title, options) {
             const t = window.toastr, make = own[type];
             const key = typeof message === 'string' ? `${type}\n${title || ''}\n${message}` : '', plain = type === 'error' ? N.explain({ title, message }, tr) : null, id = plain ? `error\n${plain.id}` : key, was = id && there.get(id);
+            if (type === 'error' || type === 'warning') window.dispatchEvent(new CustomEvent('stdesk:notice', { detail: { type, id: plain?.id } })); // (for the recorder of the Developer app: its kind, not its words)
             // (one failure can be told twice at once, by two parts of SillyTavern: that isn't ×2)
             if (alive(was)) { if (Date.now() - was.at > 1200 || !plain) again(was); return was.$t; }
             let $t;
