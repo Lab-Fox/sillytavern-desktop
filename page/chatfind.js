@@ -421,7 +421,7 @@
         } catch { /* fallback */ }
         let right = 16;
         try {
-            const rightDock = parseFloat(getComputedStyle(document.body).getPropertyValue('--stdesk-layout-right') || '0');
+            const rightDock = kit.parts?.layout?.room?.().right || 0;
             if (Number.isFinite(rightDock) && rightDock > 20 && !document.body.classList.contains('stdesk-focus')) {
                 right = Math.round(rightDock + 14);
             }

@@ -1279,14 +1279,14 @@
                 maker?.close();
                 try {
                     const known = place && place.at <= str.length;
+                    // (the box keeps the scroll position of the text before; asked for first, while nothing has to be laid out for it)
+                    if (view.scrollDOM.scrollTop) view.scrollDOM.scrollTop = 0;
                     view.setState(CM.EditorState.create({ doc: str, extensions: editorExtensions, ...(known ? { selection: { anchor: place.at } } : {}) }));
-                    // (the box keeps the scroll position of the text before)
-                    view.scrollDOM.scrollTop = 0;
                     if (known && place.top > 0) view.dispatch({ effects: place.snap });
                 } finally {
                     internalUpdate = false;
                 }
-                onScrolled();
+                cmHost.classList.remove('above'); // (a place further down: its scrolling says so)
                 scheduleTokens(str);
                 if (previewOn) updatePreview();
                 runEmbeddedFind(false);

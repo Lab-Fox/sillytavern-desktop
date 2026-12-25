@@ -324,6 +324,27 @@
         return `${r.kind} ${r.count || ''} ${r.on || ''} ${r.item?.label || ''}`;
     }
     const picture = file => `/thumbnail?type=avatar&file=${encodeURIComponent(file)}${edited.has(file) ? `&t=${edited.get(file)}` : ''}`;
+    // Small copies of the pictures: with SillyTavern's thumbnails off (many like sharp avatars) each is the
+    // whole card, and 15 of them took 0.2 s to unpack at every opening, for 40 pixels. Kept until the page goes.
+    const SMALL = 96, small = new Map(), queue = []; let unpacking = 0;
+    function smallOf(src) {
+        const had = small.get(src);
+        if (had) { small.delete(src); small.set(src, had); return had; }
+        const job = new Promise((yes, no) => { queue.push(() => copyOf(src).then(yes, no)); }).then(url => { if (small.get(src) === job) small.set(src, url); return url; });
+        small.set(src, job); unpack();
+        for (const [k, v] of small) { if (small.size <= 600) break; small.delete(k); if (typeof v === 'string' && v.startsWith('blob:')) URL.revokeObjectURL(v); }
+        return job;
+    }
+    function unpack() { while (unpacking < 3 && queue.length) { unpacking++; queue.shift()().catch(() => {}).finally(() => { unpacking--; unpack(); }); } }
+    async function copyOf(src) {
+        const r = await fetch(src);
+        if (!r.ok) throw new Error(String(r.status));
+        const blob = await r.blob();
+        if (blob.size < 60000) return src; // (a thumbnail already)
+        const bmp = await createImageBitmap(blob, { resizeWidth: SMALL * Math.min(2, Math.ceil(devicePixelRatio || 1)), resizeQuality: 'high' }), c = new OffscreenCanvas(bmp.width, bmp.height);
+        c.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+        return URL.createObjectURL(await c.convertToBlob({ type: 'image/webp', quality: 0.9 }));
+    }
     function face(p, ctx) {
         const box = el('span', 'face');
         let files = [];
@@ -337,7 +358,8 @@
             img.decoding = 'async';
             img.draggable = false;
             img.addEventListener('error', () => img.remove());
-            img.src = src;
+            const s = smallOf(src);
+            if (typeof s === 'string') img.src = s; else s.then(url => { img.src = url; }, () => { img.src = src; }); // (what can't be copied is shown as it is)
             box.append(img);
         }
         if (!files.length) box.append(icon(p.kind === 'group' ? 'fa-solid fa-users' : 'fa-solid fa-user'));

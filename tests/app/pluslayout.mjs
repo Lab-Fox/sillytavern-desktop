@@ -320,16 +320,23 @@ try {
     check('"to the end" shows when scrolled up and returns the chat to the end', chatScroll.scrollH > chatScroll.clientH && !endBtn.hidden && endBtn.w > 20 && endBtn.h > 20 && !!atEnd && endHidden === true,
         JSON.stringify({ chatScroll, endBtn, atEnd, endHidden }));
 
+    // ---- Batch 29: SillyTavern's rule that lifts the panels over the character's window rests, a class does it ----
+    const RULE = "[...document.styleSheets].some(s => { try { return [...s.cssRules].some(r => /^body:has\\(\\.drawer-content\\.maximized\\)/.test(r.selectorText || '')); } catch { return false; } })";
+    const lift = await evA(`(async () => { const z = () => getComputedStyle(document.querySelector('#top-settings-holder')).zIndex, pop = document.querySelector('#character_popup'), wait = () => new Promise(r => setTimeout(r, 400)), out = { rests: !(${RULE}) };
+        window.__stDesktopPageKit.parts.layout.openDrawer('#user-settings-block'); await wait(); out.panel = z(); pop.classList.add('open'); await wait(); out.both = z(); pop.classList.remove('open'); await wait(); out.after = z(); document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelector('.ptitle.left .close')?.click(); await wait(); return out; })()`);
+    check('a panel stands over the character\'s window, as with SillyTavern\'s own rule, which rests', lift.rests && lift.both === '4005' && lift.panel === lift.after && lift.panel !== '4005', JSON.stringify(lift));
+
     // ---- 15.4: off removes the class, the CSS and our elements; on puts them back ----
     await setPlus(false);
+    check('off: that rule is back', await evA(RULE) === true);
     const offState = await evA(`(() => ({
         body: document.body.classList.contains('stdesk-plus-layout'),
         host: !!document.querySelector('[data-stdesk-part="layout"]'),
         groups: document.querySelectorAll('[data-stdesk-part="chatscreen"], [data-stdesk-day]').length,
         topIconsShown: getComputedStyle(document.querySelector('#top-settings-holder .drawer-toggle')).display !== 'none',
         drawerPos: getComputedStyle(document.querySelector('#PersonaManagement')).position,
-        varLeft: document.body.style.getPropertyValue('--stdesk-layout-dock'),
-        varRight: document.body.style.getPropertyValue('--stdesk-layout-right'),
+        varLeft: getComputedStyle(document.querySelector('#sheld')).getPropertyValue('--stdesk-layout-dock'),
+        varRight: getComputedStyle(document.querySelector('#sheld')).getPropertyValue('--stdesk-layout-right'),
     }))()`);
     const offStatus = await status();
     check('off removes the body class, our elements and CSS: SillyTavern page is back to its own look', !offState.body && !offState.host && offState.groups === 0 && offState.topIconsShown && offState.drawerPos === 'absolute' && !offState.varLeft && !offState.varRight && offStatus?.layout === 'off',

@@ -40,7 +40,7 @@
         .find::placeholder { color: inherit; opacity: 0.75; }
         .add { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 8px; opacity: 0.8; }
         .add:hover { opacity: 1; background: var(--soft); }
-        .list { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; }
+        .list { position: relative; contain: strict; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 12px; }
         .row { position: relative; display: grid; grid-template-columns: 18px 32px minmax(0, 1fr) 72px 44px; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 4px; border-radius: 9px; }
         .row.in { margin-left: 14px; }
         .row:hover, .row:focus-within { background: var(--soft); }
@@ -187,6 +187,24 @@
         try {
             if (window.NemoPromptRendering?.refresh) { await mgr.tryGenerate(); await window.NemoPromptRendering.refresh(); } else mgr.render(true);
         } catch { /* the sizes stay as they were */ }
+    }
+
+    // SillyTavern draws its own list of prompts anew after each count (0.2 s with 170 prompts). Nobody sees
+    // it below this window: it waits until the window closes. (Not with NemoPresetExt, which draws its own.)
+    const DRAWN = ['renderPromptManager', 'renderPromptManagerListItems', 'makeDraggable'];
+    let resting = null, owed = false;
+    function holdList() {
+        if (resting || !mgr || window.NemoPromptRendering || DRAWN.some(k => typeof mgr[k] !== 'function')) return;
+        resting = { mgr, own: DRAWN.map(k => Object.getOwnPropertyDescriptor(mgr, k)) };
+        for (const k of DRAWN) mgr[k] = k === 'makeDraggable' ? () => { owed = true; } : async () => { owed = true; };
+    }
+    function freeList() {
+        if (!resting) return;
+        const m = resting.mgr, own = resting.own; resting = null;
+        DRAWN.forEach((k, i) => { if (own[i]) Object.defineProperty(m, k, own[i]); else delete m[k]; });
+        if (!owed) return;
+        const run = () => { if (resting || !owed) return; owed = false; try { m.render(false); } catch { /* UI only */ } }; // (open again: it still waits)
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 300 }); else setTimeout(run, 50);
     }
 
     // ---- Undo: the whole list as it was ----
@@ -541,13 +559,24 @@
         const top = ui.list.scrollTop, focus = root.activeElement?.closest?.('.row')?.dataset.id, inSwitch = !!root.activeElement?.closest?.('.sw');
         rows = shownRows(); versNow = vs?.all() || {};
         items = R.groupRows(rows, sections, { auto: autoSections(), open: !!query.trim() });
-        const frag = document.createDocumentFragment();
-        for (const it of items) frag.append(it.section ? sectionRow(it) : promptRow(it.row, it.inside));
-        if (!items.length) frag.append(el('div', 'empty', query.trim() ? 'Nothing found.' : 'No prompts here.'));
-        swap(ui.list, frag);
-        ui.list.scrollTop = top;
-        if (focus && !naming) rowEl(focus)?.querySelector(inSwitch ? '.sw' : '.name')?.focus({ preventScroll: true });
+        // What looks the same stays where it is: 170 rows anew cost 40 ms at each click, one costs nothing.
+        const next = items.map(it => (it.section ? sectionRow(it) : keptRow(it.row, it.inside))), was = [...ui.list.children].filter(n => n !== ui.drop);
+        if (!items.length) next.push(el('div', 'empty', query.trim() ? 'Nothing found.' : 'No prompts here.'));
+        const had = root.activeElement, here = new Set(was);
+        if (was.length === next.length && next.every((n, i) => n === was[i] || !here.has(n))) {
+            swapping = true; try { next.forEach((n, i) => { if (n !== was[i]) was[i].replaceWith(n); }); } finally { swapping = false; }
+        } else { swap(ui.list, ...next); ui.list.scrollTop = top; }
+        if (focus && !naming && root.activeElement !== had) rowEl(focus)?.querySelector(inSwitch ? '.sw' : '.name')?.focus({ preventScroll: true });
         drawMany();
+    }
+    // The row of a prompt, the same one as long as it says the same. Chosen and current are only classes.
+    const kept = new WeakMap(), lastRow = new Map(); // (R.listRows gives each prompt once)
+    function keptRow(r, inside) {
+        const sig = naming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.on, r.canToggle, r.tokens, r.about, Math.round(r.share * 1000), inside, versNow[r.id] || 0, readOnly]);
+        let row = lastRow.get(r.id);
+        if (sig === null || !row || kept.get(row) !== sig) { row = promptRow(r, inside); kept.set(row, sig); lastRow.set(r.id, row); }
+        row.classList.toggle('cur', r.id === current); row.classList.toggle('sel', picked.has(r.id));
+        return row;
     }
     const rowEl = id => ui.list.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
     function promptRow(r, inside) {
@@ -912,7 +941,7 @@
         const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(at.id)), inOwn = sections.find(s => s.collapsed && s.promptIds.includes(at.id));
         if (inAuto) folded.delete(inAuto.id);
         if (inOwn) keepSections(sections.map(s => (s === inOwn ? { ...s, collapsed: false } : s)));
-        edFor = null;
+        edFor = null; holdList();
         host.style.display = ''; ui.backdrop.hidden = false; document.documentElement.classList.add('stdesk-prompteditor-open');
         listen();
         await setView(at.view || 'list');
@@ -931,13 +960,13 @@
         const typedOrMoved = saveTimer || countTimer || view === 'graph';
         if (naming) { ui.list.querySelector('.sec input, .row input')?.blur(); naming = ''; }
         if (view === 'graph') { const was = graphFrom; graphFrom = null; kit.parts.nodestudio?.close?.(); noUndo(); if (was?.preset === presetName) rx?.follow(R.movedIds(was.order, order()), was.order); }
-        isOpen = false; edJob++; pressed = drawLater = false; typedFor = ''; leftAs = markNow();
+        isOpen = false; freeList(); edJob++; pressed = drawLater = false; typedFor = ''; leftAs = markNow();
         if (typedOrMoved) { flush(); count(); }
         clearTimeout(regexTimer); ui.regex.replaceChildren(); ui.rxall.replaceChildren(); rx?.end();
         closeMenu(); hideToast(); dragEnd(null, false);
         picked.clear(); many = false; howOpen = false;
         if (ed) { ed.destroy(); ed = null; }
-        edFor = null; edOf = ''; places.clear();
+        edFor = null; edOf = ''; places.clear(); lastRow.clear();
         ui.text.replaceChildren(); ui.sent.replaceChildren(); sentMark = ''; swap(ui.list); ui.read.replaceChildren();
         ui.backdrop.hidden = true; view = 'list'; document.documentElement.classList.remove('stdesk-prompteditor-open');
         for (const off of offs.splice(0)) off();

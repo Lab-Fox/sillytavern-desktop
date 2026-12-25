@@ -188,10 +188,14 @@
                 add('scroll', () => { if (pinned) hidePin(); });
                 add('click', onFold); add('keydown', onFold);
                 add('input', e => { if (e.target.id === 'settingsSearch' && e.target.value.trim() && !all.has('#user-settings-block')) set('#user-settings-block', true); });
-                add('click', e => { if (e.target.closest?.('.drawer-toggle, .inline-drawer-toggle')) soon(); });
+                add('click', e => { const s = e.target.closest?.('.inline-drawer-toggle') && selOf(e.target); if (s) soon(s); }); // (a panel that opens: below)
                 // (the callback comes before the next picture: nobody sees them all first)
-                const opened = new MutationObserver(l => { for (const s of new Set(l.map(m => selOf(m.target)))) { if (!panelOf(s)?.classList.contains('openDrawer')) { if (steady.delete(s)) stale.add(s); if (pinned?.sel === s) hidePin(); } else if (stale.has(s)) look(s); } });
+                const opened = new MutationObserver(l => { for (const s of new Set(l.map(m => selOf(m.target)))) { if (!panelOf(s)?.classList.contains('openDrawer')) { steady.delete(s); stale.add(s); if (pinned?.sel === s) hidePin(); } else if (stale.has(s)) look(s); } });
                 offs.push(() => opened.disconnect());
+                // A persona's whole text stands in its row, for one line of it: with long ones that is most of the time the panel takes to open.
+                const short = () => { for (const d of document.querySelectorAll('#user_avatar_block .ch_description')) if (d.textContent.length > 400) d.textContent = `${d.textContent.slice(0, 300)}…`; };
+                const block = document.querySelector('#user_avatar_block'), rows = new MutationObserver(short);
+                if (block) { rows.observe(block, { childList: true, subtree: true }); short(); offs.push(() => rows.disconnect()); }
                 for (const s of Object.keys(U.PANELS)) { const p = panelOf(s); if (p) opened.observe(p, { attributes: true, attributeFilter: ['class'] }); look(s); }
             },
             soon,

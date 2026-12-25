@@ -36,6 +36,11 @@ body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .draw
     display: none !important;
 }
 
+/* (SillyTavern's own rule for it rests meanwhile: page/layout.js restRule) */
+#top-settings-holder.stdesk-lift {
+    z-index: 4005;
+}
+
 /* The chat takes the room between the strip, the open drawer and a drawer
    pinned on the right. The header is there only when the quick bar is on. */
 body.stdesk-plus-layout.stdesk-plus-strip #sheld {
@@ -95,7 +100,7 @@ body.stdesk-plus-layout #chat {
 }
 
 /* An open drawer sits beside the chat, never over it. The width is dragged
-   and remembered by page/layout.js (--stdesk-layout-dock on <body>). */
+   and remembered by page/layout.js (--stdesk-layout-dock, setRoom). */
 body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content {
     position: fixed;
     top: 0 !important;
@@ -204,6 +209,11 @@ body.stdesk-plus-layout.stdesk-plus-strip :is(#UI-Theme-Block, #UI-Customization
 
 body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content :is(h3, h4, .standoutHeader) {
     margin-block: 12px 6px;
+}
+
+/* (the list behind the field "Active worlds", out of sight: names with rare letters take long to lay out) */
+body.stdesk-plus-layout.stdesk-plus-strip #world_info.select2-hidden-accessible {
+    content-visibility: hidden;
 }
 
 body.stdesk-plus-layout.stdesk-plus-strip #persona_sort_order {

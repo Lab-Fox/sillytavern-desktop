@@ -211,8 +211,8 @@
             pointer-events: auto;
             overflow: hidden;
         }
-        .ptitle.left { left: var(--stdesk-layout-strip, 60px); width: var(--stdesk-layout-dock, 0px); border-right: 1px solid var(--SmartThemeBorderColor); }
-        .ptitle.right { right: 0; width: var(--stdesk-layout-right, 0px); border-left: 1px solid var(--SmartThemeBorderColor); }
+        .ptitle.left { left: var(--stdesk-layout-strip, 60px); width: var(--dock, 0px); border-right: 1px solid var(--SmartThemeBorderColor); }
+        .ptitle.right { right: 0; width: var(--right, 0px); border-left: 1px solid var(--SmartThemeBorderColor); }
         .ptabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; }
         .ptab { min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.78; }
         .ptab:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
@@ -225,8 +225,8 @@
         .quick {
             position: absolute;
             top: 0;
-            left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px));
-            right: var(--stdesk-layout-right, 0px);
+            left: calc(var(--stdesk-layout-strip, 60px) + var(--dock, 0px));
+            right: var(--right, 0px);
             height: var(--stdesk-quick-h, 46px);
             display: flex;
             align-items: center;
@@ -519,13 +519,13 @@
             z-index: 20;
         }
         .resize-handle:hover { background-color: var(--SmartThemeQuoteColor); opacity: 0.35; }
-        .resize-handle.left { left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) - 4px); }
-        .resize-handle.right { right: calc(var(--stdesk-layout-right, 0px) - 4px); }
+        .resize-handle.left { left: calc(var(--stdesk-layout-strip, 60px) + var(--dock, 0px) - 4px); }
+        .resize-handle.right { right: calc(var(--right, 0px) - 4px); }
 
         .scroll-end {
             position: absolute;
             /* beside the text: the chat's middle + half a page, never past the window's edge */
-            left: min(calc((100vw + var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) - var(--stdesk-layout-right, 0px) + var(--stdesk-read-w, 100vw)) / 2 + 12px), calc(100vw - var(--stdesk-layout-right, 0px) - 54px));
+            left: min(calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) - var(--right, 0px) + var(--stdesk-read-w, 100vw)) / 2 + 12px), calc(100vw - var(--right, 0px) - 54px));
             bottom: calc(var(--stdesk-form-h, 152px) + 16px);
             width: 34px;
             height: 34px;
@@ -694,6 +694,63 @@
         return drawer?.closest('.drawer')?.querySelector('.drawer-toggle') || null;
     }
 
+    // ---- The room of the panels, in pixels ----
+    // Never a value on <body>: everything in the page would be worked out anew at each click, the
+    // whole chat too (38 ms; this way 1). The two values belong to the elements that use them and
+    // aren't inherited; a sheet of ours holds them (SillyTavern empties the style of #sheld at times).
+    const ROOM = { left: '--stdesk-layout-dock', right: '--stdesk-layout-right' }, room = { left: 0, right: 0 };
+    for (const name of Object.values(ROOM)) { try { CSS.registerProperty({ name, syntax: '*', inherits: false }); } catch { /* it is, from before */ } }
+    let roomSheet = null;
+    function setRoom(side, px) {
+        if (roomSheet && room[side] === (px || 0)) return;
+        room[side] = px || 0;
+        if (!roomSheet) {
+            roomSheet = new CSSStyleSheet();
+            roomSheet.replaceSync('#sheld, #top-settings-holder > .drawer > .drawer-content {}');
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, roomSheet];
+        }
+        const own = side === 'left' ? '--dock' : '--right', rule = roomSheet.cssRules[0].style;
+        if (px) { rule.setProperty(ROOM[side], `${px}px`); host?.style.setProperty(own, `${px}px`); } else { rule.removeProperty(ROOM[side]); host?.style.removeProperty(own); }
+    }
+    function dropRoom() {
+        setRoom('left', 0); setRoom('right', 0);
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== roomSheet); roomSheet = null;
+    }
+
+    // ---- SillyTavern's one rule that asks the whole page ----
+    // "body:has(.drawer-content.maximized) #top-settings-holder:has(…) { z-index }" lifts the panels over
+    // the character's window. For it Chromium looks at every element of the page whenever a panel opens or
+    // closes (24 ms with a long chat). While this part is on the rule rests, and a class does the same.
+    const LIFT = 'stdesk-lift';
+    let rested = null, liftObs = null;
+    function syncLift() {
+        const holder = document.querySelector('#top-settings-holder');
+        if (!holder || !rested) return;
+        const over = !!document.querySelector('#character_popup.open') || !!holder.querySelector('.drawer-content:is(.maximized, .open)');
+        if (!over && !holder.classList.contains(LIFT)) return;
+        const yes = over && !!holder.querySelector('.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)');
+        if (holder.classList.contains(LIFT) !== yes) holder.classList.toggle(LIFT, yes);
+    }
+    function restRule() {
+        if (rested) return;
+        for (const sheet of document.styleSheets) {
+            let rules; try { rules = sheet.cssRules; } catch { continue; } // (of another site)
+            const i = [...rules].findIndex(r => /^body:has\(\.drawer-content\.maximized\)/.test(r.selectorText || '') && r.style.length === 1 && r.style.zIndex);
+            if (i < 0) continue;
+            rested = { sheet, i, css: rules[i].cssText };
+            sheet.deleteRule(i);
+            break;
+        }
+        if (rested) { liftObs = new MutationObserver(syncLift); for (const [sel, subtree] of [['#character_popup', false], ['#top-settings-holder', true]]) { const e = document.querySelector(sel); if (e) liftObs.observe(e, { attributes: true, attributeFilter: ['class'], subtree }); } }
+        syncLift();
+    }
+    function wakeRule() {
+        liftObs?.disconnect(); liftObs = null;
+        document.querySelector('#top-settings-holder')?.classList.remove(LIFT);
+        if (rested) { try { rested.sheet.insertRule(rested.css, Math.min(rested.i, rested.sheet.cssRules.length)); } catch { /* the sheet is gone */ } }
+        rested = null;
+    }
+
     // ---- dock / pin state on <body> ----
     let cancelActiveDrag = null;
     const stripWidth = () => (!showStrip ? 0 : (railNames && (window.innerWidth || 1280) >= 900 ? 148 : 60));
@@ -713,8 +770,8 @@
         } else if (pinnedKey) {
             rightWidth = Math.min(rightWidth, Math.max(MIN_W, budget));
         }
-        if (leftKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-dock', widthOf(leftKey, dockWidth) + 'px');
-        if (pinnedKey && on && showStrip) document.body.style.setProperty('--stdesk-layout-right', widthOf(pinnedKey, rightWidth) + 'px');
+        if (leftKey && on && showStrip) setRoom('left', widthOf(leftKey, dockWidth));
+        if (pinnedKey && on && showStrip) setRoom('right', widthOf(pinnedKey, rightWidth));
     }
     function syncChromeVisibility() {
         if (!ui) return;
@@ -748,21 +805,21 @@
     function applyDock() {
         if (!on || !showStrip) return;
         clampDrawerWidths();
-        document.body.style.setProperty('--stdesk-layout-dock', widthOf(leftKey, dockWidth) + 'px');
+        setRoom('left', widthOf(leftKey, dockWidth));
         syncChromeVisibility();
     }
     function clearDock() {
-        document.body.style.removeProperty('--stdesk-layout-dock');
+        if (room.left) setRoom('left', 0);
         syncChromeVisibility();
     }
     function applyRight() {
         if (!on || !showStrip) return;
         clampDrawerWidths();
-        document.body.style.setProperty('--stdesk-layout-right', widthOf(pinnedKey, rightWidth) + 'px');
+        setRoom('right', widthOf(pinnedKey, rightWidth));
         syncChromeVisibility();
     }
     function clearRight() {
-        document.body.style.removeProperty('--stdesk-layout-right');
+        if (room.right) setRoom('right', 0);
         syncChromeVisibility();
     }
     function readNames() {
@@ -1145,7 +1202,7 @@
         }
         if (openLeft) {
             leftKey = openLeft.key;
-            if (!document.body.style.getPropertyValue('--stdesk-layout-dock') || Math.round(parseFloat(document.body.style.getPropertyValue('--stdesk-layout-dock'))) !== widthOf(leftKey, dockWidth)) {
+            if (room.left !== widthOf(leftKey, dockWidth)) {
                 applyDock();
             } else {
                 syncChromeVisibility();
@@ -1179,15 +1236,15 @@
                     // (the list is never wider than the form)
                     cardWidth = w;
                     if (side === 'left') dockWidth = Math.min(dockWidth, w); else rightWidth = Math.min(rightWidth, w);
-                    document.body.style.setProperty(side === 'left' ? '--stdesk-layout-dock' : '--stdesk-layout-right', w + 'px');
+                    setRoom(side, w);
                     saveWidth(CARD_KEY, w);
                 } else if (side === 'left') {
                     dockWidth = w;
-                    if (leftKey) document.body.style.setProperty('--stdesk-layout-dock', w + 'px');
+                    if (leftKey) setRoom('left', w);
                     saveWidth(DOCK_KEY, w);
                 } else {
                     rightWidth = w;
-                    if (pinnedKey) document.body.style.setProperty('--stdesk-layout-right', w + 'px');
+                    if (pinnedKey) setRoom('right', w);
                     saveWidth(RIGHT_KEY, w);
                 }
             };
@@ -2122,6 +2179,7 @@
     function buildHost() {
         if (built) return;
         host = document.createElement('div');
+        if (room.left) host.style.setProperty('--dock', `${room.left}px`); if (room.right) host.style.setProperty('--right', `${room.right}px`);
         host.setAttribute(HOST_ATTR, PART);
         root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
@@ -2375,12 +2433,13 @@
         document.body.classList.remove(BODY_CLASS, STRIP_CLASS, QUICK_CLASS, NAMES_CLASS, READ_CLASS, FOCUS_CLASS, FOCUS_CLASS + '-left', FOCUS_CLASS + '-top', 'stdesk-mode-chat', 'stdesk-mode-text');
         kit.parts.plus?.layoutChanged?.();
         completionMode = 'all';
-        document.body.style.removeProperty('--stdesk-layout-dock');
-        document.body.style.removeProperty('--stdesk-layout-right');
+        dropRoom();
+        wakeRule();
         openaiMod = null;
         openaiLoading = null;
     }
     kit.parts.layout = {
+        room: () => ({ ...room }),
         enable(cfg) {
             allowCustomCss = cfg?.allowCustomCss === true;
             if (on) {
@@ -2402,6 +2461,7 @@
                 try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
+                restRule();
                 setRailNames(railNames);
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.
