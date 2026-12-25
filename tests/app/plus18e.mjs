@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, sleep, check, finish, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat } from '../copilot/clone-setup.mjs';
+import { openTestChat, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 
@@ -25,6 +25,7 @@ const until = async (fn, ms = 20000) => {
     return r;
 };
 
+const putBack = keepClone(CLONE); // (the preset it selects is deleted again: its name must not stay in settings.json)
 const a = await launch({
     name: 'plus18e',
     settings: {
@@ -257,6 +258,7 @@ try {
     }
 } finally {
     await a.quit();
+    putBack();
     for (const f of createdFiles) { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch {} }
 }
 finish();

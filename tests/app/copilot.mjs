@@ -8,10 +8,11 @@ import path from 'path';
 import { createRequire } from 'module';
 import { launch, check, finish, sleep, RUNS, CLONE, ROOT, TEST_SETTINGS } from './lib.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
-import { addProfile, addLorebook, openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { addProfile, addLorebook, openTestChat, plainClone, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+process.on('exit', plainClone(CLONE)); // (also when the test stops halfway)
 const NAME = 'copilot';
 const DATA = path.join(RUNS, NAME);
 const ID = 'copilot';
@@ -42,7 +43,7 @@ await until(() => P.ev(`!!window.SillyTavern?.getContext && !!SillyTavern.getCon
 await sleep(1500);
 await addProfile(P, fake.url);
 await addLorebook(P);
-await openTestChat(P); // the open chat gives a new session its context
+await openTestChat(P, undefined, { greeting: true }); // the open chat gives a new session its context
 const bar = await a.page('stbar.html');
 await bar.ev(`bar.action('side-panel', { id: '${ID}' }); 'ok'`);
 const Q = await a.page(`${ID}/panel.html`);

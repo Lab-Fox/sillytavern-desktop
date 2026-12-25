@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { openTestChat, skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 const has = x => process.argv.includes(x), PLAIN = has('--plain'), TRACE = has('--trace'), ONLY = has('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
@@ -15,6 +15,7 @@ const PANEL = { ms: 88, style: 15, see: 90 }, LIMITS = {
     'prompt editor: choose another': { ms: 72, layout: 15 }, 'prompt editor: switch one': { ms: 80, late: 60 }, 'prompt editor: What is sent': { ms: 120 }, 'edit a message': { ms: 72, style: 15 }, '⋯ of a message': { ms: 72 },
 };
 skipWelcome(CLONE);
+const putBack = keepClone(CLONE); // settings.json, and the chat it fills with long texts
 const USER = path.join(CLONE, 'data', 'default-user'), SET = path.join(USER, 'settings.json'), WORLD = path.join(USER, 'worlds', 'Snap test.json'), PRE = path.join(USER, 'OpenAI Settings', 'Snap test.json'), saved = fs.readFileSync(SET);
 const words = n => Array.from({ length: n }, (_, i) => ['lantern', 'harbour', 'quiet', 'the', 'storm', 'walks', 'old', 'and', 'bridge', 'silver'][(i * 7 + n) % 10]).join(' ');
 const entries = {}; for (let i = 0; i < 211; i++) entries[i] = { uid: i, key: [`key${i}`], keysecondary: [], comment: `A place in the harbour ${i}`, content: words(120), constant: i % 3 === 0, vectorized: false, selective: true, selectiveLogic: 0, addMemo: true, order: 100, position: i % 2 ? 1 : 4, disable: i % 9 === 0, probability: 100, useProbability: true, depth: 4, group: '', groupOverride: false, groupWeight: 100, role: 0, displayIndex: i };
@@ -136,5 +137,5 @@ try {
     for (const [k, v] of Object.entries(times)) console.log(k.padEnd(34), v ? `${String(v.ms).padStart(7)} ${String(v.worst).padStart(6)} ${String(v.late).padStart(6)} ${String(v.see).padStart(6)}   ${v.script}/${v.style}/${v.layout}` : 'not there');
     if (!PLAIN && !TRACE) for (const [k, max] of Object.entries(LIMITS)) if (k in times) check(`${k}: ${Object.entries(max).map(([w, n]) => `${w} at most ${n}`).join(', ')}`, !!times[k] && Object.entries(max).every(([w, n]) => times[k][w] <= n), JSON.stringify(times[k]));
     P.close();
-} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); fs.writeFileSync(SET, saved); fs.rmSync(WORLD, { force: true }); fs.rmSync(PRE, { force: true }); for (const f of mine) fs.rmSync(path.join(FACES, f), { force: true }); }
+} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); putBack(); fs.rmSync(WORLD, { force: true }); fs.rmSync(PRE, { force: true }); for (const f of mine) fs.rmSync(path.join(FACES, f), { force: true }); }
 finish();

@@ -46,7 +46,8 @@ export const addLorebook = P => P.ev(`await (async () => {
 })()`);
 
 // Opens the first character and gives it a made-up chat of count messages.
-export const openTestChat = (P, count = MESSAGES) => P.ev(`await (async () => {
+// greeting: message 0 is the card's own again (another suite may have left a very long one there).
+export const openTestChat = (P, count = MESSAGES, { greeting = false } = {}) => P.ev(`await (async () => {
     const wait = async (ok, ms = 30000) => { for (let t = 0; t < ms / 100 && !ok(); t++) await new Promise(r => setTimeout(r, 100)); return ok(); };
     // A fresh SillyTavern waits on its welcome dialog before it loads the characters.
     if (!SillyTavern.getContext().characters.length) await SillyTavern.getContext().getCharacters();
@@ -59,6 +60,10 @@ export const openTestChat = (P, count = MESSAGES) => P.ev(`await (async () => {
     if (!await wait(() => !!SillyTavern.getContext().getCurrentChatId() && SillyTavern.getContext().chat.length > 0, 10000)) throw new Error('the chat did not open');
     const ctx = SillyTavern.getContext();
     ctx.chat.splice(1);
+    if (${greeting}) {
+        const mes = ctx.substituteParams(ctx.characters[ctx.characterId].data.first_mes), send_date = ctx.chat[0].send_date;
+        Object.assign(ctx.chat[0], { mes, extra: {}, swipes: [mes], swipe_id: 0, swipe_info: [{ send_date, extra: {} }] });
+    }
     // As SillyTavern writes them: distinct dates, and a character message's text also as its first swipe.
     const t0 = Date.now() - ${count} * 60000;
     for (let n = 1; n < ${count}; n++) {
@@ -88,6 +93,35 @@ export function skipWelcome(clone) {
         if (s.extension_settings) s.extension_settings.disabledExtensions = off.filter(x => x !== 'connection-manager');
         fs.writeFileSync(file, JSON.stringify(s, null, 4));
     } catch { /* no settings yet: SillyTavern makes them */ }
+}
+
+// For a test of what SillyTavern itself does: no third-party extensions (preset-cards turns the
+// answer of /api/settings/get into a Map: SillyTavern's list of lorebooks is empty from its next
+// refresh on), and a selected preset that exists (another suite may have left the name of one it
+// deleted). Before the app starts. Gives the way back: settings.json byte for byte.
+export function plainClone(clone) {
+    const user = path.join(clone, 'data', 'default-user'), file = path.join(user, 'settings.json');
+    if (!fs.existsSync(file)) return () => {}; // (SillyTavern makes them, with its own preset)
+    const saved = fs.readFileSync(file), s = JSON.parse(saved);
+    const names = [path.join(clone, 'public', 'scripts', 'extensions', 'third-party'), path.join(user, 'extensions')].flatMap(d => (fs.existsSync(d) ? fs.readdirSync(d) : [])).filter(n => !n.startsWith('.'));
+    s.extension_settings ??= {};
+    s.extension_settings.disabledExtensions = [...new Set([...(s.extension_settings.disabledExtensions || []), ...names.map(n => `third-party/${n}`)])];
+    const oai = s.oai_settings;
+    if (oai && !fs.existsSync(path.join(user, 'OpenAI Settings', `${oai.preset_settings_openai}.json`))) oai.preset_settings_openai = 'Default';
+    fs.writeFileSync(file, JSON.stringify(s, null, 4));
+    return () => fs.writeFileSync(file, saved);
+}
+
+// For a test that changes settings or the chat for itself: remembers settings.json and the chats.
+// Before the app starts; gives the way back, for after it quit: other suites run on the same clone.
+export function keepClone(clone) {
+    const user = path.join(clone, 'data', 'default-user'), chats = path.join(user, 'chats'), set = path.join(user, 'settings.json');
+    const files = () => [set, ...(fs.existsSync(chats) ? fs.readdirSync(chats, { recursive: true }).map(f => path.join(chats, f)) : [])].filter(f => fs.existsSync(f) && fs.statSync(f).isFile());
+    const saved = new Map(files().map(f => [f, fs.readFileSync(f)]));
+    return () => {
+        for (const f of files()) if (!saved.has(f)) fs.rmSync(f, { force: true });
+        for (const [f, was] of saved) if (!fs.existsSync(f) || !was.equals(fs.readFileSync(f))) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, was); }
+    };
 }
 
 // Made-up characters with chats: [{ name, avatar?: css color, chats: [{ file, ago: minutes, say: [texts] }] }].

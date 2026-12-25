@@ -7,10 +7,11 @@ import crypto from 'crypto';
 import path from 'path';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
-import { addLorebook, openTestChat, LORE, MESSAGES as CHAT_LEN, skipWelcome } from '../copilot/clone-setup.mjs';
+import { addLorebook, openTestChat, LORE, MESSAGES as CHAT_LEN, skipWelcome, plainClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+process.on('exit', plainClone(CLONE)); // (also when the test stops halfway)
 const NAME = 'st-access';
 const DATA = path.join(RUNS, NAME);
 const ID = 'st-test';
