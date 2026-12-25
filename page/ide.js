@@ -207,9 +207,15 @@
             flex: 1 1 55%;
             min-width: 0;
             height: 100%;
+            position: relative;
             overflow: hidden;
             display: flex;
             flex-direction: column;
+        }
+        .cm-host.above::before {
+            content: ''; position: absolute; z-index: 3; inset: 0 0 auto; height: 12px; pointer-events: none;
+            border-top: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 22%, transparent);
+            background: linear-gradient(rgba(0, 0, 0, 0.32), transparent);
         }
         .cm-host .cm-editor {
             flex: 1 1 auto;
@@ -1122,6 +1128,10 @@
             }),
         });
 
+        // There is more above: a line and a shade at the top edge (it never looks cut off).
+        const onScrolled = () => cmHost.classList.toggle('above', view.scrollDOM.scrollTop > 1);
+        view.scrollDOM.addEventListener('scroll', onScrolled, { passive: true });
+
         // ---- Embedded Find & Replace Logic ----
         function paintFindDecos(scroll) {
             const builder = new CM.RangeSetBuilder();
@@ -1261,15 +1271,22 @@
                     internalUpdate = false;
                 }
             },
-            resetDocument: next => {
+            // place: from place(), where the text was read before; without it the text begins at its beginning
+            place: () => ({ top: view.scrollDOM.scrollTop, snap: view.scrollSnapshot(), at: view.state.selection.main.head }),
+            resetDocument: (next, place = null) => {
                 const str = String(next ?? '');
                 internalUpdate = true;
                 maker?.close();
                 try {
-                    view.setState(CM.EditorState.create({ doc: str, extensions: editorExtensions }));
+                    const known = place && place.at <= str.length;
+                    view.setState(CM.EditorState.create({ doc: str, extensions: editorExtensions, ...(known ? { selection: { anchor: place.at } } : {}) }));
+                    // (the box keeps the scroll position of the text before)
+                    view.scrollDOM.scrollTop = 0;
+                    if (known && place.top > 0) view.dispatch({ effects: place.snap });
                 } finally {
                     internalUpdate = false;
                 }
+                onScrolled();
                 scheduleTokens(str);
                 if (previewOn) updatePreview();
                 runEmbeddedFind(false);

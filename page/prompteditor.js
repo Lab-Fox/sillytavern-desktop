@@ -132,7 +132,7 @@
     let sections = [], groupState = null, folded = new Set();       // folded: headings the preset has as empty prompts
     let picked = new Set(), many = false, lastPicked = '';
     let undo = [], redo = [], typedFor = '', graphFrom = null, leftAs = ''; // leftAs: the prompts as the window left them
-    let ed = null, edFor = null, edJob = 0;
+    let ed = null, edFor = null, edOf = '', edJob = 0; // edFor: null means draw the text anew; edOf: whose text it holds
     let naming = '';                                                // what is being named in the list: a section, or "p:" and the id of a prompt
     let byMenuKey = false;                                          // the menu that comes is asked for with a key
     let copying = null, held = '';                                  // copying: prompts the menu copies; held: what was copied last here (the menu can't read the clipboard)
@@ -746,12 +746,14 @@
         }));
         ui.read.replaceChildren(line, block && !off ? partsOf(block) : el('div', 'empty', off ? 'Switched off: nothing is sent.' : 'Empty now.'));
     }
+    const places = new Map(); // where each text was read, while the window is open
     async function showText(p) {
         if (edFor === p.identifier && ed && !ed.host.isConnected) { ed.destroy(); ed = null; }
         const body = bodyOf(p);
         if (ed && edFor === p.identifier) { if (ed.getValue() !== body && !ed.view.hasFocus) ed.setValue(body); return; }
-        edFor = p.identifier;
-        if (ed) { ed.resetDocument(body); return; }
+        if (ed && edOf) places.set(edOf, ed.place());
+        edFor = edOf = p.identifier;
+        if (ed) { ed.resetDocument(body, places.get(edFor)); return; }
         const job = ++edJob;
         const made = await kit.parts.ide?.createEditor?.({
             mountEl: ui.text, initialText: body, quiet: true, readOnly, settings: () => ({ id: current, prompts: prompts(), order: order(), engineOff: ctx()?.powerUserSettings?.experimental_macro_engine === false }),
@@ -762,7 +764,7 @@
         ed = made;
         // (another one was chosen while it loaded)
         const now = promptOf(current);
-        if (now && !now.marker && edFor !== p.identifier) { edFor = current; ed.resetDocument(bodyOf(now)); }
+        if (now && !now.marker && edFor !== p.identifier) { edFor = edOf = current; ed.resetDocument(bodyOf(now)); }
     }
     function typed(text) {
         const p = promptOf(edFor);
@@ -935,7 +937,7 @@
         closeMenu(); hideToast(); dragEnd(null, false);
         picked.clear(); many = false; howOpen = false;
         if (ed) { ed.destroy(); ed = null; }
-        edFor = null;
+        edFor = null; edOf = ''; places.clear();
         ui.text.replaceChildren(); ui.sent.replaceChildren(); sentMark = ''; swap(ui.list); ui.read.replaceChildren();
         ui.backdrop.hidden = true; view = 'list'; document.documentElement.classList.remove('stdesk-prompteditor-open');
         for (const off of offs.splice(0)) off();
@@ -965,7 +967,7 @@
     async function follow() {
         const name = nameNow();
         if (!isOpen || !await loadManager()) return;
-        presetName = name; noUndo(); rx?.start(); vs?.loadCame(); edFor = null; picked.clear(); naming = ''; folded = new Set();
+        presetName = name; noUndo(); rx?.start(); vs?.loadCame(); edFor = null; edOf = ''; places.clear(); picked.clear(); naming = ''; folded = new Set();
         await loadSections();
         if (!isOpen) return;
         if (!promptOf(current)) current = order().map(o => o.identifier).find(promptOf) || '';

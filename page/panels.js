@@ -1,5 +1,6 @@
 // page/panels.js — SillyTavern's panels, quiet (Batch 26): the usual settings first, "All settings" at the end, headings that fold,
-// long explanations behind a small ⓘ. Goes into the page with page/plus.js, which calls kit.panels(api). The rules and the lists
+// long explanations behind a small ⓘ. What somebody touches stays there for good, and a pin in "All settings" puts any setting in
+// or takes it out (Batch 28). Goes into the page with page/plus.js, which calls kit.panels(api). The rules and the lists
 // are in shared/usual.js, SillyTavern's own values in shared/stdefaults.js. SillyTavern's controls stay where they are: they only
 // get a class, and everything goes when this part is off.
 (() => {
@@ -7,17 +8,22 @@
     if (!kit || kit.panels || !U) return;
 
     const HIDE = 'stdesk-more-hide', FOLDED = 'stdesk-folded', HEAD = 'stdesk-fold', INFO = 'stdesk-info', BODY = 'stdesk-quiet', ALL = 'stdesk-all';
-    const ALL_KEY = 'stdesk-panels-all', FOLD_KEY = 'stdesk-panels-folded';
+    const ALL_KEY = 'stdesk-panels-all', FOLD_KEY = 'stdesk-panels-folded', MINE_KEY = 'stdesk-panels-mine';
     const CONTROL = 'input:not([type=hidden]):not([type=file]), select, textarea, button, .menu_button', HEADING = 'h1, h2, h3, h4, h5, h6, .standoutHeader, .range-block-title', HINT = '.toggle-description, .neutral_warning';
     const OURS = '[data-stdesk-part]';
     const read = key => { try { const l = JSON.parse(localStorage.getItem(key)); return new Set(Array.isArray(l) ? l : []); } catch { return new Set(); } }, keep = (key, set) => { try { localStorage.setItem(key, JSON.stringify([...set])); } catch { /* it counts until the page is loaded again */ } };
 
     kit.panels = () => {
-        let on = false, all = read(ALL_KEY), folded = read(FOLD_KEY), timer = 0;
-        const foot = new Map(), waiting = new Set(), stale = new Set(), offs = []; // stale: closed panels, worked out when they open
+        let on = false, all = read(ALL_KEY), folded = read(FOLD_KEY), mine = read(MINE_KEY), timer = 0; // mine: '+id' put in or touched, '-id' taken out
+        const foot = new Map(), waiting = new Set(), stale = new Set(), steady = new Set(), offs = []; // steady: open panels whose usual settings are in sight: nothing goes from them; stale: closed panels, worked out when they open
         const panelOf = sel => document.querySelector(sel), selOf = el => Object.keys(U.PANELS).find(s => el?.closest?.(s)) || '';
 
         // ---- Which controls stand there ----
+        const mineOf = id => (!id ? undefined : mine.has(`+${id}`) ? true : mine.has(`-${id}`) ? false : undefined);
+        function setMine(id, yes) { mine.delete(`+${id}`); mine.delete(`-${id}`); mine.add(`${yes ? '+' : '-'}${id}`); keep(MINE_KEY, mine); }
+        // (a slider and its number are one setting: it is the slider's)
+        const idOf = e => { const id = e?.id || ''; if (!/_counter(_|$)/.test(id)) return id; const s = id.replace(/_counter/, ''); return document.getElementById(s) ? s : id; };
+        const standard = (e, sel) => { const p = U.PANELS[sel]; return p.usual ? e.matches(list(p.usual)) : !e.matches(list(p.more)); };
         const valueOf = e => (e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.multiple ? [...e.selectedOptions].map(o => o.value).join() : e.value);
         const list = l => (l || []).join(', ') || ':not(*)';
         // What the chosen templates of Formatting say: their texts are changed when they are not that.
@@ -26,18 +32,20 @@
             for (const k of ['context', 'instruct', 'reasoning']) { try { const m = ctx.getPresetManager(k), n = m.getSelectedPresetName(); of[k] = m.getAllPresets().includes(n) ? m.getCompletionPresetByName(n) : null; } catch { of[k] = null; } }
             return id => { const [, k, field] = /^(context|instruct|reasoning)_(.+)$/.exec(id || '') || []; return k ? of[k]?.[field] : undefined; };
         }
-        function tree(panel, sel) {
+        function tree(panel, sel, still) {
             const p = U.PANELS[sel], mode = p.usual ? 'usual' : 'more', usual = list(p.usual), more = list(p.more), kept = p.keep || ':not(*)', stay = p.stay || ':not(*)', states = new Map(), own = p.templates ? templates() : () => undefined;
             for (const e of panel.querySelectorAll(CONTROL)) {
                 if (e.closest(OURS) || e.parentElement?.closest('.menu_button, button, .select2')) continue;
-                states.set(e, U.stateOf({ id: e.id, value: e.matches('input, select, textarea') ? valueOf(e) : undefined, mode, usual: e.matches(usual), more: e.matches(more), keep: !!e.closest(kept), list: e.matches('select'), own: own(e.id) }, U.ST_DEFAULTS));
+                states.set(e, U.stateOf({ id: e.id, value: e.matches('input, select, textarea') ? valueOf(e) : undefined, mode, usual: e.matches(usual), more: e.matches(more), keep: !!e.closest(kept), list: e.matches('select'), own: own(e.id), mine: mineOf(idOf(e)) }, U.ST_DEFAULTS));
+                // What is in sight stays until the panel is opened anew, also when another preset sets it back
+                if (still && states.get(e) === 'hide' && mineOf(idOf(e)) !== false && !e.closest(`.${HIDE}`)) states.set(e, 'show');
             }
             // What belongs to the other kind of connection isn't there at all (page/layout.css): no heading stays for it.
             if (document.body.classList.contains('stdesk-mode-chat')) for (const e of states.keys()) if (e.closest('[data-cc-null]')) states.set(e, 'hide');
             // One choice of several buttons, and a slider with its number, stand together
             const groups = new Map();
             for (const e of states.keys()) { const k = e.type === 'radio' && e.name ? `r ${e.name}` : e.id && /_counter(_|$)/.test(e.id) ? `s ${e.id.replace(/_counter/, '')}` : e.type === 'range' && e.id ? `s ${e.id}` : ''; if (k) groups.set(k, [...(groups.get(k) || []), e]); }
-            for (const g of groups.values()) if (g.some(e => states.get(e) === 'show')) for (const e of g) states.set(e, 'show');
+            for (const g of groups.values()) if (g.some(e => states.get(e) === 'show') && !g.some(e => mineOf(idOf(e)) === false)) for (const e of g) states.set(e, 'show');
             const words = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()), kind = e => (e.matches(HEADING) ? 'head' : e.matches(HINT) ? 'hint' : '');
             const node = e => {
                 if (states.has(e)) return { ref: e, state: states.get(e) };
@@ -57,8 +65,9 @@
         function draw(sel) {
             const panel = panelOf(sel);
             if (!on || !panel) return;
-            const { root, some } = tree(panel, sel), open = all.has(sel);
+            const open = all.has(sel), { root, some } = tree(panel, sel, !open && steady.has(sel));
             mark(panel, HIDE, new Set(open || !some ? [] : U.hidden(root))); panel.classList.toggle(ALL, open);
+            if (!open && panel.classList.contains('openDrawer')) steady.add(sel); else steady.delete(sel);
             footer(panel, sel, some, open);
             if (U.PANELS[sel].folds) folds(panel, sel);
             infos(panel);
@@ -76,7 +85,7 @@
             }
             f.b.textContent = open ? 'Usual settings' : 'All settings'; f.b.setAttribute('aria-expanded', String(open));
         }
-        function set(sel, open) { if (open) all.add(sel); else all.delete(sel); keep(ALL_KEY, all); apply(sel); if (!open) foot.get(sel)?.host.scrollIntoView({ block: 'nearest' }); }
+        function set(sel, open) { if (open) all.add(sel); else all.delete(sel); keep(ALL_KEY, all); hidePin(); apply(sel); if (!open) foot.get(sel)?.host.scrollIntoView({ block: 'nearest' }); }
 
         // ---- Headings fold: what follows them up to the next one ----
         const under = h => {
@@ -121,7 +130,51 @@
             }
         }
 
+        // ---- The pin: one for all, at the setting under the mouse while "All settings" are shown ----
+        let pin = null, pinned = null; // pinned: the control it stands at
+        const settingAt = t => {
+            const sel = selOf(t), panel = sel && panelOf(sel);
+            if (!panel || !all.has(sel) || t.closest(OURS)) return null;
+            const box = t.closest('label, .checkbox_label, .range-block, .oneline-dropdown') || t, forId = t.closest('label[for]')?.htmlFor;
+            const e = t.matches('input, select, textarea') ? t : (forId && document.getElementById(forId)) || box.querySelector?.('input:not([type=hidden]):not([type=file]), select, textarea');
+            const id = idOf(e);
+            if (!id || !panel.contains(e) || !Object.hasOwn(U.ST_DEFAULTS, id) || e.closest(U.PANELS[sel].keep || ':not(*)')) return null;
+            // (where the words are: a slider's own row, not the block with several)
+            const words = document.querySelector(`label[for="${CSS.escape(id)}"]`) || e.closest('label, .range-block') || e;
+            return { sel, panel, id, e, at: words.offsetParent ? words : e };
+        };
+        const isIn = s => { const m = mineOf(s.id); return m ?? (standard(document.getElementById(s.id), s.sel) || U.stateOf({ id: s.id, value: valueOf(document.getElementById(s.id)), mode: U.PANELS[s.sel].usual ? 'usual' : 'more', more: true, list: s.e.matches('select') }, U.ST_DEFAULTS) === 'show'); };
+        function hidePin() { if (pin) pin.b.hidden = true; pinned = null; }
+        function drawPin() {
+            const yes = isIn(pinned), r = pinned.at.getBoundingClientRect(), p = pinned.panel.getBoundingClientRect();
+            pin.b.setAttribute('aria-pressed', String(yes)); pin.b.title = yes ? 'One of the usual settings. Click: only in All settings' : 'Show it with the usual settings'; pin.b.setAttribute('aria-label', pin.b.title);
+            pin.b.style.left = `${Math.round(Math.min(r.right + 6, p.right - 40))}px`; pin.b.style.top = `${Math.round(r.top + Math.min(r.height, 26) / 2 - 12)}px`; pin.b.hidden = false;
+        }
+        function onOver(e) {
+            if (!all.size && !pinned) return;
+            if (pin && e.composedPath().includes(pin.host)) return;
+            const s = e.target.closest ? settingAt(e.target) : null;
+            if (!s) { if (pinned && !pinned.panel.contains(e.target)) hidePin(); return; } // (on the way to the pin it stays)
+            if (s.id === pinned?.id) return;
+            if (!pin) {
+                const host = document.createElement('div'), root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), css = document.createElement('style'), b = document.createElement('button');
+                host.setAttribute('data-stdesk-part', 'panel-pin'); b.type = 'button'; b.dataset.guide = 'ui-plus-panel-pin'; b.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M5 1.5h6l-.8 5 2.3 2.3v1.2H8.7L8 15l-.7-5H3.5V8.8l2.3-2.3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+                css.textContent = ':host { position: fixed; z-index: 3010; inset: 0 auto auto 0; width: 0; height: 0; } button { position: fixed; display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, var(--SmartThemeBlurTintColor, #1f232c)); color: var(--SmartThemeBodyColor, #e8ebf0); cursor: pointer; } button[hidden] { display: none; } svg { fill: none; opacity: 0.75; } button:hover svg { opacity: 1; } button[aria-pressed="true"] { color: var(--SmartThemeQuoteColor, #e18a24); } button[aria-pressed="true"] svg { fill: currentColor; opacity: 1; }';
+                b.addEventListener('click', () => { if (!pinned) return; setMine(pinned.id, !isIn(pinned)); drawPin(); });
+                // (SillyTavern closes a panel at a click beside it)
+                for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click']) host.addEventListener(t, e => e.stopPropagation(), { passive: true });
+                root.append(css, b); document.body.append(host); pin = { host, b };
+            }
+            pinned = s; drawPin();
+        }
+
         // ---- When ----
+        // What somebody touched is theirs from then on; what they took out with the pin stays out.
+        function touched(e) {
+            const sel = selOf(e), id = idOf(e);
+            if (!sel || !id || !e.matches('input, select, textarea') || mineOf(id) !== undefined || !Object.hasOwn(U.ST_DEFAULTS, id) || standard(document.getElementById(id), sel) || e.closest(U.PANELS[sel].keep || ':not(*)')) return;
+            setMine(id, true);
+        }
         const look = s => { if (panelOf(s)?.classList.contains('openDrawer')) apply(s); else stale.add(s); };
         function soon(sel) { if (!on) return; for (const s of sel ? [sel] : Object.keys(U.PANELS)) waiting.add(s); clearTimeout(timer); timer = setTimeout(() => { const l = [...waiting]; waiting.clear(); for (const s of l) look(s); }, 120); }
         return {
@@ -130,12 +183,14 @@
                 if (on) { soon(); return; }
                 on = true; document.body.classList.add(BODY);
                 const add = (t, fn) => { document.addEventListener(t, fn, true); offs.push(() => document.removeEventListener(t, fn, true)); };
-                add('change', e => { const s = selOf(e.target); if (s) soon(s); });
+                add('change', e => { const s = selOf(e.target); if (!s) return; touched(e.target); soon(s); });
+                add('pointerover', onOver); add('pointermove', e => { if (!pinned && all.size) onOver(e); }); // (the page can change under a mouse that stays)
+                add('scroll', () => { if (pinned) hidePin(); });
                 add('click', onFold); add('keydown', onFold);
                 add('input', e => { if (e.target.id === 'settingsSearch' && e.target.value.trim() && !all.has('#user-settings-block')) set('#user-settings-block', true); });
                 add('click', e => { if (e.target.closest?.('.drawer-toggle, .inline-drawer-toggle')) soon(); });
                 // (the callback comes before the next picture: nobody sees them all first)
-                const opened = new MutationObserver(l => { for (const s of new Set(l.map(m => selOf(m.target)))) if (stale.has(s)) look(s); });
+                const opened = new MutationObserver(l => { for (const s of new Set(l.map(m => selOf(m.target)))) { if (!panelOf(s)?.classList.contains('openDrawer')) { if (steady.delete(s)) stale.add(s); if (pinned?.sel === s) hidePin(); } else if (stale.has(s)) look(s); } });
                 offs.push(() => opened.disconnect());
                 for (const s of Object.keys(U.PANELS)) { const p = panelOf(s); if (p) opened.observe(p, { attributes: true, attributeFilter: ['class'] }); look(s); }
             },
@@ -149,9 +204,9 @@
                 if (el.closest(`.${FOLDED}`)) { for (const h of heads(panel)) if (under(h).some(e => e.contains(el))) folded.delete(nameOf(h, sel)); keep(FOLD_KEY, folded); folds(panel, sel); }
             },
             // (the page "SillyTavern+": as on the first day)
-            reset() { all.clear(); folded.clear(); keep(ALL_KEY, all); keep(FOLD_KEY, folded); soon(); },
+            reset() { all.clear(); folded.clear(); mine.clear(); steady.clear(); hidePin(); keep(ALL_KEY, all); keep(FOLD_KEY, folded); keep(MINE_KEY, mine); soon(); },
             disable() {
-                on = false; clearTimeout(timer); waiting.clear(); stale.clear(); document.body.classList.remove(BODY);
+                on = false; clearTimeout(timer); waiting.clear(); stale.clear(); steady.clear(); pin?.host.remove(); pin = pinned = null; document.body.classList.remove(BODY);
                 for (const off of offs.splice(0)) off();
                 for (const [, f] of foot) f.host.remove(); foot.clear();
                 for (const c of [HIDE, FOLDED, ALL]) for (const e of document.querySelectorAll(`.${c}`)) e.classList.remove(c);
@@ -159,7 +214,7 @@
                 for (const i of document.querySelectorAll(`.${INFO}`)) i.remove();
                 for (const d of document.querySelectorAll('[data-stdesk-info]')) delete d.dataset.stdeskInfo;
             },
-            state: () => ({ on, all: [...all], folded: [...folded] }),
+            state: () => ({ on, all: [...all], folded: [...folded], mine: [...mine] }),
         };
     };
 })();

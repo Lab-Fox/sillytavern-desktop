@@ -1,5 +1,5 @@
 // Usual settings first (page/panels.js): what stands in SillyTavern's panels before "All settings" is clicked.
-// A control stands there when it is usual, when somebody changed it, or when it isn't SillyTavern's own (an extension's).
+// A control stands there when it is usual, when somebody changed or touched it, or when it isn't SillyTavern's own (an extension's).
 // Labels, headings and boxes go when nothing they belong to is left. Unsure means: it stays.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopUsual.
 
@@ -47,9 +47,12 @@ export function changed(id, value, defaults, { list = false, own } = {}) {
     return true;
 }
 // 'show', 'hide', or '' (nobody knows: it goes the way of its neighbours)
-export function stateOf({ id = '', value, mode, usual = false, more = false, keep = false, list, own }, defaults) {
+// mine: what the user decided (true: touched it or put it in with the pin, false: took it out). It wins over the lists and the value.
+export function stateOf({ id = '', value, mode, usual = false, more = false, keep = false, list, own, mine }, defaults) {
     const other = () => changed(id, value, defaults, { list, own });
-    if (keep || usual) return 'show';
+    if (keep || mine === true) return 'show';
+    if (mine === false) return 'hide';
+    if (usual) return 'show';
     if (mode === 'more') return more ? (other() ? 'show' : 'hide') : id ? 'show' : '';
     if (!id) return '';
     return Object.hasOwn(defaults, id) && !other() ? 'hide' : 'show';

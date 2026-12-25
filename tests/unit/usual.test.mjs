@@ -51,6 +51,12 @@ test('a control: usual, changed, one of the others, somebody else\'s', () => {
     assert.equal(s('a', false, { mode: 'usual' }), 'hide'); assert.equal(s('a', true, { mode: 'usual' }), 'show'); assert.equal(s('a', false, { mode: 'usual', usual: true }), 'show'); assert.equal(s('c', undefined, { mode: 'usual' }), 'hide'); assert.equal(s('ext-thing', 'x', { mode: 'usual' }), 'show'); assert.equal(s('', 'x', { mode: 'usual' }), ''); assert.equal(s('', 'x', { mode: 'usual', keep: true }), 'show');
     assert.equal(s('a', false, { mode: 'more' }), 'show'); assert.equal(s('a', false, { mode: 'more', more: true }), 'hide'); assert.equal(s('b', '2', { mode: 'more', more: true }), 'show'); assert.equal(s('', '', { mode: 'more', more: true }), 'hide');
 });
+test('what the user decided wins: touched or put in it stands there, taken out it doesn\'t', () => {
+    const D = { a: false, b: '1' }, s = (id, value, more) => stateOf({ id, value, mode: 'usual', ...more }, D);
+    assert.deepEqual([s('a', false), s('a', false, { mine: true }), s('a', true), s('a', true, { mine: false })], ['hide', 'show', 'show', 'hide']);
+    assert.deepEqual([s('b', '1', { usual: true, mine: false }), s('b', '1', { keep: true, mine: false })], ['hide', 'show']);
+    assert.equal(stateOf({ id: 'a', value: false, mode: 'more', more: true, mine: true }, D), 'show'); assert.equal(stateOf({ id: 'a', value: false, mode: 'more', mine: false }, D), 'hide');
+});
 test('the lists name controls SillyTavern has', () => {
     const ids = l => (l || []).filter(s => /^#[\w-]+$/.test(s)).map(s => s.slice(1)); let n = 0;
     for (const [panel, p] of Object.entries(PANELS)) { assert.ok(!!p.usual !== !!p.more, panel); for (const id of [...ids(p.usual), ...ids(p.more)]) { n++; assert.ok(Object.hasOwn(ST_DEFAULTS, id), `${panel}: ${id}`); } }

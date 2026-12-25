@@ -525,6 +525,15 @@ try {
             await wait(300);
         }
         // The prompt editor (Batch 25): list with its menus, several chosen, what is sent.
+        // the pin of the panels (page/panels.js): at a setting under the mouse, while "All settings" are shown
+        {
+            const lay = window.__stDesktopPageKit?.parts?.layout, more = () => document.querySelector('#user-settings-block [data-stdesk-part="panel-more"]')?.shadowRoot.querySelector('button');
+            lay?.openDrawer?.('#user-settings-block'); await new Promise(r => setTimeout(r, 500));
+            const shut = more()?.textContent === 'All settings'; if (shut) more().click(); await new Promise(r => setTimeout(r, 200));
+            document.querySelector('#fast_ui_mode')?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true })); await new Promise(r => setTimeout(r, 100));
+            const p = document.querySelector('[data-stdesk-part="panel-pin"]')?.shadowRoot.querySelector('button:not([hidden])'); if (p) window.__seen.add(p.dataset.guide);
+            if (shut) more()?.click();
+        }
         const pePart = window.__stDesktopPageKit?.parts?.prompteditor;
         if (pePart?.isOn?.()) {
             await pePart.open({ id: 'main' });

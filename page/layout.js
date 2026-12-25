@@ -1452,6 +1452,14 @@
         }
     }
 
+    function chatName(ctx, file, who) {
+        const P = window.__stDesktopPeople;
+        if (!P || !file) return file;
+        let ts = 0, locale;
+        try { const m = ctx.timestampToMoment?.(ctx.chat?.at(-1)?.send_date); ts = m?.isValid?.() ? m.valueOf() : 0; } catch { /* the date in its name */ }
+        try { locale = ctx.getCurrentLocale?.(); } catch { /* the PC's */ }
+        return P.chatLabels([{ file, ts, count: ctx.chat?.length || 0 }], who, new Date(), locale || navigator.language)[0];
+    }
     function refresh() {
         if (!on || !built) return;
         ensureChat();
@@ -1468,8 +1476,8 @@
         let chatId = '';
         try { chatId = String(ctx.getCurrentChatId?.() || ctx.chatId || ''); } catch { /* none */ }
         setQuickText(ui.quickChar, charName);
-        // Only a name somebody gave: "2026-5-12 @21h 32m" says nothing.
-        setQuickText(ui.quickChat, window.__stDesktopChatScreen ? window.__stDesktopChatScreen.chatTitle(chatId, charName) : chatId);
+        // The name somebody gave, or its day and length as in the list of chats ("2026-5-12 @21h 32m" says nothing).
+        setQuickText(ui.quickChat, chatName(ctx, chatId, charName));
         ui.quickChat.hidden = !ui.quickChat.textContent;
         ui.quickChar.hidden = !charName;
         // SillyTavern's chat width untouched: a page of about 75 letters a line (page/chatscreen.css).

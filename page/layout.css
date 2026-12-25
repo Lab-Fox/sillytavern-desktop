@@ -206,6 +206,11 @@ body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .draw
     margin-block: 12px 6px;
 }
 
+body.stdesk-plus-layout.stdesk-plus-strip #persona_sort_order {
+    flex: 1 1 110px;
+    min-width: 110px;
+}
+
 body.stdesk-plus-layout.stdesk-plus-strip #bg-header-fixed .bg-header-row-1 {
     flex-wrap: wrap;
 }

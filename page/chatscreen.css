@@ -66,7 +66,7 @@ body.stdesk-plus-layout.stdesk-plus-strip:not(.bubblechat, .documentstyle) #chat
     content: '';
     position: absolute;
     z-index: -1;
-    inset: 0 0 20px;
+    inset: 0 0 27px;
     border-radius: 12px;
     background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 6%, transparent);
     pointer-events: none;
@@ -170,7 +170,7 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes {
 
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_block {
     position: relative;
-    padding-bottom: 24px;
+    padding-bottom: 28px;
 }
 
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons {
@@ -269,6 +269,44 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_button:hover {
     background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
 }
 
+/* Edit and copy first, then the others. With "Expand message actions" they all stand in this one row. */
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons {
+    display: contents !important;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons > * { order: 3; }
+
+/* (an extension's own kind of button, often a <button> with SillyTavern's frame; no display here: it may hide it) */
+body.stdesk-plus-layout.stdesk-plus-strip.expandMessageActions #chat .mes .extraMesButtons > :not(.mes_button) {
+    box-sizing: border-box;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 26px;
+    height: 24px;
+    margin: 0;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    filter: none;
+    opacity: 0.55;
+    font-size: calc(var(--mainFontSize, 15px) * 0.9);
+    line-height: 1;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip.expandMessageActions #chat .mes .extraMesButtons > :not(.mes_button):hover {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons .mes_button {
+    box-sizing: border-box;
+    margin: 0;
+}
+
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons > .mes_edit { order: 1; }
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons > .mes_copy { order: 2; }
 body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .mes_buttons > .mes_bookmark { order: 4; }
@@ -280,10 +318,6 @@ body.stdesk-plus-layout.stdesk-plus-strip #chat .mes[bookmark_link=''] .mes_book
 
 /* The others are in ⋯. They stay "shown" (no display: none), so SillyTavern's list of
    actions has them. "Expand message actions" in SillyTavern's settings shows them all. */
-body.stdesk-plus-layout.stdesk-plus-strip:not(.expandMessageActions) #chat .mes .extraMesButtons {
-    display: contents !important;
-}
-
 body.stdesk-plus-layout.stdesk-plus-strip:not(.expandMessageActions) #chat .mes .extraMesButtons > *:not(.mes_copy) {
     position: absolute;
     visibility: hidden;
