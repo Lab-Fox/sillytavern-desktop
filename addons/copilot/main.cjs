@@ -1250,13 +1250,15 @@ const noting = (at, id, op) => ({ ...api, changes: { ...api.changes, record: asy
     try { withProposal(at, id, p => { p.writing = { journal, op, target: x.target ?? null }; }); } catch (e) { throw new Error(`The change couldn't be noted in the session (${e.message}): nothing was written.`); }
     return journal;
 } } });
-async function applyOne(id, where = null) {
+// how: 'version' (the text there is stays, as another version of its prompt)
+async function applyOne(id, where = null, how = '') {
     return oneAtATime(id, async () => {
         const { at, p, s } = locate(id, where);
         if (!open(p)) throw new Error('That proposal was already decided.');
         applyingIn = at.sid;
         const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}), ...(p.skip ? { skip: p.skip } : {}) };
         delete ready.chainTo;
+        if (how === 'version' && p.op === 'edit_preset_prompt') ready.asVersion = true;
         const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(noting(at, id, p.op), ready);
         withProposal(at, id, x => {
             delete x.writing;
@@ -1614,7 +1616,7 @@ module.exports = {
         h('proposalVersion', (id, part, n, to) => pickVersion(String(id), String(part), Number.isInteger(n) ? n : null, Number(to)));
         h('proposalParts', id => oneMore.partsOf(locate(String(id)).p).map(({ part, n, label }) => ({ part, n, label })));
         h('proposalSkip', (id, indexes) => skipMessages(String(id), indexes));
-        h('apply', id => applyOne(String(id)));
+        h('apply', (id, how) => applyOne(String(id), null, String(how || '')));
         h('applyAll', ids => applyAll(ids));
         h('undoAll', () => undoAll());
         h('backups', () => ({ ...retention(), size: api.changes.size() }));

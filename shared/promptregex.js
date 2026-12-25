@@ -16,6 +16,73 @@ export function patternOf(find) {
     return m ? { source: m[1], flags: m[2] } : { source: s, flags: '' };
 }
 
+// ---- In plain words: what it finds and what becomes of it. Only to be read ----
+const tidy = t => t.replace(/\s+/g, ' ').replace(/(?:\s*…\s*)+/g, ' … ').replace(/<(\/?[^<>\s…]+) … >/g, '<$1>').replace(/… ([\])])/g, '…$1').replace(/ ?… ?(?=$)|^ ?… ?/g, '').trim();
+const short = (t, most) => (t.length > most ? `${t.slice(0, most - 1).trimEnd()}…` : t);
+// /<status>([\s\S]*?)<\/status>/gi: <status> … </status>. '' when nothing of it can be said.
+export function readable(find, most = 64) {
+    const s = patternOf(find).source.slice(0, 1500), ANY = '…';
+    let i = 0;
+    const groups = [];
+    const either = deep => {
+        const all = [run(deep)];
+        while (s[i] === '|') { i++; all.push(run(deep)); }
+        if (all.length < 2) return all[0];
+        const words = [...new Set(all.map(tidy).filter(Boolean))], or = deep ? '/' : ' or ';
+        return !words.length ? (all.some(a => a.includes(ANY)) ? ANY : '') : words.length < 4 && words.join('').length < 44 ? words.join(or) : deep ? words[0] : `${words[0]} or others`;
+    };
+    function set() { // [abc]
+        let j = i + 1;
+        if (s[j] === '^') j++;
+        if (s[j] === ']') j++;
+        while (j < s.length && s[j] !== ']') j += s[j] === '\\' ? 2 : 1;
+        const inside = s.slice(i + 1, j); i = j + 1;
+        if (/^(?:\\s| )+$/.test(inside)) return ' ';
+        if (/^[a-z]{2}$/i.test(inside) && inside[0].toLowerCase() === inside[1].toLowerCase()) return inside[0];
+        const one = /^\\?([^\w^\\])$/.exec(inside);
+        return one ? one[1] : ANY;
+    }
+    function atom(deep) {
+        const c = s[i];
+        if (c === '[') return set();
+        if (c === '(') {
+            const look = /^\(\?<?[=!]/.exec(s.slice(i, i + 4)), head = /^\((?:\?(?:<[^>]*>|[a-z-]*:))?/i.exec(s.slice(i, i + 80));
+            i += (look || head)[0].length;
+            const at = !look && (head[0] === '(' || head[0].includes('<')) ? groups.push('') : 0, t = either(deep + 1);
+            if (at) groups[at - 1] = tidy(t);
+            if (s[i] === ')') i++;
+            return look ? '' : t;
+        }
+        if (c !== '\\') { i++; return c === '.' ? ANY : c === '^' || c === '$' ? '' : c; }
+        const n = s[i + 1] ?? ''; i += 2;
+        if ((n === 'p' || n === 'P' || n === 'u') && s[i] === '{') i = (s.indexOf('}', i) + 1) || s.length; else if (n === 'u') i += 4; else if (n === 'x') i += 2;
+        if (/[1-9]/.test(n)) return groups[n - 1] || ANY;
+        return n === 's' || n === 'n' || n === 'r' || n === 't' ? ' ' : n === 'b' || n === 'B' ? '' : /[a-z0-9]/i.test(n) ? ANY : n;
+    }
+    function run(deep) {
+        let out = '';
+        while (i < s.length && s[i] !== '|' && (s[i] !== ')' || !deep)) {
+            if (s[i] === ')') { i++; continue; }
+            const t = atom(deep), many = /^(?:[*+?]|\{\d*,?\d*\})/.exec(s.slice(i, i + 14))?.[0];
+            if (!many || many === '{}') { out += t; continue; }
+            i += many.length; if (s[i] === '?' || s[i] === '+') i++;
+            const times = /^\{([2-5])\}$/.exec(many); if (times && !t.includes(ANY)) { out += t.repeat(times[1]); continue; }
+            out += many === '+' || /^\{[1-9]/.test(many) || t.includes(ANY) ? t : ''; // (what may be missing isn't said)
+        }
+        return out;
+    }
+    try { return short(tidy(either(0)), most); } catch { return ''; }
+}
+export function inWords(s) {
+    const kind = kindOf(s), put = String(s?.replaceString ?? ''), find = readable(s?.findRegex);
+    if (!put.trim()) return { find, does: { screen: 'hidden', ai: 'not sent', both: 'hidden, not sent', chat: 'deleted' }[kind] };
+    if (/<details[\s>]/i.test(put)) return { find, does: 'folded' };
+    if (/```html|<!doctype|<html[\s>]|<script[\s>]|<iframe[\s>]/i.test(put)) return { find, does: 'a page of its own' };
+    if (/<[a-z][\w-]*(?:\s[^<>]*)?\/?>/i.test(put)) return { find, does: 'in its own look' };
+    const t = put.slice(0, 400).replace(/\$<[^>]*>|\$\d+|\{\{match\}\}/gi, '…').replace(/\s+/g, ' ').trim();
+    return { find, does: /^[…\s]+$/.test(t) ? 'only what is inside' : `“${short(t, 40)}”` };
+}
+
 // What must stand there word for word: runs of plain characters of a pattern. '\0' where something else can stand.
 function plainRuns(source) {
     let out = '', depth = 0;

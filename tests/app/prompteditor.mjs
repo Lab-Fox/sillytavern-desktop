@@ -80,10 +80,10 @@ try {
 
     // ---- Where and how ----
     await on(`${E}.querySelector('.how')`);
-    const set = (label, value) => P.ev(`(e => { e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })([...${E}.querySelectorAll('.where label')].find(l => l.textContent.trim().startsWith(${JSON.stringify(label)})).querySelector('select, input'))`);
-    await set('Sent as', 'user'); await set('Place', '1'); await sleep(200); await set('Messages from the end', '3'); await sleep(300);
+    const set = (label, value) => P.ev(`(e => { e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })([...${E}.querySelectorAll('.who label, .where label')].find(l => l.textContent.trim().startsWith(${JSON.stringify(label)})).querySelector('select, input'))`), one = t => on(`[...${E}.querySelectorAll('.who button')].find(b => b.textContent === ${JSON.stringify(t)})`);
+    await one('You'); await one('In the chat'); await set('messages from the end', '3'); await sleep(300);
     const p1 = await prompt('pe-norep'); check('who says it, and where', p1.role === 'user' && p1.injection_position === 1 && p1.injection_depth === 3, JSON.stringify(p1)); await shot('2-where');
-    await set('Place', '0'); await set('Sent as', 'system'); await on(`${E}.querySelector('.how')`);
+    await one('In this order'); await one('System'); await on(`${E}.querySelector('.how')`);
 
     // ---- Moving, with the mouse and the keys, and undo ----
     await P.ev(`${row('pe-norep')}.scrollIntoView({ block: 'nearest' }); 'ok'`);

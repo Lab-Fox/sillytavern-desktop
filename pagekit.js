@@ -602,7 +602,7 @@ function readPromptRegexBundle() {
         // (making new ones uses the same rules: both files in one)
         const raw = ['promptregex.js', 'regexmaker.js'].map(f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8')).join('\n');
         const stripped = raw.replace(/^import .*$/gm, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { mark, marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, asMeant, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks };\n})();`;
+        promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { mark, marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, asMeant, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks, inWords };\n})();`;
     } catch { promptRegexBundle = null; }
     return promptRegexBundle;
 }
@@ -699,7 +699,7 @@ function readPromptVersionsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptversions.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptVersionsBundle = `window.__stDesktopPromptVersions = (() => {\n${stripped}\nreturn { KEY, FIRST, bodyOf, withBody, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, asItCame, versionText, asPrompt, lostVariables, versionChange };\n})();`;
+        promptVersionsBundle = `window.__stDesktopPromptVersions = (() => {\n${stripped}\nreturn { KEY, FIRST, bodyOf, withBody, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, asItCame, versionText, asPrompt, lostVariables, versionChange, toOriginal, toMine, withStar };\n})();`;
     } catch { promptVersionsBundle = null; }
     return promptVersionsBundle;
 }

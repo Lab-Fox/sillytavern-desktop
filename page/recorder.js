@@ -38,8 +38,10 @@
         now = { t: e.timeStamp, tokens: tokens(e.composedPath()), by: e.type === 'keydown' ? 'key' : 'mouse', ms: 0, late: 0, style: 0, scripts: [] };
         clearTimeout(now.timer); now.timer = setTimeout(settle, SETTLED);
     }
+    let lookTimer = 0;
     function settle() {
         const p = now; now = null; if (!p) return;
+        clearTimeout(lookTimer); lookTimer = setTimeout(() => idle(() => { if (!on || now) return; const what = squeezed(); if (what.length) note({ k: 'cut', tokens: what[0].tokens, size: size(), what }); }), 400);
         clearTimeout(p.timer); p.at = Date.now();
         presses.push(p); while (presses.length > 60) presses.shift();
         const key = p.tokens.slice(0, 4).join(' '), s = sums.get(key) || { tokens: p.tokens, ms: [] }; s.ms.push(p.ms); if (s.ms.length > 200) s.ms.shift(); sums.set(key, s);
@@ -96,6 +98,21 @@
             if ((over > 2 || narrow || short) && !e.closest('.select2, .select2-hidden-accessible')) add(e, over > 2 ? 'outside' : narrow ? 'narrow' : 'cut', over > 2 ? over : r.width);
         }
         if (what.length) note({ k: 'cut', tokens: [`#${panel.id}`], size: size(), what });
+    }
+    // In our own windows: an area that scrolls and shows less than a line and a half of what it holds, once for each place
+    function squeezed() {
+        const what = [];
+        for (const host of document.querySelectorAll('[data-stdesk-part]')) {
+            const root = host.shadowRoot; if (!root) continue;
+            for (const e of root.querySelectorAll('div, section, pre, ul')) {
+                if (what.length >= 12) return what;
+                const h = e.clientHeight; if (h < 1 || h >= 40 || e.scrollHeight < h + 24 || e.clientWidth < 60) continue;
+                const s = getComputedStyle(e); if (!/auto|scroll/.test(s.overflowY) || s.visibility === 'hidden') continue;
+                const t = tokens(up(e)), key = `squeezed ${t.slice(0, 5).join(' ')}`; if (looked.has(key)) continue;
+                looked.add(key); what.push({ tokens: t, how: 'squeezed', px: h });
+            }
+        }
+        return what;
     }
     const idle = fn => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 500));
 

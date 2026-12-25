@@ -211,6 +211,12 @@
             enable() { on = true; hear(); clearInterval(waiting); if (!offs.length) { let n = 0; waiting = setInterval(() => { if (on) hear(); if (offs.length || ++n > 360) { clearInterval(waiting); look(); } }, 500); } look(); },
             disable() { on = false; clearInterval(waiting); clearTimeout(soon); for (const f of offs.splice(0)) f(); sync(); host?.remove(); host = root = null; drawn = ''; trying = writing = false; },
             now: () => use,
+            // For the prompt editor: the thoughts one prompt asks for, and whether they are kept apart from the reply
+            at(prompt) {
+                const f = on && isChat() ? F.foundIn([prompt])[0] : null, r = ctxOf()?.powerUserSettings?.reasoning, now = ownNow() || ((armed && armed === r ? base : r)?.auto_parse ? general() : null);
+                return f ? { format: { prefix: f.prefix, suffix: f.suffix }, words: F.words(f), apart: F.same(f, now) } : null;
+            },
+            keep,
         };
     };
 })();

@@ -14,7 +14,7 @@
         .rowmore { width: 30px; height: 28px; visibility: hidden; }
         .row:hover .rowmore, .row:focus-within .rowmore { visibility: visible; } .row:hover .tok, .row:focus-within .tok { visibility: hidden; }
         .vers { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: 0 12px 4px 10px; font-size: 13px; }
-        .vers .ico { width: 26px; height: 26px; font-size: 11px; }
+        .vers .ico { width: 26px; height: 26px; font-size: 11px; } .vstar[aria-pressed="true"] { opacity: 1; color: var(--hot); }
         .vname { min-width: 0; height: 26px; padding: 0 7px; border: 1px solid transparent; border-radius: 7px; background: none; outline: none; field-sizing: content; max-width: 50%; } .vname:not(:read-only):hover { background: var(--soft); } .vname:focus { border-color: var(--hot); }
         .peek { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0; padding: 8px 18px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; opacity: 0.78; }
         .menu .line { display: flex; align-items: center; } .menu .line .item { flex: 1 1 auto; min-width: 0; width: auto; } .menu .imore { width: 28px; height: 28px; opacity: 0.45; font-size: 12px; } .menu .imore:hover, .menu .imore:focus-visible { opacity: 1; }
@@ -78,13 +78,25 @@
             const names = V.lostVariables(all.map(x => api.body(api.promptOf(x))).join('\n'), now, others, PG.analyzePromptMacros);
             return names.length ? `${names.map(n => `“${n}”`).join(', ')} ${names.length === 1 ? 'is' : 'are'} no longer set, and another prompt reads ${names.length === 1 ? 'it' : 'them'}.` : '';
         }
-        const choose = (id, vid) => withText([id], () => chooseNow(id, vid));
-        function chooseNow(id, vid) {
+        const choose = (id, vid, tell) => withText([id], () => chooseNow(id, vid, tell));
+        function chooseNow(id, vid, tell) {
             const p = full(api.promptOf(id)), rec = of(id), r = V.switchTo(p, rec, vid);
             if (!r) return;
-            const what = [api.closed() && `“${api.plainName(p)}” is now “${nameIn(rec, vid)}”.`, lost(id, String(r.prompt.content ?? ''))].filter(Boolean).join(' ');
+            const missed = lost(id, String(r.prompt.content ?? '')); tell?.(missed);
+            const what = [api.closed() && `“${api.plainName(p)}” is now “${nameIn(rec, vid)}”.`, missed].filter(Boolean).join(' ');
             api.act(() => show(id, r), what);
         }
+        // To compare: all that have an original go back to it, and to what they were. (which was which is kept in the preset, so a restart loses nothing)
+        const those = fits => Object.entries(all()).filter(([id, r]) => fits(r) && api.canEdit(api.promptOf(id))).map(([id]) => id);
+        const others = () => those(r => r.on !== V.FIRST && r.list.some(v => v.id === V.FIRST)), compared = () => those(r => !!r.back);
+        function together(ids, turn, words, more) {
+            if (ids.length) withText(ids, () => {
+                const list = ids.map(id => [id, turn(full(api.promptOf(id)), of(id))]).filter(x => x[1]), n = list.length;
+                if (n) api.act(() => { for (const [id, r] of list) show(id, r); }, `${n === 1 ? '1 prompt' : `${n} prompts`} ${words(n)}.`, more);
+            });
+        }
+        const toMine = () => together(compared(), V.toMine, n => (n === 1 ? 'is as you had it again' : 'are as you had them again'), true), toOriginals = () => together(others(), V.toOriginal, n => (n === 1 ? 'shows its original now' : 'show their original now'), [['Back to mine', toMine]]);
+        const star = id => { const r = of(id); if (r) api.act(() => put(id, V.withStar(r, !r.star)), r.star ? 'No longer in the AI panel.' : 'You can switch it in the AI panel now.'); };
         let settle = () => {}; // a name still being typed above the text counts
         function step(by) { settle(); const id = api.at(), to = V.stepTo(of(id), by); if (!to) return false; choose(id, to); return true; }
         function rename(id, vid, name) {
@@ -169,7 +181,7 @@
                 ? { field: v.name, done: (name, on) => { if (name !== null) rename(id, v.id, name); if (on) show_(items(id, show_)); } }
                 : [v.name, () => choose(id, v.id), { on: v.id === rec.on, peek: v.id === rec.on ? null : V.versionText(p, rec, v.id), more: () => show_([
                     ['Rename', () => show_(page(v.id)), { off: api.readOnly() }], ['Make it its own prompt', () => toOwn(id, v.id), { off: api.readOnly() }], '-', ['Delete', () => remove(id, v.id), { off: api.readOnly() }],
-                ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }]];
+                ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }], ['Show in the AI panel', () => star(id), { on: !!rec.star, off: api.readOnly() }]];
             return page('');
         }
 
@@ -182,8 +194,8 @@
         }
         function bar(openAt) {
             const box = api.el('div', 'vers'), prev = btn('ico vprev', undefined, 'ui-plus-pe-versions', () => step(-1), 'Version before (Alt+←)'), next = btn('ico vnext', undefined, 'ui-plus-pe-versions', () => step(1), 'Next version (Alt+→)');
-            const name = api.el('input', 'vname'), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), 'All versions'), number = document.createTextNode('');
-            prev.append(icon('fa-chevron-left')); next.append(icon('fa-chevron-right')); count.append(icon('fa-code-branch'), number); count.setAttribute('aria-haspopup', 'menu');
+            const name = api.el('input', 'vname'), starred = btn('ico vstar', undefined, 'ui-plus-pe-star', () => { if (shown) star(shown.id); }, 'Switch it in the AI panel too'), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), 'All versions'), number = document.createTextNode('');
+            starred.append(icon('fa-star')); prev.append(icon('fa-chevron-left')); next.append(icon('fa-chevron-right')); count.append(icon('fa-code-branch'), number); count.setAttribute('aria-haspopup', 'menu');
             name.type = 'text'; name.dataset.guide = 'ui-plus-pe-versions'; name.setAttribute('aria-label', 'Name of this version');
             let shown = null;
             name.addEventListener('change', () => { if (shown) { rename(shown.id, shown.on, name.value); if (!name.value.trim()) name.value = nameIn(of(shown.id), shown.on); } });
@@ -192,7 +204,7 @@
             // (nothing typed: Undo is the editor's; the browser's own would bring the name of the version before)
             name.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && shown && name.value === nameIn(of(shown.id), shown.on)) { e.preventDefault(); shown = null; api.undo(); } });
             name.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); name.blur(); api.write(); } });
-            box.append(prev, name, next, count); box.hidden = true;
+            box.append(prev, name, next, count, starred); box.hidden = true;
             // (gives whether there is something to show)
             box.draw = p => {
                 const rec = p && of(p.identifier);
@@ -200,7 +212,7 @@
                 const same = shown?.id === p.identifier && shown.on === rec.on;
                 shown = { id: p.identifier, on: rec.on };
                 if (!same || !name.matches(':focus')) name.value = nameIn(rec, rec.on);
-                name.readOnly = api.readOnly(); number.data = place(rec);
+                name.readOnly = starred.disabled = api.readOnly(); number.data = place(rec); starred.setAttribute('aria-pressed', String(!!rec.star));
                 return true;
             };
             return box;
@@ -213,6 +225,6 @@
             return out;
         }
 
-        return { LOOK, withText, all, of, shot, restore, add, join, step, items, branch, bar, place, changes, deleted, typing, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
+        return { LOOK, withText, all, of, shot, restore, add, join, step, items, branch, bar, place, changes, deleted, typing, choose, star, others, compared, toOriginals, toMine, settle: () => settle(), opened: () => { warned.clear(); loadCame(); }, loadCame, cameItem };
     };
 })();

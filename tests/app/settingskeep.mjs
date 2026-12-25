@@ -66,7 +66,7 @@ try {
     check('(connected to the made-up AI)', await until(`!document.querySelector('#send_form.no-connection')`));
     await P.ev(`await (async () => { const p = ${pm}; await p.savePreset('${PLAIN}', structuredClone(p.getCompletionPresetByName('Default'))); await p.savePreset('${V1}', ${JSON.stringify(body(1))}); })(); 'ok'`);
     await use(PLAIN); await openPanel(); await sleep(300);
-    check('a preset without variables: no such line', await line('ai-setting-add') === '' && await P.ev(`${L}.querySelector('.ai-group').hidden`)); await closePanel();
+    check('a preset without variables: no such line', await line('ai-setting-add') === '' && await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
 
     // Settings out of a preset that has none
     await back(V1); await openPanel(); await sleep(300); await shot('1-line');

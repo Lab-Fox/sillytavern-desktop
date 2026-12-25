@@ -72,7 +72,7 @@ const scripts = list => (Array.isArray(list) ? list : []).slice(0, 5).map(s => {
 const COUNTS = ['messages', 'shown', 'prompts', 'entries', 'characters', 'personas', 'elements'];
 const counts = c => some(Object.fromEntries(COUNTS.map(k => [k, num(c?.[k])])));
 const size = s => (Array.isArray(s) ? s.slice(0, 2).map(v => num(v, 20000)) : undefined);
-const NOTICES = new Set(['success', 'info', 'warning', 'error']), KINDS = { narrow: 1, cut: 1, outside: 1 };
+const NOTICES = new Set(['success', 'info', 'warning', 'error']), KINDS = { narrow: 1, cut: 1, outside: 1, squeezed: 1 };
 const version = v => (/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[\w.]{1,40})?$/.test(String(v)) ? String(v) : undefined);
 const folder = v => (/^[\w .()+-]{1,70}$/.test(String(v)) ? String(v) : 'other');
 const press = (p, voc) => some({ at: place(p?.tokens, voc) || 'unknown', by: p?.by === 'key' ? 'key' : undefined, ms: num(p?.ms), late: num(p?.late), ago: num(p?.ago) });

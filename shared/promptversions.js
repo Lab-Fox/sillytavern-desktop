@@ -3,7 +3,8 @@
 // phone) edits that version, and without this app the preset works with it. The others are kept in the preset, next to
 // its regexes: extensions.st_desktop_versions = { [prompt id]: { on, list: [{ id, name, body }] } }; the chosen one
 // has no body there. Regexes that are only for one version (regexes, off): shared/versionregex.js. from: the prompt it was
-// before several were put into one. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
+// before several were put into one. star: they can be switched in the small panel of the AI; back: the version that was shown
+// before all prompts were put to their original, to compare. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptVersions.
 
 export const KEY = 'st_desktop_versions', FIRST = 'original';
@@ -50,7 +51,9 @@ export function versionsIn(extensions, prompts) {
         const id = p?.identifier;
         if (!id || p.marker || !Object.hasOwn(raw, id)) continue;
         const { list, on } = sort(raw[id]);
-        if (list.length > 1) out[id] = { on, list };
+        if (list.length < 2) continue;
+        const { star, back } = raw[id];
+        out[id] = { on, list, ...(star === true ? { star } : {}), ...(back !== on && list.some(v => v.id === back) ? { back } : {}) };
     }
     return out;
 }
@@ -59,6 +62,7 @@ export function versionsIn(extensions, prompts) {
 export function withVersion(extensions, id, record) {
     const was = isObject(extensions?.[KEY]) ? extensions[KEY] : {}, mine = Object.hasOwn(was, id) ? was[id] : null, { rest } = sort(mine);
     const next = record || rest.length ? { ...(isObject(mine) ? mine : {}), ...(record || {}), list: [...(record?.list || []), ...rest] } : null;
+    if (next) for (const k of ['star', 'back']) if (Object.hasOwn(next, k) && !next[k]) delete next[k];
     // (each keeps its place: another order would look like a change that isn't saved)
     const all = Object.entries(was).filter(([k]) => next || k !== id).map(([k, v]) => [k, k === id ? next : v]);
     if (next && !Object.hasOwn(was, id)) all.push([id, next]);
@@ -69,10 +73,13 @@ export function withVersion(extensions, id, record) {
 const shownIn = (record, id) => record?.list.find(v => v.id === id) || null;
 const sameRegexes = v => (Array.isArray(v?.regexes) && v.regexes.length ? { regexes: [...v.regexes] } : {});
 
+// (somebody chose for himself: there is no "back" for this prompt any more)
+const noBack = record => (record?.back ? { back: '' } : {});
+
 // The text as it is goes on as the new version; the one before waits.
 export function addVersion(prompt, record, { id, name = '' }) {
     const list = (record?.list || [{ id: FIRST, name: 'Original' }]).map(v => (!record || v.id === record.on ? { ...v, body: bodyOf(prompt) } : v));
-    return { on: id, list: [...list, { id, name: name.trim() || nextName(list), ...sameRegexes(shownIn(record, record?.on)) }] };
+    return { on: id, ...noBack(record), list: [...list, { id, name: name.trim() || nextName(list), ...sameRegexes(shownIn(record, record?.on)) }] };
 }
 
 export function switchTo(prompt, record, id) {
@@ -80,9 +87,17 @@ export function switchTo(prompt, record, id) {
     if (!to || id === record.on) return null;
     return {
         prompt: withBody(prompt, to.body),
-        record: { ...record, on: id, list: record.list.map(v => (v.id === id ? without(v, ['body']) : v.id === record.on ? { ...v, body: bodyOf(prompt) } : v)) },
+        record: { ...record, on: id, ...noBack(record), list: record.list.map(v => (v.id === id ? without(v, ['body']) : v.id === record.on ? { ...v, body: bodyOf(prompt) } : v)) },
     };
 }
+
+// To compare: the original, and back to the one that was shown. Null: nothing to do.
+export function toOriginal(prompt, record) {
+    const r = record && switchTo(prompt, record, FIRST);
+    return r && { ...r, record: { ...r.record, back: record.on } };
+}
+export const toMine = (prompt, record) => (record?.back ? switchTo(prompt, record, record.back) : null);
+export const withStar = (record, on) => ({ ...record, star: !!on });
 
 export function stepTo(record, by) {
     if (!record) return null;
@@ -139,5 +154,6 @@ export function versionChange(before, now) {
     if (a.some(v => !has.has(v.id))) return 'version deleted';
     if (before?.on !== now?.on) return `now ${shownIn(now, now.on).name}`;
     if (b.some((v, i) => v.name !== a[i].name)) return 'version renamed';
+    if (!!before?.star !== !!now?.star) return now.star ? 'in the AI panel' : 'not in the AI panel';
     return JSON.stringify(a) === JSON.stringify(b) ? '' : 'other version changed';
 }

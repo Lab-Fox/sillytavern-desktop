@@ -227,9 +227,10 @@
             font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
             font-size: var(--ide-font-size, 13px);
         }
-        .cm-host .cm-scroller {
+        /* (the third class: CodeMirror's own style asks for "monospace", and comes later) */
+        .cm-host .cm-editor .cm-scroller {
             overflow: auto;
-            font-family: inherit;
+            font-family: inherit; font-size: inherit;
             line-height: 1.5;
         }
         .cm-host .cm-gutters {
@@ -331,6 +332,9 @@
         .mk-end button:hover { background: rgba(255, 255, 255, 0.09); }
         .mk-end .go { border-color: var(--SmartThemeQuoteColor, #e18a24); color: var(--SmartThemeQuoteColor, #e18a24); font-weight: 600; }
 
+        /* Prose, not code: the letters of the page. "Fixed width" in the menu goes back. Lines don't get longer than one can follow. */
+        .quiet.prose .cm-host .cm-editor { font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); }
+        .quiet.prose .cm-content { line-height: 1.6; padding-right: max(12px, calc(100% - 860px)); }
         .quiet { border: 0; border-radius: 0; background: none; box-shadow: none; }
         .quiet .ide-bar { display: none; }
         .quiet .ide-foot { min-height: 30px; border-top: 0; background: none; }
@@ -750,7 +754,12 @@
         const titleEl = el('span', 'ide-title', title + (regexMode ? ' · Regex' : ''));
         const tools = el('div', 'ide-tools');
         let wordWrap = true;
-        let fontSize = quiet ? 14 : 13;
+        // (how somebody reads: kept for all quiet editors)
+        const TYPE_KEY = 'stdesk-ide-type';
+        let type = {}; try { type = (quiet && JSON.parse(localStorage.getItem(TYPE_KEY) || '{}')) || {}; } catch { /* as it comes */ }
+        const keepType = more => { if (!quiet) return; type = { ...type, ...more }; try { localStorage.setItem(TYPE_KEY, JSON.stringify(type)); } catch { /* until it is closed */ } };
+        let fontSize = quiet ? (type.size >= 11 && type.size <= 20 ? type.size : 14) : 13;
+        shell.classList.toggle('prose', quiet && !regexMode && !type.fixed);
         let previewOn = false;
         let fullOn = false;
 
@@ -770,11 +779,11 @@
             view.dispatch({ effects: wrapComp.reconfigure(wordWrap ? CM.EditorView.lineWrapping : []) });
         }, 'on');
         const decFont = mkTool('A-', 'Smaller font', () => {
-            fontSize = Math.max(11, fontSize - 1);
+            fontSize = Math.max(11, fontSize - 1); keepType({ size: fontSize });
             cmHost.style.setProperty('--ide-font-size', `${fontSize}px`);
         });
         const incFont = mkTool('A+', 'Larger font', () => {
-            fontSize = Math.min(20, fontSize + 1);
+            fontSize = Math.min(20, fontSize + 1); keepType({ size: fontSize });
             cmHost.style.setProperty('--ide-font-size', `${fontSize}px`);
         });
         const prevBtn = mkTool('Dry-Run Preview', 'Read-only macro preview (never mutates variables or calls AI)', () => {
@@ -861,7 +870,7 @@
 
         // Main Editor + Dry-Run Preview Split
         const mainArea = el('div', 'ide-main');
-        const cmHost = el('div', 'cm-host');
+        const cmHost = el('div', 'cm-host'); cmHost.style.setProperty('--ide-font-size', `${fontSize}px`);
         cmHost.setAttribute('data-guide', 'ui-plus-ide-open');
         const previewPane = el('div', 'preview-pane');
         previewPane.hidden = true;
@@ -1302,6 +1311,7 @@
                 ...(maker && !readOnly ? maker.buttons.map(b => [b.textContent, () => { b.hidden = false; b.click(); }]) : []),
                 ['With macros filled in', () => prevBtn.click(), { on: previewOn }],
                 ['Wrap long lines', () => wrapBtn.click(), { on: wordWrap }],
+                quiet && !regexMode && ['Fixed width letters', () => { keepType({ fixed: !type.fixed }); shell.classList.toggle('prose', !type.fixed); view.requestMeasure(); }, { on: !!type.fixed }],
                 ['Larger text', () => incFont.click()], ['Smaller text', () => decFont.click()],
             ].filter(Boolean),
             togglePreview: force => {

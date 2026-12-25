@@ -56,6 +56,22 @@ function withScripts(file, scripts, links) {
     const next = { ...rest, ...(Object.keys(links).length ? { links } : {}) };
     return { ...file, extensions: { ...ext, regex_scripts: scripts, ...(Object.keys(next).length ? { [LINKS]: next } : {}) } };
 }
+// Versions of a prompt (shared/promptversions.js of the app): the one that is shown is the prompt itself, the others wait here.
+const VERSIONS = 'st_desktop_versions', ROW = ['identifier', 'name', 'system_prompt', 'marker', 'enabled'];
+const versionsOf = (file, id) => { const all = file?.extensions?.[VERSIONS]; return (all && typeof all === 'object' && Object.hasOwn(all, id) && all[id]) || null; };
+function withVersions(file, id, record) {
+    const { [VERSIONS]: all, ...ext } = file.extensions || {}, { [id]: _was, ...rest } = all && typeof all === 'object' && !Array.isArray(all) ? all : {}, next = record ? { ...rest, [id]: record } : rest;
+    return { ...file, extensions: { ...ext, ...(Object.keys(next).length ? { [VERSIONS]: next } : {}) } };
+}
+// The text there is waits as a version, the co-pilot's goes on under the same row.
+function oneMore(record, pr) {
+    const body = Object.fromEntries(Object.entries(pr).filter(([k]) => !ROW.includes(k))), good = Array.isArray(record?.list) && record.list.some(v => v?.id === record.on);
+    const { back: _back, ...was } = good ? record : {}, list = (good ? record.list : [{ id: 'original', name: 'Original' }]).map(v => (!good || v?.id === record.on ? { ...v, body } : v));
+    const names = new Set(list.map(v => v?.name)), shown = good ? record.list.find(v => v?.id === record.on) : null;
+    let name = 'Co-pilot'; for (let n = 2; names.has(name); n++) name = `Co-pilot ${n}`;
+    const id = crypto.randomUUID();
+    return { ...was, on: id, list: [...list, { id, name, ...(Array.isArray(shown?.regexes) && shown.regexes.length ? { regexes: [...shown.regexes] } : {}) }] };
+}
 const linksOf = file => ({ ...(file?.extensions?.[LINKS]?.links || {}) });
 // The preset with its regexes, for the two changes to them.
 async function loadRegex(api, p) {
@@ -92,7 +108,7 @@ async function load(api, name, keys = [], regex = null) {
 }
 
 // Unsaved edits in the selected preset, in what this change touches (null: none).
-function unsaved(b, { settings = [], prompts = [], order = false, regex = false }) {
+function unsaved(b, { settings = [], prompts = [], order = false, regex = false, versions = '' }) {
     if (!b.st.isSelected) return null;
     for (const k of settings) {
         if (b.file[k] !== undefined && !same(b.st.working?.[k], b.file[k])) return `SillyTavern has unsaved changes to "${k}" in this preset: save the preset or undo that change in SillyTavern first.`;
@@ -101,6 +117,7 @@ function unsaved(b, { settings = [], prompts = [], order = false, regex = false 
         const w = (b.st.workingPrompts || []).find(p => p.identifier === id) || null;
         if (!same(promptCore(w), promptCore(promptOf(b.file, id)))) return `SillyTavern has unsaved changes to the prompt "${id}" in this preset: save the preset or undo that change in SillyTavern first.`;
     }
+    if (versions && !same(versionsOf({ extensions: { [VERSIONS]: b.st.versions } }, versions), versionsOf(b.file, versions))) return 'SillyTavern has unsaved changes to the versions of this prompt: save the preset or undo that change in SillyTavern first.';
     if (regex && !same(rxCore(b.st.regex?.extensions), rxCore(b.file.extensions))) return 'SillyTavern has unsaved changes to the regexes of this preset: save the preset or undo that change in SillyTavern first.';
     if (order && !same(orderCore(b.st.workingOrder), orderCore(orderOf(b.file)))) return 'SillyTavern has unsaved changes to the order of this preset\'s prompts: save the preset or undo that change in SillyTavern first.';
     return null;
@@ -171,6 +188,11 @@ async function plan(api, p) {
         if (r.value === (pr.content ?? '')) return { error: 'It is already like that: nothing to change.' };
         const after = { ...pr, content: r.value };
         const next = { ...b.file, prompts: b.file.prompts.map(x => (x.identifier === p.identifier ? after : x)) };
+        if (p.asVersion) {
+            if (b.st.isSelected && !b.st.versions) return { error: 'This needs a newer version of SillyTavern Desktop: update the app, or use Apply.' };
+            const was = versionsOf(b.file, p.identifier), now = oneMore(was, pr);
+            return { b, touch: { prompts: [p.identifier], versions: p.identifier }, next: withVersions(next, p.identifier, now), item: { kind: 'prompt', identifier: p.identifier, before: pr, after, versions: { before: was, after: now } }, working: { prompts: [p.identifier], versions: true } };
+        }
         return { b, touch: { prompts: [p.identifier] }, next, item: { kind: 'prompt', identifier: p.identifier, before: pr, after }, working: { prompts: [p.identifier] } };
     }
     if (p.op === 'set_preset_prompt_option') {
@@ -372,7 +394,11 @@ function putBack(file, item) {
     if (item.kind === 'setting') { const n = { ...file }; if (item.absent) delete n[item.key]; else n[item.key] = item.before; return n; }
     if (item.kind === 'regex-add') { const { [item.regex]: _gone, ...links } = linksOf(file); return withScripts(file, scriptsOf(file).filter(s => s?.id !== item.regex), links); }
     if (item.kind === 'regex') return itemNow(file, item) ? withScripts(file, scriptsOf(file).map(s => (s?.id === item.regex ? item.before : s)), linksOf(file)) : null;
-    if (item.kind === 'prompt') return promptOf(file, item.identifier) ? { ...file, prompts: file.prompts.map(x => (x.identifier === item.identifier ? item.before : x)) } : null;
+    if (item.kind === 'prompt') {
+        if (!promptOf(file, item.identifier)) return null;
+        const n = { ...file, prompts: file.prompts.map(x => (x.identifier === item.identifier ? item.before : x)) };
+        return item.versions ? withVersions(n, item.identifier, item.versions.before) : n;
+    }
     if (item.kind === 'prompt-add') return { ...file, prompts: file.prompts.filter(x => x.identifier !== item.identifier), prompt_order: (file.prompt_order || []).map(e => ({ ...e, order: (e.order || []).filter(x => x.identifier !== item.identifier) })) };
     if (item.kind === 'prompt-remove') {
         // (put back once, wherever a copy of it is now)
@@ -448,6 +474,8 @@ async function undoPreset(api, change, e, { choice } = {}) {
             if (put?.refused) return fail(put.refused);
             return { ok: true, how: 'file', note: workingNote(b, item) };
         }
+        // (made as a version, and its versions were changed since: another one is shown, or it has a new name)
+        if (item.versions && !mine && !same(versionsOf(b.file, item.identifier), item.versions.after)) return { conflict: { current: `The versions of this prompt were changed since. Now:\n${show(itemNow(b.file, item)?.content)}`, before: show(item.before.content), after: show(item.after.content) } };
         if (!same(itemNow(b.file, item), itemAfter(item)) && !mine) return { conflict: { current: show(itemNow(b.file, item)), before: show(itemBefore(item)), after: show(itemAfter(item)) } };
         const next = putBack(b.file, item);
         if (!next) return fail(`The ${item.regex ? 'regex' : `prompt "${item.identifier}"`} isn't in the preset any more, so there is nothing to put back.`);

@@ -17,6 +17,7 @@ const made = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'apr-')); made.push(d); return d; };
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+const J = JSON.stringify;
 const copy = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 // Preset key → working copy key, as SillyTavern's settingsToUpdate maps a few of them.
 const MAP = { temperature: 'temp_openai', top_p: 'top_p_openai', openai_max_tokens: 'openai_max_tokens', stream_openai: 'stream_openai', impersonation_prompt: 'impersonation_prompt' };
@@ -62,7 +63,7 @@ function fakePresets() {
                     if (a.regex && !st.oldApp) out.regex = { place: st.place ?? (st.working.extensions.regex_scripts || []).length, extensions: out.isSelected ? copy(st.working.extensions) : null };
                     if (out.isSelected) {
                         out.working = {}; for (const k of a.keys || []) if (MAP[k]) out.working[k] = copy(st.working[MAP[k]]);
-                        out.workingPrompts = copy(st.working.prompts); out.workingOrder = copy(st.working.prompt_order.find(e => String(e.character_id) === '100001'));
+                        out.workingPrompts = copy(st.working.prompts); if (!st.oldApp) out.versions = copy(st.working.extensions?.st_desktop_versions || {}); out.workingOrder = copy(st.working.prompt_order.find(e => String(e.character_id) === '100001'));
                     }
                     return out;
                 }
@@ -77,6 +78,7 @@ function fakePresets() {
                         for (const [k, v] of Object.entries(a.working.settings || {})) st.working[MAP[k]] = v;
                         for (const id of a.working.prompts || []) { const p = a.preset.prompts.find(x => x.identifier === id); const i = st.working.prompts.findIndex(x => x.identifier === id); if (p && i >= 0) st.working.prompts[i] = copy(p); else if (p) st.working.prompts.push(copy(p)); else if (i >= 0) st.working.prompts.splice(i, 1); }
                         if (a.working.order) { const i = st.working.prompt_order.findIndex(e => String(e.character_id) === '100001'); st.working.prompt_order[i] = copy(a.preset.prompt_order.find(e => String(e.character_id) === '100001')); }
+                        if (a.working.versions) { const { st_desktop_versions: _was, ...ext } = st.working.extensions || {}, v = a.preset.extensions?.st_desktop_versions; st.working.extensions = { ...ext, ...(v ? { st_desktop_versions: copy(v) } : {}) }; }
                         if (a.working.regex) { st.working.extensions = copy(a.preset.extensions); st.redrawn = (st.redrawn || 0) + 1; out.regex = { allowed: st.allowed ?? true }; }
                         out.working = {}; for (const k of Object.keys(a.working.settings || {})) out.working[k] = copy(st.working[MAP[k]]);
                     }
@@ -143,6 +145,33 @@ test('a prompt with versions: the shown one is changed, the others wait as they 
     assert.equal(s.read('Story').prompts.find(x => x.identifier === 'tone').content, 'Keep it dark.');
     assert.equal(JSON.stringify(s.read('Story').extensions.st_desktop_versions), JSON.stringify(versions));
     assert.equal((await apply.undoChange(s.api, r.change)).ok, true); assert.equal(sha(s.file('Story')), h0);
+});
+
+test('the change as a new version: the text there was waits beside it; Undo takes both back', async () => {
+    const s = fakePresets(), h0 = sha(s.file('Default')), card = () => stamped(s, { op: 'edit_preset_prompt', name: 'Default', identifier: 'tone', set: 'Keep it dark.', why: 'x' }), rec = () => s.read('Default').extensions.st_desktop_versions?.tone;
+    let r = await apply.applyProposal(s.api, { ...await card(), asVersion: true }); assert.equal(r.ok, true, r.error);
+    const p = s.read('Default').prompts.find(x => x.identifier === 'tone'), v = rec(); assert.equal(p.content, 'Keep it dark.'); assert.equal(p.name, 'Tone');
+    assert.deepEqual(v.list.map(x => [x.name, x.body?.content]), [['Original', 'Keep it light.'], ['Co-pilot', undefined]]); assert.equal(v.on, v.list[1].id); assert.ok(!('name' in v.list[0].body));
+    assert.deepEqual(s.st.working.extensions.st_desktop_versions.tone, v, 'the working copy has it too'); assert.equal(s.st.working.prompts.find(x => x.identifier === 'tone').content, 'Keep it dark.');
+    // (the app reads it as its own)
+    const { versionsIn, switchTo } = await import('../../shared/promptversions.js'); assert.equal(switchTo(p, versionsIn(s.read('Default').extensions, [p]).tone, 'original').prompt.content, 'Keep it light.');
+    let u = await apply.undoChange(s.api, r.change); assert.equal(u.ok, true, u.error || J(u)); assert.equal(sha(s.file('Default')), h0); assert.equal(s.st.working.extensions.st_desktop_versions, undefined);
+
+    // a second one, on a prompt that has versions, with a regex of the shown one; something else is changed before Undo
+    r = await apply.applyProposal(s.api, { ...await card(), asVersion: true }); const one = rec(); one.star = true; one.list[1].regexes = ['r1']; const d = s.read('Default'); d.extensions.st_desktop_versions.tone = one; s.write('Default', d); s.st.memory.Default = copy(d); s.select('Default');
+    const r2 = await apply.applyProposal(s.api, { ...await stamped(s, { op: 'edit_preset_prompt', name: 'Default', identifier: 'tone', set: 'Keep it odd.', why: 'x' }), asVersion: true }); assert.equal(r2.ok, true, r2.error);
+    assert.deepEqual(rec().list.map(x => x.name), ['Original', 'Co-pilot', 'Co-pilot 2']); assert.deepEqual(rec().list[2].regexes, ['r1']); assert.equal(rec().star, true); assert.equal(rec().list[1].body.content, 'Keep it dark.');
+    s.write('Default', { ...s.read('Default'), temperature: 0.3 }); u = await apply.undoChange(s.api, r2.change); assert.equal(u.ok, true, u.error || J(u)); assert.deepEqual(rec(), one); assert.equal(s.read('Default').temperature, 0.3); assert.equal(s.read('Default').prompts.find(x => x.identifier === 'tone').content, 'Keep it dark.');
+
+    // another version was chosen since: Undo asks first
+    const r3 = await apply.applyProposal(s.api, { ...await stamped(s, { op: 'edit_preset_prompt', name: 'Default', identifier: 'tone', set: 'Keep it calm.', why: 'x' }), asVersion: true }); const e = s.read('Default'); e.extensions.st_desktop_versions.tone.list[0].name = 'First'; s.write('Default', e); s.st.memory.Default = copy(e); s.select('Default');
+    u = await apply.undoChange(s.api, r3.change); assert.match(u.conflict.current, /versions of this prompt were changed/); u = await apply.undoChange(s.api, r3.change, { choice: 'mine' }); assert.equal(u.ok, true, u.error || J(u)); assert.deepEqual(rec(), one);
+});
+test('a new version is refused with unsaved versions, and with an app that knows none; plain Apply still works there', async () => {
+    const s = fakePresets(), card = { op: 'edit_preset_prompt', name: 'Default', identifier: 'tone', set: 'Keep it dark.', why: 'x' };
+    s.st.working.extensions = { st_desktop_versions: { tone: { on: 'b', list: [{ id: 'original', body: { content: 'x' } }, { id: 'b' }] } } };
+    let r = await apply.applyProposal(s.api, { ...card, asVersion: true }); assert.equal(r.ok, false); assert.match(r.error, /unsaved changes to the versions/); assert.equal(s.api.changes.list({}).length, 0);
+    s.select('Default'); s.st.oldApp = true; r = await apply.applyProposal(s.api, { ...card, asVersion: true }); assert.equal(r.ok, false); assert.match(r.error, /newer version of SillyTavern Desktop/); r = await apply.applyProposal(s.api, card); assert.equal(r.ok, true, r.error); assert.equal(s.read('Default').extensions.st_desktop_versions, undefined);
 });
 
 test('a prompt\'s text, and Undo after another change to the file puts back only that prompt', async () => {

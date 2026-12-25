@@ -55,7 +55,7 @@ try {
 
     // ---- "Only for": every tick counts, also after Ctrl+Z ----
     await openAt('pe-style'); await on(`${E}.querySelector('.how')`);
-    const ticks = `[...${E}.querySelectorAll('.where .only input')]`, trig = async () => ((await prompt('pe-style')).injection_trigger || []).join();
+    const ticks = `[...${E}.querySelectorAll('.where .kinds input')]`, trig = async () => ((await prompt('pe-style')).injection_trigger || []).join();
     await on(`${ticks}[0]`); await on(`${ticks}[1]`); const both = await trig(); await on(`${ticks}[0]`); const one = await trig();
     check('two ticks under "Only for" are both kept, one taken away again', both.split(',').length === 2 && one.split(',').length === 1 && both.includes(one), JSON.stringify([both, one]));
     await key('z', 2); const back = await trig(); await on(`${ticks}[2]`); const more = await trig();

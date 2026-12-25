@@ -691,7 +691,7 @@ function proposal(p) {
     if (!p.id) return c;
     if (isOpen(p)) for (const [key, v] of Object.entries(p.versions || {})) c.append(versionRow(p, key, v));
     if (!APPLIES.has(p.op)) { c.append(el('div', 'later', 'Applying this kind of change comes in the next version.')); return c; }
-    const BUSY = { Apply: 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
+    const BUSY = { Apply: 'Applying…', 'As a new version': 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
     const act = (label, cls, fn) => {
         const b = el('button', cls, label);
         b.addEventListener('click', async () => {
@@ -710,6 +710,7 @@ function proposal(p) {
     // (a failure after writing has a change: that one is undone, not applied again)
     if (p.state === 'pending' || (p.state === 'failed' && !p.change)) {
         row.append(act(DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : 'primary', () => P.invoke('apply', p.id)));
+        if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
         row.append(act('Reject', '', () => P.invoke('reject', p.id)));
         if (partsOf(p).length) {
             const e = el('button', 'edits', 'Edit');

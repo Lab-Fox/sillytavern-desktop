@@ -302,7 +302,9 @@ try {
           cs.openMessage(n - 1); await wait(150); del()?.click(); await wait(600); scan(csRoot); csRoot.querySelector('.undo button')?.click(); for (let i = 0; i < 40 && SillyTavern.getContext().chat.length !== n; i++) await wait(100); await wait(600); }
         // The small AI panel, and what is behind ⋯ in the preset window.
         { // (a preset whose maker marked settings: seven, one of them changed)
-            const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join('') + '{{setvar::mcplain::5}}{{getvar::mcplain}}', system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true }); }
+            const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join('') + '{{setvar::mcplain::5}}{{getvar::mcplain}}', system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true });
+            // (and a prompt with versions and a star)
+            m.serviceSettings.extensions = { ...m.serviceSettings.extensions, st_desktop_versions: { main: { on: 'b', star: true, list: [{ id: 'original', name: 'Original', body: { content: 'x' } }, { id: 'b', name: 'B' }] } } }; }
         { const ai = lay.querySelector('[data-guide="layout-chip-ai"]'), tokens = document.querySelector('#openai_max_tokens'), was = tokens.value;
           const put = v => { tokens.value = v; jQuery(tokens).trigger('input'); };
           put(String(+was + 7)); await wait(1800); // (Save is there only with something to save)
@@ -545,7 +547,7 @@ try {
             await wait(900);
             const per = document.querySelector('[data-stdesk-part="prompteditor"]')?.shadowRoot;
             const scanPe = () => { for (const el of per.querySelectorAll(CONTROL)) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
-            for (const sel of ['.how', '.own', '.more', '.add']) { per.querySelector(sel).click(); await wait(120); scanPe(); }
+            for (const sel of ['.how', '.full', '.own', '.more', '.add']) { per.querySelector(sel).click(); await wait(120); scanPe(); }
             const names = per.querySelectorAll('.row .name');
             for (const n of [names[0], names[1]]) n.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, composed: true }));
             await wait(100); scanPe();

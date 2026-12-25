@@ -513,6 +513,13 @@ await press('Undo');
 pr = await waitProp(x => /Undone|Not/.test(x.state) || x.err || x.conflict);
 const ui2 = await P.ev(`await (async () => { const O = await import('/scripts/openai.js'); return O.oai_settings.temp_openai; })()`);
 check('a setting of the selected preset: the control and working copy follow; Undo', selOk && pr?.state === 'Undone.' && sha(pfile(TP)) === tp0 && ui2 === pread(TP).temperature, JSON.stringify({ selOk, ui, pr, ui2 }));
+// Its change as a new version of the prompt: the old text waits, in the file and in the page
+{
+    const vers = () => P.ev(`await (async () => { const O = (await import('/scripts/openai.js')).oai_settings, r = O.extensions?.st_desktop_versions?.main; return r ? { on: r.list.find(v => v.id === r.on)?.name, names: r.list.map(v => v.name).join('|'), text: O.prompts.find(p => p.identifier === 'main').content } : null; })()`), oldText = pread(TP).prompts.find(p => p.identifier === 'main').content;
+    await propose({ op: 'edit_preset_prompt', name: TP, identifier: 'main', set: 'A version by the co-pilot test.', why: 'Test.' }); await press('As a new version'); pr = await waitProp(x => /Applied|Not applied/.test(x.state));
+    const f = pread(TP), r = f.extensions?.st_desktop_versions?.main, v = await vers(); check('a change of a prompt as a new version: the old text waits beside it', pr?.state === 'Applied.' && r?.list[0].body.content === oldText && f.prompts.find(p => p.identifier === 'main').content === 'A version by the co-pilot test.' && v?.names === 'Original|Co-pilot' && v.on === 'Co-pilot' && v.text === 'A version by the co-pilot test.', JSON.stringify({ pr, v }).slice(0, 400));
+    await press('Undo'); pr = await waitProp(x => /Undone|Not/.test(x.state) || x.err || x.conflict); check('Undo: one text again, byte for byte', pr?.state === 'Undone.' && sha(pfile(TP)) === tp0 && (await vers()) === null, JSON.stringify({ pr, v: await vers() }).slice(0, 300));
+}
 const savedTemp = pread(TP).temperature;
 await P.ev(`(window.$('#temp_openai').val(1.75).trigger('input'), 'ok')`);
 await propose({ op: 'edit_preset_setting', name: TP, key: 'temperature', value: 0.4, why: 'Test.' });

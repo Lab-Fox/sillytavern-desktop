@@ -13,8 +13,8 @@
 
     const KIND = { screen: 'On screen', ai: 'What the AI gets', both: 'On screen and what the AI gets', chat: 'The chat itself' };
     const LOOK = `
-        /* (never squeezed: beside a long text only a line of 11 pixels was left of it) */
-        .regex { flex: 0 0 auto; max-height: 50%; overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
+        /* (never squeezed: beside a long text only a line of 11 pixels was left of it; --rxh: the line below it was dragged) */
+        .regex { flex: 0 0 auto; max-height: var(--rxh, 50%); overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
         .regex .hint { padding: 2px 0 6px; opacity: 0.85; }
         .rxline { display: flex; align-items: center; gap: 12px; }
         .rxline .fold { height: 28px; padding: 0 9px; margin-left: -9px; border-radius: 7px; opacity: 0.75; display: flex; align-items: center; gap: 8px; }
@@ -28,12 +28,17 @@
         .rxsay { flex: 0 0 auto; padding: 2px 16px 8px; font-size: 13px; opacity: 0.72; }
         .rxlist { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 14px; }
         .rx { border-radius: 9px; } .rx.open { background: var(--soft); }
-        .rxrow { display: grid; grid-template-columns: 18px 32px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 4px; border-radius: 9px; }
-        .regex .rxrow { grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto); }
+        .rxrow { display: grid; grid-template-columns: 18px 32px fit-content(38%) minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 4px; border-radius: 9px; }
+        .regex .rxrow { grid-template-columns: 32px fit-content(38%) minmax(0, 1fr) minmax(0, auto); }
+        .rxsays { min-width: 0; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; cursor: pointer; } .rxsays b { font-weight: 500; opacity: 0.82; } .rxsays span { opacity: 0.82; }
+        .rxread { margin: 0 12px 8px 60px; padding: 7px 10px; border-radius: 8px; background: var(--soft); content-visibility: auto; contain-intrinsic-size: auto 60px; } .regex .rxread { margin-left: 38px; }
+        .rxread pre { margin: 0; max-height: 8.9em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 Consolas, monospace; user-select: text; } .rxread pre + pre { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+        .rxtexts { flex: 0 0 auto; height: 28px; padding: 0 9px; border-radius: 7px; opacity: 0.82; font-size: 13px; white-space: nowrap; } .rxtexts:hover { opacity: 1; background: var(--soft); } .rxline .rxtexts { margin-left: auto; }
+        @container pane (max-width: 520px) { .rxrow { grid-template-columns: 18px 32px minmax(0, 1fr) minmax(0, auto); } .regex .rxrow { grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto); } .rxsays { grid-area: 2 / 3 / 3 / -1; padding: 0 0 6px; } .regex .rxsays { grid-area: 2 / 2 / 3 / -1; } }
         .rxrow:hover, .rxrow:focus-within { background: var(--soft); }
         .rxrow:hover .grip { opacity: 0.45; }
         .rx.off .name, .rx.off small { opacity: 0.45; }
-        .rxrow small { max-width: 190px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rxrow small { max-width: 190px; opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rxmore { padding: 2px 12px 12px 62px; font-size: 13px; } .regex .rxmore { padding-left: 40px; }
         .rxmore span { display: block; margin: 7px 0 2px; opacity: 0.6; }
         .rxmore pre, .rxdiff pre { margin: 0; max-height: 132px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 Consolas, monospace; user-select: text; }
@@ -94,6 +99,11 @@
         const all = () => (Array.isArray(raw()) ? raw() : []);
         const attached = () => X.linksIn(api.settings()?.extensions, all(), api.prompts());
         const allowed = () => { try { return engine.isPresetScriptsAllowed('openai', api.preset()); } catch { return true; } };
+        // What it does in plain words, worked out once (a preset can have 490)
+        const said_ = new WeakMap(), saysOf = s => { let w = said_.get(s); if (!w) said_.set(s, w = X.inWords(s)); return w; };
+        const cut = t => (t.length > 1200 ? `${t.slice(0, 1200)}…` : t);
+        function saysLine(s) { const w = saysOf(s), n = el('div', 'rxsays'); if (w.find) n.append(el('b', '', w.find), el('span', '', ` → ${w.does}`)); else n.append(el('span', '', w.does)); n.title = n.textContent; return n; }
+        const textsButton = () => { const yes = api.texts(), b = btn('rxtexts', yes ? 'Hide texts' : 'Show texts', 'ui-plus-pe-regex-texts', () => api.showTexts(!yes), 'What each of them finds and puts there'); b.setAttribute('aria-pressed', String(yes)); return b; };
         const nameOf = s => String(s.scriptName ?? '').trim() || 'No name';
         const count = n => `${n} regex${n === 1 ? '' : 'es'}`;
 
@@ -197,7 +207,9 @@
             small.title = full || of ? `${with_.join(', ')}${of}` : '';
             if (links[s.id] && sign) { small.prepend(clip()); small.title = `Attached to ${with_.join(', ')}${of}`; }
             if (full) { const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move'; row.append(grip); }
-            row.append(sw, name, small); box.append(row);
+            const says = saysLine(s); says.addEventListener('click', () => name.click());
+            row.append(sw, name, says, small); box.append(row);
+            if (open !== key && api.texts()) { const read = el('div', 'rxread'); read.append(el('pre', '', cut(String(s.findRegex ?? ''))), el('pre', '', cut(String(s.replaceString ?? '')) || 'Nothing')); box.append(read); }
             if (open === key) {
                 const more = el('div', 'rxmore'), foot = el('p');
                 if (full) more.append(fields(s, key));
@@ -469,6 +481,7 @@
                 line.append(fold);
                 if (free.length && !api.readOnly()) line.append(btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach(free, p.identifier), 'Attach: they belong to the prompt then'));
                 if (canMake(p)) line.append(plus(p));
+                if (atPrompt) line.append(textsButton());
                 kids.push(line);
                 if (atPrompt) { if (!allowed()) kids.push(offLine()); kids.push(...mine.map(s => one(s, { full: false, sign: free.length > 0 }))); }
             }
@@ -497,7 +510,8 @@
             find.addEventListener('input', search); find.addEventListener('compositionend', () => search({}));
             const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([['New regex', () => make(), { off: api.readOnly() }], ['Attach to their prompts', () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], ['Sort like the prompts', sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, 'More for the regexes');
             more.append(icon('fa-ellipsis'));
-            top.append(el('b', '', count(list().length)), find, more);
+            const read = textsButton(); read.hidden = !list().length;
+            top.append(el('b', '', count(list().length)), find, read, more);
             if (!allowed() && list().length) say.append(offLine()); else say.textContent = `They run from top to bottom${others ? `, ${others}` : ''}.`;
             box.append(...rows.map(s => one(s, { full: true })));
             if (!rows.length) box.append(el('div', 'empty', query.trim() ? 'Nothing found.' : 'This preset has none.'));

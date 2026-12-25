@@ -68,7 +68,7 @@ try {
         await p.savePreset('${A2}', add(add(base(), 'ps-settings', ${JSON.stringify(SETTINGS.replace('::300}}', '::222}}'))}, true), 'ps-use', ${JSON.stringify(USE)}));
         await p.savePreset('${A}', add(add(base(), 'ps-settings', ${JSON.stringify(SETTINGS)}, true), 'ps-use', ${JSON.stringify(USE)})); })(); 'ok'`);
     await use(B); await openPanel();
-    check('a preset without settings: nothing more in the panel', await P.ev(`${L}.querySelector('.ai-group').hidden`) && (await rows()).length === 0); await closePanel();
+    check('a preset without settings: nothing more in the panel', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`) && (await rows()).length === 0); await closePanel();
 
     // Shown
     await use(A); await openPanel(); await shot('1-settings');
@@ -136,7 +136,7 @@ try {
     await P.ev(`${FORM}.value += ' // mine'; 'ok'`); await type('Response length', '140'); await key('Enter');
     check('also when something was changed in the form, and that stays', /::140}}[\s\S]* \/\/ mine$/.test(await P.ev(`${FORM}.value`))); await closePanel();
     await P.ev(`(async () => { const m = (await import('/scripts/openai.js')).promptManager; m.hidePopup?.(); m.clearEditForm?.(); m.getPromptOrderEntry(m.activeCharacter, 'ps-settings').enabled = false; await m.saveServiceSettings(); return 'ok'; })()`); await sleep(300); await openPanel();
-    check('its prompt is switched off: the settings go', await P.ev(`${L}.querySelector('.ai-group').hidden`)); await closePanel();
+    check('its prompt is switched off: the settings go', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
     await use(B); await use(A);
 
     // In the main prompt: SillyTavern has a second box for it
@@ -160,7 +160,7 @@ try {
     await closePanel(); await use(A); await setText('ps-settings', SETTINGS); 
     // (SillyTavern asks once to turn the engine on when a text has {{if}} or a comment: as if that was answered with No)
     await P.ev(`(await import('/scripts/util/AccountStorage.js')).accountStorage.setItem('slash_command_experimental_engine_warning_shown', 'true'); ${C}.powerUserSettings.experimental_macro_engine = false; ${K}.ai.refresh(); 'ok'`); await openPanel(); await shot('5-engine-off');
-    check('the macro engine is off: it says so', await P.ev(`(e => !!e && !e.hidden)([...${L}.querySelector('.ai-group').children].find(e => /Experimental Macro Engine/.test(e.textContent)))`)); 
+    check('the macro engine is off: it says so', await P.ev(`(e => !!e && !e.hidden)([...${L}.querySelector('.ai-group:has(> .ai-settings)').children].find(e => /Experimental Macro Engine/.test(e.textContent)))`)); 
     await type('Writer', 'like {{char}}'); await key('Enter');
     check('and then a text that needs it is refused, a plain one works', /Macro Engine/.test(await noteOf('Writer')) && await text('ps-settings') === SETTINGS, await text('ps-settings'));
     await type('Writer', 'a poet | a drunk'); await key('Enter'); const old = await P.ev(`${C}.substituteParams(${C}.chatCompletionSettings.prompts.find(p => p.identifier === 'ps-settings').content + 'W={{getvar::writer}} L={{getvar::length}}')`);
@@ -177,7 +177,7 @@ try {
 
     // A text connection has no such prompts
     await P.ev(`(() => { const s = document.querySelector('#main_api'); s.value = 'textgenerationwebui'; jQuery(s).trigger('change'); return 'ok'; })()`); await sleep(1500); await openPanel();
-    check('a text connection: no settings', await P.ev(`${L}.querySelector('.ai-group').hidden`)); await closePanel();
+    check('a text connection: no settings', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
     await P.ev(`(() => { const s = document.querySelector('#main_api'); s.value = 'openai'; jQuery(s).trigger('change'); return 'ok'; })()`); await sleep(1500);
     await P.ev(`await ${C}.executeSlashCommandsWithOptions('/profile await=true timeout=8000 Desktop test (fake model)'); 'ok'`); await until(`!document.querySelector('#send_form.no-connection')`); await sleep(800); await use(B); await use(A);
 

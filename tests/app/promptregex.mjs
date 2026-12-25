@@ -85,7 +85,7 @@ try {
     await open('rx-status');
     check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes Attach + Regex', await text(AT)); await shot('1-line');
     await on(`${AT}.querySelector('.fold')`);
-    check('a click shows them, and what they change', /Status box On screen Hide status What the AI gets/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
+    check('a click shows them, and what they change', /Status box <status> … <\/status> → in its own look On screen Hide status <status> … <\/status> → not sent What the AI gets/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
     await on(`${rx(AT, 'r-box')}.querySelector('.name')`);
     check('a click on one shows what it does', /Finds \/<status>.*Puts there <b>Mood: \$1<\/b>/.test(await text(AT)), await text(AT)); await shot('3-open');
     await on(`${rx(AT, 'r-box')}.querySelector('.sw')`);
@@ -117,8 +117,8 @@ try {
 
     // ---- All of them ----
     await list();
-    check('all regexes, in the order they run, with their prompts', /^4 regexes They run from top to bottom[^.]*\. Weather line Weather Status box Status Hide status Status No dashes$/.test(await text(ALL)), await text(ALL)); await shot('6-all');
-    const quietNow = await P.ev(`[...${ALL}.querySelectorAll('button, input')].filter(b => b.getClientRects().length).length`); check('few controls: a switch and a name each', quietNow === 2 + 4 * 2, String(quietNow));
+    check('all regexes, in the order they run, with their prompts', /^4 regexes Show texts They run from top to bottom[^.]*\. Weather line \[Weather: …\] → .* Weather Status box <status> … <\/status> → in its own look Status Hide status <status> … <\/status> → not sent Status No dashes — → “,”$/.test(await text(ALL)), await text(ALL)); await shot('6-all');
+    const quietNow = await P.ev(`[...${ALL}.querySelectorAll('button, input')].filter(b => b.getClientRects().length).length`); check('few controls: a switch and a name each', quietNow === 3 + 4 * 2, String(quietNow));
     await drag(`${rx(ALL, 'r-dash')}.querySelector('.grip')`, rx(ALL, 'r-weather'));
     check('dragged to the top', await live() === 'No dashes|Weather line|Status box|Hide status', await live());
     await P.ev(`${rx(ALL, 'r-dash')}.querySelector('.name').focus(); 'ok'`); await key('ArrowDown', 1);

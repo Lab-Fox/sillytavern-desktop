@@ -960,6 +960,7 @@ export const FUNCTIONS = {
             out.working = {};
             for (const k of keys) { const m = O.settingsToUpdate[k]; if (m) out.working[k] = copy(O.oai_settings[m[1]]); }
             out.workingPrompts = copy(O.oai_settings.prompts || []);
+            out.versions = copy(O.oai_settings.extensions?.st_desktop_versions || {});
             out.workingOrder = copy((O.oai_settings.prompt_order || []).find(e => String(e.character_id) === '100001') || null);
         }
         if (regex) {
@@ -973,7 +974,7 @@ export const FUNCTIONS = {
     // After the server saved a preset: the page's copy of it. add: a new
     // preset (listed, not selected); remove: deleted (refused while
     // selected). working (the selected preset only): { settings: { key:
-    // value }, prompts: [identifiers], order: true, regex: true } also go into the working
+    // value }, prompts: [identifiers], order: true, regex: true, versions: true } also go into the working
     // copy, through SillyTavern's own controls, then settings are saved.
     presetPut: `async ({ name, preset, add = false, remove = false, working = null } = {}) => {
         const O = await import('/scripts/openai.js'), S = await import('/script.js'), U = await import('/scripts/utils.js');
@@ -1026,6 +1027,8 @@ export const FUNCTIONS = {
                 const i = po.findIndex(e => String(e.character_id) === '100001');
                 if (want) { if (i >= 0) po[i] = structuredClone(want); else po.push(structuredClone(want)); }
             }
+            // (the versions of a prompt that wait, beside its regexes)
+            if (working.versions) { const ext = { ...(O.oai_settings.extensions || {}) }, v = preset.extensions?.st_desktop_versions; if (v === undefined) delete ext.st_desktop_versions; else ext.st_desktop_versions = structuredClone(v); O.oai_settings.extensions = ext; }
             let redraw = null;
             if (working.regex) {
                 const ext = { ...(O.oai_settings.extensions || {}) }, had = ext.regex_scripts?.length, E = await import('/scripts/extensions/regex/engine.js');

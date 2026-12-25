@@ -397,6 +397,7 @@
         .ai-value span { opacity: 0.78; font-size: 13px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ai-value input, .ai-value select, .ai-value textarea { height: 30px; padding: 0 10px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; min-width: 0; margin: 0; }
         .ai-value input { width: 74px; text-align: right; }
+        .ai-off { opacity: 0.6; }
         .ai-value select { max-width: 176px; padding: 0 6px; cursor: pointer; text-overflow: ellipsis; }
         .ai-value option { color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor); }
         .ai-value textarea { width: 176px; height: auto; min-height: 30px; max-height: 104px; padding: 5px 10px; line-height: 1.35; resize: none; field-sizing: content; }

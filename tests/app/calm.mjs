@@ -21,7 +21,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 const LIMITS = {
     chat: [10, 20], // (the header hides since Batch 30: with it 15)
     message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34],
-    'prompt editor': [16, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
+    'prompt editor': [17, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
 
 const COUNT = `(only, skipMessages) => {
@@ -32,6 +32,7 @@ const COUNT = `(only, skipMessages) => {
     const walk = root => { for (const e of root.querySelectorAll('*')) {
         if (e.shadowRoot && !only) walk(e.shadowRoot);
         if (skipMessages && e.closest('#chat .mes')) continue;
+        if (e.matches('.seg button[aria-pressed="false"]')) continue; // (a row of buttons where one is always pressed is one choice)
         if (only && root === document && !e.closest(only)) continue;
         if (e.matches(CONTROL) && !e.parentElement?.closest(CONTROL) && seen(e, e.getBoundingClientRect())) { out.controls++; out.names.push((e.title || e.getAttribute('aria-label') || e.textContent.trim() || e.id || e.className).toString().slice(0, 24)); }
         if (['STYLE', 'SCRIPT', 'OPTION', 'TEXTAREA'].includes(e.tagName) || e.closest('.mes_text')) continue;

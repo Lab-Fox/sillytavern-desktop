@@ -38,6 +38,7 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 - **Try again** replaces the last reply, **Edit my message** replaces your last message and its reply. (Not while a change from that reply is applied: undo it first.)
 - **Edit** on a change lets you rewrite its text before you apply it.
+- **As a new version** on a change to a prompt of a preset keeps the text there is now as another version of that prompt. You can switch between them in the prompt editor.
 - Under a reply you see how many requests it took and about how many tokens ("3 requests · about 18,400 tokens"). A click shows what the biggest part was.
 - **Ask only**, next to the message box, is for advice: it answers in words and shows no changes. It counts for the open session.
 

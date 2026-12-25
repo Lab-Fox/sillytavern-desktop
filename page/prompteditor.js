@@ -18,7 +18,7 @@
         button:disabled { opacity: 0.38; cursor: default; }
         .backdrop { position: absolute; inset: 0; pointer-events: auto; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; padding: 26px; }
         .win { position: relative; width: min(1180px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 14px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55)); overflow: hidden; container-type: inline-size; outline: none; }
-        .win.graph { width: 100%; height: 100%; }
+        .win.graph, .win.big { width: 100%; height: 100%; } .backdrop:has(> .win.big) { padding: 10px; }
         .head { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; height: 54px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); }
         .preset { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .seg { flex: 0 0 auto; display: inline-flex; padding: 3px; border-radius: 9px; background: var(--soft); }
@@ -33,9 +33,13 @@
         .ico { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; opacity: 0.7; }
         .ico:hover { opacity: 1; background: var(--soft); }
         .body { flex: 1 1 auto; min-height: 0; display: flex; }
-        .left { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
-        .tools { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px 16px; }
-        .find { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 11px; border: 1px solid transparent; border-radius: 8px; background: var(--soft); outline: none; }
+        .left { flex: 0 0 var(--left, 40%); min-width: 252px; max-width: calc(100% - 330px); display: flex; flex-direction: column; container-type: inline-size; }
+        /* (a line to drag, wider for the mouse than it looks) */
+        .split { position: relative; z-index: 3; flex: 0 0 9px; touch-action: none; outline: none; } .split::before { content: ''; position: absolute; background: var(--line); } .split:is(:hover, :focus-visible, .on)::before { background: var(--hot); }
+        .split.side { margin: 0 -4px; cursor: col-resize; } .split.side::before { inset: 0 4px; } .split.level { margin: -2px 0; cursor: row-resize; } .split.level::before { inset: 4px 0; } .split.level:is(:hover, :focus-visible, .on)::before { inset: 3px 0; }
+        .tools { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; padding: 10px 12px 4px 16px; }
+        .only { flex: 0 0 auto; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; opacity: 0.82; } .only:hover { opacity: 1; background: var(--soft); } .only[aria-pressed="true"] { opacity: 1; background: color-mix(in srgb, var(--hot) 24%, transparent); }
+        .find { flex: 1 1 130px; margin-right: 4px; min-width: 0; height: 32px; padding: 0 11px; border: 1px solid transparent; border-radius: 8px; background: var(--soft); outline: none; }
         .find:focus, .title:focus, .where :is(select, input):focus { border-color: var(--hot); }
         .find::placeholder { color: inherit; opacity: 0.75; }
         .add { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 8px; opacity: 0.8; }
@@ -75,11 +79,13 @@
         .many span { margin-right: auto; padding-left: 6px; opacity: 0.75; }
         .many button { height: 28px; padding: 0 9px; border-radius: 7px; }
         .many button:hover { background: var(--soft); }
-        .pane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+        .pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; container: pane / inline-size; }
         .ptop { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px 16px; }
         .title { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 9px; margin-left: -9px; border: 1px solid transparent; border-radius: 8px; background: none; font-weight: 600; outline: none; }
         .title:not(:read-only):hover { background: var(--soft); }
-        .how { flex: 0 1 auto; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; opacity: 0.8; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .who { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 12px 6px 16px; font-size: 13px; }
+        .who .seg { padding: 2px; } .who .seg button { height: 24px; padding: 0 10px; } .who label { display: inline-flex; align-items: center; gap: 7px; } .who input { width: 40px; height: 28px; padding: 0 7px; appearance: textfield; text-align: center; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); outline: none; } .who input:focus { border-color: var(--hot); } .who input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+        .how { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; opacity: 0.82; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .how:hover, .how.on { opacity: 1; background: var(--soft); }
         .where { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 8px 16px 12px; font-size: 13px; }
         .where label { display: inline-flex; align-items: center; gap: 8px; }
@@ -87,9 +93,9 @@
         .where option { background: var(--SmartThemeBlurTintColor, #1f232c); }
         .where input[type=number] { width: 66px; }
         .where input[type=checkbox] { accent-color: var(--hot); margin: 0; }
-        .where .only { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+        .where .kinds { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; }
         .note { flex: 0 0 auto; padding: 4px 16px 8px; opacity: 0.72; font-size: 13px; }
-        .note button { color: var(--hot); }
+        .note button { color: var(--hot); } .note:has(button) { opacity: 1; } .note div { display: flex; flex-wrap: wrap; gap: 4px 12px; }
         .text { flex: 1 1 0; min-height: 0; padding: 4px 10px 10px; } /* (what is left: its own length must not push the regexes away) */
         .read, .sent, .changes { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 16px 18px; }
         .read pre, .block pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
@@ -117,9 +123,10 @@
         .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 40px); display: flex; align-items: center; gap: 14px; padding: 9px 16px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 94%, #fff); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 4; }
         .toast button { color: var(--hot); font-weight: 600; }
         @container (max-width: 760px) {
-            .body:not(.graphed) { flex-direction: column; } .left { flex: 0 0 44%; border-right: 0; border-bottom: 1px solid var(--line); }
+            .body:not(.graphed) { flex-direction: column; } .left { flex: 0 0 44%; min-width: 0; max-width: none; border-bottom: 1px solid var(--line); } .split.side { display: none; }
             .size { display: none; } .head { gap: 8px; padding-left: 12px; } .seg button { padding: 0 9px; }
         }
+        @container (max-width: 350px) { .find { flex-basis: 100%; margin: 0; } .tools .add { margin-left: auto; } .row { grid-template-columns: 18px 32px minmax(0, 1fr) 44px; } .row .bar { display: none; } }
         @media (max-width: 700px) { .backdrop { padding: 0; } .win { border: 0; border-radius: 0; } }
         @media (prefers-reduced-motion: reduce) { .sw::after { transition: none; } }
     `;
@@ -141,6 +148,10 @@
     let peeked = null, menuAt = null, menuBack = null, typedOver = null, outside = false, saidThere = false; // peeked: the text of a version that is only looked at; typedOver: the prompt before it was typed in; outside: SillyTavern's own list asked
     let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0, cursorTimer = 0;
     const offs = [];
+    const FIT_KEY = 'stdesk-pe';
+    let fit = {};                                                   // { big: the whole page, left: how wide the list is, regex: how high the regexes are (0 to 1), texts: the regexes with their texts }
+    try { const f = JSON.parse(localStorage.getItem(FIT_KEY) || '{}'); if (f && typeof f === 'object' && !Array.isArray(f)) fit = f; } catch { /* as it comes */ }
+    let only = ''; const stays = new Set();                         // only: 'on' | 'changed'; stays: what was in it since (switched off, a prompt doesn't jump away)
 
     const el = (tag, cls = '', text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     const btn = (cls, text, guide, run, title) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = guide; if (title) { b.title = title; b.setAttribute('aria-label', title); } if (run) b.addEventListener('click', run); return b; };
@@ -151,6 +162,36 @@
     const nameNow = () => String(presetManager()?.getSelectedPresetName?.() || '').trim() || 'Default';
     const store = async (op, ...args) => { try { return await window.__stDesktopPlus?.promptmgr?.(op, ...args); } catch { return null; } };
     const clone = x => JSON.parse(JSON.stringify(x ?? null));
+
+    // ---- How the window fits ----
+    function keepFit(more) { fit = { ...fit, ...more }; try { localStorage.setItem(FIT_KEY, JSON.stringify(fit)); } catch { /* until the page is loaded again */ } fitNow(); }
+    function fitNow() {
+        if (!ui) return;
+        const share = (node, name, v) => { if (v > 0 && v < 1) node.style.setProperty(name, `${(v * 100).toFixed(2)}%`); else node.style.removeProperty(name); };
+        ui.win.classList.toggle('big', !!fit.big); share(ui.body, '--left', fit.left); share(ui.pane, '--rxh', fit.regex);
+        ui.full.title = fit.big ? 'Smaller window' : 'The whole page'; ui.full.setAttribute('aria-label', ui.full.title); ui.full.firstChild.className = `fa-solid ${fit.big ? 'fa-compress' : 'fa-expand'}`;
+    }
+    // A line between two parts (W3C: window splitter): drag it, or the arrow keys; clicked twice it is as it came.
+    // part(): the part before it, in(): what both stand in; top(v): what is dragged to
+    function splitter(cls, key, words, part, inside, [least, most], top = v => v) {
+        const n = el('div', `split ${cls}`), side = cls === 'side', long = r => (side ? r.width : r.height), all = () => long(inside().getBoundingClientRect()) || 1, now = () => long(part().getBoundingClientRect()) / all();
+        const to = v => { fit[key] = v === null ? undefined : top(Math.min(most, Math.max(least, v))); fitNow(); tell(); }, tell = () => { n.setAttribute('aria-valuenow', String(Math.round(now() * 100))); }, keep = () => keepFit({});
+        let from = null;
+        n.tabIndex = 0; n.dataset.guide = 'ui-plus-pe-split'; n.title = `${words}: drag it, double-click for the usual size`;
+        for (const [k, v] of [['role', 'separator'], ['aria-label', words], ['aria-orientation', side ? 'vertical' : 'horizontal'], ['aria-valuemin', least * 100], ['aria-valuemax', most * 100]]) n.setAttribute(k, String(v));
+        n.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); n.focus({ preventScroll: true }); from = { at: side ? e.clientX : e.clientY, was: now(), all: all(), id: e.pointerId }; n.classList.add('on'); try { n.setPointerCapture(e.pointerId); } catch { /* it goes on without */ } });
+        n.addEventListener('pointermove', e => { if (!from || e.pointerId !== from.id) return; const by = (side ? e.clientX : e.clientY) - from.at; if (from.moved || Math.abs(by) > 2) { from.moved = true; to(from.was + by / from.all); } });
+        const end = () => { if (!from) return; const moved = from.moved; from = null; n.classList.remove('on'); if (moved) keep(); };
+        n.addEventListener('pointerup', end); n.addEventListener('pointercancel', end); n.addEventListener('lostpointercapture', end);
+        n.addEventListener('dblclick', () => { to(null); keep(); });
+        n.addEventListener('focus', tell);
+        n.addEventListener('keydown', e => {
+            const step = (e.shiftKey ? 80 : 20) / all(), v = { [side ? 'ArrowLeft' : 'ArrowUp']: now() - step, [side ? 'ArrowRight' : 'ArrowDown']: now() + step, Home: least, End: most }[e.key];
+            if (v === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+            e.preventDefault(); e.stopPropagation(); to(v); keep();
+        });
+        return n;
+    }
 
     // ---- SillyTavern's prompts ----
     async function loadManager() {
@@ -345,7 +386,7 @@
     // Its row can be seen: the search ends, its section unfolds
     function reveal(id) {
         if (!isOpen || rowEl(id)) return;
-        if (query) { query = ''; ui.find.value = ''; }
+        allRows();
         const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(id)), inOwn = sections.find(s => s.collapsed && s.promptIds.includes(id));
         if (inAuto) folded.delete(inAuto.id);
         if (inOwn) keepSections(sections.map(s => (s === inOwn ? { ...s, collapsed: false } : s)));
@@ -519,6 +560,7 @@
             list && ['What changed since saving', () => { setSide('changes'); drawPane(); }],
             list && rx?.total() > 0 && ['All regexes', () => { rx.show(); setSide('regex'); drawPane(); }, { small: String(rx.total()) }],
             view === 'sent' && ['Copy all of it', () => { navigator.clipboard?.writeText(R.readSent(mgr?.messages).flatMap(b => b.parts.map(p => p.text)).join('\n\n')).then(() => say('Copied.'), () => say('Copying did not work.')); }],
+            view !== 'graph' && vs?.others().length > 0 && ['All to their original', () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }], view !== 'graph' && vs?.compared().length > 0 && ['Back to mine', () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
             undo.length > 0 && view !== 'graph' && ['Undo', undoLast, { small: 'Ctrl+Z' }], redo.length > 0 && view !== 'graph' && ['Redo', redoLast, { small: 'Ctrl+Y' }],
             kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
         ], null, e.currentTarget);
@@ -531,7 +573,15 @@
     // ---- The list ----
     let rows = [], items = [];
     const visibleIds = () => rows.map(r => r.id);
-    const shownRows = () => { const all = rowsNow(); return query.trim() ? all.filter(r => R.matches(r, query)) : all; };
+    const narrowed = () => !!only || !!query.trim();
+    const shownRows = () => {
+        let all = rowsNow();
+        if (only) { const has = only === 'changed' && new Set(changesNow().map(c => c.id)); all = all.filter(r => { if (has ? has.has(r.id) : r.on) stays.add(r.id); return stays.has(r.id); }); }
+        return query.trim() ? all.filter(r => R.matches(r, query)) : all;
+    };
+    function showOnly(what) { only = what; stays.clear(); for (const b of ui.left.querySelectorAll('.only')) b.setAttribute('aria-pressed', String(b.dataset.only === only)); }
+    // (gives whether something was hidden)
+    function allRows() { const yes = narrowed() || !!query; query = ''; ui.find.value = ''; showOnly(''); return yes; }
     // (while the mouse is down it waits: what is pressed must still be there for its click)
     // (and never inside itself: a field that is taken out of the page while it is being typed in reports that at once)
     let swapping = false;
@@ -558,10 +608,10 @@
     function drawList() {
         const top = ui.list.scrollTop, focus = root.activeElement?.closest?.('.row')?.dataset.id, inSwitch = !!root.activeElement?.closest?.('.sw');
         rows = shownRows(); versNow = vs?.all() || {};
-        items = R.groupRows(rows, sections, { auto: autoSections(), open: !!query.trim() });
+        items = R.groupRows(rows, sections, { auto: autoSections(), open: narrowed() });
         // What looks the same stays where it is: 170 rows anew cost 40 ms at each click, one costs nothing.
         const next = items.map(it => (it.section ? sectionRow(it) : keptRow(it.row, it.inside))), was = [...ui.list.children].filter(n => n !== ui.drop);
-        if (!items.length) next.push(el('div', 'empty', query.trim() ? 'Nothing found.' : 'No prompts here.'));
+        if (!items.length) next.push(el('div', 'empty', query.trim() ? 'Nothing found.' : only === 'changed' ? 'Nothing changed since the preset was saved.' : only ? 'All are off.' : 'No prompts here.'));
         const had = root.activeElement, here = new Set(was);
         if (was.length === next.length && next.every((n, i) => n === was[i] || !here.has(n))) {
             swapping = true; try { next.forEach((n, i) => { if (n !== was[i]) was[i].replaceWith(n); }); } finally { swapping = false; }
@@ -696,7 +746,7 @@
         const at = lines.findIndex(l => e.clientY < l.r.top + l.r.height / 2), all = order().map(o => o.identifier);
         const firstOf = l => (l.n.matches('.row') ? l.n.dataset.id : (s => all.find(id => s?.promptIds.includes(id)))(items.find(i => i.section?.id === l.n.dataset.section)?.section));
         drag.before = at < 0 ? null : firstOf(lines[at]) ?? null;
-        if (at < 0 && query.trim() && rows.length) { const i = all.indexOf(rows[rows.length - 1].id); drag.before = all[i + 1] ?? null; }
+        if (at < 0 && narrowed() && rows.length) { const i = all.indexOf(rows[rows.length - 1].id); drag.before = all[i + 1] ?? null; }
         const y = at < 0 ? lines[lines.length - 1]?.r.bottom ?? box.top : lines[at].r.top;
         ui.drop.style.top = `${y - box.top + ui.list.scrollTop - 1}px`;
         if (!ui.drop.isConnected) ui.list.append(ui.drop);
@@ -716,50 +766,75 @@
     function setSide(to) { side = to; }
     function drawPane() {
         const sent = view === 'sent', changes = view === 'list' && side === 'changes', regex = view === 'list' && side === 'regex' && !!rx, p = promptOf(current), text = view === 'list' && !changes && !regex && !!p;
-        ui.sent.hidden = !sent; ui.changes.hidden = !changes; ui.ptop.hidden = !text; ui.where.hidden = !text || !howOpen || !can.edit(p);
+        ui.sent.hidden = !sent; ui.changes.hidden = !changes; ui.ptop.hidden = !text; ui.who.hidden = !text || !can.edit(p); ui.where.hidden = !text || !howOpen || !can.edit(p);
         ui.vers.hidden = !text || !ui.vers.draw(p); const looking = text && !p.marker && peeked !== null; ui.peek.hidden = !looking;
         ui.text.hidden = !text || !!p.marker || looking; ui.read.hidden = !text || !p.marker; ui.none.hidden = sent || changes || regex || !!p; ui.rxall.hidden = !regex;
-        ui.note.hidden = !text || !drawNote(p); ui.regex.hidden = !text || !rx?.drawAt(ui.regex, p);
+        ui.note.hidden = !text || !drawNote(p); drawRegexes(text ? p : null);
         if (sent) { drawSent(); return; }
         if (changes) { drawChanges(); return; }
         if (regex) { rx.drawAll(ui.rxall); return; }
         if (!p) return;
         if (root.activeElement !== ui.title) ui.title.value = p.marker ? R.plainName(p) : String(p.name ?? '');
         ui.title.readOnly = readOnly || !!p.marker;
-        ui.how.hidden = !can.edit(p); ui.how.classList.toggle('on', howOpen); ui.how.setAttribute('aria-expanded', String(howOpen));
-        ui.how.textContent = howText(p);
+        if (can.edit(p)) drawWho(p);
         if (howOpen && can.edit(p)) drawWhere(p);
         if (p.marker) drawFilled(p); else showText(p);
     }
     const WHO = { system: 'System', user: 'You', assistant: 'AI' };
-    const howText = p => `${WHO[p.role] || 'System'} · ${Number(p.injection_position) === 1 ? `in the chat, ${Number(p.injection_depth ?? 4)} from the end` : 'in this order'}`;
+    const inChat = p => Number(p.injection_position) === 1, triggers = p => (Array.isArray(p.injection_trigger) ? p.injection_trigger : []);
+    const kindsOf = () => [...document.querySelectorAll('#completion_prompt_manager_popup_entry_form_injection_trigger option')].map(o => [o.value, o.textContent.trim()]);
+    // (the prompt of now: Undo puts new ones in place)
+    const changeAt = (id, more) => { const now = promptOf(id); if (!now || readOnly) return; remember(); Object.assign(now, typeof more === 'function' ? more(now) : more); changed(); draw(); };
+    function drawRegexes(p) { ui.regex.hidden = !p || !rx?.drawAt(ui.regex, p); ui.level.hidden = ui.regex.hidden || !rx.state().atPrompt; }
+    // Who says it and where it stands, one click each. What is rare stands behind "More", which says what is set there.
+    function drawWho(p) {
+        const id = p.identifier, chat = inChat(p), depth = p.injection_depth ?? 4, names = new Map(kindsOf()), set = [chat && Number(p.injection_order ?? 100) !== 100 && `Order ${p.injection_order}`, triggers(p).length && `Only for ${triggers(p).map(t => names.get(t) || t).join(', ')}`].filter(Boolean).join(' · ');
+        const sign = JSON.stringify([id, p.role || 'system', chat, depth, set, howOpen, readOnly]);
+        if (ui.who.dataset.sign === sign) return;
+        ui.who.dataset.sign = sign;
+        const had = ui.who.contains(root.activeElement) && root.activeElement.dataset.at;
+        const seg = (words, options, now, run) => { const box = el('div', 'seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', words); for (const [v, text] of options) { const b = btn(v === now ? 'on' : '', text, 'ui-plus-pe-where', () => { if (v !== now) run(v); }); b.setAttribute('aria-pressed', String(v === now)); b.dataset.at = `${words} ${v}`; b.disabled = readOnly; box.append(b); } return box; };
+        const kids = [seg('Sent as', Object.entries(WHO), p.role || 'system', v => changeAt(id, { role: v })),
+            seg('Place', [['0', 'In this order'], ['1', 'In the chat']], chat ? '1' : '0', v => changeAt(id, now => ({ injection_position: Number(v), injection_depth: now.injection_depth ?? 4, injection_order: now.injection_order ?? 100 })))];
+        if (chat) kids.push(numberField('messages from the end', depth, v => changeAt(id, { injection_depth: v }), true));
+        const how = btn(`how${howOpen ? ' on' : ''}`, set || 'More', 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, set ? `More: ${set}` : 'More: order, only for some replies'); how.dataset.at = 'how'; how.setAttribute('aria-expanded', String(howOpen));
+        kids.push(how); swap(ui.who, ...kids); ui.how = how;
+        if (had) ui.who.querySelector(`[data-at="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
+    }
+    function numberField(words, value, set, behind) {
+        const l = el('label'), i = el('input'); i.type = 'number'; i.min = 0; i.value = value; i.dataset.guide = 'ui-plus-pe-where'; i.dataset.at = words; i.disabled = readOnly;
+        i.addEventListener('change', () => { const n = Number(i.value); if (i.value !== '' && Number.isFinite(n) && n >= 0) set(Math.round(n)); else i.value = value; });
+        l.append(...(behind ? [i, el('span', '', words)] : [el('span', '', words), i]));
+        return l;
+    }
     // (fields SillyTavern has in its own form)
     function drawWhere(p) {
-        if (ui.where.contains(root.activeElement) && ui.where.dataset.id === p.identifier && ui.where.dataset.how === howText(p)) return;
-        ui.where.dataset.id = p.identifier; ui.where.dataset.how = howText(p);
-        const id = p.identifier, change = more => { const now = promptOf(id); if (!now || readOnly) return; remember(); Object.assign(now, typeof more === 'function' ? more(now) : more); changed(); draw(); }; // (the prompt of now: Undo puts new ones in place)
-        const field = (text, input) => { const l = el('label'); l.append(el('span', '', text), input); input.dataset.guide = 'ui-plus-pe-where'; input.disabled = readOnly; return l; };
-        const choose = (text, options, value, set) => { const s = el('select'); for (const [v, t] of options) { const o = el('option', '', t); o.value = v; s.append(o); } s.value = value; s.addEventListener('change', () => set(s.value)); return field(text, s); };
-        const number = (text, value, set) => { const i = el('input'); i.type = 'number'; i.min = 0; i.value = value; i.addEventListener('change', () => { const n = Number(i.value); if (i.value !== '' && Number.isFinite(n) && n >= 0) set(Math.round(n)); else i.value = value; }); return field(text, i); };
-        const tick = (text, value, set) => { const i = el('input'); i.type = 'checkbox'; i.checked = value; i.addEventListener('change', () => set(i.checked)); const l = field(text, i); l.prepend(i); return l; };
-        const inChat = Number(p.injection_position) === 1, only = Array.isArray(p.injection_trigger) ? p.injection_trigger : [], out = [
-            choose('Sent as', Object.entries(WHO), p.role || 'system', v => change({ role: v })),
-            choose('Place', [['0', 'In this order'], ['1', 'In the chat']], inChat ? '1' : '0', v => change({ injection_position: Number(v), injection_depth: p.injection_depth ?? 4, injection_order: p.injection_order ?? 100 })),
-        ];
-        if (inChat) out.push(number('Messages from the end', p.injection_depth ?? 4, v => change({ injection_depth: v })), number('Order', p.injection_order ?? 100, v => change({ injection_order: v })));
+        const mark = JSON.stringify([inChat(p), p.injection_order, triggers(p), !!p.forbid_overrides]);
+        if (ui.where.contains(root.activeElement) && ui.where.dataset.id === p.identifier && ui.where.dataset.how === mark) return;
+        ui.where.dataset.id = p.identifier; ui.where.dataset.how = mark;
+        const id = p.identifier, change = more => changeAt(id, more), only = triggers(p), out = [];
+        const tick = (text, value, set) => { const i = el('input'), l = el('label'); i.type = 'checkbox'; i.checked = value; i.dataset.guide = 'ui-plus-pe-where'; i.disabled = readOnly; i.addEventListener('change', () => set(i.checked)); l.append(i, el('span', '', text)); return l; };
+        if (inChat(p)) out.push(numberField('Order', p.injection_order ?? 100, v => change({ injection_order: v })));
         if (mgr.overridablePrompts?.includes(p.identifier)) out.push(tick('A character may bring its own', !p.forbid_overrides, v => change({ forbid_overrides: !v })));
-        const kinds = [...document.querySelectorAll('#completion_prompt_manager_popup_entry_form_injection_trigger option')];
+        const kinds = kindsOf();
         if (kinds.length) {
-            const box = el('div', 'only');
-            box.append(el('span', '', 'Only for'), ...kinds.map(o => tick(o.textContent.trim(), only.includes(o.value), v => change(now => { const rest = (Array.isArray(now.injection_trigger) ? now.injection_trigger : []).filter(x => x !== o.value); return { injection_trigger: v ? [...rest, o.value] : rest }; }))));
+            const box = el('div', 'kinds');
+            box.append(el('span', '', 'Only for'), ...kinds.map(([value, text]) => tick(text, only.includes(value), v => change(now => { const rest = triggers(now).filter(x => x !== value); return { injection_trigger: v ? [...rest, value] : rest }; }))));
             out.push(box);
         }
         swap(ui.where, ...out);
     }
     function drawNote(p) {
-        const say = Array.isArray(mgr?.overriddenPrompts) && mgr.overriddenPrompts.includes(p.identifier) ? 'This character brings its own text for this. Yours is not sent now.' : '';
-        ui.note.textContent = say;
-        return !!say;
+        const says = [];
+        if (Array.isArray(mgr?.overriddenPrompts) && mgr.overriddenPrompts.includes(p.identifier)) says.push(el('div', '', 'This character brings its own text for this. Yours is not sent now.'));
+        const T = kit.parts.plus?.think?.(), t = !p.marker && order().some(o => o.identifier === p.identifier && o.enabled !== false) ? T?.at({ ...p, content: bodyOf(p) }) : null;
+        if (t) {
+            const line = el('div', '', t.apart ? `Thoughts come as ${t.words}. They are kept apart from the reply.` : `Thoughts come as ${t.words}. They stand in the reply.`);
+            if (!t.apart) { const b = btn('', 'Keep them apart', 'ui-preset-thinking', async () => { b.disabled = true; if (await T.keep(t.format)) say('Kept apart from the next reply on. It is saved in the preset.'); draw(); }); b.disabled = readOnly; line.append(b); }
+            says.push(line);
+        }
+        ui.note.replaceChildren(...says);
+        return says.length > 0;
     }
     // An entry SillyTavern fills in: what it became, and where that comes from.
     const FROM = { charDescription: ['characters', '#right-nav-panel', '#rightNavHolder'], charPersonality: ['characters', '#right-nav-panel', '#rightNavHolder'], scenario: ['characters', '#right-nav-panel', '#rightNavHolder'], dialogueExamples: ['characters', '#right-nav-panel', '#rightNavHolder'], personaDescription: ['persona', '#PersonaManagement', '#persona-management-button'], worldInfoBefore: ['lorebooks', '#WorldInfo', '#WI-SP-button'], worldInfoAfter: ['lorebooks', '#WorldInfo', '#WI-SP-button'] };
@@ -803,7 +878,7 @@
         vs?.typing(p, typedOver);
         changed({ typing: true });
         ui.save.disabled = false;
-        clearTimeout(regexTimer); regexTimer = setTimeout(() => { const now = promptOf(current); if (isOpen && view === 'list' && side === 'text' && now) ui.regex.hidden = !rx?.drawAt(ui.regex, now); }, 500);
+        clearTimeout(regexTimer); regexTimer = setTimeout(() => { const now = promptOf(current); if (isOpen && view === 'list' && side === 'text' && now) drawRegexes(now); }, 500);
     }
 
     // ---- What is sent ----
@@ -868,7 +943,7 @@
     async function save() {
         // (a name or number that is still being typed counts)
         const at = root.activeElement;
-        if (at?.matches?.('.title, .rowname, .vname, .where input, .rxform [data-f]')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (saveTimer) flush(); if (!pressed) drawHead(); }
+        if (at?.matches?.('.title, .rowname, .vname, .who input, .where input, .rxform [data-f]')) { at.blur(); (at.isConnected ? at : ui.win).focus({ preventScroll: true }); if (saveTimer) flush(); if (!pressed) drawHead(); }
         if (readOnly || ui.save.disabled) return;
         ui.save.disabled = true;
         const name = presetName;
@@ -888,7 +963,7 @@
         if (view === 'graph' && next !== 'graph') await leaveGraph();
         view = next; side = 'text'; closeMenu(); hideToast();
         ui.win.classList.toggle('graph', view === 'graph'); ui.body.classList.toggle('graphed', view === 'graph');
-        ui.left.hidden = ui.pane.hidden = view === 'graph'; ui.box.hidden = view !== 'graph';
+        ui.left.hidden = ui.side.hidden = ui.pane.hidden = ui.full.hidden = view === 'graph'; ui.box.hidden = view !== 'graph';
         if (view === 'graph') {
             picked.clear(); many = false; naming = '';
             flush(); drawHead();
@@ -929,13 +1004,13 @@
         if (first) returnTo = document.activeElement;
         isOpen = true;
         if (other || (first && leftAs !== markNow())) noUndo(); // (changed elsewhere since: an old list would take that back too)
-        if (other) { folded = new Set(); picked.clear(); query = ''; ui.find.value = ''; }
+        if (other) { folded = new Set(); picked.clear(); allRows(); }
         if (first || other) rx?.start();
         if (first) vs?.opened();
         if (saidThere) { saidThere = false; kit.parts.promptmgr?.say?.(''); } // (its Undo would mean another step soon)
         await loadSections();
         if (!isOpen) return false;
-        if (at.id && promptOf(at.id)) { current = at.id; if (query && !shownRows().some(r => r.id === at.id)) { query = ''; ui.find.value = ''; } }
+        if (at.id && promptOf(at.id)) { current = at.id; if (narrowed() && !shownRows().some(r => r.id === at.id)) allRows(); }
         else if (!promptOf(current)) current = order().map(o => o.identifier).find(promptOf) || '';
         // (what was chosen stands in a folded section: it unfolds)
         const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(at.id)), inOwn = sections.find(s => s.collapsed && s.promptIds.includes(at.id));
@@ -996,7 +1071,7 @@
     async function follow() {
         const name = nameNow();
         if (!isOpen || !await loadManager()) return;
-        presetName = name; noUndo(); rx?.start(); vs?.loadCame(); edFor = null; edOf = ''; places.clear(); picked.clear(); naming = ''; folded = new Set();
+        presetName = name; noUndo(); rx?.start(); vs?.loadCame(); stays.clear(); edFor = null; edOf = ''; places.clear(); picked.clear(); naming = ''; folded = new Set();
         await loadSections();
         if (!isOpen) return;
         if (!promptOf(current)) current = order().map(o => o.identifier).find(promptOf) || '';
@@ -1063,6 +1138,9 @@
         },
         // (the preset of its maker is fetched first: it can be large)
         async came(id) { await vs?.loadCame(); const x = vs?.cameItem(id); return x && [x[0], () => fromOutside(x[1]), x[2]]; },
+        // (for the small panel of the AI; gives what another prompt misses now, in words)
+        async choose(id, vid) { let lost = ''; await fromOutside(() => vs.choose(id, vid, w => { lost = w; })); return lost; },
+        back: () => fromOutside(() => vs.toMine()),
         add: ids => fromOutside(() => vs.add(ids)), join: ids => fromOutside(() => vs.join(ids)), duplicate: id => fromOutside(() => duplicate(id)), remove: ids => fromOutside(() => takeOut(ids, true)),
     };
     function fromList(e) {
@@ -1089,34 +1167,38 @@
         const size = el('span', 'size'), saveBtn = btn('save', 'Save', 'ui-plus-pe-save', save, 'Save the preset (Ctrl+S)');
         const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closeMenu()) moreMenu(e); }, 'More'), x = btn('ico x', undefined, 'ui-plus-pe-close', close, 'Close (Esc)');
         more.append(icon('fa-ellipsis')); x.append(icon('fa-xmark'));
-        head.append(preset, el('span', 'gap'), seg, el('span', 'gap'), size, saveBtn, more, x);
+        const full = btn('ico full', undefined, 'ui-plus-pe-full', () => { keepFit({ big: !fit.big }); full.focus({ preventScroll: true }); }, 'The whole page'); full.append(icon('fa-expand'));
+        head.append(preset, el('span', 'gap'), seg, el('span', 'gap'), size, saveBtn, more, full, x);
 
         const left = el('div', 'left'), tools = el('div', 'tools'), find = el('input', 'find'), list = el('div', 'list'), manyBar = el('div', 'many');
         find.type = 'text'; find.placeholder = 'Find'; find.dataset.guide = 'ui-plus-pe-find'; find.setAttribute('aria-label', 'Find a prompt by its name or text');
         find.addEventListener('input', () => { query = find.value; drawList(); });
         const add = btn('add', '+ Add', 'ui-plus-pe-add', e => { if (!closeMenu()) addMenu(e); }); add.disabled = readOnly;
-        tools.append(find, add); left.append(tools, list, manyBar); manyBar.hidden = true;
+        const chip = (what, text, title) => { const b = btn('only', text, 'ui-plus-pe-only', () => { showOnly(only === what ? '' : what); picked.clear(); drawList(); ui.list.scrollTop = 0; rowEl(current)?.scrollIntoView({ block: 'nearest' }); }, title); b.dataset.only = what; b.setAttribute('aria-label', text); b.setAttribute('aria-pressed', 'false'); return b; };
+        tools.append(find, chip('on', 'On', 'Only those that are on'), chip('changed', 'Changed', 'Only what changed since the preset was saved'), add); left.append(tools, list, manyBar); manyBar.hidden = true;
         list.addEventListener('pointerdown', dragStart); list.addEventListener('pointermove', dragMove); list.addEventListener('pointerup', e => dragEnd(e)); list.addEventListener('pointercancel', e => dragEnd(e, false));
         list.addEventListener('contextmenu', e => { const id = e.target.closest?.('.row')?.dataset.id, byKey = byMenuKey; byMenuKey = false; if (!id || (e.shiftKey && !byKey)) return; e.preventDefault(); if (!picked.has(id)) { picked.clear(); if (view === 'list') select(id); else drawList(); } openMenu(promptItems(idsFor(id)), byKey ? null : [e.clientX, e.clientY], byKey ? rowEl(id)?.querySelector('.name') : null); });
 
-        const pane = el('div', 'pane'), ptop = el('div', 'ptop'), title = el('input', 'title'), how = btn('how', '', 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, 'Who says it, and where it stands');
+        const pane = el('div', 'pane'), ptop = el('div', 'ptop'), title = el('input', 'title'), who = el('div', 'who');
         title.type = 'text'; title.dataset.guide = 'ui-plus-pe-name'; title.setAttribute('aria-label', 'Name');
         title.addEventListener('change', () => { const p = promptOf(current), v = title.value.trim(); if (!p || p.marker || readOnly) return; if (!v) { title.value = p.name ?? ''; return; } if (v !== p.name) act(() => { p.name = v; }); });
         title.addEventListener('input', () => { ui.save.disabled = readOnly; });
         title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); ed?.view.focus(); } });
         const own = btn('ico own', undefined, 'ui-plus-pe-own', e => { if (!closeMenu()) ownMenu(e); }, 'More for this prompt'); own.append(icon('fa-ellipsis'));
-        ptop.append(title, how, own);
+        ptop.append(title, own);
         const vers = vs?.bar(from => { if (menuFrom !== from || !closeMenu()) versionsMenu(current, from); }) || Object.assign(el('div'), { hidden: true, draw: () => false }), peekAt = el('pre', 'peek'); peekAt.hidden = true;
         const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
-        pane.append(ptop, vers, where, note, regex, text, peekAt, read, sent, changes, rxall, none);
+        const side = splitter('side', 'left', 'Width of the list', () => ui.left, () => ui.body, [0.18, 0.72]), level = splitter('level', 'regex', 'Height of the regexes', () => ui.regex, () => ui.pane, [0.08, 0.7], v => (v * ui.pane.clientHeight >= ui.regex.scrollHeight - 1 ? 0.7 : v)); // (all of them can be seen: then there is nothing more to give them)
+        level.hidden = true;
+        pane.append(ptop, who, vers, where, note, regex, level, text, peekAt, read, sent, changes, rxall, none);
         regex.addEventListener('keydown', e => rx?.onKeys(e));
         const box = el('div', 'box'); box.hidden = true; box.dataset.slot = 'graph'; box.append(Object.assign(document.createElement('slot'), { name: 'graph' })); // (the graph stands in it as a child of the host)
-        body.append(left, pane, box);
+        body.append(left, side, pane, box);
         const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status');
         win.append(head, body, toast);
         const menu = el('div', 'menu'); menu.hidden = true; menu.setAttribute('role', 'menu'); menu.addEventListener('keydown', menuKeys);
         // (Tab goes round in the window)
-        const edge = last => { const n = el('div', 'edge'); n.tabIndex = 0; n.addEventListener('focus', () => { const all = [...win.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')].filter(x => x.getClientRects().length); (last ? all.at(-1) : all[0])?.focus(); }); return n; };
+        const edge = last => { const n = el('div', 'edge'); n.tabIndex = 0; n.addEventListener('focus', () => { const all = [...win.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), .split')].filter(x => x.getClientRects().length); (last ? all.at(-1) : all[0])?.focus(); }); return n; };
         backdrop.append(edge(true), win, edge(false));
         win.addEventListener('pointerdown', e => { byMenuKey = false; if (e.button === 0) pressed = true; }, true);
         win.addEventListener('keydown', e => { if (e.key !== 'Shift') byMenuKey = LK.menuKey(e); }, true);
@@ -1126,7 +1208,8 @@
         // (what is typed here is nobody else's business: SillyTavern has keys of its own on the page)
         for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, e => e.stopPropagation());
         document.body.append(host);
-        ui = { backdrop, win, head, body, preset, seg, size, save: saveBtn, more, left, find, add, list, many: manyBar, pane, ptop, title, how, own, vers, peek: peekAt, where, note, regex, rxall, text, read, sent, changes, none, box, toast, menu, drop: el('div', 'drop') };
+        ui = { backdrop, win, head, body, preset, seg, size, save: saveBtn, more, left, find, add, list, many: manyBar, pane, ptop, title, who, own, vers, peek: peekAt, where, note, regex, level, side, full, rxall, text, read, sent, changes, none, box, toast, menu, drop: el('div', 'drop') };
+        fitNow();
     }
 
     // One step back: menu, dragging, a name being typed, the form or find bar of the text, several chosen, the window.
@@ -1141,7 +1224,7 @@
         if (e && ed?.back?.()) return true;
         if (e && view === 'list' && side === 'text' && ui.pane.contains(root.activeElement) && typing(e)) { toList(); return true; } // (out of a text: back to the list)
         if (letGo()) { if (e) toList(); return true; }
-        if (e && query) { query = ''; ui.find.value = ''; drawList(); return true; }
+        if (e && allRows()) { drawList(); return true; }
         if (e && side === 'regex' && rx?.back()) return true;
         if (e && side !== 'text') { side = 'text'; drawPane(); return true; }
         close();
@@ -1162,6 +1245,7 @@
                 hold: () => setTimeout(() => { if (countTimer) { clearTimeout(countTimer); countTimer = setTimeout(count, 1500); } }, 0), // (a new pattern is tried before the prompt is counted with it)
                 // the side of the regexes: as it is; all of them, one opened; back to the text
                 side: () => { setSide('regex'); drawPane(); }, all: id => { rx.show(id); setSide('regex'); drawPane(); ui.rxall.querySelector('.rx.open')?.scrollIntoView({ block: 'nearest' }); }, text: () => { setSide('text'); drawPane(); },
+                texts: () => !!fit.texts, showTexts: v => { keepFit({ texts: v }); draw(); },
                 chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
             }) || null;
             vs = kit.promptVersions?.({

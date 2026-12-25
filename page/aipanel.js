@@ -3,6 +3,7 @@
 //
 //   Connection             a saved connection, with its model and preset (only when there are some)
 //   Model, Preset          open the lists the names in the bar open
+//   versions of a prompt   those with a star in the prompt editor (page/promptversions.js)
 //   the preset's settings  values its maker marked in the prompts; a change is written there
 //   Limit                  SillyTavern's own "Max Response Length"
 //   Steady, Wild           the temperature of a request while it is sent; the preset isn't changed
@@ -166,6 +167,41 @@
             store(m);
         }
         sync(true);
+    }
+
+    // ---- versions of a prompt, those with a star ----
+    // Switched by the prompt editor: its regexes go along, and Undo there takes it back.
+    const PV = window.__stDesktopPromptVersions, editor = () => { const e = kit.parts?.prompteditor; return e?.canOpen?.() ? e : null; };
+    function starred() {
+        const m = editor() && PV ? promptsNow() : null;
+        try {
+            if (!m) return { rows: [], back: 0 };
+            const all = PV.versionsIn(m.serviceSettings.extensions, m.serviceSettings.prompts), on = new Map((m.getPromptOrderForCharacter(m.activeCharacter) || []).map(o => [o?.identifier, o?.enabled !== false]));
+            return { back: Object.values(all).filter(r => r.back).length, rows: m.serviceSettings.prompts.filter(p => all[p?.identifier]?.star && on.has(p.identifier)).map(p => ({ id: p.identifier, name: window.__stDesktopPromptEditor?.plainName(p) || p.name || p.identifier, sent: on.get(p.identifier), on: all[p.identifier].on, list: all[p.identifier].list.map(v => [v.id, v.name]) })) };
+        } catch { return { rows: [], back: 0 }; }
+    }
+    let swapping = false;
+    async function swapVersions(run) {
+        if (swapping) return;
+        swapping = true;
+        try { const lost = await run(editor()?.inList); if (typeof lost === 'string' && lost) window.toastr?.info(lost); } catch (e) { console.warn('[SillyTavern+] AI panel:', e); } finally { swapping = false; }
+        sync(true); api.changed?.();
+    }
+    function syncVersions() {
+        const { rows, back } = starred(), mark = JSON.stringify([api.preset(), rows, back]);
+        if (mark === ui.versMark) return;
+        const had = ui.versions.contains(ui.box.getRootNode().activeElement) && ui.box.getRootNode().activeElement.dataset.id;
+        ui.versMark = mark; ui.versions.hidden = !rows.length && !back;
+        ui.versions.replaceChildren(...rows.map(r => {
+            const s = el('select'), box = el('div', 'ai-value'), l = row(r.name, box);
+            for (const [v, name] of r.list) { const o = el('option', '', name); o.value = v; s.append(o); }
+            s.value = r.on; s.dataset.id = r.id; s.setAttribute('data-guide', 'ai-version'); s.setAttribute('aria-label', `Version of ${r.name}`);
+            s.addEventListener('change', () => swapVersions(e => e?.choose(r.id, s.value)));
+            l.classList.add('ai-setting'); l.classList.toggle('ai-off', !r.sent); l.firstChild.title = r.sent ? r.name : `${r.name}: off in the list of prompts, so it isn't sent`; box.append(s);
+            return l;
+        }), ...(back ? [button('ai-more', `Back to my ${back === 1 ? 'version' : `${back} versions`}`, 'ai-version', () => swapVersions(e => e?.back()))] : []));
+        if (had) ui.versions.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
+        api.resized?.();
     }
 
     // ---- a new version of a preset: one's own values stay ----
@@ -444,17 +480,17 @@
             style: segments('Temperature', 'ai-style', [['steady', 'Steady'], ['', 'Preset'], ['wild', 'Wild']], v => { picked.style = v; save(); }),
         };
         // (the settings come right after the preset they belong to)
-        Object.assign(ui, { group: el('div', 'ai-group'), settings: el('div', 'ai-settings'), rows: [], engine: el('div', 'ai-hint', 'SillyTavern\'s "Experimental Macro Engine" is off: some of these may do nothing') });
+        Object.assign(ui, { versions: el('div', 'ai-group'), group: el('div', 'ai-group'), settings: el('div', 'ai-settings'), rows: [], engine: el('div', 'ai-hint', 'SillyTavern\'s "Experimental Macro Engine" is off: some of these may do nothing') });
         ui.before = button('ai-more', '', 'ai-setting-before', useBefore);
         ui.add = button('ai-more', 'Add settings from this preset', 'ai-setting-add', openPicker);
-        ui.group.hidden = ui.engine.hidden = ui.before.hidden = ui.add.hidden = true;
+        ui.versions.hidden = ui.group.hidden = ui.engine.hidden = ui.before.hidden = ui.add.hidden = true;
         ui.group.append(ui.before, ui.settings, ui.engine, ui.add);
         ui.unsaved = el('div', 'ai-row ai-unsaved');
         ui.unsaved.append(ui.what, ui.save);
         const tokens = el('span', 'ai-limit');
         tokens.append(limit, el('span', '', 'tokens'));
         ui.saved = row('Connection', ui.connection);
-        box.append(ui.saved, row('Model', ui.model), row('Preset', ui.preset), ui.unsaved, ui.group, row('Limit', tokens), row('Temperature', ui.style), ui.hint, el('hr'),
+        box.append(ui.saved, row('Model', ui.model), row('Preset', ui.preset), ui.unsaved, ui.versions, ui.group, row('Limit', tokens), row('Temperature', ui.style), ui.hint, el('hr'),
             go('Edit prompts', 'ai-prompts', () => api.prompts()), go('All settings', 'ai-all', () => api.all()));
         into.append(box);
         sync();
@@ -476,6 +512,7 @@
         ui.unsaved.hidden = !changed.length;
         if (appears) api.resized?.();
         put(ui.what, 'Not saved');
+        syncVersions();
         syncSettings(force);
         ui.unsaved.title = changed.length ? `Changed: ${changed.map(k => k.replace(/^openai_/, '').replace(/_/g, ' ')).join(', ')}` : '';
         const none = noTemp(ctx), base = Number($(TEMP[mainApi(ctx)])?.value);

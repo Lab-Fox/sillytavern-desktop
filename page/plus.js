@@ -1397,6 +1397,7 @@
         isOn: () => on,
         panels: () => quiet,
         lore: () => lore, // (page/lore.js, for the tests)
+        think: () => thinking, // (page/thinkformat.js, for the prompt editor)
         layoutChanged,
         // what is typed and not sent: for the list of characters and chats
         draft: (who, file) => (file === undefined ? drafts?.ofPerson(who) : drafts?.of(who, file)) || '',
