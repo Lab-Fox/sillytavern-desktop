@@ -26,7 +26,7 @@ try {
     P = await a.page('localhost:8123/', 240);
     await until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${K}?.plus?.panels?.() && SillyTavern.getContext().characters.length > 0`, 90000);
     await P.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await openTestChat(P, 4); await sleep(800);
+    await openTestChat(P, 4); await sleep(800); await P.ev(`await (async () => { localStorage.setItem('stdesk-lore.native', '1'); const l = window.__stDesktopPageKit.parts.plus.lore(); l.disable(); l.enable(); await new Promise(r => setTimeout(r, 700)); return 'ok'; })()`); // (SillyTavern's own controls: ours for lorebooks is tried in lore32)
     check('the panels are on', await P.ev(`${K}.plus.panels().state().on && document.body.classList.contains('stdesk-quiet')`));
 
     // ---- Usual first, everything one click behind ----

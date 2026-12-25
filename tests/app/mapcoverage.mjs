@@ -189,6 +189,7 @@ try {
     const report = {};
     let totalBig = 0, totalBigMapped = 0, groupsAll = 0, groupsMapped = 0;
     const unmappedAll = [], groupsMissing = [];
+    await P.ev(`await (async () => { localStorage.setItem('stdesk-lore.native', '1'); const l = window.__stDesktopPageKit.parts.plus.lore(); l.disable(); l.enable(); await new Promise(r => setTimeout(r, 700)); return 'ok'; })()`); // (SillyTavern's own controls: ours for lorebooks is tried in lore32)
     for (const [key, sel, view] of DRAWERS) {
         const r = await evA(`(async () => {
             const { roots, resolveEl, describe, vis, CONTROL, note } = window.__cov;

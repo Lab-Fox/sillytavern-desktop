@@ -167,3 +167,12 @@ body #toast-container > .toast.stdesk-plain {
 [data-stdesk-part="params"] ~ #additional_parameters_summary {
     display: none;
 }
+
+/* A lorebook as our own list; SillyTavern's form shows the entry that is open (page/lore.js) */
+#WorldInfo.stdesk-lore > .flex-container:has(> #WI_panel_pin_div),
+#WorldInfo.stdesk-lore #WIMultiSelector,
+#WorldInfo.stdesk-lore #world_popup > :not(#world_popup_entries_list),
+#WorldInfo.stdesk-lore #WIEntryHeaderTitlesPC,
+#WorldInfo.stdesk-lore:not([data-stdesk-lore="entry"]) #world_popup {
+    display: none !important;
+}

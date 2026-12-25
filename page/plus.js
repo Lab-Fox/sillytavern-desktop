@@ -206,7 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
-    let notices = null, drafts = null, thinking = null, params = null; // page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js
+    let notices = null, drafts = null, thinking = null, params = null, lore = null; // page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js
 
     // Subscriptions
     const docListeners = [];
@@ -1010,6 +1010,7 @@
             if (ed) {
                 const opt = [...ed.options].find(o => o.textContent.trim() === item.loreName);
                 const old = document.querySelector('#world_popup_entries_list [uid]');
+                if (opt && item.uid != null) lore?.aim(item.loreName, item.uid);
                 if (opt) { selectDomOption(ed, opt.value); if (item.uid != null) await toEntry(item, old); }
             }
             return;
@@ -1328,7 +1329,8 @@
         (drafts ??= kit.drafts?.() || null)?.enable();
         (thinking ??= kit.thinkFormat?.() || null)?.enable();
         (params ??= kit.params?.() || null)?.enable();
-        page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), reset: () => quiet?.reset() }) || null;
+        (lore ??= kit.lore?.() || null)?.enable();
+        page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), reset: () => { quiet?.reset(); lore?.reset(); } }) || null;
         setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
             findItems = gatherSyncItems();
@@ -1346,6 +1348,7 @@
         drafts?.disable();
         thinking?.disable();
         params?.disable();
+        lore?.disable();
         page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         unmountFindHost();
@@ -1392,6 +1395,7 @@
         },
         isOn: () => on,
         panels: () => quiet,
+        lore: () => lore, // (page/lore.js, for the tests)
         layoutChanged,
         // what is typed and not sent: for the list of characters and chats
         draft: (who, file) => (file === undefined ? drafts?.ofPerson(who) : drafts?.of(who, file)) || '',
