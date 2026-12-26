@@ -1,0 +1,10 @@
+{
+    "name": "Story Reader",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Fast local global search across all SillyTavern chats, 1-click jump-to-message, bookmarks, a distraction-free story reader, and native .epub, .html, and .md export — 100% local, zero AI.",
+    "minAppVersion": "1.9.0",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "uses": ["files", "pages"]
+}

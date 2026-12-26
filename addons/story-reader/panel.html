@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Story Reader</title>
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <header class="hdr">
+        <div class="hdr-top">
+            <h1>Story Reader</h1>
+            <span id="chatCountBadge" class="pill">0 chats</span>
+        </div>
+        <div id="noticeBar" class="notice" hidden></div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+        <button id="tabSearch" class="tab active" type="button" data-tab="search">Search</button>
+        <button id="tabReader" class="tab" type="button" data-tab="reader">Reader</button>
+        <button id="tabBookmarks" class="tab" type="button" data-tab="bookmarks">Bookmarks <span id="cntBookmarks" class="badge">0</span></button>
+    </nav>
+
+    <main class="content">
+        <!-- Search Tab -->
+        <section id="viewSearch" class="view">
+            <div class="search-row">
+                <input id="searchInput" type="search" placeholder="Search all chats...">
+                <button id="btnSearch" class="sm primary" type="button">Search</button>
+                <button id="btnCancelSearch" class="sm danger" type="button" hidden>Cancel</button>
+            </div>
+            <div class="filter-opts">
+                <select id="selSpeaker" aria-label="Speaker filter">
+                    <option value="all">All speakers</option>
+                    <option value="char">Character only</option>
+                    <option value="user">User only</option>
+                </select>
+                <input id="charFilterInput" type="text" placeholder="Filter char name...">
+            </div>
+            <div class="chk-row">
+                <label><input id="chkCase" type="checkbox"> Case</label>
+                <label><input id="chkRegex" type="checkbox"> Regex</label>
+                <label><input id="chkSwipes" type="checkbox"> Swipes</label>
+            </div>
+            <div id="searchStats" class="sub" hidden></div>
+            <div id="searchList" class="list"></div>
+        </section>
+
+        <!-- Reader Tab -->
+        <section id="viewReader" class="view reader-view" hidden>
+            <div class="reader-top">
+                <select id="selChat" aria-label="Select chat"></select>
+                <div class="reader-controls">
+                    <div class="seg">
+                        <button type="button" class="sm paper-btn" data-paper="dark">Dark</button>
+                        <button type="button" class="sm paper-btn" data-paper="sepia">Sepia</button>
+                        <button type="button" class="sm paper-btn" data-paper="light">Light</button>
+                    </div>
+                    <button id="btnFont" class="sm" type="button">Serif</button>
+                    <button id="btnFontDown" class="sm" type="button">A-</button>
+                    <button id="btnFontUp" class="sm" type="button">A+</button>
+                </div>
+                <div class="chk-row">
+                    <label><input id="chkThink" type="checkbox" checked> Hide &lt;think&gt;</label>
+                    <label><input id="chkOoc" type="checkbox"> Hide OOC</label>
+                    <label><input id="chkSpeakers" type="checkbox" checked> Speakers</label>
+                </div>
+                <div class="export-row">
+                    <span class="sub">Export:</span>
+                    <button id="btnExpEpub" class="sm primary" type="button" disabled>EPUB</button>
+                    <button id="btnExpHtml" class="sm" type="button" disabled>HTML</button>
+                    <button id="btnExpMd" class="sm" type="button" disabled>MD</button>
+                </div>
+            </div>
+            <div id="readerBody" class="reader-body" data-paper="dark" data-font="serif">
+                <div class="empty">Pick a chat above or click Read on any search result.</div>
+            </div>
+        </section>
+
+        <!-- Bookmarks Tab -->
+        <section id="viewBookmarks" class="view" hidden>
+            <input id="bmFilter" type="search" placeholder="Filter bookmarks...">
+            <div id="bmList" class="list"></div>
+        </section>
+    </main>
+
+    <script src="panel.js"></script>
+</body>
+</html>
