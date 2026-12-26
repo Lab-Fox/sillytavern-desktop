@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:">
+<title>Scene Atmosphere</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="row top-row">
+      <div class="mode-seg" role="group" aria-label="Detection mode">
+        <button id="modeManual" class="seg active" data-mode="manual">Manual</button>
+        <button id="modeSuggest" class="seg" data-mode="suggest">Suggest</button>
+        <button id="modeAuto" class="seg" data-mode="auto">Auto</button>
+      </div>
+      <span class="spacer"></span>
+      <button id="btnPin" class="sm ghost" title="Pin current theme (pause Suggest/Auto)">Pin</button>
+      <button id="btnReset" class="sm" title="Remove dynamic theme styling">Reset</button>
+    </div>
+
+    <div id="suggestBar" class="suggest-bar" hidden>
+      <span id="suggestText" class="suggest-text"></span>
+      <button id="btnSuggestApply" class="sm primary">Apply</button>
+      <button id="btnSuggestDismiss" class="sm icon">×</button>
+    </div>
+
+    <div class="tabs">
+      <button id="tabScene" class="tab active" data-tab="scene">Scene</button>
+      <button id="tabBg" class="tab" data-tab="bg">Backgrounds</button>
+      <button id="tabThemes" class="tab" data-tab="themes">Themes</button>
+    </div>
+  </header>
+
+  <main id="mainBody">
+    <div id="noticeBar" class="notice" hidden></div>
+
+    <!-- SCENE TAB -->
+    <section id="viewScene" class="view">
+      <div class="card">
+        <div class="row">
+          <strong class="card-title">Current scene</strong>
+          <span class="spacer"></span>
+          <button id="btnDetect" class="primary sm">Detect Scene</button>
+        </div>
+        <div id="detEmpty" class="muted small">Click Detect Scene to read your active card and last 3 messages locally (no AI, nothing sent online).</div>
+        <div id="detInfo" class="det-info" hidden>
+          <div class="badges" id="detBadges"></div>
+          <div class="row det-match-row">
+            <span id="detMatchText" class="det-match-text"></span>
+            <button id="btnApplyDetected" class="sm primary">Apply</button>
+          </div>
+        </div>
+        <div class="opts-row">
+          <label class="chk-label small"><input type="checkbox" id="chkAmbient" checked> Ambient FX</label>
+          <label class="chk-label small"><input type="checkbox" id="chkAutoBg"> Linked BG in Auto</label>
+        </div>
+      </div>
+
+      <div class="section-head row">
+        <strong class="small muted">Quick themes</strong>
+        <span class="spacer"></span>
+        <span id="activeThemeLabel" class="small muted">Off</span>
+      </div>
+      <div id="quickThemeGrid" class="swatch-grid"></div>
+    </section>
+
+    <!-- BACKGROUNDS TAB -->
+    <section id="viewBg" class="view" hidden>
+      <div class="row bg-top">
+        <span id="currentBgLabel" class="status-text">Global background</span>
+        <button id="btnUndoBg" class="sm" disabled title="Restore previous global background">↺ Undo BG</button>
+      </div>
+
+      <div class="query-box">
+        <div id="bgChipList" class="chip-list"></div>
+        <div class="row">
+          <input id="bgQuery" type="text" placeholder="Scenery keywords (e.g. medieval tavern)…">
+          <button id="btnBgSearch" class="primary sm">Search</button>
+        </div>
+        <div class="row filter-row">
+          <select id="styleSel" title="Art style">
+            <option value="anime">Anime</option>
+            <option value="fantasy">Fantasy</option>
+            <option value="realistic">Realistic</option>
+          </select>
+          <select id="ratingSel" title="Rating">
+            <option value="safe">SFW</option>
+            <option value="nsfw">Allow NSFW</option>
+          </select>
+          <button id="btnBgSources" class="sm">Sources ▾</button>
+        </div>
+        <div id="bgSourcesPop" class="sources-pop" hidden></div>
+      </div>
+
+      <div id="localBgSection" class="bg-section">
+        <div class="section-head row">
+          <strong class="small muted">Saved backgrounds</strong>
+          <span id="localBgCount" class="small muted">0</span>
+        </div>
+        <div id="localBgGrid" class="bg-grid"></div>
+      </div>
+
+      <div id="onlineBgSection" class="bg-section">
+        <div class="section-head row">
+          <strong class="small muted">Online 16:9 scenery</strong>
+          <span id="onlineBgStatus" class="small muted">Click Search to browse online</span>
+        </div>
+        <div id="onlineBgGrid" class="bg-grid"></div>
+        <div id="onlineSourceStatus" class="source-status muted small"></div>
+      </div>
+    </section>
+
+    <!-- THEMES TAB -->
+    <section id="viewThemes" class="view" hidden>
+      <div class="row">
+        <button id="btnNewTheme" class="primary sm">+ New Theme</button>
+        <button id="btnImportTheme" class="sm">Import JSON</button>
+        <input id="importFileInput" type="file" accept=".json,application/json" hidden>
+        <span class="spacer"></span>
+      </div>
+      <div class="small muted">Custom themes win over built-in themes when their keywords match your chat.</div>
+      <div id="themesList" class="themes-list"></div>
+    </section>
+  </main>
+
+  <!-- DYNAMIC THEME STUDIO MODAL -->
+  <div id="themeEditorModal" class="modal" hidden>
+    <div class="modal-head row">
+      <strong id="edTitle">New Dynamic Theme</strong>
+      <button id="btnEdClose" class="sm icon" title="Close">×</button>
+    </div>
+
+    <div class="ed-body">
+      <div class="field-grid">
+        <label class="field">
+          <span>Name</span>
+          <input id="edName" type="text" maxlength="60" placeholder="e.g. Enchanted Bakery">
+        </label>
+        <label class="field">
+          <span>Badge</span>
+          <input id="edBadge" type="text" maxlength="24" placeholder="Custom">
+        </label>
+      </div>
+      <label class="field">
+        <span>Description</span>
+        <input id="edDesc" type="text" maxlength="200" placeholder="Short note about this mood">
+      </label>
+
+      <div class="ed-group">
+        <div class="ed-group-title">Trigger rules</div>
+        <div class="small muted">Eras</div>
+        <div id="edEras" class="pill-row"></div>
+        <div class="small muted">Locations</div>
+        <div id="edLocations" class="pill-row"></div>
+        <label class="field">
+          <span>Keywords (comma-separated)</span>
+          <input id="edKeywords" type="text" placeholder="bakery, oven, croissant, pastry">
+        </label>
+        <div class="field-grid">
+          <label class="field">
+            <span>Priority (<span id="edPriorityVal">75</span>)</span>
+            <input id="edPriority" type="range" min="0" max="100" step="1" value="75">
+          </label>
+          <label class="field">
+            <span>Linked local background</span>
+            <select id="edLinkedBg"><option value="">None</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="ed-group">
+        <div class="ed-group-title">Colors &amp; style (live preview)</div>
+        <div class="color-grid">
+          <label class="color-field"><span>Text</span><input id="edBody" type="color" value="#e8e8ee"></label>
+          <label class="color-field"><span>Accent</span><input id="edQuote" type="color" value="#d8a24a"></label>
+          <label class="color-field"><span>Chat tint</span><input id="edChatHex" type="color" value="#121218"></label>
+          <label class="color-field"><span>Panel tint</span><input id="edBlurHex" type="color" value="#16161c"></label>
+          <label class="color-field"><span>Border</span><input id="edBorderHex" type="color" value="#d8a24a"></label>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Chat opacity (<span id="edChatAlphaVal">0.84</span>)</span>
+            <input id="edChatAlpha" type="range" min="0.45" max="0.98" step="0.02" value="0.84">
+          </label>
+          <label class="field">
+            <span>Blur (<span id="edBlurVal">10</span> px)</span>
+            <input id="edBlurPx" type="range" min="0" max="24" step="1" value="10">
+          </label>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Corner radius (<span id="edRadiusVal">10</span> px)</span>
+            <input id="edRadiusPx" type="range" min="0" max="20" step="1" value="10">
+          </label>
+          <label class="field">
+            <span>Font</span>
+            <select id="edFont">
+              <option value="inherit">Default</option>
+              <option value="sans">Clean Sans</option>
+              <option value="serif">Classic Serif</option>
+              <option value="mono">Tech Mono</option>
+            </select>
+          </label>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Frame style</span>
+            <select id="edFrame">
+              <option value="soft">Soft Rounded</option>
+              <option value="crisp">Crisp</option>
+              <option value="ornate">Ornate Brass</option>
+              <option value="tech">Angular Tech</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Ambient FX</span>
+            <select id="edAmbient">
+              <option value="none">None</option>
+              <option value="candlelight">Candlelight</option>
+              <option value="rain">Rain</option>
+              <option value="snow">Snow</option>
+              <option value="fireflies">Fireflies</option>
+              <option value="neon">Neon Bloom</option>
+              <option value="sunbeam">Warm Sunbeam</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="ed-group">
+        <div class="ed-group-title">Optional safe custom CSS</div>
+        <textarea id="edCustomCss" rows="4" placeholder=".mes { border-radius: 12px; letter-spacing: 0.01em; }"></textarea>
+        <div id="edCssWarn" class="warn-box small" hidden></div>
+        <div id="edContrast" class="small muted"></div>
+      </div>
+    </div>
+
+    <div id="edErr" class="err-box" hidden></div>
+    <div class="modal-foot row">
+      <button id="btnEdCancel" class="sm ghost">Cancel</button>
+      <span class="spacer"></span>
+      <button id="btnEdSave" class="sm primary">Save &amp; Apply</button>
+    </div>
+  </div>
+
+  <script src="panel.js"></script>
+</body>
+</html>

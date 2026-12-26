@@ -1,0 +1,10 @@
+{
+    "name": "Scene Atmosphere",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Detects your current roleplay scene (era, location, and weather) without AI, smoothly adapts SillyTavern's colors and atmosphere without breaking layouts, lets you build your own custom dynamic themes, and finds matching 16:9 anime backgrounds to apply globally.",
+    "minAppVersion": "1.9.0",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "uses": ["files", "pages"]
+}
