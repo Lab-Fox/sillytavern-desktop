@@ -33,6 +33,29 @@ body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode, .no-blur) #form_sheld:
     backdrop-filter: blur(var(--SmartThemeBlurStrength));
 }
 
+/* What SillyTavern puts into the empty margin beside its chat has none here (Batch 38): windows of extensions
+   (the gallery) come over the chat, the character's figure stands left of the text (page/backdrop.js lets it be seen).
+   Below that width SillyTavern gives such a window the whole screen, above everything. */
+@media (min-width: 1001px) {
+    body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) .draggable {
+        z-index: 31;
+    }
+
+    body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) :is(#movingDivs > .draggable, .zoomed_avatar) {
+        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) + 8px);
+    }
+
+    body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #expression-holder {
+        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px));
+        width: max(100px, calc((100vw - var(--stdesk-layout-strip, 60px) - var(--stdesk-layout-dock, 0px) - var(--stdesk-layout-right, 0px) - var(--stdesk-read-w)) / 2 - 28px));
+    }
+}
+
+/* Somebody's picture opens beside the chat (page/picture.js). */
+body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #chat .mes .avatar img {
+    cursor: zoom-in;
+}
+
 /* air between the last buttons and the text box */
 body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #chat {
     padding-bottom: 8px;

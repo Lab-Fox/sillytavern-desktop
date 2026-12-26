@@ -2,7 +2,7 @@
 // + menu, which message button is which, and the names of the days.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOptions, signatureOf, dayKey, dayLabel, dayMarks, contextLevel, chatTitle, writingText, undoPlace, WRITE_FOR_ME } from '../../shared/chatscreen.js';
+import { groupOptions, signatureOf, dayKey, dayLabel, dayMarks, contextLevel, chatTitle, writingText, undoPlace, WRITE_FOR_ME, fullPicture, placePicture, keptPlace, zoomAt, solidOf, isPicture, backdropOf } from '../../shared/chatscreen.js';
 
 const row = (id, label = id) => ({ id, label });
 
@@ -107,4 +107,55 @@ test('undo a deleted message: it goes back where it stood, also after the chat w
     assert.equal(undoPlace([], null, null), 0); // it was the only one
     assert.equal(undoPlace([m('x')], m('two'), m('four')), -1); // nothing to hold on to
     assert.equal(undoPlace([m('same', 1), m('same', 2)], m('same', 1), null), 1);
+});
+
+test('the full picture behind a small one', () => {
+    assert.equal(fullPicture('/thumbnail?type=avatar&file=Mira%20Vale.png').url, '/characters/Mira%20Vale.png');
+    // (SillyTavern takes what stands behind the last "=": that is the time, once a card was edited)
+    assert.equal(fullPicture('/thumbnail?type=avatar&file=A%3DB%20%26%20C.png&t=123').url, '/characters/A%3DB%20%26%20C.png?t=123');
+    assert.equal(fullPicture('/thumbnail?type=persona&file=me.png').url, '/User%20Avatars/me.png');
+    for (const s of ['img/ai4.png', '/characters/x.png', 'data:image/png;base64,AAAA', 'User Avatars/me.png', '']) assert.equal(fullPicture(s).url, s);
+    assert.equal(fullPicture('/thumbnail?type=other&file=x.png').url, '/thumbnail?type=other&file=x.png');
+});
+
+test('the picture stands beside the text where there is room, over the chat where there is none', () => {
+    const wide = placePicture({ room: { w: 1860, h: 1000 }, text: 640, ratio: 2 / 3 });
+    assert.ok(wide.beside && wide.x >= 16 && wide.x + wide.w <= (1860 - 640) / 2 && wide.y + wide.h === 984, JSON.stringify(wide));
+    assert.ok(Math.abs(wide.w / wide.h - 2 / 3) < 0.01);
+    const small = placePicture({ room: { w: 840, h: 700 }, text: 640, ratio: 2 / 3 });
+    assert.ok(!small.beside && small.x === 16 && small.y === 16 && small.w === 280, JSON.stringify(small));
+    // (a wide picture, a very high one, no size known, a tiny window: always inside)
+    for (const ratio of [3, 0.1, NaN, 0]) for (const [w, h] of [[1860, 1000], [500, 400], [200, 120]]) { const p = placePicture({ room: { w, h }, text: 640, ratio }); assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= w && p.y + p.h <= h && p.w > 0 && p.h > 0, JSON.stringify([ratio, w, h, p])); }
+});
+
+test('where it was left it comes back, also with another picture and in another window', () => {
+    const room = { w: 1800, h: 1000 }, box = { x: 900, y: 200, w: 300, h: 450 }, kept = keptPlace({ room, box });
+    assert.deepEqual((({ x, y, w, h }) => ({ x, y, w, h }))(placePicture({ room, text: 640, ratio: 2 / 3, kept })), box);
+    const right = keptPlace({ room, box: { x: 1484, y: 534, w: 300, h: 450 } }); assert.deepEqual([right.x, right.y], [1, 1]);
+    const p = placePicture({ room: { w: 700, h: 600 }, text: 640, ratio: 2 / 3, kept: right }); assert.equal(p.x + p.w, 684, 'at the right edge it stays at the right edge');
+    const land = placePicture({ room, text: 640, ratio: 1.5, kept }); assert.equal(land.w, 450); assert.equal(land.h, 300);
+    assert.ok(placePicture({ room, text: 640, ratio: 1, kept: { size: 9 } }).w >= 140);
+});
+
+test('zoom keeps the spot under the mouse, and never shows the outside', () => {
+    const box = { w: 300, h: 450 }, z = zoomAt({ s: 1, x: 0, y: 0 }, 2, { x: 60, y: -40 }, box);
+    assert.equal(z.s, 2); assert.equal((60 - z.x) / z.s, 60); assert.equal((-40 - z.y) / z.s, -40);
+    assert.deepEqual(zoomAt(z, 0.1, { x: 0, y: 0 }, box), { s: 1, x: 0, y: 0 });
+    assert.equal(zoomAt({ s: 2, x: 999, y: 0 }, 1, { x: 0, y: 0 }, box).x, 150); assert.equal(zoomAt(z, 100, { x: 0, y: 0 }, box).s, 8);
+});
+
+test('how solid a colour is', () => {
+    for (const [c, v] of [['rgba(23, 23, 23, 1)', 1], ['rgba(23,23,23,0.5)', 0.5], ['rgb(1, 2, 3)', 1], ['rgb(1 2 3 / 40%)', 0.4], ['#171717', 1], ['#17171780', 128 / 255], ['#1238', 8 / 15], ['transparent', 0], ['', 0], ['black', 1], ['hsla(10, 20%, 30%, 0.25)', 0.25]]) assert.ok(Math.abs(solidOf(c) - v) < 0.001, c);
+});
+
+test('the background: untouched without a picture and with a clear theme, beside the text with a solid one', () => {
+    assert.equal(isPicture('url("backgrounds/__transparent.png")'), false); assert.equal(isPicture('none'), false); assert.equal(isPicture(''), false); assert.equal(isPicture('url("")'), false); assert.equal(isPicture('url("backgrounds/sea.jpg")'), true);
+    assert.equal(backdropOf({ picture: false, solid: 1, choice: { sides: 'on', clear: 40 } }), null);
+    assert.equal(backdropOf({ picture: true, solid: 0.5 }), null);
+    assert.deepEqual(backdropOf({ picture: true, solid: 1 }), { sides: true, solid: null });
+    assert.deepEqual(backdropOf({ picture: true, solid: 1, choice: { sides: 'off', clear: null } }), null);
+    assert.deepEqual(backdropOf({ picture: true, solid: 1, choice: { sides: 'off', clear: 30 } }), { sides: false, solid: 0.7 });
+    assert.deepEqual(backdropOf({ picture: true, solid: 0.4, choice: { sides: 'on' } }), { sides: true, solid: null });
+    assert.deepEqual(backdropOf({ picture: true, solid: 1, choice: { clear: 100 } }), { sides: true, solid: 0.15 });
+    assert.deepEqual(backdropOf({ picture: false, sprite: true, solid: 1, choice: { clear: 50 } }), { sides: true, solid: null });
 });

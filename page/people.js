@@ -634,6 +634,9 @@
         if (next === 'list') rebuild();
     }
     const cardName = () => { const c = getCtx(); return c?.groupId && !peeking() ? c.groups?.find(g => String(g.id) === String(c.groupId))?.name || '' : c?.characters?.[c?.characterId]?.name || ''; };
+    // SillyTavern's own list: with its thumbnails off each picture is the whole card, and the page stood still until
+    // all 50 were unpacked (240 to 630 ms). Now the list is there at once and the pictures come after it.
+    function picturesLater() { for (const i of document.querySelectorAll('#rm_print_characters_block img')) if (i.decoding !== 'async') i.decoding = 'async'; }
     function show(next, opts = {}) {
         if (!on) return false;
         if (next === 'card' && !currentKey() && !/create/.test($(PANEL)?.dataset.menuType || '')) next = 'list';
@@ -645,6 +648,7 @@
         if (next === 'list' && /create/.test(menuNow())) $('#rm_button_characters')?.click();
         if (next === 'own' && $(PANEL)?.dataset.menuType !== 'characters') $('#rm_button_characters')?.click();
         if (next === 'list') { query = ''; only = ''; ui.input.value = ''; folded = false; all = seek = !!opts.all; at = 0; }
+        if (next === 'own') picturesLater();
         setView(next);
         if (next === 'list' && !opts.all) ui.scroll.scrollTop = 0;
         return true;
@@ -704,8 +708,16 @@
         setView('list');
         loadSoon();
     }
+    // SillyTavern makes its welcome page in several steps. A chat opened meanwhile (where one stopped, or a quick
+    // click) got the page into it, and our list with it.
+    function dropLateWelcome() {
+        const w = $('#chat .welcomePanel'), c = w && getCtx();
+        if (!c || !currentKey(c) || !c.getCurrentChatId?.() || !c.chat?.length || !$('#chat > .mes')) return;
+        w.remove(); start?.remove();
+    }
     function onChatChildren() {
         if (!on) return;
+        dropLateWelcome();
         if (start && !start.isConnected) { start = null; if (!host.isConnected) { $(PANEL)?.prepend(host); setView(view); } }
         if ($('#chat .welcomePanel:not([data-stdesk-away])')) toStart();
     }
@@ -772,6 +784,7 @@
         for (const t of [T.CHARACTER_DELETED, T.CHARACTER_DUPLICATED, T.CHARACTER_PAGE_LOADED, T.CHARACTER_RENAMED, T.GROUP_UPDATED]) add(t, () => rebuildSoon(120));
         // (what was deleted of somebody goes along to the new name)
         add(T.CHARACTER_RENAMED, (from, to) => { bin('renamed', { from, to }).then(() => { gone.delete(C.personKey('char', from)); reload(); }); });
+        add(T.CHARACTER_PAGE_LOADED, () => { if (view === 'own') picturesLater(); });
         add(T.CHARACTER_EDITED, e => { const f = e?.detail?.character?.avatar; if (f) edited.set(f, Date.now()); rebuildSoon(120); });
         add(T.APP_READY, () => { resume(); });
         reload();

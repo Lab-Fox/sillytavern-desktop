@@ -19,9 +19,10 @@ export function vocabulary(map, defaults) {
     for (const id of [...Object.keys(defaults || {}), ...REGIONS]) { if (!/^[\w-]{1,80}$/.test(id)) continue; names.add(id); if (!by.has(`#${id}`)) by.set(`#${id}`, id); }
     return { names, by };
 }
+// (A list with a search field of its own, like that of the models, is made by select2: named after the list it stands for.)
 // tokens: from the thing itself outwards. The first that is known; '' when none is.
 export function place(tokens, voc) {
-    for (const t of Array.isArray(tokens) ? tokens.slice(0, 80) : []) { const known = typeof t === 'string' && voc.by.get(t); if (known) return known; }
+    for (const t of Array.isArray(tokens) ? tokens.slice(0, 80) : []) { const known = typeof t === 'string' && (voc.by.get(t) || voc.by.get(t.replace(/^#select2-(.+)-(?:container|results)$/, '#$1'))); if (known) return known; }
     return '';
 }
 

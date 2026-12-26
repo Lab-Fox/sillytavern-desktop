@@ -13,6 +13,8 @@ test('places: our own names and SillyTavern\'s ids, the innermost that is known;
     assert.equal(place(['g:layout-open-ai'], VOC), 'layout-open-ai'); assert.equal(place(['#openai_function_calling', '#left-nav-panel'], VOC), VOC.by.get('#openai_function_calling'));
     assert.equal(place(['#Ilse-secret', '.Ilse', '#WorldInfo'], VOC), VOC.by.get('#WorldInfo')); assert.equal(place(['#Ilse', 'g:Ilse', 'Ilse', 7, null], VOC), ''); assert.equal(place('x', VOC), '');
     assert.ok(VOC.names.size > 900);
+    // (the list of models: select2 puts its own box before it)
+    assert.equal(place(['.select2-selection__rendered', '#select2-model_nanogpt_select-container', '#rm_api_block'], VOC), 'model_nanogpt_select'); assert.equal(place(['#select2-Ilse-container', '#rm_api_block'], VOC), VOC.by.get('#rm_api_block'));
 });
 test('files: SillyTavern\'s, its extensions\' and ours; the rest is "other"', () => {
     const f = u => fileOf(u);

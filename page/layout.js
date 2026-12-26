@@ -2709,7 +2709,7 @@
             firstWidth = DEFAULT_W;
             widths = {};
             setKeepHead(false);
-            kit.thoughts?.reset();
+            kit.thoughts?.reset(); kit.picture?.reset(); kit.backdrop?.reset();
             cardWidth = CARD_W;
             lastTab = {};
             if (!on) return;

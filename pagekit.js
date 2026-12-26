@@ -374,10 +374,10 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
-// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
+// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -519,7 +519,7 @@ function readChatScreenBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'chatscreen.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText, undoPlace };\n})();`;
+        chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText, undoPlace, fullPicture, placePicture, keptPlace, zoomAt, MOST_CLEAR, solidOf, isPicture, backdropOf };\n})();`;
     } catch { chatScreenBundle = null; }
     return chatScreenBundle;
 }

@@ -155,4 +155,4 @@ export async function addPeople(P, clone, people) {
     await P.ev(`await SillyTavern.getContext().getCharacters(); 'ok'`);
     return files;
 }
-export const removePeople = (P, files) => P.ev(`await (async () => { const c = SillyTavern.getContext(); for (const f of ${JSON.stringify(files)}) await fetch('/api/characters/delete', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: f, delete_chats: true }) }); await c.getCharacters(); return 'ok'; })()`);
+export const removePeople = (P, files) => P.ev(`await (async () => { const c = SillyTavern.getContext(); await (await import('/script.js')).closeCurrentChat?.(); /* (an open one that is gone makes SillyTavern ask, and wait) */ for (const f of ${JSON.stringify(files)}) await fetch('/api/characters/delete', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar_url: f, delete_chats: true }) }); await c.getCharacters(); return 'ok'; })()`);

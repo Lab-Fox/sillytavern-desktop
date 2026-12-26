@@ -473,7 +473,7 @@
         const ctx = getCtx();
         if (!ctx) return;
         buildForm();
-        kit.thoughts?.refresh();
+        kit.thoughts?.refresh(); kit.picture?.refresh(); kit.backdrop?.refresh();
         watchWriting();      // (here: SillyTavern's events come after the page part)
         watchDays();
         daysSoon();
@@ -536,7 +536,7 @@
             listen(document, 'mousedown', onDown, true);
             listen(window, 'resize', close);
             kit.esc?.register('chat-menu', 41, close);
-            kit.thoughts?.enable();
+            kit.thoughts?.enable(); kit.picture?.enable(); kit.backdrop?.enable();
             applyStar();
             refresh();
         },
@@ -546,7 +546,7 @@
             noUndo();
             on = false;
             kit.esc?.unregister('chat-menu');
-            kit.thoughts?.disable();
+            kit.thoughts?.disable(); kit.picture?.disable(); kit.backdrop?.disable();
             for (const off of offs.splice(0)) off();
             hearing = false;
             applyStar();

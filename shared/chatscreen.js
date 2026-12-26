@@ -94,3 +94,60 @@ export function undoPlace(chat, before, after) {
     if (i >= 0) return i + 1;
     return after ? chat.findIndex(m => same(m, after)) : -1;
 }
+
+// ---- The picture beside the chat (page/picture.js) ----
+// The full picture behind a small one of SillyTavern: { url, kind, file }. What is no thumbnail is shown as it is.
+export function fullPicture(src) {
+    const s = String(src || '');
+    if (!s || /^(data|blob):/i.test(s)) return { url: s, kind: '', file: '' };
+    let u; try { u = new URL(s, 'http://x/'); } catch { return { url: s, kind: '', file: '' }; }
+    const file = u.searchParams.get('file') || '', kind = u.searchParams.get('type') || '', at = { avatar: '/characters/', persona: '/User Avatars/', bg: '/backgrounds/' }[kind], t = u.searchParams.get('t');
+    if (u.pathname !== '/thumbnail' || !file || !at) return { url: s, kind: '', file: '' };
+    return { url: encodeURI(at) + encodeURIComponent(file) + (t ? `?t=${encodeURIComponent(t)}` : ''), kind, file };
+}
+// room: the chat's place { w, h }; text: how wide the text is; ratio: width by height; kept: { size, x, y } as it was left.
+// Beside the text where there is room for it, else over the chat's upper left. x and y are parts of the free room (0 to 1),
+// size is the longer side, so another window or another picture finds its place too.
+export function placePicture({ room, text, ratio, kept = null, gap = 16, least = 140 }) {
+    const r = Number.isFinite(ratio) && ratio > 0 ? Math.min(5, Math.max(0.2, ratio)) : 2 / 3, most = { w: Math.max(60, room.w - 2 * gap), h: Math.max(60, room.h - 2 * gap) };
+    const fit = (w, h) => { const by = Math.min(1, most.w / w, most.h / h); return { w: Math.round(w * by), h: Math.round(h * by) }; };
+    const side = (room.w - text) / 2 - 2 * gap, beside = side >= 200;
+    let s;
+    if (kept?.size > 0) { const long = Math.max(least, kept.size); s = r >= 1 ? fit(long, long / r) : fit(long * r, long); }
+    else { const w = beside ? Math.min(side, 480) : Math.min(280, most.w * 0.42); s = fit(w, w / r); }
+    const free = { w: Math.max(0, most.w - s.w), h: Math.max(0, most.h - s.h) }, part = v => Math.min(1, Math.max(0, v));
+    if (Number.isFinite(kept?.x) && Number.isFinite(kept?.y)) return { ...s, x: Math.round(gap + free.w * part(kept.x)), y: Math.round(gap + free.h * part(kept.y)), beside };
+    return { ...s, x: Math.round(beside ? gap + (side - s.w) / 2 : gap), y: Math.round(beside ? gap + free.h : gap), beside };
+}
+// Where it was left, for the next time
+export function keptPlace({ room, box, gap = 16 }) {
+    const part = (v, all) => (all > 0 ? Math.round(Math.min(1, Math.max(0, v / all)) * 1000) / 1000 : 0);
+    return { size: Math.round(Math.max(box.w, box.h)), x: part(box.x - gap, room.w - 2 * gap - box.w), y: part(box.y - gap, room.h - 2 * gap - box.h) };
+}
+// Zoom at a point: the spot under the mouse stays under it. view: { s, x, y }, p: from the middle of the frame, box: { w, h }
+export function zoomAt(view, by, p, box, most = 8) {
+    const s = Math.min(most, Math.max(1, view.s * by)), k = s / view.s, edge = (v, all) => Math.min(all * (s - 1) / 2, Math.max(-all * (s - 1) / 2, v)) || 0;
+    return { s, x: edge(p.x - (p.x - view.x) * k, box.w), y: edge(p.y - (p.y - view.y) * k, box.h) };
+}
+
+// ---- The background behind the chat (page/backdrop.js) ----
+export const MOST_CLEAR = 85;       // (less would leave the text on the bare picture)
+// How solid a colour is, 0 to 1
+export function solidOf(colour) {
+    const s = String(colour || '').trim().toLowerCase(), hex = /^#([0-9a-f]{3,8})$/.exec(s), last = /^(?:rgb|hsl)a?\((?:[^,)]+,){3}\s*([\d.]+)(%?)\s*\)$/.exec(s) || /\/\s*([\d.]+)(%?)\s*\)$/.exec(s);
+    if (!s || s === 'transparent') return 0;
+    if (hex) return hex[1].length === 4 ? parseInt(hex[1][3], 16) / 15 : hex[1].length === 8 ? parseInt(hex[1].slice(6), 16) / 255 : 1;
+    return last ? Math.min(1, Math.max(0, Number(last[1]) / (last[2] ? 100 : 1))) : 1;
+}
+// SillyTavern's "no background" is a transparent picture.
+export const isPicture = url => !!url && url !== 'none' && !/__transparent\.png/.test(url) && !/^url\((["']?)\1\)$/.test(url);
+// What to do: null leaves the chat as the theme made it. sides: the picture shows left and right of the text;
+// solid: how solid the chat's colour is behind the text (null: as the theme says).
+// choice: { sides: 'on' | 'off' | '', clear: 0 to 85 or null }
+export function backdropOf({ picture, sprite = false, solid = 1, choice = {} }) {
+    if (!picture && !sprite) return null;
+    const clear = picture && Number.isFinite(choice.clear) ? Math.min(MOST_CLEAR, Math.max(0, choice.clear)) : null;
+    // (by itself only where the theme would hide the picture)
+    const sides = choice.sides ? choice.sides === 'on' : solid >= 0.9;
+    return !sides && clear === null ? null : { sides, solid: clear === null ? null : Math.round(100 - clear) / 100 };
+}

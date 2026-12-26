@@ -13,10 +13,12 @@
     const HOST_ATTR = 'data-stdesk-part';
     const PART = 'smooth';
     const HLJS_MARGIN = 1500;                // px around the view: code blocks this near highlight now
+    const RULES = 1000;                      // compiled selectors jQuery may keep (it keeps 50)
     const NEAR_BOTTOM = 8;                   // messages at the end highlight at once when built
     const PIN_CONTENT_MS = 600;              // content must have changed this recently to follow the end
 
     let on = false;
+    let rulesWere = 0;       // jQuery's own limit while ours is in place
     let mutObs = null;       // #chat children: messages and SillyTavern's show-more button
     let contentObs = null;   // anything inside #chat changes (streaming text, new messages)
     let lastContentAt = 0;   // when #chat last changed: only then can end heights be estimates
@@ -52,6 +54,15 @@
     const chat = () => document.querySelector('#chat');
     const shown = () => Array.from(document.querySelectorAll('#chat > .mes'));
     const moreButton = () => document.querySelector('#show_more_messages');
+
+    // ---- 38.5: jQuery asks every rule of SillyTavern and its extensions at every click and changed field. It keeps
+    // 50 of them ready; a heavy user has over 300, so all were made anew each time (3.2 ms an event, 1 ms with room
+    // for all; another connection sets a hundred fields: 570 ms, 235). The limit is jQuery's own setting for this. ----
+    function moreRules(more) {
+        const e = window.jQuery?.expr;
+        if (!e || typeof e.cacheLength !== 'number') return;
+        if (more) { if (e.cacheLength < RULES) { rulesWere = e.cacheLength; e.cacheLength = RULES; } } else if (rulesWere) { if (e.cacheLength === RULES) e.cacheLength = rulesWere; rulesWere = 0; }
+    }
 
     // ---- 12.3: messages far from view are not laid out, from 60 shown messages on ----
     const refreshMany = () => {
@@ -726,6 +737,7 @@
     // Takes everything enable() put in back out: also the rollback when enable()
     // fails half way.
     const turnOff = () => {
+        moreRules(false);
         on = false;
         if (loading) loading.stop = true;
         loading = null;
@@ -771,6 +783,7 @@
             on = true;
             try {
                 readAuto();
+                moreRules(true);
                 chatEl = el;
                 if (SCROLL_TOP) {
                     // Own property shadows the prototype only while the part is on.
