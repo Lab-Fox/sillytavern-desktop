@@ -1,0 +1,10 @@
+{
+    "name": "Card Image Fixer",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Finds character and scenario cards with missing, placeholder, or broken images (and dead image links inside cards) and searches anime art boards, card archives, and the web for replacements — no AI required. Every change can be undone.",
+    "minAppVersion": "1.9.0",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "uses": ["files", "pages", "contextMenu"]
+}

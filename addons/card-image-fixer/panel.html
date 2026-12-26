@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:">
+<title>Card Image Fixer</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="row top-row">
+      <button id="btnScan" class="primary">Scan</button>
+      <span id="statusLine" class="status-text">Not scanned yet</span>
+      <button id="btnUndo" class="icon-text" title="Recent replacements & Undo">↺ <span id="undoCount">0</span></button>
+    </div>
+    <div id="scanProg" class="prog-wrap" hidden>
+      <div id="scanProgBar" class="prog-bar"></div>
+      <span id="scanProgText" class="prog-text"></span>
+    </div>
+    <div class="tabs">
+      <button id="tabBroken" class="tab active" data-tab="broken">Broken (<span id="brokenCount">0</span>)</button>
+      <button id="tabAll" class="tab" data-tab="all">Any card</button>
+      <button id="tabLinks" class="tab" data-tab="links">Links (<span id="linksCount">0</span>)</button>
+    </div>
+    <div id="undoBox" class="drawer" hidden>
+      <div class="drawer-head">
+        <strong>Recent changes</strong>
+        <button id="btnUndoClose" class="sm icon">×</button>
+      </div>
+      <div id="undoItems" class="undo-list"></div>
+    </div>
+  </header>
+
+  <main id="mainBody">
+    <div id="noticeBar" class="notice" hidden></div>
+
+    <section id="linksView" class="links-view" hidden>
+      <div class="row links-toolbar">
+        <button id="btnCheckLinks" class="primary sm">Check all links</button>
+        <button id="btnCancelLinks" class="sm ghost" hidden>Stop</button>
+        <span class="spacer"></span>
+        <label class="small muted chk-label"><input type="checkbox" id="chkDeadOnly" checked> Dead only</label>
+      </div>
+      <div id="linksProg" class="prog-wrap" hidden>
+        <div id="linksProgBar" class="prog-bar"></div>
+        <span id="linksProgText" class="prog-text"></span>
+      </div>
+      <div id="linksSummaryText" class="muted small">Scan your cards to list external image links inside card text.</div>
+      <div id="linksList" class="links-list"></div>
+    </section>
+
+    <section id="emptyState" class="empty-card" hidden>
+      <div class="empty-title" id="emptyTitle">No broken cards found</div>
+      <p class="muted" id="emptySub">Click Scan to check your character folder for missing, placeholder, blank, tiny, or corrupt avatars.</p>
+    </section>
+
+    <section id="cardBar" class="card-bar" hidden>
+      <div id="queueRow" class="row queue-row">
+        <button id="btnPrev" class="sm icon" title="Previous card">◀</button>
+        <span id="queuePos" class="queue-pos">0 / 0</span>
+        <button id="btnSkip" class="sm" title="Next broken card">Skip ▶</button>
+        <span class="spacer"></span>
+        <button id="btnIgnore" class="sm ghost" title="Ignore this card in the Broken queue">Ignore</button>
+      </div>
+
+      <div id="pickerRow" class="picker-row" hidden>
+        <input id="cardSearch" type="search" placeholder="Filter cards by name…">
+        <select id="cardPicker"></select>
+      </div>
+
+      <div class="card-info">
+        <div class="avatar-box" id="curAvatarBox">
+          <img id="curAvatarImg" alt="" hidden>
+          <span id="curAvatarBroken" class="avatar-broken" hidden>!</span>
+        </div>
+        <div class="card-meta">
+          <div class="card-name" id="curCardName">—</div>
+          <div class="badges">
+            <span id="curReasonBadge" class="badge"></span>
+            <span id="curDimBadge" class="badge muted-badge" hidden></span>
+            <span id="curSrcBadge" class="badge accent-badge" hidden>Exact source</span>
+          </div>
+          <div id="curDetail" class="detail-text"></div>
+          <div class="mode-toggle" role="group" aria-label="Card type">
+            <button id="btnModeChar" class="seg active" data-mode="character">Character</button>
+            <button id="btnModeScen" class="seg" data-mode="scenario">Scenario</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="queryBox" class="query-box" hidden>
+      <div id="chipList" class="chip-list"></div>
+      <div class="row">
+        <input id="customQuery" type="text" placeholder="Add keywords or custom search…">
+        <button id="btnSearch" class="primary sm">Search</button>
+      </div>
+      <div class="row filter-row">
+        <select id="styleSel" title="Art style">
+          <option value="anime">Anime</option>
+          <option value="fantasy">Fantasy</option>
+          <option value="realistic">Realistic</option>
+        </select>
+        <select id="ratingSel" title="Content rating filter">
+          <option value="safe">SFW</option>
+          <option value="nsfw">Allow NSFW</option>
+        </select>
+        <button id="btnSources" class="sm">Sources ▾</button>
+      </div>
+      <div id="sourcesPop" class="sources-pop" hidden></div>
+      <div class="row manual-bar">
+        <span class="manual-label">Or use:</span>
+        <button id="btnPaste" class="sm ghost" title="Paste image from clipboard (Ctrl+V)">Paste</button>
+        <button id="btnUrl" class="sm ghost">From URL</button>
+        <button id="btnFile" class="sm ghost">File…</button>
+        <input id="fileInput" type="file" accept="image/*" hidden>
+      </div>
+      <div id="urlBox" class="row" hidden>
+        <input id="urlInput" type="url" placeholder="https://example.com/art.png">
+        <button id="btnUrlLoad" class="sm primary">Load</button>
+        <button id="btnUrlCancel" class="sm icon">×</button>
+      </div>
+    </section>
+
+    <section id="resultsArea" class="results-area" hidden>
+      <div id="searchStatus" class="search-status muted small"></div>
+      <div id="grid" class="grid"></div>
+      <div id="sourceStatus" class="source-status muted small"></div>
+    </section>
+  </main>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-box">Drop an image here to crop &amp; apply</div>
+  </div>
+
+  <div id="cropModal" class="modal" hidden>
+    <div class="modal-head row">
+      <strong id="cropTitle">Crop portrait (2:3)</strong>
+      <button id="btnCropCancel" class="sm icon" title="Close">×</button>
+    </div>
+    <div class="crop-stage-wrap">
+      <canvas id="cropCanvas" width="240" height="360"></canvas>
+      <div class="crop-hint small muted">Drag to pan · Scroll to zoom</div>
+    </div>
+    <div class="crop-controls row">
+      <label class="small muted" for="cropZoom">Zoom</label>
+      <input id="cropZoom" type="range" min="1" max="3" step="0.02" value="1">
+      <button id="btnCropCenter" class="sm ghost">Center</button>
+    </div>
+    <div class="preview-strip">
+      <div class="preview-item">
+        <canvas id="prevCircle" width="48" height="48" class="prev-circle"></canvas>
+        <span class="small muted">Chat</span>
+      </div>
+      <div class="preview-item">
+        <canvas id="prevCard" width="40" height="60" class="prev-card"></canvas>
+        <span class="small muted">Card</span>
+      </div>
+      <div id="cropMeta" class="small muted crop-meta"></div>
+    </div>
+    <div id="cropErr" class="err-box" hidden></div>
+    <div class="modal-foot row">
+      <button id="btnCropBack" class="sm ghost">Cancel</button>
+      <span class="spacer"></span>
+      <button id="btnApply" class="sm">Apply</button>
+      <button id="btnApplyNext" class="sm primary">Apply &amp; Next</button>
+    </div>
+  </div>
+
+  <div id="linkSearchModal" class="modal" hidden>
+    <div class="modal-head row">
+      <strong id="linkSearchTitle">Find replacement image</strong>
+      <button id="btnLinkSearchClose" class="sm icon" title="Close">×</button>
+    </div>
+    <div id="linkSearchOld" class="small muted link-old-url"></div>
+    <div class="row">
+      <input id="linkSearchInput" type="text" placeholder="Search keywords…">
+      <button id="btnLinkSearchGo" class="sm primary">Search</button>
+    </div>
+    <div id="linkSearchStatus" class="small muted"></div>
+    <div id="linkSearchGrid" class="grid scenario"></div>
+  </div>
+
+  <script src="panel.js"></script>
+</body>
+</html>

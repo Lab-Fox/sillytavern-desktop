@@ -251,6 +251,9 @@ function makeApi(id, entry) {
             handle(channel, fn) { reg.panelHandlers.set(String(channel), fn); },
             // To every open panel of this add-on (JSON-serialisable).
             send: message => host.sidepanelSend?.(id, message),
+            // Shows this add-on's panel in the SillyTavern window in front (from a
+            // right-click or menu entry of yours). False: no window to show it in.
+            open: () => host.sidepanelOpen?.(id) || false,
             // A panel of this add-on has loaded (opened, or its page reloaded).
             onOpen(fn) { reg.panelOpen.add(fn); return () => { reg.panelOpen.delete(fn); }; },
         }),

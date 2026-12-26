@@ -116,6 +116,7 @@ export function deactivate() {}
 | `api.app.relaunch()` | Restarts the app (ask the user first) |
 | `api.sidepanel.handle(channel, fn)` | Lets your side panel call `fn` with `desktopPanel.invoke(channel, ...args)`. Return a value (or a promise) to answer; a thrown error's message reaches the panel |
 | `api.sidepanel.send(message)` | Sends plain data to every open side panel of your extension, in order |
+| `api.sidepanel.open()` | Shows your side panel in the SillyTavern window in front, in place of another add-on's. For your own right-click and menu entries: call it only when the user asked for it. Returns `false` when there is no window to show it in (needs app 1.10.0: `api.sidepanel.open?.()`) |
 | `api.sidepanel.onOpen(fn)` | `fn()` runs when a side panel of yours has loaded (opened, or its page reloaded): send it what it should show. Returns an unsubscribe function |
 | `api.handle(channel, fn)` | Lets your launcher panel call `fn` with `ext.invoke(channel, ...args)`. Return a value (or a promise) to answer |
 

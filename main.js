@@ -3753,6 +3753,12 @@ if (gotLock) {
             relaunch: () => relaunchApp(), // a portable restarts through its own exe
             changed: () => side.refresh(stWins), // add-ons on/off: side panel buttons
             sidepanelSend: (id, message) => side.send(id, message),
+            sidepanelOpen: id => {
+                const w = [...stWins].filter(x => !x.isDestroyed() && !x.hidden).sort((a, b) => b.win.isFocused() - a.win.isFocused())[0];
+                if (!w || !ext.sidepanels().some(p => p.id === id)) return false;
+                if (side.isOpen(w) !== id) side.toggle(w, id);
+                return true;
+            },
             sillytavern: {
                 folder: () => stRoot(),
                 url: () => mainInstance().url,
