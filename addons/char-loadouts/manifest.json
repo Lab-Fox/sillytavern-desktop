@@ -1,0 +1,10 @@
+{
+    "name": "Auto-Loadouts",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Automatically switches SillyTavern connection profiles, presets, personas, lorebooks, and themes using Chat > Character > Tag > Default rules — 100% local, zero AI.",
+    "minAppVersion": "1.9.0",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "uses": ["pages"]
+}

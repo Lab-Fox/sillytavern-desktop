@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Auto-Loadouts</title>
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <header class="hdr">
+        <div class="hdr-top">
+            <h1>Auto-Loadouts</h1>
+            <div class="hdr-actions">
+                <button id="btnPause" class="sm" type="button">Pause</button>
+                <button id="btnRefresh" class="sm" type="button">Refresh</button>
+            </div>
+        </div>
+        <div id="noticeBar" class="notice" hidden></div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+        <button id="tabActive" class="tab active" type="button" data-tab="active">Active Chat</button>
+        <button id="tabRules" class="tab" type="button" data-tab="rules">Rules <span id="cntRules" class="badge">0</span></button>
+        <button id="tabActivity" class="tab" type="button" data-tab="activity">Activity <span id="cntActivity" class="badge">0</span></button>
+    </nav>
+
+    <main class="content">
+        <!-- Active Chat Tab -->
+        <section id="viewActive" class="view">
+            <div id="activeCard" class="card"></div>
+            <div class="section-hdr">
+                <h2>Resolved Loadout</h2>
+                <span class="sub">Chat &gt; Character &gt; Tag &gt; Default</span>
+            </div>
+            <div id="slotList" class="slot-list"></div>
+            <div class="btn-row">
+                <button id="btnApplyNow" class="primary" type="button" disabled>Apply Now</button>
+                <button id="btnCaptureChar" type="button">Capture for Character</button>
+                <button id="btnCaptureDefault" type="button">Capture as Default</button>
+            </div>
+        </section>
+
+        <!-- Rules Tab -->
+        <section id="viewRules" class="view" hidden>
+            <label class="toggle-row">
+                <input id="chkAutoApply" type="checkbox" checked>
+                <span>Auto-apply loadout when switching chats</span>
+            </label>
+            <div class="toolbar">
+                <button id="btnNewRule" class="sm primary" type="button">+ New Rule</button>
+                <button id="btnExport" class="sm" type="button">Export</button>
+                <button id="btnImport" class="sm" type="button">Import</button>
+            </div>
+            <input id="ruleFilter" type="search" placeholder="Filter rules by name, scope, or tag...">
+            <div id="ruleList" class="list"></div>
+        </section>
+
+        <!-- Activity Tab -->
+        <section id="viewActivity" class="view" hidden>
+            <div id="activityList" class="list"></div>
+        </section>
+    </main>
+
+    <!-- Rule Editor Modal -->
+    <div id="ruleModal" class="modal-backdrop" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ruleModalTitle">
+            <div class="modal-hdr">
+                <h2 id="ruleModalTitle">New Rule</h2>
+                <button id="btnRuleClose" class="sm" type="button">Close</button>
+            </div>
+            <div class="modal-body">
+                <div class="field-group">
+                    <label for="edName">Rule Name</label>
+                    <input id="edName" type="text" placeholder="e.g. Medieval RP">
+                </div>
+                <div class="grid-2">
+                    <div class="field-group">
+                        <label for="edScope">Scope</label>
+                        <select id="edScope">
+                            <option value="chat">Chat (highest)</option>
+                            <option value="character" selected>Character</option>
+                            <option value="tag">Tag</option>
+                            <option value="default">Default (lowest)</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label for="edOffset">Priority Offset (-50..50)</label>
+                        <input id="edOffset" type="number" min="-50" max="50" value="0">
+                    </div>
+                </div>
+
+                <div id="matchCharGroup" class="field-group">
+                    <label for="edAvatar">Character Avatar Filename</label>
+                    <input id="edAvatar" type="text" list="dlChars" placeholder="e.g. Aria.png">
+                    <datalist id="dlChars"></datalist>
+                </div>
+                <div id="matchChatGroup" class="field-group" hidden>
+                    <label for="edChatId">Chat ID</label>
+                    <input id="edChatId" type="text" placeholder="Exact SillyTavern chat ID">
+                </div>
+                <div id="matchTagGroup" class="field-group" hidden>
+                    <label for="edTags">Tags (comma-separated)</label>
+                    <input id="edTags" type="text" list="dlTags" placeholder="fantasy, medieval">
+                    <datalist id="dlTags"></datalist>
+                    <label class="inline-check">
+                        <input id="edMatchAll" type="checkbox">
+                        <span>Match ALL tags</span>
+                    </label>
+                </div>
+
+                <hr class="sep">
+                <div class="field-group">
+                    <label for="edProfile">Connection Profile (blank = keep)</label>
+                    <input id="edProfile" type="text" list="dlProfiles" placeholder="Keep current">
+                    <datalist id="dlProfiles"></datalist>
+                </div>
+                <div class="field-group">
+                    <label for="edPreset">Preset (blank = keep)</label>
+                    <input id="edPreset" type="text" list="dlPresets" placeholder="Keep current">
+                    <datalist id="dlPresets"></datalist>
+                </div>
+                <div class="field-group">
+                    <label for="edPersona">Persona (blank = keep)</label>
+                    <input id="edPersona" type="text" list="dlPersonas" placeholder="Keep current">
+                    <datalist id="dlPersonas"></datalist>
+                </div>
+                <div class="field-group">
+                    <label for="edTheme">ST Theme (blank = keep)</label>
+                    <input id="edTheme" type="text" list="dlThemes" placeholder="Keep current">
+                    <datalist id="dlThemes"></datalist>
+                </div>
+                <div class="grid-2">
+                    <div class="field-group">
+                        <label for="edLbMode">Lorebooks Mode</label>
+                        <select id="edLbMode">
+                            <option value="keep">Keep current</option>
+                            <option value="add">Add listed books</option>
+                            <option value="replace">Replace with listed</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label for="edLbNames">Lorebook Names</label>
+                        <input id="edLbNames" type="text" list="dlBooks" placeholder="Book A, Book B">
+                        <datalist id="dlBooks"></datalist>
+                    </div>
+                </div>
+                <div class="modal-foot">
+                    <button id="btnRuleCancel" class="sm" type="button">Cancel</button>
+                    <button id="btnRuleSave" class="sm primary" type="button">Save Rule</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JSON Import / Export Modal -->
+    <div id="jsonModal" class="modal-backdrop" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="jsonModalTitle">
+            <div class="modal-hdr">
+                <h2 id="jsonModalTitle">Rules JSON</h2>
+                <button id="btnJsonClose" class="sm" type="button">Close</button>
+            </div>
+            <div class="modal-body">
+                <textarea id="jsonArea" rows="12" placeholder="Paste st-char-loadouts-v1 JSON..."></textarea>
+                <div id="jsonImportOpts" class="modal-foot" hidden>
+                    <button id="btnImportReplace" class="sm danger" type="button">Replace All</button>
+                    <button id="btnImportMerge" class="sm primary" type="button">Merge Rules</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="panel.js"></script>
+</body>
+</html>
