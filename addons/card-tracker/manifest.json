@@ -1,0 +1,10 @@
+{
+    "name": "Card Tracker",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Tracks linked Chub.ai character cards without AI or API keys, shows line-level field diffs, lets you selectively update chosen fields while keeping pinned edits safe, and supports 1-click Undo.",
+    "minAppVersion": "1.9.0",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "uses": ["files", "pages"]
+}

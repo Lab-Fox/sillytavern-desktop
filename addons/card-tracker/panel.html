@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Card Tracker</title>
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <header class="hdr">
+        <div class="hdr-top">
+            <h1>Card Tracker</h1>
+            <div class="hdr-actions">
+                <button id="btnScan" class="sm" type="button">Scan</button>
+                <button id="btnCheckAll" class="sm primary" type="button">Check Updates</button>
+                <button id="btnCancel" class="sm danger" type="button" hidden>Cancel</button>
+            </div>
+        </div>
+        <div id="progressWrap" class="progress-wrap" hidden>
+            <div id="progressBar" class="progress-bar"></div>
+            <span id="progressText" class="progress-text">0 / 0</span>
+        </div>
+        <div id="noticeBar" class="notice" hidden></div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+        <button id="tabUpdates" class="tab active" type="button" data-tab="updates">Updates <span id="cntUpdates" class="badge">0</span></button>
+        <button id="tabTracked" class="tab" type="button" data-tab="tracked">Tracked <span id="cntTracked" class="badge">0</span></button>
+        <button id="tabUnlinked" class="tab" type="button" data-tab="unlinked">Unlinked <span id="cntUnlinked" class="badge">0</span></button>
+        <button id="tabHistory" class="tab" type="button" data-tab="history">History <span id="cntHistory" class="badge">0</span></button>
+    </nav>
+
+    <div class="filter-bar">
+        <input id="filterInput" type="search" placeholder="Filter cards by name or creator/slug...">
+    </div>
+
+    <main id="content" class="content">
+        <div id="cardList" class="card-list"></div>
+        <div id="historyList" class="history-list" hidden></div>
+        <div id="emptyState" class="empty" hidden></div>
+    </main>
+
+    <div id="linkModal" class="modal-backdrop" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="linkModalTitle">
+            <div class="modal-hdr">
+                <h2 id="linkModalTitle">Link to Chub.ai</h2>
+                <button id="btnLinkClose" class="sm" type="button">Close</button>
+            </div>
+            <div class="modal-body">
+                <div class="field-group">
+                    <label for="linkDirectInput">Chub URL or <code>creator/slug</code></label>
+                    <div class="row">
+                        <input id="linkDirectInput" type="text" placeholder="creator/character-slug or https://chub.ai/characters/...">
+                        <button id="btnLinkSave" class="sm primary" type="button">Link</button>
+                    </div>
+                </div>
+                <hr class="sep">
+                <div class="field-group">
+                    <label for="searchChubInput">Search Chub.ai (runs only when you click Search)</label>
+                    <div class="row">
+                        <input id="searchChubInput" type="search" placeholder="Search character name...">
+                        <button id="btnSearchChub" class="sm" type="button">Search</button>
+                    </div>
+                </div>
+                <div id="searchResults" class="search-results"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="panel.js"></script>
+</body>
+</html>

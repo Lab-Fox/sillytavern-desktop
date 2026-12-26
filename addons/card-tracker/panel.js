@@ -1,0 +1,625 @@
+(function () {
+    'use strict';
+
+    const $ = id => document.getElementById(id);
+    const el = {
+        btnScan: $('btnScan'),
+        btnCheckAll: $('btnCheckAll'),
+        btnCancel: $('btnCancel'),
+        progressWrap: $('progressWrap'),
+        progressBar: $('progressBar'),
+        progressText: $('progressText'),
+        noticeBar: $('noticeBar'),
+        tabUpdates: $('tabUpdates'),
+        tabTracked: $('tabTracked'),
+        tabUnlinked: $('tabUnlinked'),
+        tabHistory: $('tabHistory'),
+        cntUpdates: $('cntUpdates'),
+        cntTracked: $('cntTracked'),
+        cntUnlinked: $('cntUnlinked'),
+        cntHistory: $('cntHistory'),
+        filterInput: $('filterInput'),
+        cardList: $('cardList'),
+        historyList: $('historyList'),
+        emptyState: $('emptyState'),
+        linkModal: $('linkModal'),
+        linkModalTitle: $('linkModalTitle'),
+        btnLinkClose: $('btnLinkClose'),
+        linkDirectInput: $('linkDirectInput'),
+        btnLinkSave: $('btnLinkSave'),
+        searchChubInput: $('searchChubInput'),
+        btnSearchChub: $('btnSearchChub'),
+        searchResults: $('searchResults'),
+    };
+
+    const state = {
+        tab: 'updates',
+        cards: [],
+        snapshots: [],
+        filter: '',
+        expanded: new Set(),
+        selectedFieldsByAvatar: new Map(), // avatar -> Set(fieldKey)
+        checking: false,
+        linkTargetAvatar: null,
+        noticeTimer: null,
+    };
+
+    function showNotice(text, kind = '') {
+        if (state.noticeTimer) {
+            clearTimeout(state.noticeTimer);
+            state.noticeTimer = null;
+        }
+        if (!text) {
+            el.noticeBar.hidden = true;
+            el.noticeBar.textContent = '';
+            return;
+        }
+        el.noticeBar.hidden = false;
+        el.noticeBar.className = 'notice' + (kind ? ' ' + kind : '');
+        el.noticeBar.textContent = text;
+    }
+
+    function setProgress(done, total) {
+        if (!total || total <= 0) {
+            el.progressWrap.hidden = true;
+            return;
+        }
+        el.progressWrap.hidden = false;
+        const pct = Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+        el.progressBar.style.setProperty('--pct', pct + '%');
+        el.progressText.textContent = `${done} / ${total}`;
+    }
+
+    function ensureSelectedSet(card) {
+        if (!card.diff || !Array.isArray(card.diff.changedFields)) return new Set();
+        let set = state.selectedFieldsByAvatar.get(card.avatar);
+        if (!set) {
+            set = new Set();
+            for (const f of card.diff.changedFields) {
+                if (f.defaultSelected) set.add(f.key);
+            }
+            state.selectedFieldsByAvatar.set(card.avatar, set);
+        } else {
+            // Keep only fields still present & uncheck pinned ones
+            const valid = new Map(card.diff.changedFields.map(f => [f.key, f]));
+            for (const k of [...set]) {
+                const meta = valid.get(k);
+                if (!meta || meta.pinned) set.delete(k);
+            }
+        }
+        return set;
+    }
+
+    function resetSelectedToUnpinned(card) {
+        const set = new Set();
+        if (card.diff && Array.isArray(card.diff.changedFields)) {
+            for (const f of card.diff.changedFields) {
+                if (!f.pinned && f.kind !== 'avatar') set.add(f.key);
+            }
+        }
+        state.selectedFieldsByAvatar.set(card.avatar, set);
+    }
+
+    function updateCardInState(updated) {
+        if (!updated) return;
+        const idx = state.cards.findIndex(c => c.avatar === updated.avatar);
+        if (idx >= 0) state.cards[idx] = updated;
+        else state.cards.push(updated);
+    }
+
+    function getCounts() {
+        let updates = 0;
+        let tracked = 0;
+        let unlinked = 0;
+        for (const c of state.cards) {
+            if (c.parseError) continue;
+            if (!c.ignored && c.source) {
+                tracked++;
+                if (c.check?.ok && c.check.hasUpdates) updates++;
+            } else if (!c.ignored && !c.source) {
+                unlinked++;
+            }
+        }
+        return { updates, tracked, unlinked, history: state.snapshots.length };
+    }
+
+    function filteredCards() {
+        const q = state.filter.trim().toLowerCase();
+        return state.cards.filter(c => {
+            if (state.tab === 'updates') {
+                if (c.ignored || !c.source || !(c.check?.ok && c.check.hasUpdates)) return false;
+            } else if (state.tab === 'tracked') {
+                if (!c.source) return false;
+            } else if (state.tab === 'unlinked') {
+                if (c.source) return false;
+            }
+            if (q) {
+                const hay = `${c.name || ''} ${c.avatar || ''} ${c.source?.fullPath || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }
+
+    function makeEl(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    function renderDiffPanel(card) {
+        const panel = makeEl('div', 'diff-panel');
+        const sel = ensureSelectedSet(card);
+        const changed = card.diff?.changedFields || [];
+
+        if (changed.length === 0) {
+            panel.appendChild(makeEl('div', 'card-sub', 'Up to date with Chub.ai.'));
+            return panel;
+        }
+
+        for (const f of changed) {
+            const box = makeEl('div', 'diff-field');
+            const hdr = makeEl('div', 'diff-field-hdr');
+
+            const lbl = document.createElement('label');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.dataset.field = f.key;
+            cb.checked = sel.has(f.key);
+            cb.addEventListener('change', () => {
+                if (cb.checked) sel.add(f.key);
+                else sel.delete(f.key);
+                updateApplyBtnState();
+            });
+            lbl.appendChild(cb);
+            lbl.appendChild(document.createTextNode(f.label));
+            hdr.appendChild(lbl);
+
+            const meta = makeEl('div', 'diff-meta');
+            if (f.kind === 'text') {
+                meta.appendChild(makeEl('span', 'pill accent', `+${f.added} / -${f.removed}`));
+            } else if (f.kind === 'tags') {
+                meta.appendChild(makeEl('span', 'pill accent', `+${f.addedTags?.length || 0} / -${f.removedTags?.length || 0}`));
+            } else if (f.summary) {
+                meta.appendChild(makeEl('span', 'pill warn', f.summary));
+            }
+            if (f.pinned) {
+                meta.appendChild(makeEl('span', 'pill warn', 'Pinned'));
+            }
+
+            const btnPin = makeEl('button', 'sm pin' + (f.pinned ? ' active' : ''), f.pinned ? 'Unpin' : 'Pin');
+            btnPin.type = 'button';
+            btnPin.addEventListener('click', async () => {
+                btnPin.disabled = true;
+                const res = await window.desktopPanel.invoke('toggle-pin-field', { avatar: card.avatar, field: f.key });
+                btnPin.disabled = false;
+                if (!res?.ok) {
+                    showNotice(res?.error || 'Failed to update pin.', 'bad');
+                    return;
+                }
+                if (res.card) {
+                    updateCardInState(res.card);
+                    if (res.pinnedFields.includes(f.key)) sel.delete(f.key);
+                }
+                render();
+            });
+            meta.appendChild(btnPin);
+            hdr.appendChild(meta);
+            box.appendChild(hdr);
+
+            if (f.kind === 'text' && Array.isArray(f.hunks) && f.hunks.length > 0) {
+                const hunksWrap = makeEl('div', 'diff-hunks');
+                f.hunks.forEach((hunk, hi) => {
+                    if (hi > 0) hunksWrap.appendChild(makeEl('div', 'dline sep', '···'));
+                    for (const op of hunk) {
+                        const prefix = op.type === 'add' ? '+ ' : (op.type === 'del' ? '- ' : '  ');
+                        hunksWrap.appendChild(makeEl('div', `dline ${op.type}`, prefix + op.line));
+                    }
+                });
+                box.appendChild(hunksWrap);
+            } else if (f.kind === 'tags') {
+                const tr = makeEl('div', 'tag-row');
+                for (const t of f.addedTags || []) tr.appendChild(makeEl('span', 'pill good', `+ ${t}`));
+                for (const t of f.removedTags || []) tr.appendChild(makeEl('span', 'pill bad', `- ${t}`));
+                box.appendChild(tr);
+            }
+
+            panel.appendChild(box);
+        }
+
+        const foot = makeEl('div', 'diff-foot');
+        const btnSelUnpinned = makeEl('button', 'sm', 'Select Unpinned');
+        btnSelUnpinned.type = 'button';
+        btnSelUnpinned.addEventListener('click', () => {
+            resetSelectedToUnpinned(card);
+            render();
+        });
+
+        const latestSnap = state.snapshots.find(s => s.avatar === card.avatar);
+        const btnUndo = makeEl('button', 'sm', 'Undo Last');
+        btnUndo.type = 'button';
+        btnUndo.hidden = !latestSnap;
+        btnUndo.addEventListener('click', () => latestSnap && undoSnapshot(latestSnap.id));
+
+        const btnApply = makeEl('button', 'sm primary btn-apply', `Apply Selected (${sel.size})`);
+        btnApply.type = 'button';
+        btnApply.disabled = sel.size === 0;
+        function updateApplyBtnState() {
+            btnApply.textContent = `Apply Selected (${sel.size})`;
+            btnApply.disabled = sel.size === 0;
+        }
+        btnApply.addEventListener('click', async () => {
+            const fields = [...sel];
+            if (fields.length === 0) return;
+            btnApply.disabled = true;
+            btnApply.textContent = 'Applying...';
+            const res = await window.desktopPanel.invoke('apply-update', {
+                avatar: card.avatar,
+                selectedFields: fields,
+            });
+            if (!res?.ok) {
+                showNotice(res?.error || 'Update failed.', 'bad');
+                btnApply.disabled = false;
+                updateApplyBtnState();
+                return;
+            }
+            if (res.card) updateCardInState(res.card);
+            if (Array.isArray(res.snapshots)) state.snapshots = res.snapshots;
+            state.selectedFieldsByAvatar.delete(card.avatar);
+            showNotice(`Updated ${fields.length} field${fields.length === 1 ? '' : 's'} on "${card.name}". Undo available in History.`, 'good');
+            render();
+        });
+
+        foot.appendChild(btnSelUnpinned);
+        if (latestSnap) foot.appendChild(btnUndo);
+        foot.appendChild(btnApply);
+        panel.appendChild(foot);
+        return panel;
+    }
+
+    async function undoSnapshot(snapshotId) {
+        const res = await window.desktopPanel.invoke('undo-snapshot', { snapshotId });
+        if (!res?.ok) {
+            showNotice(res?.error || 'Undo failed.', 'bad');
+            return;
+        }
+        if (res.card) updateCardInState(res.card);
+        if (Array.isArray(res.snapshots)) state.snapshots = res.snapshots;
+        state.selectedFieldsByAvatar.delete(res.avatar);
+        showNotice('Restored previous card state.', 'good');
+        render();
+    }
+
+    function openLinkModal(card) {
+        state.linkTargetAvatar = card.avatar;
+        el.linkModalTitle.textContent = `Link "${card.name}" to Chub.ai`;
+        el.linkDirectInput.value = card.source?.fullPath || '';
+        el.searchChubInput.value = card.name || '';
+        el.searchResults.textContent = '';
+        el.linkModal.hidden = false;
+        el.linkDirectInput.focus();
+    }
+
+    function closeLinkModal() {
+        el.linkModal.hidden = true;
+        state.linkTargetAvatar = null;
+    }
+
+    function renderCardRow(card) {
+        const row = makeEl('div', 'card-row');
+        row.dataset.avatar = card.avatar;
+
+        const head = makeEl('div', 'card-head');
+        const titleRow = makeEl('div', 'card-title-row');
+        titleRow.appendChild(makeEl('div', 'card-name', card.name || card.avatar));
+
+        const pills = makeEl('div', 'diff-meta');
+        if (card.parseError) {
+            pills.appendChild(makeEl('span', 'pill bad', 'Corrupt PNG'));
+        } else if (card.ignored) {
+            pills.appendChild(makeEl('span', 'pill', 'Ignored'));
+        } else if (card.check?.ok && card.check.hasUpdates) {
+            pills.appendChild(makeEl('span', 'pill good', `${card.check.changedCount} changed`));
+        } else if (card.check?.ok) {
+            pills.appendChild(makeEl('span', 'pill', 'Up to date'));
+        } else if (card.check && !card.check.ok) {
+            pills.appendChild(makeEl('span', 'pill bad', card.check.reason || 'Error'));
+        } else if (card.source) {
+            pills.appendChild(makeEl('span', 'pill accent', card.source.via === 'manual' ? 'Manual' : 'Chub'));
+        } else {
+            pills.appendChild(makeEl('span', 'pill', 'Unlinked'));
+        }
+        titleRow.appendChild(pills);
+        head.appendChild(titleRow);
+
+        const subText = card.parseError
+            ? card.parseError
+            : (card.source ? card.source.fullPath : card.avatar);
+        head.appendChild(makeEl('div', 'card-sub', subText));
+
+        const actions = makeEl('div', 'card-actions');
+        if (!card.parseError && card.source) {
+            const btnCheck = makeEl('button', 'sm', 'Check');
+            btnCheck.type = 'button';
+            btnCheck.addEventListener('click', async () => {
+                btnCheck.disabled = true;
+                btnCheck.textContent = 'Checking...';
+                const res = await window.desktopPanel.invoke('check-one', { avatar: card.avatar });
+                btnCheck.disabled = false;
+                if (res?.card) {
+                    updateCardInState(res.card);
+                    state.selectedFieldsByAvatar.delete(card.avatar);
+                    if (res.card.check?.hasUpdates) state.expanded.add(card.avatar);
+                }
+                if (!res?.ok) showNotice(res?.error || `Check failed (${res?.reason || 'error'}).`, 'bad');
+                else if (res.card?.check?.hasUpdates) showNotice(`Found ${res.card.check.changedCount} updated field(s) for "${card.name}".`, 'good');
+                else showNotice(`"${card.name}" is up to date.`, '');
+                render();
+            });
+            actions.appendChild(btnCheck);
+
+            if (card.check?.ok && card.check.hasUpdates) {
+                const isOpen = state.expanded.has(card.avatar);
+                const btnDiff = makeEl('button', 'sm primary', isOpen ? 'Hide Diff' : 'View Diff');
+                btnDiff.type = 'button';
+                btnDiff.addEventListener('click', () => {
+                    if (state.expanded.has(card.avatar)) state.expanded.delete(card.avatar);
+                    else state.expanded.add(card.avatar);
+                    render();
+                });
+                actions.appendChild(btnDiff);
+            }
+
+            const btnOpen = makeEl('button', 'sm', 'Open');
+            btnOpen.type = 'button';
+            btnOpen.addEventListener('click', () => {
+                window.desktopPanel.invoke('open-external', { fullPath: card.source.fullPath });
+            });
+            actions.appendChild(btnOpen);
+        }
+
+        if (!card.parseError) {
+            const btnLink = makeEl('button', 'sm', card.source ? 'Relink' : 'Link');
+            btnLink.type = 'button';
+            btnLink.addEventListener('click', () => openLinkModal(card));
+            actions.appendChild(btnLink);
+
+            const btnIgnore = makeEl('button', 'sm', card.ignored ? 'Unignore' : 'Ignore');
+            btnIgnore.type = 'button';
+            btnIgnore.addEventListener('click', async () => {
+                const res = await window.desktopPanel.invoke('toggle-ignore', { avatar: card.avatar, ignored: !card.ignored });
+                if (res?.ok) {
+                    state.cards = res.cards || [];
+                    state.snapshots = res.snapshots || state.snapshots;
+                    render();
+                }
+            });
+            actions.appendChild(btnIgnore);
+        }
+
+        head.appendChild(actions);
+        row.appendChild(head);
+
+        if (state.expanded.has(card.avatar) && card.check?.ok && card.check.hasUpdates) {
+            row.appendChild(renderDiffPanel(card));
+        }
+
+        return row;
+    }
+
+    function renderHistory() {
+        el.historyList.textContent = '';
+        if (state.snapshots.length === 0) {
+            el.emptyState.hidden = false;
+            el.emptyState.textContent = 'No saved update snapshots yet.';
+            return;
+        }
+        el.emptyState.hidden = true;
+        for (const s of state.snapshots) {
+            const item = makeEl('div', 'hist-item');
+            item.dataset.snapshotId = s.id;
+            const info = makeEl('div', 'hist-info');
+            info.appendChild(makeEl('div', 'hist-title', s.cardName || s.avatar));
+            const dt = new Date(s.createdAt).toLocaleString();
+            const fields = Array.isArray(s.appliedFields) ? s.appliedFields.join(', ') : '';
+            info.appendChild(makeEl('div', 'hist-sub', `${fields} · ${dt}`));
+            item.appendChild(info);
+
+            const btnUndo = makeEl('button', 'sm', 'Undo');
+            btnUndo.type = 'button';
+            btnUndo.addEventListener('click', async () => {
+                btnUndo.disabled = true;
+                btnUndo.textContent = 'Restoring...';
+                await undoSnapshot(s.id);
+            });
+            item.appendChild(btnUndo);
+            el.historyList.appendChild(item);
+        }
+    }
+
+    function render() {
+        const counts = getCounts();
+        el.cntUpdates.textContent = String(counts.updates);
+        el.cntTracked.textContent = String(counts.tracked);
+        el.cntUnlinked.textContent = String(counts.unlinked);
+        el.cntHistory.textContent = String(counts.history);
+
+        for (const [btn, tab] of [
+            [el.tabUpdates, 'updates'],
+            [el.tabTracked, 'tracked'],
+            [el.tabUnlinked, 'unlinked'],
+            [el.tabHistory, 'history'],
+        ]) {
+            btn.classList.toggle('active', state.tab === tab);
+        }
+
+        el.btnCheckAll.hidden = state.checking;
+        el.btnCancel.hidden = !state.checking;
+
+        if (state.tab === 'history') {
+            if (el.filterInput.parentElement) el.filterInput.parentElement.hidden = true;
+            el.cardList.hidden = true;
+            el.historyList.hidden = false;
+            renderHistory();
+            return;
+        }
+
+        if (el.filterInput.parentElement) el.filterInput.parentElement.hidden = false;
+        el.cardList.hidden = false;
+        el.historyList.hidden = true;
+        el.cardList.textContent = '';
+
+        const list = filteredCards();
+        if (list.length === 0) {
+            el.emptyState.hidden = false;
+            if (state.tab === 'updates') el.emptyState.textContent = 'No pending updates. Click Check Updates to query linked Chub cards.';
+            else if (state.tab === 'tracked') el.emptyState.textContent = 'No linked Chub cards found. Link cards from the Unlinked tab.';
+            else el.emptyState.textContent = 'No unlinked cards found.';
+            return;
+        }
+        el.emptyState.hidden = true;
+        for (const card of list) {
+            el.cardList.appendChild(renderCardRow(card));
+        }
+    }
+
+    async function doScan() {
+        el.btnScan.disabled = true;
+        const res = await window.desktopPanel.invoke('scan');
+        el.btnScan.disabled = false;
+        if (res?.ok) {
+            state.cards = res.cards || [];
+            state.snapshots = res.snapshots || [];
+            render();
+        } else {
+            showNotice(res?.error || 'Scan failed.', 'bad');
+        }
+    }
+
+    async function doCheckAll() {
+        state.checking = true;
+        setProgress(0, getCounts().tracked);
+        render();
+        const res = await window.desktopPanel.invoke('check-all');
+        state.checking = false;
+        setProgress(0, 0);
+        if (res?.ok) {
+            state.cards = res.cards || state.cards;
+            const s = res.summary || { ok: 0, failed: 0, cancelled: 0 };
+            for (const c of state.cards) {
+                if (c.check?.ok && c.check.hasUpdates) state.expanded.add(c.avatar);
+            }
+            const upd = getCounts().updates;
+            if (upd > 0) state.tab = 'updates';
+            showNotice(`Checked ${s.ok} card(s) — ${upd} with updates${s.failed ? `, ${s.failed} failed` : ''}${s.cancelled ? `, ${s.cancelled} cancelled` : ''}.`, upd > 0 ? 'good' : '');
+        } else {
+            showNotice(res?.error || 'Check failed.', 'bad');
+        }
+        render();
+    }
+
+    // Bind events
+    el.btnScan.addEventListener('click', doScan);
+    el.btnCheckAll.addEventListener('click', doCheckAll);
+    el.btnCancel.addEventListener('click', () => window.desktopPanel.invoke('cancel-check'));
+    el.filterInput.addEventListener('input', () => {
+        state.filter = el.filterInput.value;
+        render();
+    });
+
+    for (const [btn, tab] of [
+        [el.tabUpdates, 'updates'],
+        [el.tabTracked, 'tracked'],
+        [el.tabUnlinked, 'unlinked'],
+        [el.tabHistory, 'history'],
+    ]) {
+        btn.addEventListener('click', () => {
+            state.tab = tab;
+            render();
+        });
+    }
+
+    el.btnLinkClose.addEventListener('click', closeLinkModal);
+    el.btnLinkSave.addEventListener('click', async () => {
+        if (!state.linkTargetAvatar) return;
+        const input = el.linkDirectInput.value.trim();
+        const res = await window.desktopPanel.invoke('link-card', { avatar: state.linkTargetAvatar, input });
+        if (!res?.ok) {
+            showNotice(res?.error || 'Invalid Chub link.', 'bad');
+            return;
+        }
+        state.cards = res.cards || [];
+        state.snapshots = res.snapshots || state.snapshots;
+        closeLinkModal();
+        showNotice(`Linked to ${res.fullPath}.`, 'good');
+        render();
+    });
+
+    el.btnSearchChub.addEventListener('click', async () => {
+        const query = el.searchChubInput.value.trim();
+        if (!query) return;
+        el.btnSearchChub.disabled = true;
+        el.searchResults.textContent = '';
+        el.searchResults.appendChild(makeEl('div', 'card-sub', 'Searching...'));
+        const res = await window.desktopPanel.invoke('search-chub', { query });
+        el.btnSearchChub.disabled = false;
+        el.searchResults.textContent = '';
+        if (!res?.ok) {
+            el.searchResults.appendChild(makeEl('div', 'card-sub', res?.error || 'Search failed.'));
+            return;
+        }
+        if (!res.items || res.items.length === 0) {
+            el.searchResults.appendChild(makeEl('div', 'card-sub', 'No matching characters found.'));
+            return;
+        }
+        for (const item of res.items) {
+            const row = makeEl('div', 'sr-item');
+            const meta = makeEl('div', 'sr-meta');
+            meta.appendChild(makeEl('div', 'sr-name', item.name));
+            meta.appendChild(makeEl('div', 'sr-sub', `${item.fullPath} · ★ ${item.starCount}`));
+            const btnPick = makeEl('button', 'sm primary', 'Link');
+            btnPick.type = 'button';
+            btnPick.dataset.fullPath = item.fullPath;
+            btnPick.addEventListener('click', async () => {
+                if (!state.linkTargetAvatar) return;
+                const lr = await window.desktopPanel.invoke('link-card', {
+                    avatar: state.linkTargetAvatar,
+                    input: item.fullPath,
+                });
+                if (!lr?.ok) {
+                    showNotice(lr?.error || 'Failed to link card.', 'bad');
+                    return;
+                }
+                state.cards = lr.cards || [];
+                state.snapshots = lr.snapshots || state.snapshots;
+                closeLinkModal();
+                showNotice(`Linked to ${lr.fullPath}.`, 'good');
+                render();
+            });
+            row.appendChild(meta);
+            row.appendChild(btnPick);
+            el.searchResults.appendChild(row);
+        }
+    });
+
+    if (window.desktopPanel && typeof window.desktopPanel.onMessage === 'function') {
+        window.desktopPanel.onMessage(msg => {
+            if (msg && msg.type === 'check-progress') {
+                setProgress(msg.done, msg.total);
+            }
+        });
+    }
+
+    // Initial load
+    window.desktopPanel.invoke('init').then(res => {
+        if (res?.ok) {
+            state.cards = res.cards || [];
+            state.snapshots = res.snapshots || [];
+            if (getCounts().updates === 0 && getCounts().tracked > 0) state.tab = 'tracked';
+            render();
+        } else {
+            showNotice(res?.error || 'Failed to load Card Tracker.', 'bad');
+        }
+    });
+})();
