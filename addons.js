@@ -90,10 +90,6 @@ export async function catalog({ fresh = false } = {}) {
     }
 }
 
-export function installedSource(id) {
-    try { return JSON.parse(fs.readFileSync(path.join(extDir, id, SOURCE_FILE), 'utf8')); } catch { return null; }
-}
-
 // The folder in the zip that has manifest.json: its root, or one folder down.
 function manifestRoot(dir) {
     if (fs.existsSync(path.join(dir, 'manifest.json'))) return dir;

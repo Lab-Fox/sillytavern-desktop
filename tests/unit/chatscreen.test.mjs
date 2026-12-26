@@ -6,6 +6,11 @@ import { groupOptions, signatureOf, dayKey, dayLabel, dayMarks, contextLevel, ch
 
 const row = (id, label = id) => ({ id, label });
 
+test('the chats stand in the header: in the + menu they are among the rare ones', () => {
+    const rows = ['option_regenerate', 'option_start_new_chat', 'option_select_chat', 'option_back_to_main', 'option_close_chat'].map(id => ({ id, label: id }));
+    const g = groupOptions(rows, { header: true }); assert.deepEqual(g.map(x => x.name), ['Write', 'More']); assert.deepEqual(g[1].rows.map(r => r.id), ['option_start_new_chat', 'option_select_chat', 'option_back_to_main', 'option_close_chat']); assert.equal(g[1].fold, true);
+    assert.deepEqual(groupOptions(rows).map(x => x.name), ['Write', 'Chat', 'More']);
+});
 test('the + menu: three groups in a fixed order, whatever order SillyTavern has, the rest folded', () => {
     const g = groupOptions(['option_toggle_AN', 'option_toggle_logprobs', 'option_start_new_chat', 'option_select_chat', 'option_regenerate', 'option_impersonate', 'option_continue', 'attachFile'].map(id => row(id)));
     assert.deepEqual(g.map(x => [x.name, !!x.fold]), [['Write', false], ['Add', false], ['Chat', false], ['More', true]]);

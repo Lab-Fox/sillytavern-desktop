@@ -652,7 +652,7 @@ try {
         const on2 = await until(() => P2.ev(`document.documentElement.classList.contains('stdesk-guide-ask') === true`), 6000, 100);
         const opt = await rectIn(P2, `document.querySelector('#options_button')`);
         await move(P2, opt.x, opt.y);
-        await sleep(200);
+        await until(async () => (await P2.ev(PAGE_GUIDE)).live?.text === 'More', 3000, 100);
         const g2h = await P2.ev(PAGE_GUIDE);
         await click(P2, opt.x, opt.y);
         await sleep(600);

@@ -68,7 +68,7 @@ try {
     check('+ starts short: at most ten entries, the rest folded', !!first && first.items.length <= 10 && folds === 'Extensions:false,More:false' && wand0 === 'none', JSON.stringify({ first, folds, wand0 }));
     await click(await mid(item('More'))); await click(await mid(item('Extensions')));
     const m0 = await menu(), wand = await P.ev(`(() => { const w = document.querySelector('#extensionsMenu'), r = w.getBoundingClientRect(); return { shown: getComputedStyle(w).display !== 'none' && r.height > 40, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, st: getComputedStyle(document.querySelector('#options')).display }; })()`);
-    check('+ opens one menu with SillyTavern\'s entries in three groups, extensions beside it', !!m0 && m0.groups.join() === 'Write,Add,Chat' && m0.items.length > first.items.length && m0.inside && wand.shown && wand.inside && wand.st === 'none', JSON.stringify({ m0, wand }));
+    check('+ opens one menu with SillyTavern\'s entries in groups (the chats under More: the header has them), extensions beside it', !!m0 && m0.groups.join() === 'Write,Add' && m0.items.includes('Start new chat') && m0.items.length > first.items.length && m0.inside && wand.shown && wand.inside && wand.st === 'none', JSON.stringify({ m0, wand }));
     check('without an AI, what needs one is grey', m0?.off === 3, String(m0?.off));
     const native = await P.ev(`[...document.querySelectorAll('#options .options-content > a')].filter(e => getComputedStyle(e).display !== 'none').length`);
     check('nothing of SillyTavern\'s menu is lost', (m0?.items.length || 0) - 4 === native, `${m0?.items.length} of ${native} + attach, Focus and two folds`);

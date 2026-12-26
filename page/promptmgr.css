@@ -97,8 +97,13 @@
     animation: stdeskPmFlash 1.2s ease-out;
 }
 
-/* Virtual Collapsible Section Header (non-draggable, invisible to Sortable toArray) */
-#completion_prompt_manager_list li.stdesk-pm-section-hdr {
+/* (SillyTavern cuts a long name in the middle of a letter) */
+#completion_prompt_manager #completion_prompt_manager_list .completion_prompt_manager_prompt_name,
+#completion_prompt_manager #completion_prompt_manager_list .completion_prompt_manager_prompt_name .prompt-manager-inspect-action { overflow: hidden; text-overflow: ellipsis; }
+
+/* Virtual Collapsible Section Header (non-draggable, invisible to Sortable toArray).
+   (both ids: SillyTavern makes every li of this list a grid of three columns) */
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr {
     list-style: none;
     display: flex;
     align-items: center;
@@ -113,34 +118,37 @@
     user-select: none;
     cursor: pointer;
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr:hover {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr:hover {
     border-color: var(--SmartThemeQuoteColor, #e18a24);
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-chev {
-    width: 14px;
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-chev {
+    flex: 0 0 14px;
     text-align: center;
     opacity: 0.8;
     font-size: 11px;
     transition: transform 120ms ease;
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr.collapsed .sec-chev {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr.collapsed .sec-chev {
     transform: rotate(-90deg);
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-name {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-name {
     font-weight: 700;
+    text-align: left;
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-meta {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-meta {
+    flex: 0 0 auto;
     font-size: 11px;
     opacity: 0.72;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-btn {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-btn {
+    flex: 0 0 auto;
     border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 65%, transparent);
     background: rgba(255, 255, 255, 0.06);
     color: inherit;
@@ -150,7 +158,7 @@
     cursor: pointer;
     line-height: 1.4;
 }
-#completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-btn:hover {
+#completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-btn:hover {
     border-color: var(--SmartThemeQuoteColor, #e18a24);
     background: rgba(255, 255, 255, 0.14);
 }
@@ -158,5 +166,5 @@
 @media (prefers-reduced-motion: reduce) {
     #completion_prompt_manager_list li.completion_prompt_manager_prompt.stdesk-pm-flash { animation: none; }
     #completion_prompt_manager_list .stdesk-pm-chk,
-    #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-chev { transition: none; }
+    #completion_prompt_manager #completion_prompt_manager_list li.stdesk-pm-section-hdr .sec-chev { transition: none; }
 }

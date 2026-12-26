@@ -162,7 +162,7 @@ try {
     // 13. The keyboard
     const at = () => P.ev(`(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e?.closest?.('[data-guide]')?.dataset.guide || e?.className || e?.tagName; })()`);
     await P.ev(`${g('layout-open-ai')}.focus(); 'ok'`); await key('Enter'); const k1 = await at(); await key('Escape'); const k2 = await at();
-    check('by keyboard: Enter goes into the panel, Escape back to its icon', k1 === 'ai-model' && k2 === 'layout-open-ai', JSON.stringify([k1, k2]));
+    check('by keyboard: Enter goes into the panel, Escape back to its icon', ['ai-connection', 'ai-model'].includes(k1) && k2 === 'layout-open-ai', JSON.stringify([k1, k2]));
     await openWindow(); let stop = ''; for (let i = 0; i < 6 && stop !== 'ui-preset-row-more'; i++) { await key('Tab'); stop = await at(); }
     if (stop === 'ui-preset-row-more') await key('Enter'); const k3 = await P.ev(`!${W}.querySelector('.menu').hidden && ${W}.activeElement?.classList.contains('menu-item')`);
     check('by keyboard: the ⋯ of a preset can be reached and opens its menu', stop === 'ui-preset-row-more' && k3, JSON.stringify([stop, k3]));

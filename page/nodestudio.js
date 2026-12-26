@@ -3350,7 +3350,7 @@
 
         await rebuildGraphAndRender({ keepViewport: hadPositions, autoArrange: !hadPositions });
         baselineSnapshot = await captureCurrentSnapshot();
-        if (find && graph?.nodes?.some(n => n.id === find)) { selectedIds.add(find); syncSelectionClasses(); if (hadPositions) panToNode(find); updateToolbarState(); }
+        if (find && graph?.nodes?.some(n => n.id === find)) { selectedIds.add(find); syncSelectionClasses(); if (hadPositions || studioState.viewport.zoom < 0.5) panToNode(find); /* (all of a large preset at once: nobody can read it) */ updateToolbarState(); }
         return true;
     }
 

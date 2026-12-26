@@ -584,7 +584,7 @@
     }
 
     function onBlock(e) {
-        if (!state) return;
+        if (!state || (e.type === 'click' && !e.isTrusted)) return; // (a script's own click is no question, and it must go through)
         const path = pathOf(e);
         if (path.includes(state.bubble)) return;
         const rec = shieldFor(path);

@@ -37,7 +37,7 @@
         @container pane (max-width: 520px) { .rxrow { grid-template-columns: 18px 32px minmax(0, 1fr) minmax(0, auto); } .regex .rxrow { grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto); } .rxsays { grid-area: 2 / 3 / 3 / -1; padding: 0 0 6px; } .regex .rxsays { grid-area: 2 / 2 / 3 / -1; } }
         .rxrow:hover, .rxrow:focus-within { background: var(--soft); }
         .rxrow:hover .grip { opacity: 0.45; }
-        .rx.off .name, .rx.off small { opacity: 0.45; }
+        .rx.off .name, .rx.off small, .rx.off .rxsays { opacity: 0.72; }
         .rxrow small { max-width: 190px; opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rxmore { padding: 2px 12px 12px 62px; font-size: 13px; } .regex .rxmore { padding-left: 40px; }
         .rxmore span { display: block; margin: 7px 0 2px; opacity: 0.6; }

@@ -2471,7 +2471,6 @@ ipcMain.handle('ai-image-download', async (_e, src, kind) => {
         return r;
     } catch (e) { return { error: e.message }; }
 });
-ipcMain.handle('ai-image-models', () => ai.imageModels());
 ipcMain.handle('ai-image-remove', async (_e, file) => {
     if (!(await confirm(t('Move this model to the Recycle Bin?'), String(file), t('Move to Recycle Bin')))) return ai.imageModels();
     try { await ai.removeImageModel(String(file)); } catch (e) { logLine(`ERROR: ${e.message}`); }
@@ -2584,7 +2583,6 @@ ipcMain.handle('ai-model-download-repo', async (_e, appId, repo, ref) => {
     } catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('ai-model-cancel', () => { ai.cancelDownload(); return true; });
-ipcMain.handle('ai-models', () => ai.models());
 ipcMain.handle('ai-model-remove', async (_e, file) => {
     if (!(await confirm(t('Move this model to the Recycle Bin?'), String(file), t('Move to Recycle Bin')))) return ai.models();
     try { await ai.removeModel(String(file)); } catch (e) { logLine(`ERROR: ${e.message}`); }
@@ -3089,7 +3087,6 @@ ipcMain.handle('browse-install', async () => {
 });
 ipcMain.handle('install-requirements', () => runTask(t('Installing Node.js and Git'), () => setup.installRequirements(), { needsStopped: false }));
 // ---------- the app's own Node.js and Git ----------
-ipcMain.handle('runtime-latest', () => rt.latest());
 // Download (or update) both and use them. Replacing a copy in use needs the
 // servers stopped, so look first: nothing newer means nothing is stopped.
 ipcMain.handle('runtime-install', async () => {

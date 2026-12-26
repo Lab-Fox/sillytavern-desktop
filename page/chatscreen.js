@@ -156,7 +156,7 @@
         for (const a of document.querySelectorAll('#options .options-content > a, #options .options-content > .list-group-item')) {
             if (shown(a)) rows.push({ id: a.id, label: nameOf(a), icon: iconOf(a), run: () => a.click() });
         }
-        const groups = C.groupOptions(rows), at = groups.findIndex(g => g.fold), more = at < 0 ? null : groups.splice(at, 1)[0];
+        const groups = C.groupOptions(rows, { header: !!kit.chatbar?.state?.().on }), at = groups.findIndex(g => g.fold), more = at < 0 ? null : groups.splice(at, 1)[0];
         const foldRow = (id, label, icon) => ({ id, label, icon, fold: true, run: () => fold(id) });
         const last = [];
         if (api.focus) { const now = api.focus(); last.push({ id: 'focus', label: now ? 'Leave Focus' : 'Focus', icon: `fa-solid ${now ? 'fa-compress' : 'fa-expand'}`, key: 'Alt+Z', run: () => api.focus(!now) }); }

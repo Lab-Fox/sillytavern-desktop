@@ -33,9 +33,9 @@
             return id => { const [, k, field] = /^(context|instruct|reasoning)_(.+)$/.exec(id || '') || []; return k ? of[k]?.[field] : undefined; };
         }
         function tree(panel, sel, still) {
-            const p = U.PANELS[sel], mode = p.usual ? 'usual' : 'more', usual = list(p.usual), more = list(p.more), kept = p.keep || ':not(*)', stay = p.stay || ':not(*)', states = new Map(), own = p.templates ? templates() : () => undefined;
+            const p = U.PANELS[sel], mode = p.usual ? 'usual' : 'more', usual = list(p.usual), more = list(p.more), kept = p.keep || ':not(*)', stay = p.stay || ':not(*)', states = new Map(), own = p.templates ? templates() : () => undefined, lists = p.keep ? panel.querySelector(p.keep) : null; // (what is kept as a whole isn't looked through: 160 prompts have 800 buttons)
             for (const e of panel.querySelectorAll(CONTROL)) {
-                if (e.closest(OURS) || e.parentElement?.closest('.menu_button, button, .select2')) continue;
+                if (lists?.contains(e) || e.closest(OURS) || e.parentElement?.closest('.menu_button, button, .select2')) continue;
                 states.set(e, U.stateOf({ id: e.id, value: e.matches('input, select, textarea') ? valueOf(e) : undefined, mode, usual: e.matches(usual), more: e.matches(more), keep: !!e.closest(kept), list: e.matches('select'), own: own(e.id), mine: mineOf(idOf(e)) }, U.ST_DEFAULTS));
                 // What is in sight stays until the panel is opened anew, also when another preset sets it back
                 if (still && states.get(e) === 'hide' && mineOf(idOf(e)) !== false && !e.closest(`.${HIDE}`)) states.set(e, 'show');
@@ -49,7 +49,7 @@
             const words = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()), kind = e => (e.matches(HEADING) ? 'head' : e.matches(HINT) ? 'hint' : '');
             const node = e => {
                 if (states.has(e)) return { ref: e, state: states.get(e) };
-                if (e.matches(stay)) return { ref: e, state: 'show' };
+                if (e === lists || e.matches(stay)) return { ref: e, state: 'show' };
                 if (e.matches('.select2')) { const s = e.previousElementSibling; return { ref: e, state: states.get(s) || '' }; }
                 const kids = [...e.children].filter(x => !x.matches(`script, style, template, option, datalist, ${OURS}, .${INFO}`)).map(node);
                 const names = e.matches('label[for]') ? e : e.children.length === 1 ? e.querySelector(':scope > label[for]') : null, whose = names?.htmlFor && document.getElementById(names.htmlFor);

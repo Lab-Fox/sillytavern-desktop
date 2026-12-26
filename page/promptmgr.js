@@ -21,6 +21,7 @@
             width: 100%;
             max-width: 100%;
             position: sticky;
+            container-type: scroll-state;
             top: 0;
             z-index: 12;
             margin: 6px 0;
@@ -48,6 +49,8 @@
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
             backdrop-filter: blur(8px);
         }
+        /* (rows shone through between it and the edge of the panel) */
+        @container scroll-state(stuck: top) { .tb { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), 0 -16px 0 0 color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 32, 0.96)) 96%, #000); } }
         .tb-row {
             display: flex;
             align-items: center;
@@ -1011,6 +1014,8 @@
 
                 firstRow.before(hdr);
 
+                // (its first row is the same heading once more)
+                if (sec.dividerId && !filtering) rowById.get(sec.dividerId)?.classList.add('stdesk-pm-sec-hide');
                 if (sec.collapsed && !filtering) {
                     for (const mLi of members) mLi.classList.add('stdesk-pm-sec-hide');
                 }

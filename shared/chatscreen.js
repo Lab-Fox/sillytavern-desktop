@@ -12,7 +12,8 @@ const GROUPS = [
     ['More', ['option_new_bookmark', 'option_convert_to_group', 'option_delete_mes', 'option_close_chat']],
 ];
 
-export function groupOptions(rows) {
+// header: the chats stand in the header (page/chatbar.js), so here they are among the rare ones.
+export function groupOptions(rows, { header = false } = {}) {
     const byId = new Map(), rest = [];
     const known = new Set(GROUPS.flatMap(g => g[1]));
     for (const r of rows || []) {
@@ -20,7 +21,8 @@ export function groupOptions(rows) {
     }
     const out = GROUPS.map(([name, ids]) => ({ name, rows: ids.map(id => byId.get(id)).filter(Boolean) }));
     for (const g of out) g.rows = g.rows.map(r => (r.id === 'option_impersonate' ? { ...r, label: WRITE_FOR_ME } : r));
-    const more = out.at(-1);
+    const more = out.at(-1), chat = out.find(g => g.name === 'Chat');
+    if (header) more.rows.unshift(...chat.rows.splice(0));
     more.fold = true;
     more.rows.push(...rest);
     return out.filter(g => g.rows.length);
