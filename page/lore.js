@@ -44,13 +44,13 @@
         .pos { flex: 1 1 auto; font-size: 0.87em; opacity: 0.82; } .bar { padding: 5px 5px 5px 12px; border-radius: 9px; background: color-mix(in srgb, var(--hi) 15%, transparent); } .bar b { flex: 1 1 auto; font-weight: 600; } .bar .btn { min-height: 32px; } .menu input { width: 100%; margin-bottom: 5px; }
         :host([data-wide]) .said { grid-column: 1 / -1; grid-row: 3; align-self: end; bottom: 10px; }
         .said { position: sticky; bottom: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 8px auto 0; width: fit-content; max-width: 100%; padding: 8px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--back); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); } .said button { color: var(--hi); font-weight: 600; }
-    ${kit.loreEntry.CSS}`;
+    ${kit.loreEntry.CSS}${kit.loreOrder?.CSS || ''}`;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const ctxOf = () => { try { return window.SillyTavern?.getContext?.() || null; } catch { return null; } };
     const K = () => window.__stDesktopListKeys;
 
     kit.lore = () => {
-        let on = false, W = null, U = null, S = null, Pe = null, Fi = null, host = null, root = null, menu = null, typer = null, all = null, side = null, form = null, formKey = '', E = null;
+        let on = false, W = null, U = null, S = null, Pe = null, Fi = null, host = null, root = null, menu = null, typer = null, all = null, side = null, form = null, formKey = '', E = null, ordering = null, orderSpot = ''; // ordering: page/loreorder.js
         let name = '', live = null, known = new Set(), dirty = false, recent = []; // the lorebook that is open: SillyTavern's own object
         // chosen: the entry that is open. pane: '' our form, 'all' SillyTavern's, 'several', 'titles'. picked: several, for one step
         let books = false, chosen = null, pane = '', picked = new Set(), many = false, from = null, wide = false, held = null, copying = null, aim = null, query = '', filter = '', trial = null, tried = null, tryNo = 0, tryTimer = 0, at = null, place = 0, stale = true, soon = 0, last = { chat: '', uids: new Map() }, native = false, bookQuery = '', saidTimer = 0;
@@ -59,7 +59,7 @@
         const entries = () => Object.values(live?.entries || {}).filter(e => e && typeof e === 'object' && !Array.isArray(e));
 
         // What stands beside the list, or instead of it in a narrow panel. '': nothing
-        const beside = () => (pane === 'titles' ? 'titles' : (pane === 'several' || wide) && (many || picked.size > 1) ? 'several' : chosen !== null ? (pane === 'all' ? 'all' : 'form') : '');
+        const beside = () => (pane === 'titles' || (pane === 'order' && ordering) ? pane : (pane === 'several' || wide) && (many || picked.size > 1) ? 'several' : chosen !== null ? (pane === 'all' ? 'all' : 'form') : '');
         const view = () => (books ? 'books' : beside() ? 'entry' : 'list'), whole = () => beside() === 'all' && (wide || !books);
         const entry = () => (chosen === null ? null : live?.entries?.[chosen] || null), pickedNow = () => W.sortWorldInfoEntries(entries().filter(e => picked.has(e.uid))); // (not only what the filter shows: "On", and they were just switched off)
 
@@ -165,6 +165,24 @@
         }
         function openTitles(only) { if (!wide && view() === 'list') place = scroller()?.scrollTop || 0; letGo(true); pane = 'titles'; titled = L.titlesFor(entries(), only).map(t => ({ ...t, text: String(live.entries[t.uid].content || '').replace(/\s+/g, ' ').trim().slice(0, 140) })); marks(); bar(); arrange(); drawSide(); }
         let titled = [];
+        // The entries that go to one place, of all lorebooks in use. e: the one it is about, none: the place most entries go to
+        function openOrder(e) { if (!ordering) return; form?.leave?.(); if (!wide && view() === 'list') place = scroller()?.scrollTop || 0; const was = whole(); letGo(true); pane = 'order'; orderSpot = e ? window.__stDesktopSendOrder.loreSpot(e) : ''; books = false; if (was) redrawTheirs(); marks(); bar(); arrange(); drawSide(); if (!wide) scroller()?.scrollTo(0, 0); }
+        // (SillyTavern: the chat's first, then the persona's, then as "Insertion strategy" says)
+        function usedBooks() {
+            const c = ctxOf(), p = person(), all = [...W.selected_world_info], mine = [p?.data?.extensions?.world, ...(p ? auxOf() : [])], first = Number(W.world_info_character_strategy) === 1 ? [...mine, ...all] : [...all, ...mine];
+            return [...new Set([c?.chatId && c.chatMetadata?.[W.METADATA_KEY], c?.powerUserSettings?.persona_description_lorebook, ...first])].filter(n => n && (W.world_names || []).includes(n));
+        }
+        // l: [{ book, uid, order, was }]
+        async function writeOrders(l, says) {
+            const put = async key => {
+                for (const book of new Set(l.map(c => c.book))) {
+                    const mine = l.filter(c => c.book === book);
+                    if (book === name && live) { for (const c of mine) if (live.entries[c.uid]) write(live.entries[c.uid], { order: c[key] }); save(); for (const c of mine) freshRow(c.uid); } else await change(book, d => { for (const c of mine) if (d.entries[c.uid]) write(d.entries[c.uid], { order: c[key] }, d); });
+                }
+                form?.sync?.();
+            };
+            await put('order'); say(says, () => put('was'));
+        }
         function giveTitles(l) {
             const es = l.filter(t => live?.entries[t.uid] && !String(live.entries[t.uid].comment || '').trim()), book = name; for (const t of es) write(live.entries[t.uid], { comment: t.title }); pane = ''; if (filter === 'untitled') filter = ''; save(); draw(); focusRow();
             say(es.length === 1 ? '1 title given.' : `${es.length} titles given.`, () => change(book, d => { for (const t of es) { const e = d.entries[t.uid]; if (e?.comment === t.title) write(e, { comment: '' }, d); } }));
@@ -214,7 +232,7 @@
         // focus: 'title', 'text', '' (a wide panel leaves the keyboard in the list)
         function openEntry(uid, focus = '') {
             if (!live?.entries?.[uid]) return; form?.leave?.(); const before = whole(), narrow = !wide && view() === 'list';
-            if (narrow) { place = scroller()?.scrollTop || 0; if (pane === 'all') pane = ''; } if (pane === 'titles') pane = '';
+            if (narrow) { place = scroller()?.scrollTop || 0; if (pane === 'all') pane = ''; } if (pane === 'titles' || pane === 'order') pane = '';
             letGo(); at = chosen = Number(uid); books = false; marks(); bar(); arrange(); if (before || whole()) theirsAnew(); drawSide(); if (!wide) scroller()?.scrollTo(0, 0); else if (side) side.scrollTop = 0;
             if (focus) form?.focus?.(focus); else if (!wide) side?.querySelector('.back')?.focus({ preventScroll: true });
         }
@@ -313,7 +331,7 @@
         }
         function bookMenu(anchor) {
             const go = (text, id, off) => { const run = theirButton(id); return run && { text, run, off }; };
-            openMenu(anchor, [go('Rename', 'world_popup_name_button'), go('Duplicate', 'world_duplicate'), go('Export', 'world_popup_export'), '-', live && { text: 'Give titles to those without …', off: !entries().some(e => !String(e.comment || '').trim()), run: () => openTitles() }, live && { text: 'Choose several', small: 'Ctrl+click, Shift+click', run: () => { many = true; picks(); focusRow(); } }, live && held && { text: 'Paste', small: 'Ctrl+V', run: () => paste(L.readClip(held, clipMark()), '') }, go('Make this the order in the prompt …', 'world_apply_current_sorting'), '-', ...foreign(), '-', { text: "SillyTavern's own list", run: () => setNative(true) }, '-', go('Delete lorebook …', 'world_popup_delete')]);
+            openMenu(anchor, [go('Rename', 'world_popup_name_button'), go('Duplicate', 'world_duplicate'), go('Export', 'world_popup_export'), '-', live && { text: 'Give titles to those without …', off: !entries().some(e => !String(e.comment || '').trim()), run: () => openTitles() }, live && { text: 'Choose several', small: 'Ctrl+click, Shift+click', run: () => { many = true; picks(); focusRow(); } }, live && held && { text: 'Paste', small: 'Ctrl+V', run: () => paste(L.readClip(held, clipMark()), '') }, live && ordering && { text: 'Order in the prompt …', off: !entries().some(e => !e.disable), run: () => openOrder(null) }, go('Make this the order in the prompt …', 'world_apply_current_sorting'), '-', ...foreign(), '-', { text: "SillyTavern's own list", run: () => setNative(true) }, '-', go('Delete lorebook …', 'world_popup_delete')]);
         }
         function entryMenu(anchor, e, point) {
             const es = picked.has(e.uid) ? pickedNow() : [e], k = L.common(es, L.kindOf), hint = id => K()?.keyHint?.(id), some = es.length > 1, rest = es.filter(x => !String(x.comment || '').trim());
@@ -446,19 +464,19 @@
         }
         // Beside the list. Drawn anew only when it shows something else: who types isn't disturbed
         function drawSide() {
-            if (!side) return; const what = beside(), key = JSON.stringify([what, name, what === 'several' ? [...picked] : what === 'titles' ? titled.map(t => t.uid) : chosen, wide]);
+            if (!side) return; const what = beside(), key = JSON.stringify([what, name, what === 'several' ? [...picked] : what === 'titles' ? titled.map(t => t.uid) : what === 'order' ? orderSpot : chosen, wide]);
             side.className = `pane side${what === 'all' ? ' head' : ''}`; if (key === formKey && side.firstChild) { head(); form?.sync(); return; }
             const top = side.scrollTop, had = side.contains(root.activeElement); formKey = key; form = null; side.replaceChildren(); if (had && !all.hidden && !books) focusRow(); // (the button one clicked is gone: the keyboard goes on in the list)
             if (!what) { if (wide && !books && entries().length) side.append(el('div', 'none', 'Choose an entry to edit it here.')); return; }
             side.append(el('div', 'top')); head();
-            if (what === 'form') form = E.one(side); else if (what === 'titles') form = E.titles(side, titled, giveTitles);
+            if (what === 'form') form = E.one(side); else if (what === 'titles') form = E.titles(side, titled, giveTitles); else if (what === 'order') form = ordering.list(side, orderSpot);
             else if (what === 'several') form = E.several(side, { list: pickedNow, set: (p, says) => applyMany(pickedNow(), p, says), copy: () => copy(pickedNow()), remove: () => remove(pickedNow()), send: (a, move) => sendMenu(a, pickedNow(), move), titles: () => openTitles(pickedNow()) });
             side.scrollTop = top;
         }
         function head() {
             const top = side.querySelector('.top'); if (!top) return; const what = beside(), line = el('div', 'line'), had = root.activeElement && top.contains(root.activeElement) ? root.activeElement.className : '', put = [];
             const l = what === 'form' || what === 'all' ? shownNow().map(e => e.uid) : [], i = l.indexOf(chosen), go = d => { const u = l[i + d]; if (u === undefined) return; openEntry(u); if (wide) see(rows().find(r => Number(r.dataset.uid) === u)); };
-            if (what === 'all') put.push(button('btn whole', '‹ Simple', closeWhole)); else if (!wide || what === 'titles') put.push(button('btn back', wide ? '‹ Back' : '‹ List', what === 'titles' || what === 'several' ? leavePane : back));
+            if (what === 'all') put.push(button('btn whole', '‹ Simple', closeWhole)); else if (!wide || what === 'titles' || what === 'order') put.push(button('btn back', wide || (what === 'order' && chosen !== null) ? '‹ Back' : '‹ List', what === 'titles' || what === 'order' || what === 'several' ? leavePane : back));
             put.push(el('span', 'pos', i < 0 ? '' : `${i + 1} of ${l.length}`));
             if (l.length) { const up = button('btn sq up', '↑', () => go(-1), 'The entry above'), down = button('btn sq down', '↓', () => go(1), 'The entry below'); up.disabled = i <= 0; down.disabled = i < 0 || i >= l.length - 1; put.push(up, down, button('btn sq dots2', '⋯', x => { if (entry()) entryMenu(x.currentTarget, entry()); }, 'More')); }
             line.append(...put); top.replaceChildren(line); if (had) top.querySelector(`.${had.split(' ').at(-1)}:not(:disabled)`)?.focus({ preventScroll: true });
@@ -506,7 +524,7 @@
             const inside = panel().contains(document.activeElement); if (!inside) return false;
             if (root.activeElement?.matches?.('.kin') && form?.escape?.()) return true;
             const theirs = document.querySelector('#world_popup')?.contains(document.activeElement), beside_ = theirs || side.contains(root.activeElement), what = beside();
-            if (what === 'titles' || pane === 'several') { leavePane(); return true; }
+            if (what === 'titles' || what === 'order' || pane === 'several') { leavePane(); return true; }
             if (what === 'all' && (beside_ || !wide)) { closeWhole(); return true; }
             if (picked.size || many) { letGo(); picks(); focusRow(); return true; }
             if (!wide && what) { back(); return true; } if (wide && beside_) { form?.leave?.(); at = chosen ?? at; focusRow(); return true; }
@@ -541,7 +559,7 @@
             for (let i = 0; on && i < 1800 && !(S.settingsReady && Array.isArray(W.world_names)); i++) await new Promise(r => setTimeout(r, 100));
             if (!on || !W.worldInfoFilter || !W.worldInfoCache || !panel() || !chooser()) return;
             try { native = localStorage.getItem(NATIVE_KEY) === '1'; } catch { native = false; }
-            typer = K()?.makeTyper?.() || null; E = kit.loreEntry({ el, button, guide: GUIDE, split: s => W.splitKeywordsAndRegexes(s).map(k => k.trim()).filter(Boolean), entry, apply, whole: openWhole }); hook(); hear(); kit.esc?.register('lore', 42, escape);
+            typer = K()?.makeTyper?.() || null; E = kit.loreEntry({ el, button, guide: GUIDE, split: s => W.splitKeywordsAndRegexes(s).map(k => k.trim()).filter(Boolean), entry, apply, whole: openWhole, order: ordering = kit.loreOrder?.({ el, button, W, book: () => name, live: () => live, chosen: () => chosen, used: usedBooks, write: writeOrders, scroller: () => (wide ? side : scroller()) }) || null, arrange: openOrder }); hook(); hear(); kit.esc?.register('lore', 42, escape);
             const i = chooser().value; draw(); if (i !== '' && W.world_names[Number(i)]) W.showWorldEditor(W.world_names[Number(i)]); // (one is open already)
         }
         return {

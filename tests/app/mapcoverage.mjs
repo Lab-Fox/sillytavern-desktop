@@ -572,7 +572,10 @@ try {
             // (SillyTavern may have saved it meanwhile: saved again without it, or the next run finds it)
             pePart.close(); oai.extensions = wasExt; await (await import('/script.js')).saveSettings(); await pePart.open({ id: 'main' }); await wait(200);
             await pePart.setView('sent'); await wait(500); scanPe();
-            pePart.close(); await wait(80);
+            // Two in the chat that aren't sent as they stand in the list: a sign there
+            pePart.close(); const two = ['main', 'jailbreak'].map(id => oai.prompts.find(p => p.identifier === id)).filter(Boolean), wasTwo = two.map(p => ({ content: p.content, role: p.role, injection_position: p.injection_position, injection_depth: p.injection_depth, injection_order: p.injection_order }));
+            two.forEach((p, i) => Object.assign(p, { role: i ? 'assistant' : 'system', content: 'Coverage ' + i, injection_position: 1, injection_depth: 1, injection_order: 100 })); await window.__stDesktopPageKit.sent?.fresh(); await wait(200); await pePart.open({ id: 'main' }); await wait(300); scanPe();
+            two.forEach((p, i) => { for (const [k, v] of Object.entries(wasTwo[i])) if (v === undefined) delete p[k]; else p[k] = v; }); pePart.close(); await wait(80);
         }
         // Also exercise Advanced Prompt Studio (17G) with an open Inspector and Frame so all ui-plus-studio-* entries are verified.
         const nsPart = window.__stDesktopPageKit?.parts?.nodestudio;

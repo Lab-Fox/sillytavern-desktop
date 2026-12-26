@@ -57,6 +57,7 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/motion-startup.mjs
     node tests/app/addon-relaunch.mjs
     node tests/app/sidepanel.mjs
+    node tests/app/order41.mjs
     node tests/app/card-image-fixer.mjs
     node tests/app/card-image-fixer-edge.mjs
     node tests/app/st-access.mjs

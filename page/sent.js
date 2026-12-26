@@ -70,7 +70,9 @@
         const asked = x.sent ? S.asReal(o.squashed ? S.squash(messages) : messages, x.sent) : null, before = asked ? asked.messages : messages;
         const final = S.finish(before, asked ? { ...o, squashed: false } : o);
         const meter = S.meter(before, { max: x.sent ? x.max : Number(settings().openai_max_context) || 0, reply: x.sent ? x.reply : Number(settings().openai_max_tokens) || 0, chat: x.said });
-        return x.done = { messages: before, final, meter, at: x.at, type: x.type, ...o, changed: asked?.changed || 0, gone: asked?.gone || 0 };
+        // (what isn't a prompt but stands in the chat: shared/sendorder.js)
+        const others = Object.keys(x.ext).sort().filter(k => String(x.ext[k].value).trim()).map(k => ({ id: k, depth: Number(x.ext[k].depth ?? 0), role: Number(x.ext[k].role ?? 0) }));
+        return x.done = { ext: others, messages: before, final, meter, at: x.at, type: x.type, ...o, changed: asked?.changed || 0, gone: asked?.gone || 0 };
     }
     // (another setting: the same prompt, worked out anew)
     const stale = () => { if (last) last.done = null; window.dispatchEvent(new CustomEvent('stdesk:sent')); };

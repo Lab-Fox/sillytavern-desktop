@@ -69,6 +69,7 @@ const SCREENS = {
     'chat menu': { open: `${part('layout')}.querySelector('.quick .more').click()`, only: 'layout', esc: 1 },
     lorebooks: { open: `${K}.layout.openDrawer('#WorldInfo')`, only: 'lore,layout', wait: 900 },
     'a lorebook': { open: `(s => { s.value = [...s.options].find(o => o.textContent === '${LORE}').value; $(s).trigger('change'); })(document.querySelector('#world_editor_select'))`, only: 'lore', wait: 1000 },
+    'the order of a lorebook': { open: `${part('lore')}.querySelector('.list .t').click(); setTimeout(() => ${part('lore')}.querySelector('.stand .btn').click(), 500)`, only: 'lore', wait: 1100, close: `[1, 2].forEach(() => ${part('lore')}.querySelector('.back')?.click())` },
     'a lorebook entry': { open: `${part('lore')}.querySelector('.list .t').click()`, only: 'lore', close: `${part('lore')}.querySelector('.back')?.click()` },
     'thinking format': { open: `${K}.layout.openDrawer('#left-nav-panel')`, only: 'think-format', wait: 900 },
     'extra parameters': { open: `${K}.layout.openDrawer('#rm_api_block'); setTimeout(() => (s => { s.value = [...s.options].find(o => /^New/.test(o.textContent)).value; s.dispatchEvent(new Event('change')); })(${part('params')}.querySelector('select')), 700)`, only: 'params,params-editor', wait: 1400, close: `${part('params-editor')}.querySelector('.x').click()` },

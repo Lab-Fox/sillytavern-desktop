@@ -40,6 +40,13 @@ test('SillyTavern\'s messages become pieces that know where they come from', () 
     // (a text that is not what we thought: it stays whole, nothing is made up)
     const odd = take({ flat: [{ ...flat[6], content: 'Something else' }], run }); assert.equal(textOf(odd[0]), 'Something else'); assert.equal(odd[0].parts.length, 1);
 });
+test('joined prompts are told apart, also with empty lines between them', () => {
+    const p = (identifier, content) => ({ identifier, role: 'user', content, injection_position: 1, injection_depth: 0, injection_order: 100 });
+    for (const [a, b] of [['One.', 'Two.'], ['One.\n\n', 'Two.'], ['One.', '\n  Two.\n'], ['One.  \n', '\n\nTwo.']]) {
+        const prompts = [p('a', a), p('b', b)], content = `${a}\n${b}`.trim(), out = take({ flat: [{ top: 'chatHistory', id: 'chatHistory-1', role: 'assistant', name: 'Mira', content: 'Hi', tokens: 3 }, { top: 'chatHistory', id: 'chatHistory-2', role: 'user', content, tokens: 9 }], run: { prompts, chat: new Map([[1, { inserted: false }], [2, { inserted: true }]]) }, own: s => s, chat: [{ name: 'Mira' }], names: new Map([['a', { name: 'A' }], ['b', { name: 'B' }]]) });
+        assert.deepEqual(out[1].parts.map(x => x.piece.id), ['a', 'b'], JSON.stringify([a, b])); assert.equal(textOf(out[1]), content);
+    }
+});
 test('names of extensions\' texts', () => {
     assert.deepEqual(['customDepthWI_4_0', '2_floating_prompt', 'PERSONA_DESCRIPTION', 'DEPTH_PROMPT', '1_memory', '3_vectors', 'my_ext'].map(k => namedKey(k).name), ['Lorebook', "Author's note", 'You', "Character's note", 'Summary', 'Vector Storage', 'my ext']); assert.equal(namedKey('').name, 'Extension');
 });

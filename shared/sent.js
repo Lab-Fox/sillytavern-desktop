@@ -7,7 +7,7 @@
 //   meter()    what fills the context
 //
 // A message: { role, name, parts: [{ piece, text, pre, sep, was }], tools }. Its text is sep + pre + text of all parts.
-// A piece:   { id, kind, name, tokens, mes }. kind: prompt, card, persona, lore, chat, note, ext, help
+// A piece:   { id, kind, name, tokens, mes, from: messages from the end, depth and order of what was put into the chat }. kind: prompt, card, persona, lore, chat, note, ext, help
 // Tests compare the result with SillyTavern's own code and with what a stand-in service receives.
 
 export const PLACEHOLDER = '[Start a new chat]';
@@ -61,14 +61,15 @@ function apart(content, texts, make, was) {
     const out = [];
     let rest = content;
     for (const t of texts) {
-        const s = t.text.trim(), sep = out.length ? '\n' : '';
+        // (SillyTavern puts one line break between them; empty lines at the end of one or the start of the next stay)
+        const s = t.text.trim(), sep = out.length ? /^\s*/.exec(rest)[0] : '';
         if (!s) continue;
-        if (rest.startsWith(sep + s)) { out.push(part(make(t), s, was, sep)); rest = rest.slice(sep.length + s.length); continue; }
+        if (rest.startsWith(sep + s) && (sep.includes('\n') || !out.length)) { out.push(part(make(t), s, was, sep)); rest = rest.slice(sep.length + s.length); continue; }
         // (an extension's text that asked not to be there this time)
         if (!t.prompt) continue;
         return [part(texts.length === 1 ? make(texts[0]) : { id: '', kind: 'prompt', name: 'In the chat', several: texts.map(x => make(x).name) }, content, was)];
     }
-    if (rest) { if (!out.length) return [part({ id: '', kind: 'ext', name: 'In the chat' }, content, was)]; out.push(part({ id: '', kind: 'ext', name: 'An extension' }, rest.replace(/^\n/, ''), was, rest.startsWith('\n') ? '\n' : '')); }
+    if (rest.trim() || (rest && !out.length)) { if (!out.length) return [part({ id: '', kind: 'ext', name: 'In the chat' }, content, was)]; out.push(part({ id: '', kind: 'ext', name: 'An extension' }, rest.replace(/^\n/, ''), was, rest.startsWith('\n') ? '\n' : '')); } else if (rest) out.at(-1).text += rest;
     return out;
 }
 
@@ -98,7 +99,7 @@ export function take({ flat, run, ext = {}, own, chat = [], names = new Map(), l
         if (p && !('mes' in p)) parts = p.spot && p.spot.role === role ? apart(text, p.spot.texts, makeText, role) : [part({ id: '', kind: 'ext', name: 'In the chat' }, text, role)];
         else {
             const top = m.top, id = m.id, ofMain = top === 'main' && id !== 'main' ? namedKey(id) : null;
-            const piece = p ? { id, kind: 'chat', name: chat[p.mes]?.name || (role === 'user' ? 'You' : 'AI'), mes: p.mes }
+            const piece = p ? { id, kind: 'chat', name: chat[p.mes]?.name || (role === 'user' ? 'You' : 'AI'), mes: p.mes, from: p.depth }
                 : HELP[id] ? { id, kind: 'help', name: HELP[id] } : top === 'chatHistory' ? { id, kind: 'chat', name: role === 'tool' ? 'Tool' : 'Chat', mes: -1 }
                 : top === 'dialogueExamples' ? { id: top, kind: 'card', name: 'Example chats' } : /^worldInfo/.test(top) ? { id: top, kind: 'lore', name: known(top) || 'Lorebooks', entries: lore?.[top] || [] }
                 : CARD[top] ? { id: top, kind: 'card', name: known(top) || CARD[top] } : top === 'personaDescription' ? { id: top, kind: 'persona', name: known(top) || 'You' }

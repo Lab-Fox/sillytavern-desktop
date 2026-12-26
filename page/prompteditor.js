@@ -150,6 +150,7 @@
     let byMenuKey = false;                                          // the menu that comes is asked for with a key
     let copying = null, held = '';                                  // copying: prompts the menu copies; held: what was copied last here (the menu can't read the clipboard)
     let drag = null, menuFrom = null, returnTo = null, pressed = false, drawLater = false, sentMark = '';
+    let sm = null, oddNow = new Map();                              // moving things in "What is sent" (page/sentmove.js), and which prompts aren't sent as they stand in the list
     let rx = null, vs = null, versNow = {};                         // the regexes of the preset (page/promptregex.js), the versions of its prompts (page/promptversions.js)
     let peeked = null, menuAt = null, menuBack = null, typedOver = null, outside = false, saidThere = false; // peeked: the text of a version that is only looked at; typedOver: the prompt before it was typed in; outside: SillyTavern's own list asked
     let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0, cursorTimer = 0;
@@ -339,6 +340,12 @@
         if (next.map(o => o.identifier).join() === order().map(o => o.identifier).join()) return;
         const secs = R.sectionsAfterMove(sections, next, ids), other = JSON.stringify(secs) !== JSON.stringify(sections), was = clone(order());
         if (act(() => { setOrder(next); if (other) keepSections(secs); })) rx?.follow(ids, was);
+    }
+    // From "What is sent": in the list, and out of the chat when it stood there
+    function putInList(id, before, more) {
+        const next = R.moveIds(order(), [id], before), secs = R.sectionsAfterMove(sections, next, [id]), other = JSON.stringify(secs) !== JSON.stringify(sections), was = clone(order());
+        const ok = act(() => { if (more) Object.assign(promptOf(id), more); setOrder(next); if (other) keepSections(secs); }); if (ok) rx?.follow([id], was);
+        return ok;
     }
     function step(ids, by) {
         const next = R.stepOrder(order(), ids, by, visibleIds()), was = clone(order());
@@ -613,7 +620,7 @@
     }
     function drawList() {
         const top = ui.list.scrollTop, focus = root.activeElement?.closest?.('.row')?.dataset.id, inSwitch = !!root.activeElement?.closest?.('.sw');
-        rows = shownRows(); versNow = vs?.all() || {};
+        rows = shownRows(); versNow = vs?.all() || {}; oddNow = sm?.odd() || new Map();
         items = R.groupRows(rows, sections, { auto: autoSections(), open: narrowed() });
         // What looks the same stays where it is: 170 rows anew cost 40 ms at each click, one costs nothing.
         const next = items.map(it => (it.section ? sectionRow(it) : keptRow(it.row, it.inside))), was = [...ui.list.children].filter(n => n !== ui.drop);
@@ -628,7 +635,7 @@
     // The row of a prompt, the same one as long as it says the same. Chosen and current are only classes.
     const kept = new WeakMap(), lastRow = new Map(); // (R.listRows gives each prompt once)
     function keptRow(r, inside) {
-        const sig = naming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.on, r.canToggle, r.tokens, r.about, Math.round(r.share * 1000), inside, versNow[r.id] || 0, readOnly]);
+        const sig = naming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.on, r.canToggle, r.tokens, r.about, Math.round(r.share * 1000), inside, versNow[r.id] || 0, oddNow.get(r.id) || '', readOnly]);
         let row = lastRow.get(r.id);
         if (sig === null || !row || kept.get(row) !== sig) { row = promptRow(r, inside); kept.set(row, sig); lastRow.set(r.id, row); }
         row.classList.toggle('cur', r.id === current); row.classList.toggle('sel', picked.has(r.id));
@@ -648,6 +655,7 @@
         const nm = el('span', 'nm'), end = el('span', 'end'), more = btn('ico rowmore', undefined, 'ui-plus-pe-own', e => { e.stopPropagation(); if (closeMenu()) return; if (!picked.has(r.id)) { picked.clear(); if (view === 'list') select(r.id); else drawList(); } openMenu(promptItems(idsFor(r.id)), null, rowEl(r.id)?.querySelector('.rowmore') || ui.own); }, `More for ${r.name}`);
         more.append(icon('fa-ellipsis')); nm.append(nameBox || name); end.append(tok, more);
         if (versNow[r.id]) nm.append(vs.branch(versNow[r.id], r.name, () => { if (menuFrom?.closest('.row')?.dataset.id !== r.id || !closeMenu()) versionsMenu(r.id); }));
+        if (oddNow.has(r.id)) nm.append(sm.sign(oddNow.get(r.id), async () => { picked.clear(); current = r.id; if (view === 'sent') { drawList(); scrollSent(); } else await setView('sent'); }));
         row.append(grip, sw, nm, bar, end);
         return row;
     }
@@ -905,36 +913,38 @@
     }
     // ---- What is sent: as it goes out, after Post-Processing (page/sent.js) ----
     const SN = () => window.__stDesktopSent;
-    let sentLast = false; // the one that was sent last instead of the next one
+    let sentLast = false, sentAt = 0; // sentLast: the one that was sent last instead of the next one
     const sentNow = () => { const s = kit.sent; if (!s || !messagesFit()) return null; const real = s.real(); if (!real) sentLast = false; return sentLast ? real : s.now(); };
     function sentPart(m, p) {
         const S = SN(), n = el('div', 'snt-p'), h = el('div', 'snt-n'), pre = el('pre', '', (p.pre || '') + p.text), piece = p.piece, long = p.text.length > 420;
-        n.dataset.id = piece.id; h.append(el('span', '', piece.kind === 'chat' && piece.mes >= 0 ? `${piece.name} #${piece.mes}` : piece.name || 'Prompt'));
+        const words = piece.kind === 'chat' && piece.mes >= 0 ? `${piece.name} #${piece.mes}` : piece.name || 'Prompt', nums = sm?.numbers(piece);
+        n.dataset.id = piece.id; h.append(sm?.row(n, words, piece) || el('span', '', words));
         if (piece.changed) h.append(el('em', '', 'changed by an extension'));
         if (S.turned(m, p)) h.append(el('em', '', `${WHO[p.was] || p.was}, but goes as ${WHO[m.role] || m.role}`));
         const more = [piece.several?.join(', '), piece.entries?.length && `${piece.entries.length} entr${piece.entries.length > 1 ? 'ies' : 'y'}: ${piece.entries.map(e => e.name).join(', ')}`].filter(Boolean).join('. ');
+        if (nums) h.append(nums);
         h.append(el('small', '', R.sizeText(piece.tokens))); n.append(h); if (more) n.append(el('div', 'snt-more', more));
         if (long) { pre.classList.add('cut'); const b = btn('snt-all', 'Show all', 'ui-plus-pe-sent', () => { const open = pre.classList.toggle('cut'); b.textContent = open ? 'Show all' : 'Show less'; }); n.append(pre, b); } else n.append(pre);
         return n;
     }
     // Many messages of the chat in a row are folded: built when they are looked at, the newest first of all
-    function sentChat(list, build, count, tokens) {
+    function sentChat(list, build, count, tokens, ends) {
         const d = el('details', 'snt-chat'), s = el('summary', '', `Chat: ${count} messages `), box = el('div'); box.dataset.id = 'chatHistory'; s.append(el('small', '', R.sizeText(tokens))); s.dataset.guide = 'ui-plus-pe-sent'; d.append(s);
         d.addEventListener('toggle', () => { if (!d.open || d.children.length > 1) return; const last = list.slice(-60); if (last.length < list.length) d.append(el('div', 'note', `The last ${last.length}:`)); d.append(...last.map(build)); });
-        box.append(d); return box;
+        box.classList.add('snt-fold'); sm?.mark(box, ...ends.map(p => p.piece)); box.append(d); return box;
     }
     function sentMessage(m) {
         const n = el('div', 'snt-m'), h = el('b', '', WHO[m.role] || m.role), rows = []; n.dataset.role = m.role; h.append(el('small', '', [m.parts.length > 1 && `${m.parts.length} parts go as 1 message`, R.sizeText(m.tokens)].filter(Boolean).join(' · ')));
         for (let i = 0; i < m.parts.length;) {
             let k = i; while (k < m.parts.length && m.parts[k].piece.kind === 'chat') k++;
-            if (k - i > 3) { const run = m.parts.slice(i, k); rows.push(sentChat(run, p => sentPart(m, p), run.length, run.reduce((s, p) => s + p.piece.tokens, 0))); i = k; } else { rows.push(sentPart(m, m.parts[i])); i++; }
+            if (k - i > 3) { const run = m.parts.slice(i, k); rows.push(sentChat(run, p => sentPart(m, p), run.length, run.reduce((s, p) => s + p.piece.tokens, 0), [run[0], run.at(-1)])); i = k; } else { rows.push(sentPart(m, m.parts[i])); i++; }
         }
         n.append(h, ...rows); return n;
     }
     function drawSent() {
         const S = SN(), w = sentNow(), mark = w ? JSON.stringify([w.at, w.type, w.squashed, sentLast, !!kit.sent.real(), w.final.length]) + presetName : 'none';
         if (sentMark === mark) return;
-        sentMark = mark;
+        const fresh = w?.at !== sentAt; sentMark = mark; sentAt = w?.at || 0; sm?.before();
         const top = ui.sent.scrollTop, out = [];
         if (w) {
             const head = el('div', 'snt-top'), kind = S.kindOf(w.type), joined = w.final.length !== w.messages.length;
@@ -943,13 +953,14 @@
             out.push(head);
             if (w.changed || w.gone > 0) out.push(el('div', 'snt-note', 'Extensions changed this at the last moment.'));
             else if (!sentLast && w.meter.cut) out.push(el('div', 'snt-note', `No room for the ${w.meter.cut} oldest messages of the chat.`));
-            const plain = m => m.parts.every(p => p.piece.kind === 'chat');
+            sm?.begin(w); const plain = m => m.parts.every(p => p.piece.kind === 'chat'), notes = sm?.notes() || new Map(), end = w.final.at(-1);
             for (let i = 0; i < w.final.length;) {
                 let k = i; while (k < w.final.length && plain(w.final[k])) k++;
-                if (k - i > 3) { const run = w.final.slice(i, k); out.push(sentChat(run, sentMessage, run.reduce((s, m) => s + m.parts.length, 0), run.reduce((s, m) => s + m.tokens, 0))); i = k; } else { out.push(sentMessage(w.final[i])); i++; }
+                if (k - i > 3) { const run = w.final.slice(i, k); out.push(sentChat(run, sentMessage, run.reduce((s, m) => s + m.parts.length, 0), run.reduce((s, m) => s + m.tokens, 0), [run[0].parts[0], run.at(-1).parts.at(-1)])); i = k; } else { const said = w.final[i].parts.map(p => notes.get(p.piece)).filter(Boolean); out.push(...said, sentMessage(w.final[i])); i++; }
             }
+            if (end?.role === 'assistant' && end.parts.at(-1).piece.kind === 'prompt') out.push(el('div', 'snt-note', 'The AI has the last word here. Some models go on writing it, others refuse it.'));
         } else out.push(el('div', 'empty', messagesFit() ? (ctx()?.groupId ? 'In a group this is known after the next reply.' : 'One moment…') : 'Open a chat to see what is sent.'));
-        ui.sent.replaceChildren(...out); ui.sent.scrollTop = top; markSent();
+        ui.sent.replaceChildren(...out); ui.sent.scrollTop = top; markSent(); sm?.drawn(fresh);
     }
     const markSent = () => { for (const b of ui.sent.querySelectorAll('[data-id]')) b.classList.toggle('cur', b.dataset.id === current); };
     function scrollSent() {
@@ -959,7 +970,7 @@
         // (near the beginning: then with the line that says how it goes out)
         const to = ui.sent.scrollTop + b.getBoundingClientRect().top - ui.sent.getBoundingClientRect().top - 4; ui.sent.scrollTop = to < 140 ? 0 : to;
     }
-    const onSent = () => { if (isOpen && view === 'sent') { const first = sentMark === 'none'; drawSent(); if (first) requestAnimationFrame(scrollSent); } };
+    const onSent = () => { const signs = m => JSON.stringify([...m]); if (isOpen && view !== 'graph' && sm && signs(sm.odd()) !== signs(oddNow)) drawSoon(); if (isOpen && view === 'sent') { const first = sentMark === 'none'; drawSent(); if (first) requestAnimationFrame(scrollSent); } };
 
     // ---- What changed since saving ----
     function changesNow() {
@@ -1133,6 +1144,7 @@
         if (ctrl && k === 's') { stop(); save(); return; }
         if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && view === 'list' && side === 'text' && ui.menu.hidden && vs?.of(current)) { stop(); vs.step(e.key === 'ArrowLeft' ? -1 : 1); return; }
         if (view === 'graph' || typing(e)) return; // (the graph has its own)
+        if (view === 'sent' && ui.menu.hidden && sm?.keys(e)) { stop(); return; }
         if (e.repeat && ((ctrl && (k === 'x' || k === 'v')) || (e.shiftKey && (e.key === 'Delete' || e.key === 'Insert')))) { stop(); return; } // (held down: once)
         if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say('Nothing to undo.'); return; }
         if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { stop(); if (redo.length) redoLast(); return; }
@@ -1235,7 +1247,7 @@
         const vers = vs?.bar(from => { if (menuFrom !== from || !closeMenu()) versionsMenu(current, from); }) || Object.assign(el('div'), { hidden: true, draw: () => false }), peekAt = el('pre', 'peek'); peekAt.hidden = true;
         const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
         const side = splitter('side', 'left', 'Width of the list', () => ui.left, () => ui.body, [0.18, 0.72]), level = splitter('level', 'regex', 'Height of the regexes', () => ui.regex, () => ui.pane, [0.08, 0.7], v => (v * ui.pane.clientHeight >= ui.regex.scrollHeight - 1 ? 0.7 : v)); // (all of them can be seen: then there is nothing more to give them)
-        level.hidden = true;
+        level.hidden = true; sm?.listen(sent);
         pane.append(ptop, who, vers, where, note, regex, level, text, peekAt, read, sent, changes, rxall, none);
         regex.addEventListener('keydown', e => rx?.onKeys(e));
         const box = el('div', 'box'); box.hidden = true; box.dataset.slot = 'graph'; box.append(Object.assign(document.createElement('slot'), { name: 'graph' })); // (the graph stands in it as a child of the host)
@@ -1248,7 +1260,7 @@
         backdrop.append(edge(true), win, edge(false));
         win.addEventListener('pointerdown', e => { byMenuKey = false; if (e.button === 0) pressed = true; }, true);
         win.addEventListener('keydown', e => { if (e.key !== 'Shift') byMenuKey = LK.menuKey(e); }, true);
-        root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: LOOK + (rx?.LOOK || '') + (vs?.LOOK || '') }), backdrop, menu);
+        root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: LOOK + (rx?.LOOK || '') + (vs?.LOOK || '') + (sm?.LOOK || '') }), backdrop, menu);
         backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) close(); });
         root.addEventListener('mousedown', e => { if (!ui.menu.hidden && !e.composedPath().includes(ui.menu) && !e.composedPath().includes(menuFrom)) { const i = ui.menu.querySelector('input'); if (i?.keep) i.keep(); else closeMenu(); } }, true);
         // (what is typed here is nobody else's business: SillyTavern has keys of its own on the page)
@@ -1294,6 +1306,10 @@
                 texts: () => !!fit.texts, showTexts: v => { keepFit({ texts: v }); draw(); },
                 chat: () => ctx()?.chat, group: () => !!ctx()?.groupId,
             }) || null;
+            sm = kit.sentMove?.({
+                el, btn, icon, promptOf, order, act, say, select, put: putInList, sent: () => ui.sent, root: () => root, readOnly: () => readOnly, soon: () => count(),
+                now: () => (sentLast || !messagesFit() ? null : kit.sent?.now()), next: () => (messagesFit() ? kit.sent?.now() : null),
+            }) || null;
             vs = kit.promptVersions?.({
                 el, btn, icon, act, say, select, prompts, promptOf, order, setOrder, body: bodyOf, plainName: R.plainName, canEdit: can.edit, canRemove: can.remove, letGo: () => { picked.clear(); many = false; }, readOnly: () => readOnly,
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
@@ -1314,7 +1330,7 @@
             window.removeEventListener('click', fromList, true);
             kit.esc?.unregister('prompteditor');
             for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);
-            host?.remove(); host = root = ui = rx = vs = null; peeked = null; presetName = ''; noUndo(); leftAs = '';
+            host?.remove(); host = root = ui = rx = vs = sm = null; peeked = null; presetName = ''; noUndo(); leftAs = '';
             kit.parts.promptmgr?.sync?.();
         },
         isOn: () => on,
@@ -1323,6 +1339,6 @@
         inList,
         // (the graph made a copy of a prompt)
         doubled: (id, copy) => { if (isOpen) rx?.doubled(id, copy); },
-        getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly, regex: rx?.state() || null }),
+        getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly, regex: rx?.state() || null, moving: sm?.state() || null }),
     };
 })();
