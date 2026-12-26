@@ -11,7 +11,7 @@ const sources = require('../../addons/scene-atmosphere/sources.cjs');
 
 function makeTempDir() {
     const base = process.env.ST_TEST_DATA
-        || (fs.existsSync('F:\\Claude\\sillytavern-desktop\\runs') ? 'F:\\Claude\\sillytavern-desktop\\runs' : os.tmpdir());
+        || os.tmpdir();
     return fs.mkdtempSync(path.join(base, 'sa-bg-unit-'));
 }
 

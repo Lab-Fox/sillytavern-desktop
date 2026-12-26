@@ -150,8 +150,9 @@ const mockServer = http.createServer((req, res) => {
         return;
     }
     if (u.pathname === '/avatars/ct-hero-new.png') {
-        res.writeHead(200, { 'Content-Type': 'image/png' });
-        res.end(NEW_AVATAR_PNG);
+        // Newer than the card, so the add-on offers it.
+        res.writeHead(200, { 'Content-Type': 'image/png', ETag: '"new"', 'Last-Modified': 'Sat, 26 Dec 2026 10:00:00 GMT' });
+        res.end(req.method === 'HEAD' ? undefined : NEW_AVATAR_PNG);
         return;
     }
     res.writeHead(404);
@@ -173,6 +174,7 @@ const ORIG_TAGS = ['fantasy', 'legacy'];
 fs.writeFileSync(HERO_PATH, makeCardPng({
     spec: 'chara_card_v2',
     spec_version: '2.0',
+    create_date: '2026-01-01T00:00:00.000Z',
     data: {
         name: 'CT Test Hero',
         description: ORIG_DESC,

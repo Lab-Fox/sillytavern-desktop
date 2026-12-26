@@ -24,7 +24,8 @@ function createBookmarkStore(storage, opts = {}) {
         }
 
         const items = loadAll();
-        const idx = items.findIndex(b => b.chatRelPath === chatRelPath && Number(b.mesId) === mesId);
+        const mark = String(input.mark || '');
+        const idx = items.findIndex(b => b.chatRelPath === chatRelPath && (mark && b.mark ? b.mark === mark : Number(b.mesId) === mesId));
         const now = Date.now();
         const entry = {
             id: idx >= 0 ? items[idx].id : `bm_${now}_${crypto.randomBytes(3).toString('hex')}`,
@@ -34,16 +35,18 @@ function createBookmarkStore(storage, opts = {}) {
             characterName: String(input.characterName || ''),
             chatName: String(input.chatName || ''),
             mesId,
+            mark, // finds the message again when others before it were deleted
             speakerName: String(input.speakerName || ''),
             excerpt: String(input.excerpt || '').replace(/\s+/g, ' ').trim().slice(0, 240),
-            note: String(input.note || '').trim().slice(0, 200),
-            chapterBreak: input.chapterBreak !== undefined ? Boolean(input.chapterBreak) : true,
+            note: String(input.note ?? (idx >= 0 ? items[idx].note : '') ?? '').trim().slice(0, 200),
+            chapterBreak: Boolean(input.chapterBreak ?? (idx >= 0 ? items[idx].chapterBreak : true) ?? true),
             createdAt: idx >= 0 ? items[idx].createdAt : now,
             updatedAt: now,
         };
 
-        if (idx >= 0) items.splice(idx, 1);
-        items.unshift(entry);
+        if (idx < 0 && items.length >= maxBookmarks) return { ok: false, error: `There is room for ${maxBookmarks} bookmarks. Delete some first.` };
+        if (idx >= 0) items[idx] = entry;
+        else items.unshift(entry);
         saveAll(items);
         return { ok: true, bookmark: entry, bookmarks: loadAll() };
     }
@@ -62,8 +65,9 @@ function createBookmarkStore(storage, opts = {}) {
         });
     }
 
-    function findForChat(chatRelPath) {
-        const listFor = list({ chatRelPath }).slice().sort((a, b) => a.mesId - b.mesId);
+    // where(bookmark): the number of its message now, or null when it is gone.
+    function findForChat(chatRelPath, where = b => b.mesId) {
+        const listFor = list({ chatRelPath }).map(b => ({ ...b, mesId: where(b) })).filter(b => b.mesId !== null).sort((a, b) => a.mesId - b.mesId);
         const bookmarkMesIds = [];
         const bookmarkTitles = {};
         for (const b of listFor) {
@@ -72,6 +76,16 @@ function createBookmarkStore(storage, opts = {}) {
             if (b.note) bookmarkTitles[b.mesId] = b.note;
         }
         return { bookmarks: listFor, bookmarkMesIds, bookmarkTitles };
+    }
+
+    function setNote(id, note) {
+        const items = loadAll();
+        const b = items.find(x => x.id === String(id || ''));
+        if (!b) return { ok: false, error: 'This bookmark isn\'t there any more.', bookmarks: items };
+        b.note = String(note ?? '').trim().slice(0, 200);
+        b.updatedAt = Date.now();
+        saveAll(items);
+        return { ok: true, bookmark: b, bookmarks: loadAll() };
     }
 
     function remove(id) {
@@ -114,6 +128,7 @@ function createBookmarkStore(storage, opts = {}) {
         upsert,
         list,
         findForChat,
+        setNote,
         remove,
         exportJson,
         importJson,

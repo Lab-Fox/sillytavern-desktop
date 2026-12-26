@@ -60,6 +60,14 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/order41.mjs
     node tests/app/card-image-fixer.mjs
     node tests/app/card-image-fixer-edge.mjs
+    node tests/app/card-tracker.mjs
+    node tests/app/card-tracker-edge.mjs
+    node tests/app/char-loadouts.mjs
+    node tests/app/char-loadouts-edge.mjs
+    node tests/app/scene-atmosphere.mjs
+    node tests/app/scene-atmosphere-edge.mjs
+    node tests/app/story-reader.mjs
+    node tests/app/story-reader-edge.mjs
     node tests/app/st-access.mjs
     node tests/app/copilot.mjs
     node tests/app/perfmode.mjs

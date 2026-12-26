@@ -6,34 +6,34 @@ const NEGATION_RE = /\b(?:no|not|without|never|outside|left|leaving|away\s+from)
 
 const ERA_RULES = [
     { id: 'cyberpunk', re: /\b(?:cyberpunk|megacity|netrunner|cyberware|augment(?:ed|ation)?|arcology|corpo|neon[-\s]?city|dystopian\s+future|synthwave|chrome\s+arm)\b/i },
-    { id: 'scifi', re: /\b(?:sci[-\s]?fi|starship|spaceship|space\s+station|orbital|airlock|hyperdrive|warp\s+drive|laser|android|galaxy|nebula|colony\s+ship|federation|terraforming)\b/i },
+    { id: 'scifi', re: /\b(?:sci[-\s]?fi|starship|spaceship|space\s+station|orbital|airlock|hyperdrive|warp\s+drive|laser\s+(?:gun|rifle|pistol|cannon|turret|sword|fire)|androids|(?:an|the|combat|female|male|rogue)\s+android(?!\s+(?:phone|app|tablet|device|version|studio|auto|tv))|nebula|colony\s+ship|federation|terraforming)\b/i },
     { id: 'traditional_jp', re: /\b(?:edo|sengoku|kyoto|samurai|shogun|tatami|shoji|ryokan|onsen|torii|shrine\s+maiden|miko|kimono|yukata|futon|engawa|feudal\s+japan)\b/i },
-    { id: 'medieval', re: /\b(?:medieval|middle\s+ages|feudal|hearth|candlelit|torch(?:light|es)?|cobblestone|blacksmith|knight|squire|peasant|lord|duke|kingdom|tavern|innkeeper|mead|parchment|quill)\b/i },
+    { id: 'medieval', re: /\b(?:medieval|middle\s+ages|feudal|hearth|candlelit|torch(?:light|es)?|cobblestone|blacksmith|knights?|squire|peasants?|(?:feudal|young|noble|high|border|castle)\s+lord|lord\s+(?:of\s+the|and\s+lady)|my\s+liege|duke|kingdom|tavern|innkeeper|mead|parchment|quill)\b/i },
     { id: 'fantasy', re: /\b(?:high[-\s]?fantasy|dark[-\s]?fantasy|fantasy|magic(?:al)?|mana|mage|wizard|sorcerer|witch|elf|elven|dwarf|dragon|adventurer(?:'s)?\s+guild|guild\s+hall|rune|spellbook|alchemy|isekai)\b/i },
     { id: 'gothic', re: /\b(?:gothic|victorian|vampire|blood\s+moon|catacomb|crypt|gargoyle|cathedral|manor|haunted|eldritch|lovecraft)\b/i },
-    { id: 'modern', re: /\b(?:modern|contemporary|slice\s+of\s+life|smartphone|laptop|wifi|television|tv\b|microwave|fridge|sofa|couch|elevator|subway|apartment|condo|flat|office|college|university|high\s+school|coffee\s+shop|cafe|café|streetlamp)\b/i },
+    { id: 'modern', re: /\b(?:modern|contemporary|slice\s+of\s+life|smartphone|laptop|wifi|television|tv\b|microwave|fridge|sofa|couch|elevator|subway|apartment|condo|office|college|university|high\s+school|coffee\s+shop|cafe|café|streetlamp)\b/i },
 ];
 
 const MODERN_FALLBACK_RE = /\b(?:apartment|sofa|couch|living\s+room|bedroom|kitchen|coffee|cafe|café|classroom|office|phone|home|house|hallway)\b/i;
 
 const LOCATION_RULES = [
     { id: 'tavern', booru: 'tavern', web: 'medieval tavern interior', re: /\b(?:tavern|inn|pub|alehouse|bar\s+counter|innkeeper|mead\s+hall)\b/i },
-    { id: 'castle', booru: 'castle', web: 'grand castle hall', re: /\b(?:castle|throne\s+room|palace|citadel|fortress|keep|grand\s+hall|ballroom|royal\s+court)\b/i },
+    { id: 'castle', booru: 'castle', web: 'grand castle hall', re: /\b(?:castle|throne\s+room|palace|citadel|fortress|(?:castle|stone|inner|old|ancient|ruined)\s+keep|keep's|grand\s+hall|ballroom|royal\s+court)\b/i },
     { id: 'dungeon', booru: 'dungeon', web: 'dark dungeon cavern', re: /\b(?:dungeon|crypt|catacomb|labyrinth|prison\s+cell|abyss|underground\s+ruins|dark\s+cave|cavern)\b/i },
     { id: 'spaceship', booru: 'spaceship', web: 'spaceship bridge interior', re: /\b(?:spaceship|starship|space\s+station|command\s+bridge|cockpit|cargo\s+bay|airlock|orbital\s+station|corridor\s+deck)\b/i },
     { id: 'shrine', booru: 'shrine', web: 'japanese shrine', re: /\b(?:shrine|torii|temple\s+grounds|ryokan|onsen|zen\s+garden|pagoda)\b/i },
     { id: 'winter_cabin', booru: 'snow', web: 'winter cabin snow', re: /\b(?:winter\s+cabin|ski\s+chalet|snowy\s+cabin|frozen\s+lodge|igloo|mountain\s+hut)\b/i },
     { id: 'cafe', booru: 'cafe', web: 'cozy cafe interior', re: /\b(?:cafe|café|coffee\s+shop|bakery|tea\s+house|tea\s+shop|bistro)\b/i },
     { id: 'school', booru: 'classroom', web: 'anime classroom school', re: /\b(?:classroom|high\s+school|academy|campus|lecture\s+hall|school\s+rooftop|dormitory|library)\b/i },
-    { id: 'forest', booru: 'forest', web: 'enchanted forest', re: /\b(?:forest|woods|woodland|glade|grove|clearing|jungle|pine\s+trees|deep\s+woods)\b/i },
+    { id: 'forest', booru: 'forest', web: 'enchanted forest', re: /\b(?:forest|woods|woodland|glade|grove|(?:a|the|forest|moonlit|sunlit|small|quiet|mossy)\s+clearing(?!\s+(?:his|her|my|your|their|its|out|up))|jungle|pine\s+trees|deep\s+woods)\b/i },
     { id: 'beach', booru: 'beach', web: 'sunset beach ocean', re: /\b(?:beach|shoreline|coastline|seaside|boardwalk|tropical\s+island|sandy\s+shore|ocean\s+cliff)\b/i },
-    { id: 'home', booru: 'indoors', web: 'cozy room', re: /\b(?:home|house|apartment|flat|condo|cottage|living\s+room|bedroom|kitchen|hearth|dining\s+room|study|attic|hut|room)\b/i },
+    { id: 'home', booru: 'indoors', web: 'cozy room', re: /\b(?:home|house|apartment|(?:my|his|her|your|our|their|tiny|shared|studio)\s+flat(?=[.,;!?]|\s+(?:is|was|with|and|in|on|door|above|near|to|when|where|after)\b|$)|condo|cottage|living\s+room|bedroom|kitchen|hearth|dining\s+room|(?:the|his|her|private|wood[-\s]panel+ed|father's)\s+study(?!\s+(?:group|hall|session|guide|of|on|in|that|shows?|for))|attic|hut|room)\b/i },
     { id: 'city', booru: 'cityscape', web: 'city street', re: /\b(?:city|street|alley(?:way)?|downtown|skyline|plaza|district|megacity|rooftop|avenue|market\s+square|sidewalk)\b/i },
 ];
 
 const MOOD_RULES = [
     { id: 'rain', booru: 'rain', web: 'rainy', re: /\b(?:rain(?:y|ing|fall|drops)?|downpour|drizzle|thunderstorm|pouring\s+rain|puddles?|umbrella)\b/i },
-    { id: 'snow', booru: 'snow', web: 'snowy winter', re: /\b(?:snow(?:y|ing|fall|flake)?|blizzard|frost|freezing|winter\s+wind|icicles?)\b/i },
+    { id: 'snow', booru: 'snow', web: 'snowy winter', re: /\b(?:snow(?:y|ing|fall|flake)?|blizzard|frost|freezing\s+(?:cold|wind|rain|air|night)|winter\s+wind|icicles?)\b/i },
     { id: 'sunset', booru: 'sunset', web: 'sunset', re: /\b(?:sunset|dusk|twilight|golden\s+hour|setting\s+sun|orange\s+sky)\b/i },
     { id: 'night', booru: 'night', web: 'night', re: /\b(?:night(?:time)?|midnight|moonlit|moonlight|starry\s+sky|full\s+moon|late\s+evening|after\s+dark)\b/i },
     { id: 'day', booru: 'sunlight', web: 'daylight', re: /\b(?:morning|noon|midday|afternoon|bright\s+sun|sunlit|sunbeam|daylight)\b/i },
@@ -69,9 +69,12 @@ function splitTailEmphasis(text) {
 
 function keywordPresent(keyword, text) {
     if (!keyword || !text) return false;
-    const escaped = String(keyword).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = String(keyword).trim().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     if (!escaped) return false;
-    const re = new RegExp(`\\b${escaped}\\b`, 'i');
+    // \b knows latin letters only. Japanese, Chinese and Thai have no spaces between words.
+    const re = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(keyword)
+        ? new RegExp(escaped, 'iu')
+        : new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
     return matchScoreWithNegation(re, text) > 0;
 }
 
@@ -121,7 +124,7 @@ function buildSceneryChips(scene, theme) {
     } else if (scene.era === 'scifi') {
         push('scifi', 'sci-fi', 'science_fiction', 'sci-fi', true);
     } else if (scene.era === 'traditional_jp') {
-        push('japanese', 'japanese', 'traditional_media', 'japanese', true);
+        push('japanese', 'japanese', 'east_asian_architecture', 'japanese', true);
     }
 
     if (scene.location) {
@@ -210,18 +213,19 @@ function detectScene(input = {}, customThemes = []) {
         const kws = Array.isArray(trig.keywords) ? trig.keywords : [];
 
         let score = 0;
+        let anchored = false; // an era, a place or a mood fits, not only a word
         const matchedKeywords = [];
 
         if (era && eras.length > 0) {
-            if (eras.includes(era)) score += 4;
-            else score -= 3;
+            if (eras.includes(era)) { score += 4; anchored = true; } else score -= 3;
         }
         if (location && locs.length > 0 && locs.includes(location)) {
             score += 5;
+            anchored = true;
         }
         if (tMoods.length > 0) {
             for (const m of moods) {
-                if (tMoods.includes(m)) score += 3.5;
+                if (tMoods.includes(m)) { score += 3.5; anchored = true; }
             }
         }
 
@@ -249,6 +253,7 @@ function detectScene(input = {}, customThemes = []) {
         ranked.push({
             theme,
             score: Number(score.toFixed(2)),
+            weak: Boolean(theme.builtin) && !anchored && matchedKeywords.length < 2,
             priority,
             matchedKeywords: Array.from(new Set(matchedKeywords)),
         });
@@ -259,20 +264,21 @@ function detectScene(input = {}, customThemes = []) {
         return b.priority - a.priority;
     });
 
-    const winner = ranked[0] || { theme: themes.BUILTIN_THEMES[0], score: 0, matchedKeywords: [] };
+    // Nothing fits: no theme, rather than the first one of the list.
+    const winner = ranked[0]?.score > 0 ? ranked[0] : { theme: null, score: 0, matchedKeywords: [] };
     const second = ranked[1] || { score: 0 };
     const margin = Math.max(0, winner.score - Math.max(0, second.score));
     const confidence = winner.score <= 0
         ? 0
-        : Math.min(1, Number((0.45 + Math.min(0.35, winner.score * 0.03) + Math.min(0.20, margin * 0.04)).toFixed(2)));
+        : winner.weak ? 0.4 : Math.min(1, Number((0.45 + Math.min(0.35, winner.score * 0.03) + Math.min(0.20, margin * 0.04)).toFixed(2)));
 
     const scene = {
         era,
         location,
         moods,
         matchedKeywords: winner.matchedKeywords,
-        themeId: winner.theme.id,
-        themeName: winner.theme.name,
+        themeId: winner.theme?.id || null,
+        themeName: winner.theme?.name || '',
         confidence,
         alternatives: ranked.slice(1, 4).filter(r => r.score > 0).map(r => ({
             themeId: r.theme.id,

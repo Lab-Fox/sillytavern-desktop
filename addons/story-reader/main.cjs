@@ -2,12 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const chats = require('./chats.cjs');
 const search = require('./search.cjs');
 const formatter = require('./formatter.cjs');
 const exporter = require('./exporter.cjs');
 const bookmarks = require('./bookmarks.cjs');
+const { createPageJobs } = require('./jobs.cjs');
 
 const DEFAULT_PREFS = {
     paper: 'dark',
@@ -15,6 +15,7 @@ const DEFAULT_PREFS = {
     fontSize: 14,
     stripThinking: true,
     stripOoc: false,
+    showHidden: true,
     showSpeakers: true,
     showDates: false,
     splitByBookmarks: false,
@@ -43,6 +44,7 @@ function normalizePrefs(raw, prev = DEFAULT_PREFS) {
         fontSize: Math.max(11, Math.min(24, Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : base.fontSize)),
         stripThinking: typeof src.stripThinking === 'boolean' ? src.stripThinking : base.stripThinking,
         stripOoc: typeof src.stripOoc === 'boolean' ? src.stripOoc : base.stripOoc,
+        showHidden: typeof src.showHidden === 'boolean' ? src.showHidden : base.showHidden,
         showSpeakers: typeof src.showSpeakers === 'boolean' ? src.showSpeakers : base.showSpeakers,
         showDates: typeof src.showDates === 'boolean' ? src.showDates : base.showDates,
         splitByBookmarks: typeof src.splitByBookmarks === 'boolean' ? src.splitByBookmarks : base.splitByBookmarks,
@@ -56,9 +58,10 @@ function activate(api) {
         activeCleanup = null;
     }
 
-    const pendingJobs = new Map();
+    const jobs = createPageJobs(api, '__stStoryReader');
     const bookmarkStore = bookmarks.createBookmarkStore(api.storage, { maxBookmarks: 500 });
     let searchAbort = null;
+    let exporting = false;
 
     const getStFolder = () => api.sillytavern.folder() || '';
     const getPrefs = () => normalizePrefs(api.storage.get('readerPrefs', DEFAULT_PREFS), DEFAULT_PREFS);
@@ -82,50 +85,9 @@ function activate(api) {
         const charDir = kind === 'character' ? (parts[1] || '') : '';
         const chatFile = path.basename(safePath);
         const chatName = chatFile.replace(/\.jsonl$/i, '');
-        return { fullPath: safePath, relPath: normRel, kind, charDir, chatFile, chatName };
+        const groupName = kind === 'group' ? chats.groupNames(stFolder).get(chatName) || '' : '';
+        return { groupName, fullPath: safePath, relPath: normRel, kind, charDir, chatFile, chatName };
     };
-
-    const runPageJob = (payload, timeoutMs = 20000) => {
-        if (api.pages.count() <= 0) {
-            return Promise.resolve({ ok: false, error: 'Open SillyTavern first.' });
-        }
-        const jobId = crypto.randomBytes(8).toString('hex');
-        return new Promise(resolve => {
-            const timer = setTimeout(() => {
-                if (pendingJobs.has(jobId)) {
-                    pendingJobs.delete(jobId);
-                    resolve({ ok: false, error: 'Timed out waiting for SillyTavern page.' });
-                }
-            }, timeoutMs);
-            pendingJobs.set(jobId, { payload, claimed: false, owner: null, resolve, timer });
-            try {
-                api.pages.run(`window.__stStoryReader?.runJob(${JSON.stringify(jobId)})`);
-            } catch (err) {
-                clearTimeout(timer);
-                pendingJobs.delete(jobId);
-                resolve({ ok: false, error: err?.message || String(err) });
-            }
-        });
-    };
-
-    // Page RPC handlers
-    api.pages.handle('job-pull', (_page, jobId, pageToken) => {
-        const job = pendingJobs.get(String(jobId || ''));
-        if (!job || job.claimed) return { claimed: false };
-        job.claimed = true;
-        job.owner = String(pageToken || '');
-        return { claimed: true, ...job.payload };
-    });
-
-    api.pages.handle('job-done', (_page, jobId, result, pageToken) => {
-        const key = String(jobId || '');
-        const job = pendingJobs.get(key);
-        if (!job || (job.owner && job.owner !== String(pageToken || ''))) return { ok: false };
-        clearTimeout(job.timer);
-        pendingJobs.delete(key);
-        job.resolve(result && typeof result === 'object' ? result : { ok: false, error: 'Invalid page response.' });
-        return { ok: true };
-    });
 
     // Inject page script
     try {
@@ -135,15 +97,23 @@ function activate(api) {
         api.log(`Failed to load page.js: ${err.message}`);
     }
 
+    const chatList = () => chats.listAllChatFiles(getStFolder()).map(({ kind, charDir, groupName, chatName, relPath }) => ({ kind, charDir, groupName, chatName, relPath }));
+
+    // Where the bookmarks of a chat are now.
+    const bookmarksIn = (relPath, messages) => bookmarkStore.findForChat(relPath, b => chats.locate(messages, b.mesId, b.mark)?.mesId ?? null);
+    const readMarked = async file => {
+        const res = await chats.readChatJsonl(file);
+        for (const m of res.messages) m.mark = chats.markOf(m);
+        return res;
+    };
+
     // Sidepanel IPC handlers
+    api.sidepanel.handle('list-chats', () => ({ ok: true, chats: chatList() }));
     api.sidepanel.handle('init', () => {
-        const list = chats.listAllChatFiles(getStFolder());
+        const list = chatList();
         return {
             ok: true,
-            chatCount: list.length,
-            chats: list.slice(0, 200).map(({ kind, charDir, chatName, relPath, size, mtimeMs }) => ({
-                kind, charDir, chatName, relPath, size, mtimeMs,
-            })),
+            chats: list,
             bookmarks: bookmarkStore.list(),
             prefs: getPrefs(),
         };
@@ -185,16 +155,19 @@ function activate(api) {
         const info = resolveAllowedChat(opts?.chatRelPath);
         if (!info) return { ok: false, error: 'Chat file not found.' };
         const prefs = getPrefs();
-        const readRes = await chats.readChatJsonl(info.fullPath);
+        const readRes = await readMarked(info.fullPath);
         if (!readRes.ok) return { ok: false, error: readRes.error };
 
-        const charName = String(readRes.header?.character_name || info.charDir || 'Group Chat');
+        const charName = chats.nameOf(readRes.header, info.charDir, info.groupName);
         const formatted = formatter.formatStoryMessages(readRes.messages, {
             stripThinking: prefs.stripThinking,
             stripOoc: prefs.stripOoc,
+            includeHidden: prefs.showHidden,
             includeSystem: false,
         });
-        const bmInfo = bookmarkStore.findForChat(info.relPath);
+        const bmInfo = bookmarksIn(info.relPath, readRes.messages);
+        const wants = opts?.focusMesId !== undefined && opts?.focusMesId !== null;
+        const focus = wants ? chats.locate(readRes.messages, Number(opts.focusMesId), opts.mark) : null;
         return {
             ok: true,
             meta: {
@@ -207,24 +180,37 @@ function activate(api) {
             },
             messages: formatted,
             totalRawMessages: readRes.messages.length,
+            hiddenCount: readRes.messages.filter(m => m.isHidden).length,
             bookmarks: bmInfo.bookmarks,
-            focusMesId: opts?.focusMesId !== undefined && opts?.focusMesId !== null ? Number(opts.focusMesId) : null,
+            focusMesId: focus?.mesId ?? null,
+            focusLost: wants && !focus ? 'This message isn\'t in the chat any more.' : focus && !focus.sure ? 'This message was changed since. This is the one with its number.' : '',
             prefs,
         };
     });
 
     api.sidepanel.handle('jump-message', async (opts = {}) => {
-        return await runPageJob({
-            kind: 'jump-to-message',
-            chatKind: opts?.chatKind || 'character',
-            charDir: opts?.charDir || '',
-            chatName: opts?.chatName || '',
-            mesId: Number(opts?.mesId) || 0,
-        }, 25000);
+        const group = opts?.chatKind === 'group';
+        const chatName = String(opts?.chatName || '');
+        const charDir = group ? '' : String(opts?.charDir || '');
+        const relPath = group ? `group chats/${chatName}.jsonl` : `chats/${charDir}/${chatName}.jsonl`;
+        // SillyTavern makes a new chat when it is told to open one that isn't there.
+        const info = chatName && (group || charDir) ? resolveAllowedChat(relPath) : null;
+        if (!info) return { ok: false, error: 'This chat isn\'t there any more (deleted or renamed).' };
+        const { messages, skippedLines } = await readMarked(info.fullPath);
+        // It answers with an error and loads the whole page again then.
+        if (skippedLines) return { ok: false, error: `SillyTavern can't open this chat: ${skippedLines} line${skippedLines === 1 ? ' of its file is' : 's of its file are'} damaged.` };
+        const at = chats.locate(messages, Number(opts?.mesId) || 0, opts?.mark);
+        if (!at) return { ok: false, error: 'This message isn\'t in the chat any more.' };
+        const res = await jobs.run({ kind: 'jump-to-message', chatKind: group ? 'group' : 'character', charDir, chatName, mesId: at.mesId }, 60000);
+        return { ...res, mesId: at.mesId, changed: !at.sure };
     });
 
     api.sidepanel.handle('save-bookmark', (opts = {}) => {
         return bookmarkStore.upsert(opts || {});
+    });
+
+    api.sidepanel.handle('note-bookmark', (opts = {}) => {
+        return bookmarkStore.setNote(opts?.id, opts?.note);
     });
 
     api.sidepanel.handle('delete-bookmark', (opts = {}) => {
@@ -242,19 +228,22 @@ function activate(api) {
     api.sidepanel.handle('export-chat', async (opts = {}) => {
         const info = resolveAllowedChat(opts?.chatRelPath);
         if (!info) return { ok: false, error: 'Chat file not found.' };
+        if (exporting) return { ok: false, error: 'An export is still open.' };
         const format = opts?.format === 'epub' || opts?.format === 'html' || opts?.format === 'md' ? opts.format : 'epub';
         const prefs = getPrefs();
 
-        const readRes = await chats.readChatJsonl(info.fullPath);
+        const readRes = await readMarked(info.fullPath);
         if (!readRes.ok) return { ok: false, error: readRes.error };
 
-        const charName = String(readRes.header?.character_name || info.charDir || 'Group Chat');
+        const charName = chats.nameOf(readRes.header, info.charDir, info.groupName);
         const formatted = formatter.formatStoryMessages(readRes.messages, {
             stripThinking: prefs.stripThinking,
             stripOoc: prefs.stripOoc,
+            includeHidden: prefs.showHidden,
             includeSystem: false,
         });
-        const bmInfo = bookmarkStore.findForChat(info.relPath);
+        const bmInfo = bookmarksIn(info.relPath, readRes.messages);
+        if (!formatted.length) return { ok: false, error: 'Nothing to export: no readable messages with these settings.' };
         const exportOpts = {
             showSpeakers: prefs.showSpeakers,
             showDates: prefs.showDates,
@@ -289,18 +278,24 @@ function activate(api) {
                 : (format === 'html'
                     ? [{ name: 'HTML Page', extensions: ['html'] }]
                     : [{ name: 'Markdown', extensions: ['md'] }]);
+            exporting = true;
             const picked = await dialog.showSaveDialog({
                 title: `Export Story as ${format.toUpperCase()}`,
                 defaultPath: result.filename,
                 filters,
-            });
+            }).finally(() => { exporting = false; });
             if (picked.canceled || !picked.filePath) {
                 return { ok: false, cancelled: true };
             }
             targetPath = picked.filePath;
         }
 
-        fs.writeFileSync(targetPath, dataBuf);
+        try {
+            fs.writeFileSync(targetPath, dataBuf);
+        } catch (err) {
+            const why = ['EBUSY', 'EPERM', 'EACCES'].includes(err.code) ? 'It may be open in another program, or the folder is protected.' : err.code === 'ENOSPC' ? 'The disk is full.' : err.message;
+            return { ok: false, error: `"${path.basename(targetPath)}" could not be written. ${why}` };
+        }
         return {
             ok: true,
             savedPath: targetPath,
@@ -308,6 +303,7 @@ function activate(api) {
             bytes: dataBuf.length,
             chapterCount: result.chapterCount,
             messageCount: result.messageCount,
+            skippedLines: readRes.skippedLines,
         };
     });
 
@@ -316,11 +312,7 @@ function activate(api) {
             searchAbort.abort();
             searchAbort = null;
         }
-        for (const job of pendingJobs.values()) {
-            clearTimeout(job.timer);
-            job.resolve({ ok: false, error: 'Add-on deactivated.' });
-        }
-        pendingJobs.clear();
+        jobs.stop();
     };
 }
 

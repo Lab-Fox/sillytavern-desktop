@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { readCardFromPngFile, extractCardFields } = require('./png.cjs');
+const { readCardFromPngBuffer, readCardFromPngFile, extractCardFields } = require('./png.cjs');
 
 const VALID_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const CHUB_URL_RE = /https?:\/\/(?:www\.)?(?:chub\.ai|characterhub\.org)\/characters\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)/i;
@@ -81,7 +81,7 @@ function detectCardSource(fields, manualLinks = {}, avatar = '') {
     if (notes) {
         const m = notes.match(CHUB_URL_RE);
         if (m) {
-            const parsed = parseChubPath(`${m[1]}/${m[2]}`);
+            const parsed = parseChubPath(`${m[1]}/${m[2].replace(/\.+$/, '')}`);
             if (parsed) return makeSource(parsed, 'creator-notes');
         }
     }
@@ -89,80 +89,82 @@ function detectCardSource(fields, manualLinks = {}, avatar = '') {
     return null;
 }
 
-function scanCharactersDir(charsDir, opts = {}) {
-    const manualLinks = opts.manualLinks && typeof opts.manualLinks === 'object' ? opts.manualLinks : {};
-    const ignoredMap = opts.ignored && typeof opts.ignored === 'object' ? opts.ignored : {};
-    const pinnedMap = opts.pinnedFields && typeof opts.pinnedFields === 'object' ? opts.pinnedFields : {};
+// What is in one file. The rest (source, ignored, pins) is put on it by dress().
+function describe(avatar, stat, parsed) {
+    const base = {
+        avatar,
+        name: path.basename(avatar, path.extname(avatar)),
+        spec: null,
+        parseError: null,
+        mtimeMs: stat ? stat.mtimeMs : 0,
+        size: stat ? stat.size : 0,
+        fields: null,
+    };
+    if (!parsed.ok) return { ...base, parseError: parsed.error };
+    const fields = extractCardFields(parsed.card);
+    return { ...base, name: fields.name || base.name, spec: parsed.spec, fields };
+}
 
-    const cards = [];
-    const summary = { total: 0, linked: 0, unlinked: 0, ignored: 0, errors: 0 };
+function dress(base, opts = {}) {
+    return {
+        ...base,
+        source: detectCardSource(base.fields, opts.manualLinks || {}, base.avatar),
+        ignored: Boolean(opts.ignored?.[base.avatar]),
+        pinnedFields: Array.isArray(opts.pinnedFields?.[base.avatar]) ? opts.pinnedFields[base.avatar].slice() : [],
+    };
+}
 
-    if (!charsDir || !fs.existsSync(charsDir)) {
-        return { cards, summary };
-    }
+function summarize(cards) {
+    const summary = { total: cards.length, linked: 0, unlinked: 0, ignored: 0, errors: 0 };
+    for (const c of cards) summary[c.parseError ? 'errors' : c.ignored ? 'ignored' : c.source ? 'linked' : 'unlinked']++;
+    return summary;
+}
 
-    const dirents = fs.readdirSync(charsDir, { withFileTypes: true })
-        .filter(d => d.isFile() && path.extname(d.name).toLowerCase() === '.png')
-        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+function readOne(charsDir, avatar) {
+    const file = path.join(charsDir, avatar);
+    let stat = null;
+    try { stat = fs.statSync(file); } catch { /* gone: the reader says so */ }
+    return describe(avatar, stat, readCardFromPngFile(file));
+}
 
-    for (const d of dirents) {
-        const avatar = d.name;
-        const fullPath = path.join(charsDir, avatar);
-        let stat = null;
-        try {
-            stat = fs.statSync(fullPath);
-        } catch {
-            // Leave stat null
+const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+
+// Reads a few files at a time, so the app stays quick. cache (avatar -> what
+// describe() gave) saves the files that are the same as last time.
+async function scanCharactersDir(charsDir, opts = {}, cache = new Map()) {
+    let names = [];
+    try {
+        names = (await fs.promises.readdir(charsDir, { withFileTypes: true }))
+            .filter(d => d.isFile() && path.extname(d.name).toLowerCase() === '.png')
+            .map(d => d.name)
+            .sort(byName);
+    } catch { /* no such folder */ }
+
+    const found = new Array(names.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < names.length) {
+            const i = next++, avatar = names[i], file = path.join(charsDir, avatar);
+            const stat = await fs.promises.stat(file).catch(() => null);
+            const known = cache.get(avatar);
+            if (known && stat && known.mtimeMs === stat.mtimeMs && known.size === stat.size) { found[i] = known; continue; }
+            const buf = await fs.promises.readFile(file).catch(err => err);
+            found[i] = describe(avatar, stat, Buffer.isBuffer(buf) ? readCardFromPngBuffer(buf) : { ok: false, error: buf?.message || 'Failed to read PNG file.' });
         }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
 
-        const parsed = readCardFromPngFile(fullPath);
-        summary.total++;
-
-        if (!parsed.ok) {
-            summary.errors++;
-            cards.push({
-                avatar,
-                name: path.basename(avatar, path.extname(avatar)),
-                spec: null,
-                parseError: parsed.error,
-                source: detectCardSource(null, manualLinks, avatar),
-                ignored: Boolean(ignoredMap[avatar]),
-                pinnedFields: Array.isArray(pinnedMap[avatar]) ? pinnedMap[avatar].slice() : [],
-                mtimeMs: stat ? stat.mtimeMs : 0,
-                size: stat ? stat.size : 0,
-                fields: null,
-            });
-            continue;
-        }
-
-        const fields = extractCardFields(parsed.card);
-        const source = detectCardSource(fields, manualLinks, avatar);
-        const ignored = Boolean(ignoredMap[avatar]);
-        const pinnedFields = Array.isArray(pinnedMap[avatar]) ? pinnedMap[avatar].slice() : [];
-
-        if (ignored) summary.ignored++;
-        else if (source) summary.linked++;
-        else summary.unlinked++;
-
-        cards.push({
-            avatar,
-            name: fields.name || path.basename(avatar, path.extname(avatar)),
-            spec: parsed.spec,
-            parseError: null,
-            source,
-            ignored,
-            pinnedFields,
-            mtimeMs: stat ? stat.mtimeMs : 0,
-            size: stat ? stat.size : 0,
-            fields,
-        });
-    }
-
-    return { cards, summary };
+    cache.clear();
+    for (const base of found) cache.set(base.avatar, base);
+    const cards = found.map(base => dress(base, opts));
+    return { cards, summary: summarize(cards) };
 }
 
 module.exports = {
     parseChubPath,
     detectCardSource,
     scanCharactersDir,
+    readOne,
+    dress,
+    summarize,
 };

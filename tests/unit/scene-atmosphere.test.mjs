@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const themes = require('../../addons/scene-atmosphere/themes.cjs');
 const detector = require('../../addons/scene-atmosphere/detector.cjs');
+const backgrounds = require('../../addons/scene-atmosphere/backgrounds.cjs');
 const cssengine = require('../../addons/scene-atmosphere/cssengine.cjs');
 
 describe('themes.cjs', () => {
@@ -181,5 +182,95 @@ describe('cssengine.cjs', () => {
         assert.ok(!clean.css.includes('url('));
         assert.ok(!clean.css.includes('expression('));
         assert.ok(clean.warnings.length >= 6);
+    });
+});
+
+describe('what went wrong in 1.0.0 before its release', () => {
+    test('the colours win over the ones SillyTavern writes on <html>', () => {
+        const { css } = cssengine.compileThemeCss(themes.BUILTIN_THEMES[0]);
+        const vars = /\{\n([\s\S]*?)\n\}/.exec(css)[1].split('\n');
+        assert.ok(vars.length > 12);
+        for (const line of vars) assert.match(line, / !important;$/);
+    });
+
+    test('custom CSS can\'t fetch anything, however it is written', () => {
+        for (const bad of ['background: image-set("https://x.example/a.png" 1x)', 'background: -webkit-image-set("https://x.example/a.png" 1x)', 'background: u\\72l(https://x.example/a.png)', 'background: URL (https://x.example/a.png)',
+            'background: src("https://x.example/a")', 'background: cross-fade(url(a), url(b))', 'back\\67round: red', 'margin-inline: 9px', 'padding-block-start: 9px', 'translate: 9px', 'inset-inline: 0', 'min-inline-size: 9px']) {
+            const out = cssengine.sanitizeCustomCss(`.mes { ${bad}; color: red; }`);
+            assert.equal(out.css, '.mes { color: red; }', bad);
+            assert.equal(out.warnings.length, 1, bad);
+        }
+        for (const good of ['background: linear-gradient(90deg, rgba(1,2,3,.5), var(--x))', 'filter: blur(2px) drop-shadow(0 0 2px #000)', 'color: color-mix(in srgb, red 20%, blue)', 'border-radius: calc(2px + 1px)', 'transition: color 1s', 'font-family: "My Font", serif']) {
+            assert.equal(cssengine.sanitizeCustomCss(`.mes { ${good} }`).css, `.mes { ${good}; }`);
+        }
+        const { css } = cssengine.compileThemeCss({ name: 'x', customCss: ':is(.a, .b) p, .c { color: red }' });
+        assert.ok(css.includes('html[data-scene-theme="x"] :is(.a, .b) p, html[data-scene-theme="x"] .c {'));
+    });
+
+    test('everyday words are no places', () => {
+        const place = t => { const d = detector.detectScene({ messages: [t] }); return [d.era, d.location]; };
+        for (const t of ['"Keep walking, keep quiet," he says.', '"Lord, you are funny!"', 'Her voice was flat.', 'He was clearing his throat, freezing in place.', 'We study all day.']) assert.deepEqual(place(t), [null, null], t);
+        const sure = t => detector.detectScene({ messages: [t] }).confidence >= 0.55;
+        for (const t of ['She raised her blade.', 'They crossed the bridge at dawn.', 'He dealt the last card from the deck.', 'She was clearing her throat.', 'A storm of emotions rose in her.', 'His voice was flat.', 'He saw a cave.']) assert.equal(sure(t), false, t);
+        for (const t of ['We went into the tavern.', 'Rain fell on the street.', 'The starship left the space station.']) assert.equal(sure(t), true, t);
+        assert.equal(place('I check my android phone.')[0], 'modern');
+        assert.equal(place('They climbed the old keep.')[1], 'castle');
+        assert.equal(place('The androids woke up.')[0], 'scifi');
+        assert.equal(place('We went back to my flat.')[1], 'home');
+        assert.equal(place('We rested in a clearing.')[1], 'forest');
+        const none = detector.detectScene({ messages: ['Hm.'] });
+        assert.deepEqual([none.themeId, none.themeName, none.confidence], [null, '', 0]);
+    });
+
+    test('keywords in every script', () => {
+        const mine = themes.normalizeTheme({ name: 'x', triggers: { keywords: ['神社', 'таверна', 'café', 'c/o'] } }, { forceCustom: true }).theme;
+        const hits = t => detector.detectScene({ messages: [t] }, [mine]).matchedKeywords;
+        assert.deepEqual(hits('夜の神社に着いた。'), ['神社']);
+        assert.deepEqual(hits('Они вошли. Таверна была пуста.'), ['таверна']);
+        assert.deepEqual(hits('We sat in the café.'), ['café']);
+        assert.deepEqual(hits('таверная'), []);
+    });
+
+    test('text can be read on every chat colour', () => {
+        for (let v = 0; v < 256; v += 5) {
+            for (const body of ['#e8e8ee', '#202020', '#7788aa']) {
+                const p = themes.normalizeTheme({ name: 'x', palette: { chatTint: `rgba(${v}, ${v}, ${v}, 0.98)`, body } }).theme.palette;
+                const real = themes.contrastRatio(themes.parseColor(p.body), themes.compositeOver(themes.parseColor(p.chatTint)));
+                assert.ok(real >= 4.5, `${v} ${body}: ${real}`);
+            }
+        }
+    });
+
+    test('neither a name nor an open quote can bring in an address', () => {
+        const evil = [{ name: '*/body{background:url(//x.example/a)}/*' }, { name: 'q', customCss: "body{color:'}\nx\n;background:url(//x.example/b);y{color:red}" }, { name: 'r', customCss: 'a[href="url(//x)"]{color:red}' }, { name: 's', customCss: 'b{color:red /* }\n c{background:url(//x)} */' }];
+        for (const t of evil) assert.ok(!/url\s*\(|x\.example/i.test(cssengine.compileThemeCss(t).css), JSON.stringify(t));
+    });
+
+    test('a long name keeps one id, however often it is read', () => {
+        for (let n = 30; n < 60; n++) {
+            const t = themes.asNewTheme(themes.normalizeTheme({ name: 'a quiet evening at the cafe near the river bank again and again'.slice(0, n) }).theme, []);
+            assert.equal(themes.normalizeTheme(t).theme.id, t.id);
+            assert.equal(themes.normalizeTheme(themes.asNewTheme(t, [t])).theme.id, themes.asNewTheme(t, [t]).id);
+        }
+    });
+
+    test('a new theme never replaces another one', () => {
+        const make = (name, have) => themes.asNewTheme(themes.normalizeTheme({ name }, { forceCustom: true }).theme, have);
+        const have = [];
+        for (const n of ['夜の街', '森の家', 'My Cafe', 'my cafe', 'My Cafe!', 'Dark Dungeon', 'My Cafe (2)']) have.push(make(n, have));
+        assert.equal(new Set(have.map(t => t.id)).size, have.length);
+        assert.equal(new Set(have.map(t => t.name.toLowerCase())).size, have.length);
+        for (const t of have) {
+            assert.ok(!themes.BUILTIN_THEMES.some(b => b.id === t.id));
+            assert.equal(themes.normalizeTheme(t).theme.id, t.id); // the same after it was saved and read
+            assert.equal(cssengine.compileThemeCss(t).id, t.id);
+        }
+    });
+
+    test('another picture gets another file name, the same one the same', () => {
+        const name = mark => backgrounds.safeBackgroundFilename('forest-wallhaven', '.jpg', mark);
+        assert.equal(name('aaaa1111'), 'forest-wallhaven-aaaa1111.jpg');
+        assert.notEqual(name('aaaa1111'), name('bbbb2222'));
+        assert.equal(backgrounds.safeBackgroundFilename('con', '.png', 'ab'), 'scene-background-ab.png');
     });
 });

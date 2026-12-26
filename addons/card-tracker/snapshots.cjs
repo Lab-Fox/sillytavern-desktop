@@ -74,9 +74,12 @@ function createSnapshotStore(baseDir, opts = {}) {
             avatar: String(input.avatar || ''),
             cardName: String(input.cardName || ''),
             sourcePath: String(input.sourcePath || ''),
+            folder: String(input.folder || ''), // the SillyTavern the card is in
             appliedFields: Array.isArray(input.appliedFields) ? input.appliedFields.map(String) : [],
             localFields: input.localFields ? JSON.parse(JSON.stringify(input.localFields)) : {},
             hasAvatarBackup,
+            world: input.world ? JSON.parse(JSON.stringify(input.world)) : null, // { name, data }: the World Info before
+            after: null, // what the update left behind: anything else at Undo was written later
         };
 
         items.unshift(entry);
@@ -88,11 +91,20 @@ function createSnapshotStore(baseDir, opts = {}) {
         return entry;
     }
 
+    function updateSnapshot(id, patch) {
+        const items = loadAll();
+        const entry = items.find(x => x.id === id);
+        if (!entry) return null;
+        Object.assign(entry, JSON.parse(JSON.stringify(patch)));
+        saveAll(items);
+        return entry;
+    }
+
     function listSnapshots(avatarFilter = '') {
         const items = loadAll();
         const filter = String(avatarFilter || '').trim();
         const filtered = filter ? items.filter(x => x.avatar === filter) : items;
-        return filtered.map(({ localFields, ...meta }) => ({
+        return filtered.map(({ localFields, world, after, ...meta }) => ({
             ...meta,
             fieldCount: localFields && typeof localFields === 'object' ? Object.keys(localFields).length : 0,
         }));
@@ -125,6 +137,7 @@ function createSnapshotStore(baseDir, opts = {}) {
 
     return {
         saveSnapshot,
+        updateSnapshot,
         listSnapshots,
         getSnapshot,
         readAvatarBackup,

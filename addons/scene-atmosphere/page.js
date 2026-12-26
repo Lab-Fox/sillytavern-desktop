@@ -4,6 +4,7 @@
 
     const STYLE_ID = 'st-scene-atmosphere-style';
     const AMBIENT_ID = 'st-scene-ambient';
+    const PAGE = Math.random().toString(36).slice(2);
 
     function base64ToBytes(b64) {
         const bin = atob(b64);
@@ -108,81 +109,52 @@
         return null;
     }
 
-    function bg1Matches(target) {
-        const bg1 = document.getElementById('bg1');
-        const img = (bg1 && bg1.style && bg1.style.backgroundImage) || '';
-        if (!img) return false;
-        return img.includes(target) || img.includes(encodeURIComponent(target));
-    }
-
     function waitMs(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 
+    // SillyTavern loads the picture first; on a busy PC that takes a moment.
+    async function isApplied(target, ms) {
+        for (const end = Date.now() + ms; ;) {
+            if (await getCurrentGlobalBg() === target) return true;
+            if (Date.now() > end) return false;
+            await waitMs(100);
+        }
+    }
+
+    const settingsRead = () => import('/script.js').then(m => Boolean(getContext()) && m.settingsReady !== false, () => true);
+
+    // The chat has a background of its own (locked): the global one is set, but not seen here.
+    const chatHasOwnBg = () => Boolean(getContext()?.chatMetadata?.custom_background);
+
+    // A click with Shift on its tile sets the global background, also in a chat
+    // with one of its own. SillyTavern only draws the tiles of the folder that is
+    // open in its list, so a tile that isn't there is lent for the click.
     async function selectGlobalBg(bgFile) {
         const target = String(bgFile || '').trim();
         if (!target) return { ok: false, error: 'Missing background filename.' };
+        const jq = window.jQuery;
+        if (typeof jq !== 'function') return { ok: false, error: 'SillyTavern is still loading.' };
         const prevBg = await getCurrentGlobalBg();
-        const jq = window.jQuery || window.$ || null;
+        if (document.querySelector('#bg_selection_mode_button.active')) return { ok: false, error: 'SillyTavern\'s list of backgrounds is in selection mode. Close that first.' };
 
-        let el = findBgElement(target);
-        if (!el) {
-            await refreshBgList();
-            el = findBgElement(target);
-        }
-
-        let via = 'none';
-        if (el) {
-            if (jq && typeof jq.Event === 'function') {
-                via = 'jq-tile';
-                jq(el).trigger(jq.Event('click', { shiftKey: true }));
-            } else {
-                via = 'mouse-tile';
-                el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+        // While SillyTavern starts nobody hears the click yet, and its saved
+        // background would replace this one: so it is tried until it holds.
+        let done = false;
+        for (const end = Date.now() + 15000; !done && Date.now() < end;) {
+            if (!await settingsRead()) { await waitMs(300); continue; }
+            let el = findBgElement(target), lent = null;
+            if (!el) {
+                lent = jq('<div class="bg_example" custom="false" hidden></div>').attr('bgfile', target).data('url', 'url("backgrounds/' + encodeURIComponent(target) + '")').appendTo(document.body);
+                el = lent[0];
             }
-            await waitMs(50);
+            jq(el).trigger(jq.Event('click', { shiftKey: true }));
+            done = await isApplied(target, 1000);
+            lent?.remove();
         }
-
-        let nowBg = await getCurrentGlobalBg();
-        let locked = Boolean(document.querySelector('.bg_example.locked-background'));
-        if (nowBg === target || bg1Matches(target)) {
-            return { ok: true, bg: target, prevBg, via, chatLocked: locked };
-        }
-
-        if (el) {
-            via = 'el-click';
-            el.click();
-            await waitMs(50);
-            nowBg = await getCurrentGlobalBg();
-            locked = Boolean(document.querySelector('.bg_example.locked-background'));
-            if (nowBg === target || bg1Matches(target)) {
-                return { ok: true, bg: target, prevBg, via, chatLocked: locked };
-            }
-        }
-
-        const ctx = getContext();
-        if (ctx && typeof ctx.executeSlashCommandsWithOptions === 'function') {
-            try {
-                via = 'slash';
-                await ctx.executeSlashCommandsWithOptions('/bg ' + target, { showOutput: false });
-                await waitMs(50);
-                nowBg = await getCurrentGlobalBg();
-                locked = Boolean(document.querySelector('.bg_example.locked-background'));
-                if (nowBg === target || bg1Matches(target)) {
-                    return { ok: true, bg: target, prevBg, via, chatLocked: locked };
-                }
-            } catch (err) {
-                return { ok: false, error: err && err.message ? err.message : String(err) };
-            }
-        }
-
-        const bg1Now = (document.getElementById('bg1')?.style?.backgroundImage) || '';
-        const dataUrl = (el && jq) ? (jq(el).data('url') ?? null) : null;
-        return {
-            ok: false,
-            error: 'SillyTavern did not apply the background.',
-            diag: { via, prevBg, nowBg, bg1Now, hasEl: Boolean(el), dataUrl, locked },
-        };
+        return done
+            ? { ok: true, bg: target, prevBg, chatLocked: chatHasOwnBg() }
+            : { ok: false, error: 'SillyTavern did not apply the background.' };
     }
 
     async function uploadAndSetGlobalBg(args) {
@@ -210,7 +182,7 @@
         await refreshBgList();
         const setRes = await selectGlobalBg(savedName);
         if (!setRes.ok) return { ok: false, error: setRes.error };
-        return { ok: true, bg: savedName, prevBg };
+        return { ok: true, bg: savedName, prevBg, chatLocked: setRes.chatLocked };
     }
 
     function readSceneContext() {
@@ -242,11 +214,22 @@
         return { card, messages };
     }
 
+    // Whether this page may do the work: not a hidden page that is kept ready, not
+    // a read-only copy (there a POST that leads nowhere is answered with "OK").
+    let readOnly = null;
+    async function mayWork() {
+        if (window.__stDesktopKeptReadyHidden === true) return false;
+        readOnly ??= fetch('/api/desktop-is-this-read-only', { method: 'POST' }).then(r => r.ok, () => false);
+        if (await readOnly) return false;
+        if (document.hidden) await waitMs(250); // the tab in front goes first
+        return true;
+    }
+
     async function runJob(jobId) {
-        if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function') return;
+        if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function' || !await mayWork()) return;
         let job;
         try {
-            job = await window.SillyTavernDesktop.invoke('scene-atmosphere', 'job-pull', jobId);
+            job = await window.SillyTavernDesktop.invoke('scene-atmosphere', 'job-pull', jobId, PAGE);
         } catch {
             return;
         }
@@ -270,7 +253,7 @@
         }
 
         try {
-            await window.SillyTavernDesktop.invoke('scene-atmosphere', 'job-done', jobId, result);
+            await window.SillyTavernDesktop.invoke('scene-atmosphere', 'job-done', jobId, result, PAGE);
         } catch {
             // Timed out or deactivated
         }
@@ -280,14 +263,27 @@
     let pingTimer = null;
     function scheduleScenePing() {
         if (pingTimer) clearTimeout(pingTimer);
-        pingTimer = setTimeout(function () {
+        pingTimer = setTimeout(async function () {
             pingTimer = null;
-            if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function') return;
+            if (window.__stDesktopKeptReadyHidden === true) { setTimeout(scheduleScenePing, 1000); return; } // told when the window is shown
+            if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function' || !await mayWork()) return;
             window.SillyTavernDesktop.invoke('scene-atmosphere', 'scene-ping', readSceneContext()).catch(function () {});
         }, 900);
     }
 
+    // Turned off or updated: nothing of it stays, and the next version can start.
+    const hooked = [];
+    let stopped = false;
+    function stop() {
+        stopped = true;
+        clearTimeout(pingTimer);
+        for (const [source, type] of hooked) source.removeListener(type, scheduleScenePing);
+        clearTheme();
+        delete window.__stSceneAtmosphere;
+    }
+
     function hookEvents() {
+        if (stopped) return;
         const ctx = getContext();
         if (!ctx || !ctx.eventSource || !ctx.event_types) {
             setTimeout(hookEvents, 1200);
@@ -296,7 +292,7 @@
         const et = ctx.event_types;
         for (const key of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_SENT', 'MESSAGE_SWIPED']) {
             if (et[key]) {
-                try { ctx.eventSource.on(et[key], scheduleScenePing); } catch {}
+                try { ctx.eventSource.on(et[key], scheduleScenePing); hooked.push([ctx.eventSource, et[key]]); } catch {}
             }
         }
     }
@@ -304,6 +300,7 @@
     window.__stSceneAtmosphere = {
         applyTheme,
         clearTheme,
+        stop,
         syncTheme,
         runJob,
         readSceneContext,

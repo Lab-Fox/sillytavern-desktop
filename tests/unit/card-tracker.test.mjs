@@ -126,7 +126,7 @@ test('scanner.cjs detectCardSource enforces priority order', () => {
     assert.equal(scanner.detectCardSource({ creator_notes: 'No link here', extensions: {} }, {}, 'a.png'), null);
 });
 
-test('scanner.cjs scanCharactersDir summarizes linked, unlinked, ignored, and corrupt PNGs', () => {
+test('scanner.cjs scanCharactersDir summarizes linked, unlinked, ignored, and corrupt PNGs', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-scan-'));
     try {
         fs.writeFileSync(path.join(dir, 'linked.png'), makeCardPng({
@@ -144,15 +144,23 @@ test('scanner.cjs scanCharactersDir summarizes linked, unlinked, ignored, and co
         fs.writeFileSync(path.join(dir, 'corrupt.png'), Buffer.from('broken'));
         fs.writeFileSync(path.join(dir, 'note.txt'), 'skip me');
 
-        const res = scanner.scanCharactersDir(dir, {
-            ignored: { 'ignored.png': true },
-            pinnedFields: { 'linked.png': ['first_mes'] },
-        });
+        const how = { ignored: { 'ignored.png': true }, pinnedFields: { 'linked.png': ['first_mes'] } };
+        const cache = new Map();
+        const res = await scanner.scanCharactersDir(dir, how, cache);
         assert.deepEqual(res.summary, { total: 4, linked: 1, unlinked: 1, ignored: 1, errors: 1 });
         const linked = res.cards.find(c => c.avatar === 'linked.png');
         assert.equal(linked.source.fullPath, 'creator/linked');
         assert.deepEqual(linked.pinnedFields, ['first_mes']);
         assert.equal(res.cards.find(c => c.avatar === 'corrupt.png').parseError !== null, true);
+
+        // Again: only a changed file is read, one that is gone is gone.
+        const kept = cache.get('linked.png');
+        fs.writeFileSync(path.join(dir, 'unlinked.png'), makeCardPng({ spec: 'chara_card_v2', data: { name: 'Now with a longer name', extensions: {} } }));
+        fs.rmSync(path.join(dir, 'corrupt.png'));
+        const again = await scanner.scanCharactersDir(dir, how, cache);
+        assert.equal(cache.get('linked.png'), kept);
+        assert.deepEqual(again.cards.map(c => c.name), ['Ignored', 'Linked', 'Now with a longer name']);
+        assert.deepEqual(scanner.summarize(again.cards.map(c => scanner.dress(c, { ignored: {} }))), { total: 3, linked: 2, unlinked: 1, ignored: 0, errors: 0 });
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

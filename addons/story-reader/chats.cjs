@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const crypto = require('crypto');
 
 function resolveChatDirs(stFolder) {
     if (!stFolder) return { userDir: null, charChatsDir: null, groupChatsDir: null, allowed: [] };
@@ -25,6 +26,47 @@ function isPathInsideDirs(targetPath, allowedDirs) {
         if (full.toLowerCase().startsWith(prefix.toLowerCase())) return full;
     }
     return null;
+}
+
+// SillyTavern writes "unused" as the character's name into every chat it saves.
+function nameOf(header, charDir, groupName) {
+    const said = String(header?.character_name || '').trim();
+    return groupName || (said && said !== 'unused' ? said : '') || charDir || 'Group Chat';
+}
+
+// chat name -> name of its group
+function groupNames(stFolder) {
+    const out = new Map();
+    const dir = path.join(stFolder || '', 'data', 'default-user', 'groups');
+    let files = [];
+    try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json')); } catch { /* no groups */ }
+    for (const f of files) {
+        try {
+            const g = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+            for (const c of Array.isArray(g.chats) ? g.chats : []) out.set(String(c), String(g.name || ''));
+        } catch { /* damaged: without a name */ }
+    }
+    return out;
+}
+
+// What a message is known by when its number has changed: when it was written, and its text.
+function markOf(msg) {
+    return `${msg.sendDate}|${crypto.createHash('sha1').update(msg.text).digest('hex').slice(0, 10)}`;
+}
+
+// The message a bookmark or search result means, in the chat as it is now.
+// sure: false when it can only be guessed by the number.
+function locate(messages, mesId, mark) {
+    const at = messages[mesId];
+    if (!mark) return at ? { mesId, sure: true } : null;
+    if (at && markOf(at) === mark) return { mesId, sure: true };
+    const exact = messages.findIndex(m => markOf(m) === mark);
+    if (exact >= 0) return { mesId: exact, sure: true };
+    // Edited since: the same time, other words.
+    const time = mark.slice(0, mark.lastIndexOf('|'));
+    const same = time ? messages.filter(m => m.sendDate === time) : [];
+    if (same.length === 1) return { mesId: same[0].mesId, sure: true };
+    return at ? { mesId, sure: false } : null;
 }
 
 function listAllChatFiles(stFolder) {
@@ -66,6 +108,7 @@ function listAllChatFiles(stFolder) {
     }
 
     if (groupChatsDir && fs.existsSync(groupChatsDir)) {
+        const names = groupNames(stFolder);
         let files = [];
         try {
             files = fs.readdirSync(groupChatsDir, { withFileTypes: true });
@@ -84,6 +127,7 @@ function listAllChatFiles(stFolder) {
             const chatName = f.name.replace(/\.jsonl$/i, '');
             out.push({
                 kind: 'group',
+                groupName: names.get(chatName) || '',
                 charDir: '',
                 chatFile: f.name,
                 chatName,
@@ -108,6 +152,15 @@ function isHeaderRecord(obj) {
         Object.prototype.hasOwnProperty.call(obj, 'chat_metadata') ||
         Object.prototype.hasOwnProperty.call(obj, 'create_date')
     );
+}
+
+// SillyTavern marks its own messages (help, comments) and those taken out of the
+// AI's sight with /hide the same way; only its own ones have a type.
+const TYPES_OF_THE_STORY = new Set(['', 'narrator', 'assistant_message']);
+function kindOf(obj) {
+    if (!obj.is_system) return { isSystem: false, isHidden: false };
+    const own = obj.name === 'SillyTavern System' || !TYPES_OF_THE_STORY.has(String(obj.extra?.type || ''));
+    return { isSystem: own, isHidden: !own };
 }
 
 async function streamChatJsonl(filePath, onMessage, opts = {}) {
@@ -154,7 +207,7 @@ async function streamChatJsonl(filePath, onMessage, opts = {}) {
                 mesId,
                 name: String(obj.name || ''),
                 isUser: Boolean(obj.is_user),
-                isSystem: Boolean(obj.is_system),
+                ...kindOf(obj),
                 sendDate: String(obj.send_date || ''),
                 text: typeof obj.mes === 'string' ? obj.mes : '',
                 swipes: Array.isArray(obj.swipes) ? obj.swipes.map(s => (typeof s === 'string' ? s : '')) : [],
@@ -202,6 +255,10 @@ async function readChatJsonl(filePath, opts = {}) {
 }
 
 module.exports = {
+    nameOf,
+    groupNames,
+    markOf,
+    locate,
     resolveChatDirs,
     isPathInsideDirs,
     listAllChatFiles,

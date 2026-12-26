@@ -1,6 +1,6 @@
 'use strict';
 
-const { listAllChatFiles, streamChatJsonl } = require('./chats.cjs');
+const { listAllChatFiles, streamChatJsonl, nameOf, markOf } = require('./chats.cjs');
 
 const MAX_QUERY_LEN = 300;
 
@@ -97,11 +97,9 @@ async function searchAllChats(stFolder, opts = {}) {
             break;
         }
 
-        let headerCharName = file.charDir || 'Group Chat';
+        let headerCharName = nameOf(null, file.charDir, file.groupName);
         await streamChatJsonl(file.fullPath, (msg, header) => {
-            if (header && typeof header.character_name === 'string' && header.character_name.trim()) {
-                headerCharName = header.character_name.trim();
-            }
+            if (header) headerCharName = nameOf(header, file.charDir, file.groupName);
             scannedMessages++;
             if (msg.isSystem && !includeSystem) return true;
             if (speaker === 'user' && !msg.isUser) return true;
@@ -117,8 +115,10 @@ async function searchAllChats(stFolder, opts = {}) {
                     characterName: headerCharName,
                     chatName: file.chatName,
                     mesId: msg.mesId,
+                    mark: markOf(msg),
                     speakerName: msg.name || (msg.isUser ? 'You' : headerCharName),
                     isUser: msg.isUser,
+                    isHidden: msg.isHidden,
                     sendDate: msg.sendDate,
                     swipeIndex: null,
                     snippet: { before: sn.before, match: sn.match, after: sn.after },
@@ -143,8 +143,10 @@ async function searchAllChats(stFolder, opts = {}) {
                         characterName: headerCharName,
                         chatName: file.chatName,
                         mesId: msg.mesId,
+                        mark: markOf(msg),
                         speakerName: msg.name || (msg.isUser ? 'You' : headerCharName),
                         isUser: msg.isUser,
+                        isHidden: msg.isHidden,
                         sendDate: msg.sendDate,
                         swipeIndex: si,
                         snippet: { before: sn.before, match: sn.match, after: sn.after },

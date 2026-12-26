@@ -150,29 +150,30 @@ function computeApplyPlan(currentState, resolvedLoadout) {
     };
 }
 
-function buildRevertLoadout(previousState, appliedActions) {
-    const prev = previousState && typeof previousState === 'object' ? previousState : {};
-    const revert = {
-        profile: null,
-        preset: null,
-        persona: null,
-        theme: null,
-        lorebooks: { mode: 'keep', names: [] },
-    };
-
-    for (const act of Array.isArray(appliedActions) ? appliedActions : []) {
-        if (!act || !act.slot) continue;
-        if (SCALAR_SLOTS.includes(act.slot)) {
-            revert[act.slot] = prev[act.slot] !== undefined ? prev[act.slot] : (act.from ?? '');
-        } else if (act.slot === 'lorebooks') {
-            revert.lorebooks = {
-                mode: 'replace',
-                names: dedupeStrings(Array.isArray(prev.lorebooks) ? prev.lorebooks : (Array.isArray(act.from) ? act.from : [])),
-            };
+// Back to what was there before one entry of the list, only for what it changed.
+function buildRevertLoadout(previousState, afterState, currentState) {
+    const prev = previousState || {}, after = afterState || {};
+    const revert = { profile: null, preset: null, persona: null, theme: null, lorebooks: { mode: 'keep', names: [] } };
+    const noWayBack = [];
+    for (const slot of SCALAR_SLOTS) {
+        const was = String(prev[slot] ?? '').trim();
+        // A profile that goes back brings its own preset.
+        if (was === String(after[slot] ?? '').trim() && !(slot === 'preset' && revert.profile && was)) continue;
+        if (was) {
+            revert[slot] = was;
+            if (slot === 'persona' && prev.personaId) revert.personaId = prev.personaId;
         }
+        else noWayBack.push(slot);
     }
-
-    return revert;
+    const lower = list => new Set(dedupeStrings(list).map(b => b.toLowerCase()));
+    const before = lower(prev.lorebooks), then = lower(after.lorebooks);
+    const on = dedupeStrings(after.lorebooks).filter(b => !before.has(b.toLowerCase()));
+    const off = dedupeStrings(prev.lorebooks).filter(b => !then.has(b.toLowerCase()));
+    if (on.length || off.length) {
+        const drop = lower(on);
+        revert.lorebooks = { mode: 'replace', names: dedupeStrings([...dedupeStrings(currentState?.lorebooks).filter(b => !drop.has(b.toLowerCase())), ...off]) };
+    }
+    return { loadout: revert, noWayBack };
 }
 
 module.exports = {

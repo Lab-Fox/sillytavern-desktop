@@ -2,12 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const png = require('./png.cjs');
 const scanner = require('./scanner.cjs');
 const diff = require('./diff.cjs');
 const chub = require('./chub.cjs');
 const snapshots = require('./snapshots.cjs');
+const { createPageJobs } = require('./jobs.cjs');
 
 let activeCleanup = null;
 
@@ -46,7 +46,9 @@ function activate(api) {
         activeCleanup = null;
     }
 
-    const pendingJobs = new Map();
+    const jobs = createPageJobs(api, '__stCardTracker');
+    const fileCache = new Map(); // avatar -> what is in the file (scanner.cjs)
+    let scanning = null;
     const remoteCache = new Map(); // avatar -> { fullPath, fields, remoteMeta, fetchedAt, error, reason }
     const snapshotStore = snapshots.createSnapshotStore(path.join(__dirname, 'user', 'snapshots'), { maxSnapshots: 30 });
     let lastScan = { cards: [], summary: { total: 0, linked: 0, unlinked: 0, ignored: 0, errors: 0 } };
@@ -64,9 +66,43 @@ function activate(api) {
         const raw = api.storage.get('pinnedFields', {});
         return raw && typeof raw === 'object' ? raw : {};
     };
-    const getLastAvatarUrls = () => {
-        const raw = api.storage.get('lastAvatarUrls', {});
+    // avatar -> { path, stamp }: the picture on Chub that the card's own one stands for.
+    const getPictures = () => {
+        const raw = api.storage.get('pictures', {});
         return raw && typeof raw === 'object' ? raw : {};
+    };
+    const DAY = 24 * 60 * 60 * 1000;
+    const pictureChanged = (card, cached, pictures) => {
+        const { pictureStamp: stamp, pictureAt } = cached.remoteMeta || {};
+        if (!stamp) return false; // Chub didn't say
+        const known = pictures[card.avatar];
+        if (known?.path === cached.fullPath) return known.stamp !== stamp;
+        // Never seen: new only if it was put there after the card came to this PC.
+        const cameAt = Date.parse(card.fields?.create_date || '');
+        return Boolean(cameAt && pictureAt > cameAt + DAY);
+    };
+    // Every picture that isn't new is remembered, so the next one is noticed.
+    const rememberPictures = cards => {
+        const pictures = { ...getPictures() };
+        let changed = false;
+        for (const card of cards) {
+            const cached = remoteCache.get(card?.avatar);
+            if (!cached?.ok || !cached.remoteMeta?.pictureStamp || pictures[card.avatar]?.path === cached.fullPath) continue;
+            if (pictureChanged(card, cached, pictures)) continue;
+            pictures[card.avatar] = { path: cached.fullPath, stamp: cached.remoteMeta.pictureStamp };
+            changed = true;
+        }
+        if (changed) api.storage.set('pictures', pictures);
+    };
+
+    // The World Info a card is tied to: SillyTavern uses that one in chats, and
+    // writes it into the card at every save.
+    const worldOf = card => {
+        const name = String(card?.fields?.extensions?.world || '').trim();
+        const st = api.sillytavern.folder() || '';
+        if (!name || !st || path.basename(name) !== name || !fs.existsSync(path.join(st, 'data', 'default-user', 'worlds', `${name}.json`))) return null;
+        const sharedWith = lastScan.cards.filter(c => c.avatar !== card.avatar && String(c.fields?.extensions?.world || '').trim() === name).length;
+        return { name, sharedWith };
     };
     const getSettings = () => ({
         nsfwSearch: Boolean(api.storage.get('nsfwSearch', false)),
@@ -91,18 +127,16 @@ function activate(api) {
 
     const buildClientCard = (card, snapCounts) => {
         const cached = remoteCache.get(card.avatar);
-        const lastAvUrls = getLastAvatarUrls();
         const sameSource = cached && card.source && cached.fullPath === card.source.fullPath;
 
         let diffResult = null;
         let checkState = null;
         if (sameSource) {
             if (cached.ok && card.fields) {
-                const remoteAvUrl = cached.remoteMeta?.avatarUrl || '';
-                const avatarChanged = Boolean(remoteAvUrl && lastAvUrls[card.avatar] !== remoteAvUrl);
                 diffResult = diff.diffCard(card.fields, cached.fields, {
                     pinnedFields: card.pinnedFields,
-                    avatarChanged,
+                    avatarChanged: pictureChanged(card, cached, getPictures()),
+                    world: cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null,
                 });
                 checkState = {
                     ok: true,
@@ -136,127 +170,56 @@ function activate(api) {
         };
     };
 
+    // Those of the SillyTavern in use now: another install can have a card with the same name.
+    const mySnapshots = () => {
+        const here = api.sillytavern.folder() || '';
+        return snapshotStore.listSnapshots().filter(s => !s.folder || path.resolve(s.folder).toLowerCase() === path.resolve(here).toLowerCase());
+    };
     const countSnapshotsByAvatar = () => {
         const map = new Map();
-        for (const s of snapshotStore.listSnapshots()) {
+        for (const s of mySnapshots()) {
             map.set(s.avatar, (map.get(s.avatar) || 0) + 1);
         }
         return map;
     };
 
-    const scanAll = () => {
-        const charsDir = getCharsDir();
-        lastScan = scanner.scanCharactersDir(charsDir, {
-            manualLinks: getManualLinks(),
-            ignored: getIgnored(),
-            pinnedFields: getPinnedMap(),
-        });
+    const dressing = () => ({ manualLinks: getManualLinks(), ignored: getIgnored(), pinnedFields: getPinnedMap() });
+
+    const answerAll = () => {
         const snapCounts = countSnapshotsByAvatar();
         return {
             summary: lastScan.summary,
             cards: lastScan.cards.map(c => buildClientCard(c, snapCounts)),
-            snapshots: snapshotStore.listSnapshots(),
+            snapshots: mySnapshots(),
         };
+    };
+
+    const scanAll = async () => {
+        scanning ||= scanner.scanCharactersDir(getCharsDir(), dressing(), fileCache).finally(() => { scanning = null; });
+        lastScan = await scanning;
+        return answerAll();
+    };
+
+    // Links, ignored cards and pins are the add-on's own: no file has to be read.
+    const dressAgain = () => {
+        const how = dressing();
+        const cards = lastScan.cards.map(c => scanner.dress(c, how));
+        lastScan = { cards, summary: scanner.summarize(cards) };
+        return answerAll();
     };
 
     const rescanSingle = avatar => {
         const charsDir = getCharsDir();
-        if (!charsDir || !isSafeAvatarFile(avatar)) return null;
-        const fullPath = path.join(charsDir, avatar);
-        if (!fs.existsSync(fullPath)) return null;
-        const parsed = png.readCardFromPngFile(fullPath);
-        const manualLinks = getManualLinks();
-        const ignored = getIgnored();
-        const pinnedMap = getPinnedMap();
-        let stat = null;
-        try { stat = fs.statSync(fullPath); } catch {}
-        const updated = !parsed.ok
-            ? {
-                avatar,
-                name: path.basename(avatar, path.extname(avatar)),
-                spec: null,
-                parseError: parsed.error,
-                source: scanner.detectCardSource(null, manualLinks, avatar),
-                ignored: Boolean(ignored[avatar]),
-                pinnedFields: Array.isArray(pinnedMap[avatar]) ? pinnedMap[avatar].slice() : [],
-                mtimeMs: stat ? stat.mtimeMs : 0,
-                size: stat ? stat.size : 0,
-                fields: null,
-            }
-            : (() => {
-                const fields = png.extractCardFields(parsed.card);
-                return {
-                    avatar,
-                    name: fields.name || path.basename(avatar, path.extname(avatar)),
-                    spec: parsed.spec,
-                    parseError: null,
-                    source: scanner.detectCardSource(fields, manualLinks, avatar),
-                    ignored: Boolean(ignored[avatar]),
-                    pinnedFields: Array.isArray(pinnedMap[avatar]) ? pinnedMap[avatar].slice() : [],
-                    mtimeMs: stat ? stat.mtimeMs : 0,
-                    size: stat ? stat.size : 0,
-                    fields,
-                };
-            })();
-
+        if (!charsDir || !isSafeAvatarFile(avatar) || !fs.existsSync(path.join(charsDir, avatar))) return null;
+        const base = scanner.readOne(charsDir, avatar);
+        fileCache.set(avatar, base);
+        const updated = scanner.dress(base, dressing());
         const idx = lastScan.cards.findIndex(c => c.avatar === avatar);
         if (idx >= 0) lastScan.cards[idx] = updated;
         else lastScan.cards.push(updated);
-
-        // Recompute summary
-        const summary = { total: 0, linked: 0, unlinked: 0, ignored: 0, errors: 0 };
-        for (const c of lastScan.cards) {
-            summary.total++;
-            if (c.parseError) summary.errors++;
-            else if (c.ignored) summary.ignored++;
-            else if (c.source) summary.linked++;
-            else summary.unlinked++;
-        }
-        lastScan.summary = summary;
+        lastScan.summary = scanner.summarize(lastScan.cards);
         return updated;
     };
-
-    const runPageJob = (payload, timeoutMs = 25000) => {
-        if (api.pages.count() <= 0) {
-            return Promise.resolve({ ok: false, error: 'Open SillyTavern first.' });
-        }
-        const jobId = crypto.randomBytes(8).toString('hex');
-        return new Promise(resolve => {
-            const timer = setTimeout(() => {
-                if (pendingJobs.has(jobId)) {
-                    pendingJobs.delete(jobId);
-                    resolve({ ok: false, error: 'Timed out waiting for SillyTavern page.' });
-                }
-            }, timeoutMs);
-            pendingJobs.set(jobId, { payload, claimed: false, owner: null, resolve, timer });
-            try {
-                api.pages.run(`window.__stCardTracker?.runJob(${JSON.stringify(jobId)})`);
-            } catch (err) {
-                clearTimeout(timer);
-                pendingJobs.delete(jobId);
-                resolve({ ok: false, error: err?.message || String(err) });
-            }
-        });
-    };
-
-    // Page RPC handlers
-    api.pages.handle('job-pull', (_page, jobId, pageToken) => {
-        const job = pendingJobs.get(String(jobId || ''));
-        if (!job || job.claimed) return { claimed: false };
-        job.claimed = true;
-        job.owner = String(pageToken || '');
-        return { claimed: true, ...job.payload };
-    });
-
-    api.pages.handle('job-done', (_page, jobId, result, pageToken) => {
-        const key = String(jobId || '');
-        const job = pendingJobs.get(key);
-        if (!job || (job.owner && job.owner !== String(pageToken || ''))) return { ok: false };
-        clearTimeout(job.timer);
-        pendingJobs.delete(key);
-        job.resolve(result && typeof result === 'object' ? result : { ok: false, error: 'Invalid page response.' });
-        return { ok: true };
-    });
 
     // Inject page script
     try {
@@ -267,23 +230,16 @@ function activate(api) {
     }
 
     // Sidepanel IPC handlers
-    api.sidepanel.handle('init', () => {
-        const data = scanAll();
-        return { ok: true, ...data, settings: getSettings() };
-    });
-
-    api.sidepanel.handle('scan', () => {
-        const data = scanAll();
-        return { ok: true, ...data, settings: getSettings() };
-    });
+    api.sidepanel.handle('init', async () => ({ ok: true, ...await scanAll(), settings: getSettings() }));
+    api.sidepanel.handle('scan', async () => ({ ok: true, ...await scanAll(), settings: getSettings() }));
 
     api.sidepanel.handle('check-one', async (opts = {}) => {
         const avatar = String(opts?.avatar || '');
-        const card = lastScan.cards.find(c => c.avatar === avatar) || rescanSingle(avatar);
+        const card = rescanSingle(avatar); // as it is now, not as it was when the panel opened
         if (!card) return { ok: false, error: 'Card not found.' };
         if (!card.source?.fullPath) return { ok: false, error: 'Card is not linked to Chub.' };
 
-        const res = await chub.fetchCharacterByPath(card.source.fullPath, getChubOpts());
+        const res = await chub.fetchCharacterByPath(card.source.fullPath, getChubOpts({ withPicture: true }));
         remoteCache.set(avatar, {
             fullPath: card.source.fullPath,
             ok: Boolean(res.ok),
@@ -293,6 +249,7 @@ function activate(api) {
             reason: res.reason || null,
             error: res.error || null,
         });
+        rememberPictures([card]);
         const snapCounts = countSnapshotsByAvatar();
         return {
             ok: Boolean(res.ok),
@@ -307,17 +264,20 @@ function activate(api) {
         const ac = new AbortController();
         activeAbort = ac;
 
+        await scanAll();
+        if (ac.signal.aborted) return { ok: true, summary: { total: 0, ok: 0, failed: 0, cancelled: 0 }, cards: answerAll().cards };
         const targets = lastScan.cards
             .filter(c => !c.parseError && !c.ignored && c.source?.fullPath)
             .map(c => ({ avatar: c.avatar, fullPath: c.source.fullPath }));
 
         if (targets.length === 0) {
             if (activeAbort === ac) activeAbort = null;
-            return { ok: true, summary: { total: 0, ok: 0, failed: 0, cancelled: 0 }, cards: scanAll().cards };
+            return { ok: true, summary: { total: 0, ok: 0, failed: 0, cancelled: 0 }, cards: answerAll().cards };
         }
 
         const out = await chub.checkManyCharacters(targets, getChubOpts({
             concurrency: 2,
+            withPicture: true,
             signal: ac.signal,
             onProgress: prog => {
                 api.sidepanel.send({ type: 'check-progress', ...prog });
@@ -338,6 +298,8 @@ function activate(api) {
         }
 
         if (activeAbort === ac) activeAbort = null;
+        await scanAll(); // it took a while: cards may have been edited meanwhile
+        rememberPictures(lastScan.cards);
         const snapCounts = countSnapshotsByAvatar();
         return {
             ok: true,
@@ -390,94 +352,156 @@ function activate(api) {
             avatarBackupBuf = fs.readFileSync(filePath);
         }
 
-        // Save pre-update snapshot BEFORE mutating SillyTavern
+        // The lorebook the chats use is the World Info the card is tied to.
+        const card = scanner.dress(scanner.readOne(charsDir, avatar), dressing());
+        const world = textKeys.includes('character_book') && cached.fields.character_book ? worldOf(card) : null;
+        let worldBefore = null;
+        if (world) {
+            const res = await jobs.run({ kind: 'read-world', name: world.name });
+            if (!res.ok || !res.data) return { ok: false, error: res.error || `SillyTavern couldn't read the lorebook "${world.name}".` };
+            worldBefore = { name: world.name, data: res.data };
+        }
+
+        // Saved BEFORE anything is changed.
         const savedLocalSubset = {};
         for (const k of textKeys) savedLocalSubset[k] = localFields[k];
         const snap = snapshotStore.saveSnapshot({
             avatar,
             cardName: localFields.name || avatar,
             sourcePath: cached.fullPath,
+            folder: api.sillytavern.folder() || '',
             appliedFields: selected,
             localFields: savedLocalSubset,
             avatarBuffer: avatarBackupBuf,
+            world: worldBefore,
         });
+        const done = []; // what is changed by now
+        const answer = (extra = {}) => {
+            const updatedCard = rescanSingle(avatar);
+            if (done.length) snapshotStore.updateSnapshot(snap.id, { appliedFields: done, after: stateNow(avatar, done, worldAfter) });
+            else snapshotStore.deleteSnapshot(snap.id);
+            return {
+                ok: true,
+                snapshotId: snap.id,
+                applied: done,
+                card: updatedCard ? buildClientCard(updatedCard, countSnapshotsByAvatar()) : null,
+                summary: lastScan.summary,
+                snapshots: mySnapshots(),
+                ...extra,
+            };
+        };
+        let worldAfter = null;
+        const LATE = ' It may still have happened: look at the card. Undo is in History.';
 
         if (textKeys.length > 0) {
-            const payload = diff.buildMergePayload(avatar, cached.fields, textKeys);
-            const mergeRes = await runPageJob({ kind: 'merge-attributes', payload });
-            if (!mergeRes?.ok) {
-                snapshotStore.deleteSnapshot(snap.id);
-                return { ok: false, error: mergeRes?.error || 'SillyTavern rejected the field update.' };
+            const payload = diff.buildMergePayload(avatar, cached.fields, textKeys, localFields);
+            const mergeRes = await merge(payload, parsed.card);
+            if (mergeRes.ok || mergeRes.timedOut) done.push(...textKeys);
+            if (!mergeRes.ok) return answer({ ok: false, error: (mergeRes.error || 'SillyTavern rejected the update.') + (mergeRes.timedOut ? LATE : '') });
+            const now = png.readCardFromPngFile(filePath);
+            const wrong = now.ok ? textKeys.filter(k => !diff.sameValue(k, png.extractCardFields(now.card)[k], cached.fields[k])) : textKeys;
+            if (wrong.length) return answer({ ok: false, error: `SillyTavern didn't save: ${wrong.map(diff.labelOf).join(', ')}.` });
+            if (world) {
+                const res = await jobs.run({ kind: 'save-world', name: world.name, book: cached.fields.character_book }, 30000);
+                if (!res.ok) return answer({ ok: false, error: `The card is updated, but not its lorebook "${world.name}" in World Info: ${res.error}` });
+                worldAfter = (await jobs.run({ kind: 'read-world', name: world.name })).data || null;
             }
         }
 
         if (wantsAvatar && newAvatarBuf) {
-            const avJob = await runPageJob({
+            const avJob = await jobs.run({
                 kind: 'edit-avatar',
                 avatarKey: avatar,
                 imageBase64: newAvatarBuf.toString('base64'),
                 contentType: newAvatarCt,
-            }, 30000);
-            if (!avJob?.ok) {
-                return { ok: false, error: avJob?.error || 'Fields updated, but avatar update failed.' };
-            }
-            const lastAvUrls = getLastAvatarUrls();
-            if (cached.remoteMeta?.avatarUrl) {
-                lastAvUrls[avatar] = cached.remoteMeta.avatarUrl;
-                api.storage.set('lastAvatarUrls', lastAvUrls);
+            }, 40000);
+            if (avJob.ok || avJob.timedOut) done.push('avatar');
+            if (!avJob.ok) return answer({ ok: false, error: `${textKeys.length ? 'The text is updated, but the picture isn\'t: ' : ''}${avJob.error}${avJob.timedOut ? LATE : ''}` });
+            if (cached.remoteMeta?.pictureStamp) {
+                api.storage.set('pictures', { ...getPictures(), [avatar]: { path: cached.fullPath, stamp: cached.remoteMeta.pictureStamp } });
             }
         }
-
-        const updatedCard = rescanSingle(avatar);
-        const snapCounts = countSnapshotsByAvatar();
-        return {
-            ok: true,
-            snapshotId: snap.id,
-            card: updatedCard ? buildClientCard(updatedCard, snapCounts) : null,
-            summary: lastScan.summary,
-            snapshots: snapshotStore.listSnapshots(),
-        };
+        return answer();
     });
 
+    // SillyTavern turns "character_book: null" and a book into an empty object: the
+    // null (cards from Chub without a lorebook have it) goes first.
+    const merge = async (payload, card) => {
+        const book = card?.data?.character_book;
+        if (book !== undefined && (book === null || typeof book !== 'object' || Array.isArray(book)) && payload.data?.character_book && typeof payload.data.character_book === 'object') {
+            const res = await jobs.run({ kind: 'merge-attributes', payload: { avatar: payload.avatar, data: { character_book: diff.UNSET } } }, 30000);
+            if (!res.ok) return res;
+        }
+        return await jobs.run({ kind: 'merge-attributes', payload }, 30000);
+    };
+
+    // What an update left behind, to see at Undo what was written after it.
+    const stateNow = (avatar, keys, worldData) => {
+        const out = { fields: {}, picture: '', world: worldData ? JSON.stringify(worldData.entries) : '' };
+        try {
+            const buf = fs.readFileSync(path.join(getCharsDir(), avatar));
+            const parsed = png.readCardFromPngBuffer(buf);
+            const fields = parsed.ok ? png.extractCardFields(parsed.card) : {};
+            for (const k of keys) if (k !== 'avatar') out.fields[k] = fields[k] ?? null;
+            if (keys.includes('avatar')) out.picture = png.pictureHash(buf);
+        } catch { /* gone */ }
+        return out;
+    };
+
     api.sidepanel.handle('undo-snapshot', async (opts = {}) => {
-        const snapshotId = String(opts?.snapshotId || '');
-        const snap = snapshotStore.getSnapshot(snapshotId);
+        const id = String(opts?.snapshotId || '');
+        const snap = mySnapshots().some(s => s.id === id) ? snapshotStore.getSnapshot(id) : null;
         if (!snap) return { ok: false, error: 'Snapshot not found.' };
         if (!isSafeAvatarFile(snap.avatar)) return { ok: false, error: 'Invalid avatar in snapshot.' };
+        const parsed = png.readCardFromPngFile(path.join(getCharsDir(), snap.avatar));
+        if (!parsed.ok) return { ok: false, error: `This card can't be read any more: ${parsed.error}` };
+        const local = png.extractCardFields(parsed.card);
 
-        const textKeys = (snap.appliedFields || []).filter(k => k !== 'avatar' && Object.prototype.hasOwnProperty.call(snap.localFields || {}, k));
-        if (textKeys.length > 0) {
-            const payload = diff.buildUndoPayload(snap.avatar, snap.localFields, textKeys);
-            const mergeRes = await runPageJob({ kind: 'merge-attributes', payload });
-            if (!mergeRes?.ok) {
-                return { ok: false, error: mergeRes?.error || 'Could not restore previous fields.' };
-            }
+        const textKeys = (snap.appliedFields || []).filter(k => k !== 'avatar' && Object.hasOwn(snap.localFields || {}, k));
+        const withPicture = snap.hasAvatarBackup && (snap.appliedFields || []).includes('avatar');
+        const withWorld = Boolean(snap.world?.data) && textKeys.includes('character_book');
+        let worldNow = null;
+        if (withWorld) {
+            const res = await jobs.run({ kind: 'read-world', name: snap.world.name });
+            if (!res.ok) return { ok: false, error: res.error };
+            worldNow = res.data;
         }
 
-        if (snap.hasAvatarBackup) {
+        if (!opts?.force && snap.after) {
+            const now = stateNow(snap.avatar, snap.appliedFields || [], worldNow);
+            const later = textKeys.filter(k => !diff.sameValue(k, now.fields[k], snap.after.fields?.[k]));
+            if (withPicture && now.picture !== snap.after.picture) later.push('avatar');
+            if (withWorld && snap.after.world && now.world !== snap.after.world && !later.includes('character_book')) later.push('character_book');
+            if (later.length) return { ok: false, changedLater: later.map(diff.labelOf) };
+        }
+
+        if (textKeys.length > 0) {
+            const payload = diff.buildUndoPayload(snap.avatar, snap.localFields, textKeys, local);
+            const mergeRes = await merge(payload, parsed.card);
+            if (!mergeRes.ok) return { ok: false, error: mergeRes.error || 'Could not restore previous fields.' };
+        }
+        if (withWorld) {
+            const res = await jobs.run({ kind: 'save-world', name: snap.world.name, data: snap.world.data }, 30000);
+            if (!res.ok) return { ok: false, error: `The card is back as it was, but not its lorebook "${snap.world.name}": ${res.error}` };
+        }
+        if (withPicture) {
             const avBuf = snapshotStore.readAvatarBackup(snap.id);
-            if (avBuf) {
-                const avJob = await runPageJob({
-                    kind: 'edit-avatar',
-                    avatarKey: snap.avatar,
-                    imageBase64: avBuf.toString('base64'),
-                    contentType: 'image/png',
-                }, 30000);
-                if (!avJob?.ok) {
-                    return { ok: false, error: avJob?.error || 'Fields restored, but avatar restore failed.' };
-                }
-            }
+            if (!avBuf) return { ok: false, error: 'The text is back as it was, but the old picture isn\'t there any more.' };
+            const avJob = await jobs.run({ kind: 'edit-avatar', avatarKey: snap.avatar, imageBase64: avBuf.toString('base64'), contentType: 'image/png' }, 40000);
+            if (!avJob.ok) return { ok: false, error: avJob.error || 'Fields restored, but avatar restore failed.' };
+            // The one on Chub is new again.
+            const pictures = { ...getPictures() };
+            if (pictures[snap.avatar]) api.storage.set('pictures', { ...pictures, [snap.avatar]: { ...pictures[snap.avatar], stamp: 'before the update' } });
         }
 
         snapshotStore.deleteSnapshot(snap.id);
         const updatedCard = rescanSingle(snap.avatar);
-        const snapCounts = countSnapshotsByAvatar();
         return {
             ok: true,
             avatar: snap.avatar,
-            card: updatedCard ? buildClientCard(updatedCard, snapCounts) : null,
+            card: updatedCard ? buildClientCard(updatedCard, countSnapshotsByAvatar()) : null,
             summary: lastScan.summary,
-            snapshots: snapshotStore.listSnapshots(),
+            snapshots: mySnapshots(),
         };
     });
 
@@ -491,8 +515,7 @@ function activate(api) {
         links[avatar] = { fullPath: parsed, linkedAt: Date.now() };
         api.storage.set('manualLinks', links);
         remoteCache.delete(avatar);
-        const data = scanAll();
-        return { ok: true, fullPath: parsed, ...data };
+        return { ok: true, fullPath: parsed, ...dressAgain() };
     });
 
     api.sidepanel.handle('unlink-card', (opts = {}) => {
@@ -501,8 +524,7 @@ function activate(api) {
         delete links[avatar];
         api.storage.set('manualLinks', links);
         remoteCache.delete(avatar);
-        const data = scanAll();
-        return { ok: true, ...data };
+        return { ok: true, ...dressAgain() };
     });
 
     api.sidepanel.handle('toggle-ignore', (opts = {}) => {
@@ -512,8 +534,7 @@ function activate(api) {
         if (opts?.ignored) ignored[avatar] = true;
         else delete ignored[avatar];
         api.storage.set('ignored', ignored);
-        const data = scanAll();
-        return { ok: true, ...data };
+        return { ok: true, ...dressAgain() };
     });
 
     api.sidepanel.handle('toggle-pin-field', (opts = {}) => {
@@ -568,11 +589,7 @@ function activate(api) {
             activeAbort.abort();
             activeAbort = null;
         }
-        for (const job of pendingJobs.values()) {
-            clearTimeout(job.timer);
-            job.resolve({ ok: false, error: 'Add-on deactivated.' });
-        }
-        pendingJobs.clear();
+        jobs.stop();
     };
 }
 

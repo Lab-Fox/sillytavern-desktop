@@ -18,6 +18,15 @@ const TRACKED_FIELDS = [
 
 const TRACKED_FIELD_MAP = new Map(TRACKED_FIELDS.map(f => [f.key, f]));
 
+// SillyTavern takes characters out of a name that a file name can't have
+// ("Re:Zero" is stored as "ReZero"; the package sanitize-filename).
+const storedName = name => {
+    const s = asString(name).replace(/[\/?<>\\:*|"]/g, '').replace(/[\x00-\x1f\x80-\x9f]/g, '').replace(/^\.+$/, '');
+    return s.replace(/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i, '').replace(/[. ]+$/, '');
+};
+
+const labelOf = key => TRACKED_FIELD_MAP.get(key)?.label || key;
+
 function asString(v) {
     return typeof v === 'string' ? v : (v == null ? '' : String(v));
 }
@@ -93,6 +102,9 @@ function normalizeChubNode(payload) {
             : {},
     };
 
+    // The small picture gets a new date only with a new picture; the big one, a
+    // card with its text in it, with every change of the text.
+    const pictureUrl = asString(node.avatar_url || node.max_res_url || '').trim();
     const avatarUrl = asString(node.max_res_url || node.avatar_url || node.primaryFormatUrl || '').trim();
     const remoteMeta = {
         id: node.id ?? null,
@@ -102,6 +114,9 @@ function normalizeChubNode(payload) {
         starCount: Number.isFinite(Number(node.starCount)) ? Number(node.starCount) : 0,
         nTokens: Number.isFinite(Number(node.nTokens)) ? Number(node.nTokens) : 0,
         avatarUrl,
+        pictureUrl,
+        pictureStamp: '',
+        pictureAt: 0,
         tagline: asString(node.tagline || ''),
     };
 
@@ -121,9 +136,17 @@ function computeLineDiff(oldText, newText, opts = {}) {
 
     const aAll = aNorm === '' ? [] : aNorm.split('\n');
     const bAll = bNorm === '' ? [] : bNorm.split('\n');
-    const truncated = aAll.length > maxLines || bAll.length > maxLines;
-    const a = truncated ? aAll.slice(0, maxLines) : aAll;
-    const b = truncated ? bAll.slice(0, maxLines) : bAll;
+    // The same lines at the start and the end needn't be compared (a few stay, to show where it is).
+    let head = 0, tail = 0;
+    const shorter = Math.min(aAll.length, bAll.length);
+    while (head < shorter && aAll[head] === bAll[head]) head++;
+    while (tail < shorter - head && aAll[aAll.length - 1 - tail] === bAll[bAll.length - 1 - tail]) tail++;
+    head = Math.max(0, head - context);
+    tail = Math.max(0, tail - context);
+    const aMid = aAll.slice(head, aAll.length - tail), bMid = bAll.slice(head, bAll.length - tail);
+    const truncated = aMid.length > maxLines || bMid.length > maxLines;
+    const a = truncated ? aMid.slice(0, maxLines) : aMid;
+    const b = truncated ? bMid.slice(0, maxLines) : bMid;
 
     // Classic LCS table (bounded by maxLines^2 so always fast)
     const m = a.length;
@@ -144,26 +167,26 @@ function computeLineDiff(oldText, newText, opts = {}) {
     let removed = 0;
     while (i < m && j < n) {
         if (a[i] === b[j]) {
-            ops.push({ type: 'eq', line: a[i], oldLine: i + 1, newLine: j + 1 });
+            ops.push({ type: 'eq', line: a[i], oldLine: head + i + 1, newLine: head + j + 1 });
             i++;
             j++;
         } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-            ops.push({ type: 'del', line: a[i], oldLine: i + 1, newLine: null });
+            ops.push({ type: 'del', line: a[i], oldLine: head + i + 1, newLine: null });
             removed++;
             i++;
         } else {
-            ops.push({ type: 'add', line: b[j], oldLine: null, newLine: j + 1 });
+            ops.push({ type: 'add', line: b[j], oldLine: null, newLine: head + j + 1 });
             added++;
             j++;
         }
     }
     while (i < m) {
-        ops.push({ type: 'del', line: a[i], oldLine: i + 1, newLine: null });
+        ops.push({ type: 'del', line: a[i], oldLine: head + i + 1, newLine: null });
         removed++;
         i++;
     }
     while (j < n) {
-        ops.push({ type: 'add', line: b[j], oldLine: null, newLine: j + 1 });
+        ops.push({ type: 'add', line: b[j], oldLine: null, newLine: head + j + 1 });
         added++;
         j++;
     }
@@ -195,18 +218,59 @@ function computeLineDiff(oldText, newText, opts = {}) {
     return { added, removed, charDelta, truncated, hunks };
 }
 
-function summarizeLorebook(book) {
-    if (!book || typeof book !== 'object') {
-        return { present: false, entryCount: 0, hash: 'none' };
-    }
-    const entries = Array.isArray(book.entries)
+// SillyTavern writes a card's lorebook in its own way when it saves the card
+// (more fields, ids, the World Info's name). Only what the AI gets is compared.
+function bookEntries(book) {
+    const entries = Array.isArray(book?.entries)
         ? book.entries
-        : (book.entries && typeof book.entries === 'object' ? Object.values(book.entries) : []);
-    return {
-        present: true,
-        entryCount: entries.length,
-        hash: stableStringify(book),
-    };
+        : (book?.entries && typeof book.entries === 'object' ? Object.values(book.entries) : []);
+    const list = v => asStringArray(typeof v === 'string' ? v.split(',') : v).map(s => s.trim()).filter(Boolean);
+    return entries.filter(e => e && typeof e === 'object').map(e => {
+        const keys = list(e.keys), second = list(e.secondary_keys), selective = Boolean(e.selective) && second.length > 0;
+        const x = e.extensions && typeof e.extensions === 'object' ? e.extensions : {};
+        const at = x.position ?? (e.position === 'before_char' ? 0 : 1);
+        const chance = x.useProbability ?? true ? x.probability ?? 100 : 100;
+        return stableStringify({
+            keys,
+            second: selective ? second : [],
+            content: normText(e.content),
+            on: Boolean(e.enabled), // as SillyTavern reads it
+            always: Boolean(e.constant),
+            order: Number(e.insertion_order ?? 100) || 0,
+            at,
+            // With the defaults of SillyTavern's convertCharacterBook().
+            depth: at === 4 ? [x.depth ?? 4, x.role ?? 0] : null,
+            outlet: x.outlet_name || '',
+            chance: Number(chance),
+            logic: selective ? x.selectiveLogic ?? 0 : 0,
+            group: x.group ? [x.group, Boolean(x.group_override), x.group_weight ?? 100] : null,
+            scan: [x.scan_depth ?? null, x.case_sensitive ?? null, x.match_whole_words ?? null, Boolean(x.use_group_scoring)],
+            recursion: [Boolean(x.exclude_recursion), Boolean(x.prevent_recursion), x.delay_until_recursion || false],
+            time: [x.sticky || 0, x.cooldown || 0, x.delay || 0],
+            vectorized: Boolean(x.vectorized),
+            also: ['persona_description', 'character_description', 'character_personality', 'character_depth_prompt', 'scenario', 'creator_notes'].filter(k => x[`match_${k}`]),
+            triggers: asStringArray(x.triggers).slice().sort(),
+            budget: Boolean(x.ignore_budget),
+        });
+    });
+}
+
+function diffBooks(oldBook, newBook) {
+    const before = bookEntries(oldBook), after = bookEntries(newBook);
+    const left = new Map();
+    for (const e of before) left.set(e, (left.get(e) || 0) + 1);
+    let same = 0;
+    for (const e of after) if (left.get(e)) { left.set(e, left.get(e) - 1); same++; }
+    return { oldCount: before.length, newCount: after.length, added: after.length - same, removed: before.length - same };
+}
+
+// Whether two values of a field are the same for the reader.
+function sameValue(key, a, b) {
+    if (key === 'character_book') { const d = diffBooks(a, b); return !d.added && !d.removed; }
+    if (key === 'tags') return stableStringify(normTags(a).map(t => t.toLowerCase()).sort()) === stableStringify(normTags(b).map(t => t.toLowerCase()).sort());
+    if (key === 'alternate_greetings') return stableStringify(asStringArray(a).map(normText)) === stableStringify(asStringArray(b).map(normText));
+    if (normText(a) === normText(b)) return true;
+    return key === 'name' && storedName(a) !== '' && storedName(a).trim() === storedName(b).trim();
 }
 
 function diffCard(localFields, remoteFields, opts = {}) {
@@ -218,6 +282,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
     const changedFields = [];
     const unchangedFields = [];
     let pinnedChangedCount = 0;
+    const world = opts.world || null; // { name, sharedWith }: the World Info this card's lorebook lives in
 
     for (const meta of TRACKED_FIELDS) {
         const pinned = pinnedSet.has(meta.key);
@@ -230,8 +295,8 @@ function diffCard(localFields, remoteFields, opts = {}) {
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned && false, // Avatar update is always explicit opt-in
-                    summary: 'Remote avatar image differs',
+                    defaultSelected: false, // only when asked for
+                    summary: 'New picture on Chub',
                 });
             } else {
                 unchangedFields.push(meta.key);
@@ -242,7 +307,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
         if (meta.kind === 'text') {
             const oldVal = normText(local[meta.key]);
             const newVal = normText(remote[meta.key]);
-            if (oldVal !== newVal) {
+            if (!sameValue(meta.key, local[meta.key], remote[meta.key])) {
                 const diff = computeLineDiff(oldVal, newVal, opts);
                 if (pinned) pinnedChangedCount++;
                 changedFields.push({
@@ -250,7 +315,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned,
+                    defaultSelected: !pinned && newVal !== '', // text that is only here isn't thrown away unasked
                     added: diff.added,
                     removed: diff.removed,
                     charDelta: diff.charDelta,
@@ -279,7 +344,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned,
+                    defaultSelected: !pinned && newTags.length > 0,
                     added: addedTags.length,
                     removed: removedTags.length,
                     addedTags,
@@ -304,7 +369,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned,
+                    defaultSelected: !pinned && newG.length > 0,
                     oldCount: oldG.length,
                     newCount: newG.length,
                     added: Math.max(0, newG.length - oldG.length),
@@ -318,19 +383,21 @@ function diffCard(localFields, remoteFields, opts = {}) {
         }
 
         if (meta.kind === 'lorebook') {
-            const oldBook = summarizeLorebook(local.character_book);
-            const newBook = summarizeLorebook(remote.character_book);
-            if (oldBook.hash !== newBook.hash) {
+            const d = diffBooks(local.character_book, remote.character_book);
+            // A lorebook of the user's own on a card that has none on Chub is no update.
+            if ((d.added || d.removed) && !(world && d.newCount === 0)) {
                 if (pinned) pinnedChangedCount++;
                 changedFields.push({
                     key: meta.key,
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned,
-                    oldCount: oldBook.entryCount,
-                    newCount: newBook.entryCount,
-                    summary: `${oldBook.entryCount} → ${newBook.entryCount} lorebook entr${newBook.entryCount === 1 ? 'y' : 'ies'}`,
+                    defaultSelected: !pinned && !world && d.newCount > 0,
+                    ...d,
+                    summary: `${d.oldCount} → ${d.newCount} entr${d.newCount === 1 ? 'y' : 'ies'} (+${d.added} / -${d.removed})`,
+                    note: world
+                        ? `Replaces the lorebook "${world.name}" in World Info, with your own changes in it${world.sharedWith ? `. ${world.sharedWith} other card${world.sharedWith === 1 ? ' uses' : 's use'} it too` : ''}.`
+                        : '',
                 });
             } else {
                 unchangedFields.push(meta.key);
@@ -339,7 +406,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
     }
 
     return {
-        hasUpdates: changedFields.length > 0,
+        hasUpdates: changedFields.length > pinnedChangedCount, // pinned: meant to be different
         changedFields,
         unchangedFields,
         stats: {
@@ -355,7 +422,20 @@ function cloneValue(v) {
     return JSON.parse(JSON.stringify(v));
 }
 
-function buildMergePayload(avatar, sourceFields, selectedFieldKeys) {
+// SillyTavern merges what it gets into the card. This word deletes a key.
+const UNSET = '__@@UNSET@@__';
+const isMap = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+// The value so that nothing of the current one stays behind after the merge.
+function replacing(current, value) {
+    if (!isMap(current) || !isMap(value)) return cloneValue(value);
+    const out = {};
+    for (const k of Object.keys(value)) out[k] = replacing(current[k], value[k]);
+    for (const k of Object.keys(current)) if (!Object.hasOwn(value, k)) out[k] = UNSET;
+    return out;
+}
+
+function buildMergePayload(avatar, sourceFields, selectedFieldKeys, currentFields = {}) {
     const payload = { avatar: String(avatar || ''), data: {} };
     const fields = sourceFields && typeof sourceFields === 'object' ? sourceFields : {};
     const keys = Array.isArray(selectedFieldKeys) ? selectedFieldKeys : [];
@@ -370,7 +450,7 @@ function buildMergePayload(avatar, sourceFields, selectedFieldKeys) {
         } else if (key === 'alternate_greetings') {
             val = asStringArray(fields.alternate_greetings);
         } else if (key === 'character_book') {
-            val = fields.character_book ? cloneValue(fields.character_book) : null;
+            val = fields.character_book ? replacing(currentFields?.character_book, fields.character_book) : UNSET;
         } else {
             val = asString(fields[key]);
         }
@@ -384,15 +464,18 @@ function buildMergePayload(avatar, sourceFields, selectedFieldKeys) {
     return payload;
 }
 
-function buildUndoPayload(avatar, localFields, selectedFieldKeys) {
-    return buildMergePayload(avatar, localFields, selectedFieldKeys);
+function buildUndoPayload(avatar, localFields, selectedFieldKeys, currentFields = {}) {
+    return buildMergePayload(avatar, localFields, selectedFieldKeys, currentFields);
 }
 
 module.exports = {
     TRACKED_FIELDS,
+    UNSET,
     normalizeChubNode,
     computeLineDiff,
     diffCard,
+    sameValue,
+    labelOf,
     buildMergePayload,
     buildUndoPayload,
 };

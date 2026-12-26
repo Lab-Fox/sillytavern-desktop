@@ -140,7 +140,9 @@ function nudgeContrast(colorRgb, surfaceRgb, targetRatio) {
     if (contrastRatio(colorRgb, surfaceRgb) >= targetRatio) {
         return { rgb: colorRgb, ratio: contrastRatio(colorRgb, surfaceRgb) };
     }
-    const isDarkSurface = relativeLuminance(surfaceRgb.r, surfaceRgb.g, surfaceRgb.b) < 0.35;
+    // Lighter or darker, whichever can get further away from the surface.
+    const WHITE = { r: 255, g: 255, b: 255 }, BLACK = { r: 0, g: 0, b: 0 };
+    const isDarkSurface = contrastRatio(WHITE, surfaceRgb) >= contrastRatio(BLACK, surfaceRgb);
     const hsl = rgbToHsl(colorRgb.r, colorRgb.g, colorRgb.b);
     let best = colorRgb;
     let bestRatio = contrastRatio(colorRgb, surfaceRgb);
@@ -159,7 +161,8 @@ function nudgeContrast(colorRgb, surfaceRgb, targetRatio) {
         }
     }
     // Hard safe fallback
-    const fallback = isDarkSurface ? { r: 236, g: 236, b: 242 } : { r: 20, g: 20, b: 24 };
+    const soft = isDarkSurface ? { r: 236, g: 236, b: 242 } : { r: 20, g: 20, b: 24 };
+    const fallback = contrastRatio(soft, surfaceRgb) >= targetRatio ? soft : isDarkSurface ? WHITE : BLACK;
     return { rgb: fallback, ratio: contrastRatio(fallback, surfaceRgb) };
 }
 
@@ -271,7 +274,7 @@ const BUILTIN_THEMES = Object.freeze([
         builtin: true,
         badge: 'Modern',
         description: 'Warm frosted glass, clean sans typography, soft lamp-lit accents.',
-        triggers: { eras: ['modern'], locations: ['home'], moods: [], keywords: ['apartment', 'living room', 'sofa', 'kitchen', 'bedroom', 'flat', 'condo', 'modern home'], priority: 60 },
+        triggers: { eras: ['modern'], locations: ['home'], moods: [], keywords: ['apartment', 'living room', 'sofa', 'kitchen', 'bedroom', 'condo', 'modern home'], priority: 60 },
         palette: {
             body: '#edeae4', em: '#b8b0a4', quote: '#e5b27a', underline: '#cde3d8',
             blurTint: 'rgba(32, 30, 29, 0.84)', chatTint: 'rgba(26, 24, 24, 0.80)',
@@ -343,7 +346,7 @@ const BUILTIN_THEMES = Object.freeze([
         builtin: true,
         badge: 'Nature',
         description: 'Mossy twilight greens, pale gold accents, and drifting fireflies.',
-        triggers: { eras: ['fantasy', 'medieval'], locations: ['forest'], moods: [], keywords: ['forest', 'woods', 'glade', 'grove', 'woodland', 'meadow', 'elven', 'treehouse', 'clearing'], priority: 62 },
+        triggers: { eras: ['fantasy', 'medieval'], locations: ['forest'], moods: [], keywords: ['forest', 'woods', 'glade', 'grove', 'woodland', 'meadow', 'elven', 'treehouse'], priority: 62 },
         palette: {
             body: '#e6efe7', em: '#a3baa8', quote: '#9ad99e', underline: '#dbe8a4',
             blurTint: 'rgba(16, 27, 22, 0.86)', chatTint: 'rgba(13, 22, 18, 0.82)',
@@ -361,7 +364,7 @@ const BUILTIN_THEMES = Object.freeze([
         builtin: true,
         badge: 'Cyberpunk',
         description: 'Deep indigo glass, angular cyan/magenta borders, subtle neon bloom.',
-        triggers: { eras: ['cyberpunk'], locations: ['city', 'home'], moods: [], keywords: ['cyberpunk', 'neon', 'megacity', 'arcology', 'netrunner', 'augment', 'dystopia', 'holo', 'blade'], priority: 70 },
+        triggers: { eras: ['cyberpunk'], locations: ['city', 'home'], moods: [], keywords: ['cyberpunk', 'neon', 'megacity', 'arcology', 'netrunner', 'cyberware', 'dystopia', 'hologram'], priority: 70 },
         palette: {
             body: '#e4f0f8', em: '#9ab0c8', quote: '#4ae3f5', underline: '#f082c8',
             blurTint: 'rgba(12, 15, 29, 0.88)', chatTint: 'rgba(10, 12, 24, 0.84)',
@@ -379,7 +382,7 @@ const BUILTIN_THEMES = Object.freeze([
         builtin: true,
         badge: 'Sci-Fi',
         description: 'Clean steel-blue bridge console with monospace readouts.',
-        triggers: { eras: ['scifi'], locations: ['spaceship', 'city'], moods: [], keywords: ['starship', 'spaceship', 'space station', 'bridge', 'airlock', 'orbital', 'galaxy', 'cockpit', 'deck'], priority: 68 },
+        triggers: { eras: ['scifi'], locations: ['spaceship', 'city'], moods: [], keywords: ['starship', 'spaceship', 'space station', 'airlock', 'orbital', 'galaxy', 'cockpit'], priority: 68 },
         palette: {
             body: '#e2ebf4', em: '#95adc2', quote: '#6ec4ff', underline: '#9be7d8',
             blurTint: 'rgba(13, 21, 32, 0.88)', chatTint: 'rgba(10, 17, 27, 0.84)',
@@ -433,7 +436,7 @@ const BUILTIN_THEMES = Object.freeze([
         builtin: true,
         badge: 'Weather',
         description: 'Slate blue night palette with soft raindrops drifting in the background.',
-        triggers: { eras: ['modern', 'gothic'], locations: ['city'], moods: ['rain', 'night'], keywords: ['rain', 'rainy', 'downpour', 'drizzle', 'puddles', 'umbrella', 'storm'], priority: 58 },
+        triggers: { eras: ['modern', 'gothic'], locations: ['city'], moods: ['rain', 'night'], keywords: ['rain', 'rainy', 'downpour', 'drizzle', 'puddles', 'umbrella', 'thunderstorm'], priority: 58 },
         palette: {
             body: '#e4ecf4', em: '#9ab0c4', quote: '#88c0f0', underline: '#a8d6e8',
             blurTint: 'rgba(17, 23, 33, 0.86)', chatTint: 'rgba(13, 18, 28, 0.82)',
@@ -483,13 +486,21 @@ const BUILTIN_THEMES = Object.freeze([
     },
 ]);
 
+// A name without latin letters gets an id made of its characters.
+function nameHash(str) {
+    let h = 0x811c9dc5;
+    for (const ch of String(str)) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
+    return h.toString(36);
+}
+
 function slugifyThemeId(name) {
     const slug = String(name || '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 48);
-    return slug || 'custom-theme';
+        .replace(/^-+/, '')
+        .slice(0, 48)
+        .replace(/-+$/, '');
+    return slug || (String(name || '').trim() ? `theme-${nameHash(String(name).trim())}` : 'custom-theme');
 }
 
 function cleanStringList(val, maxItems = 30) {
@@ -571,6 +582,19 @@ function normalizeTheme(raw, opts = {}) {
     };
 }
 
+// A new theme never takes the place of one that is there: "Cafe" becomes "Cafe (2)".
+function asNewTheme(theme, customThemes = []) {
+    const all = [...BUILTIN_THEMES, ...customThemes];
+    const taken = t => all.some(x => x.id === t.id || x.name.toLowerCase() === t.name.toLowerCase());
+    const base = theme.name.replace(/ \(\d+\)$/, '');
+    let t = { ...theme, id: slugifyThemeId(theme.name) };
+    for (let n = 2; taken(t); n++) {
+        const name = `${base.slice(0, 54)} (${n})`;
+        t = { ...theme, name, id: `${slugifyThemeId(base).slice(0, 44).replace(/-+$/, '')}-${n}` };
+    }
+    return t;
+}
+
 function exportThemeJson(theme) {
     const res = normalizeTheme(theme);
     if (!res.ok) throw new Error(res.error);
@@ -618,6 +642,7 @@ module.exports = {
     ensureReadablePalette,
     paletteFromRgbSamples,
     slugifyThemeId,
+    asNewTheme,
     normalizeTheme,
     exportThemeJson,
     importThemeJson,

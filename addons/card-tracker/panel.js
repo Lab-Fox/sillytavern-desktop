@@ -2,6 +2,8 @@
     'use strict';
 
     const $ = id => document.getElementById(id);
+    // A call that fails is an answer too, so no button stays on "Applying...".
+    const call = (channel, args) => window.desktopPanel.invoke(channel, args).catch(err => ({ ok: false, error: String(err?.message || err).replace(/^.*?Error: /, '') }));
     const el = {
         btnScan: $('btnScan'),
         btnCheckAll: $('btnCheckAll'),
@@ -42,6 +44,7 @@
         checking: false,
         linkTargetAvatar: null,
         noticeTimer: null,
+        confirmUndo: null, // the snapshot whose Undo waits for a second click
     };
 
     function showNotice(text, kind = '') {
@@ -94,7 +97,7 @@
         const set = new Set();
         if (card.diff && Array.isArray(card.diff.changedFields)) {
             for (const f of card.diff.changedFields) {
-                if (!f.pinned && f.kind !== 'avatar') set.add(f.key);
+                if (f.defaultSelected) set.add(f.key);
             }
         }
         state.selectedFieldsByAvatar.set(card.avatar, set);
@@ -192,7 +195,7 @@
             btnPin.type = 'button';
             btnPin.addEventListener('click', async () => {
                 btnPin.disabled = true;
-                const res = await window.desktopPanel.invoke('toggle-pin-field', { avatar: card.avatar, field: f.key });
+                const res = await call('toggle-pin-field', { avatar: card.avatar, field: f.key });
                 btnPin.disabled = false;
                 if (!res?.ok) {
                     showNotice(res?.error || 'Failed to update pin.', 'bad');
@@ -208,6 +211,7 @@
             hdr.appendChild(meta);
             box.appendChild(hdr);
 
+            if (f.note) box.appendChild(makeEl('div', 'card-sub field-note', f.note));
             if (f.kind === 'text' && Array.isArray(f.hunks) && f.hunks.length > 0) {
                 const hunksWrap = makeEl('div', 'diff-hunks');
                 f.hunks.forEach((hunk, hi) => {
@@ -217,6 +221,7 @@
                         hunksWrap.appendChild(makeEl('div', `dline ${op.type}`, prefix + op.line));
                     }
                 });
+                if (f.truncated) hunksWrap.appendChild(makeEl('div', 'dline sep', '··· more changes follow, too many to show'));
                 box.appendChild(hunksWrap);
             } else if (f.kind === 'tags') {
                 const tr = makeEl('div', 'tag-row');
@@ -229,7 +234,7 @@
         }
 
         const foot = makeEl('div', 'diff-foot');
-        const btnSelUnpinned = makeEl('button', 'sm', 'Select Unpinned');
+        const btnSelUnpinned = makeEl('button', 'sm', 'Select Suggested');
         btnSelUnpinned.type = 'button';
         btnSelUnpinned.addEventListener('click', () => {
             resetSelectedToUnpinned(card);
@@ -237,7 +242,7 @@
         });
 
         const latestSnap = state.snapshots.find(s => s.avatar === card.avatar);
-        const btnUndo = makeEl('button', 'sm', 'Undo Last');
+        const btnUndo = makeEl('button', 'sm' + (latestSnap && state.confirmUndo === latestSnap.id ? ' danger' : ''), latestSnap && state.confirmUndo === latestSnap.id ? 'Undo anyway' : 'Undo Last');
         btnUndo.type = 'button';
         btnUndo.hidden = !latestSnap;
         btnUndo.addEventListener('click', () => latestSnap && undoSnapshot(latestSnap.id));
@@ -254,18 +259,17 @@
             if (fields.length === 0) return;
             btnApply.disabled = true;
             btnApply.textContent = 'Applying...';
-            const res = await window.desktopPanel.invoke('apply-update', {
+            const res = await call('apply-update', {
                 avatar: card.avatar,
                 selectedFields: fields,
             });
+            if (res?.card) updateCardInState(res.card);
+            if (Array.isArray(res?.snapshots)) state.snapshots = res.snapshots;
             if (!res?.ok) {
                 showNotice(res?.error || 'Update failed.', 'bad');
-                btnApply.disabled = false;
-                updateApplyBtnState();
+                render();
                 return;
             }
-            if (res.card) updateCardInState(res.card);
-            if (Array.isArray(res.snapshots)) state.snapshots = res.snapshots;
             state.selectedFieldsByAvatar.delete(card.avatar);
             showNotice(`Updated ${fields.length} field${fields.length === 1 ? '' : 's'} on "${card.name}". Undo available in History.`, 'good');
             render();
@@ -279,9 +283,19 @@
     }
 
     async function undoSnapshot(snapshotId) {
-        const res = await window.desktopPanel.invoke('undo-snapshot', { snapshotId });
+        // The second click on the same one means it.
+        const force = state.confirmUndo === snapshotId;
+        state.confirmUndo = null;
+        const res = await call('undo-snapshot', { snapshotId, force });
+        if (res?.changedLater?.length) {
+            state.confirmUndo = snapshotId;
+            showNotice(`Changed since the update: ${res.changedLater.join(', ')}. Undo replaces that too. Click Undo again to do it.`, 'bad');
+            render();
+            return;
+        }
         if (!res?.ok) {
             showNotice(res?.error || 'Undo failed.', 'bad');
+            render();
             return;
         }
         if (res.card) updateCardInState(res.card);
@@ -320,7 +334,9 @@
         } else if (card.ignored) {
             pills.appendChild(makeEl('span', 'pill', 'Ignored'));
         } else if (card.check?.ok && card.check.hasUpdates) {
-            pills.appendChild(makeEl('span', 'pill good', `${card.check.changedCount} changed`));
+            pills.appendChild(makeEl('span', 'pill good', `${card.check.changedCount - card.check.pinnedChangedCount} changed`));
+        } else if (card.check?.ok && card.check.changedCount > 0) {
+            pills.appendChild(makeEl('span', 'pill', 'Only pinned differ'));
         } else if (card.check?.ok) {
             pills.appendChild(makeEl('span', 'pill', 'Up to date'));
         } else if (card.check && !card.check.ok) {
@@ -345,7 +361,7 @@
             btnCheck.addEventListener('click', async () => {
                 btnCheck.disabled = true;
                 btnCheck.textContent = 'Checking...';
-                const res = await window.desktopPanel.invoke('check-one', { avatar: card.avatar });
+                const res = await call('check-one', { avatar: card.avatar });
                 btnCheck.disabled = false;
                 if (res?.card) {
                     updateCardInState(res.card);
@@ -353,13 +369,13 @@
                     if (res.card.check?.hasUpdates) state.expanded.add(card.avatar);
                 }
                 if (!res?.ok) showNotice(res?.error || `Check failed (${res?.reason || 'error'}).`, 'bad');
-                else if (res.card?.check?.hasUpdates) showNotice(`Found ${res.card.check.changedCount} updated field(s) for "${card.name}".`, 'good');
+                else if (res.card?.check?.hasUpdates) showNotice(`Found ${res.card.check.changedCount - res.card.check.pinnedChangedCount} updated field(s) for "${card.name}".`, 'good');
                 else showNotice(`"${card.name}" is up to date.`, '');
                 render();
             });
             actions.appendChild(btnCheck);
 
-            if (card.check?.ok && card.check.hasUpdates) {
+            if (card.check?.ok && card.check.changedCount > 0) {
                 const isOpen = state.expanded.has(card.avatar);
                 const btnDiff = makeEl('button', 'sm primary', isOpen ? 'Hide Diff' : 'View Diff');
                 btnDiff.type = 'button';
@@ -374,7 +390,7 @@
             const btnOpen = makeEl('button', 'sm', 'Open');
             btnOpen.type = 'button';
             btnOpen.addEventListener('click', () => {
-                window.desktopPanel.invoke('open-external', { fullPath: card.source.fullPath });
+                call('open-external', { fullPath: card.source.fullPath });
             });
             actions.appendChild(btnOpen);
         }
@@ -388,7 +404,7 @@
             const btnIgnore = makeEl('button', 'sm', card.ignored ? 'Unignore' : 'Ignore');
             btnIgnore.type = 'button';
             btnIgnore.addEventListener('click', async () => {
-                const res = await window.desktopPanel.invoke('toggle-ignore', { avatar: card.avatar, ignored: !card.ignored });
+                const res = await call('toggle-ignore', { avatar: card.avatar, ignored: !card.ignored });
                 if (res?.ok) {
                     state.cards = res.cards || [];
                     state.snapshots = res.snapshots || state.snapshots;
@@ -401,7 +417,7 @@
         head.appendChild(actions);
         row.appendChild(head);
 
-        if (state.expanded.has(card.avatar) && card.check?.ok && card.check.hasUpdates) {
+        if (state.expanded.has(card.avatar) && card.check?.ok && card.check.changedCount > 0) {
             row.appendChild(renderDiffPanel(card));
         }
 
@@ -426,7 +442,7 @@
             info.appendChild(makeEl('div', 'hist-sub', `${fields} · ${dt}`));
             item.appendChild(info);
 
-            const btnUndo = makeEl('button', 'sm', 'Undo');
+            const btnUndo = makeEl('button', 'sm' + (state.confirmUndo === s.id ? ' danger' : ''), state.confirmUndo === s.id ? 'Undo anyway' : 'Undo');
             btnUndo.type = 'button';
             btnUndo.addEventListener('click', async () => {
                 btnUndo.disabled = true;
@@ -486,7 +502,7 @@
 
     async function doScan() {
         el.btnScan.disabled = true;
-        const res = await window.desktopPanel.invoke('scan');
+        const res = await call('scan');
         el.btnScan.disabled = false;
         if (res?.ok) {
             state.cards = res.cards || [];
@@ -501,16 +517,15 @@
         state.checking = true;
         setProgress(0, getCounts().tracked);
         render();
-        const res = await window.desktopPanel.invoke('check-all');
+        const res = await call('check-all');
         state.checking = false;
         setProgress(0, 0);
         if (res?.ok) {
             state.cards = res.cards || state.cards;
             const s = res.summary || { ok: 0, failed: 0, cancelled: 0 };
-            for (const c of state.cards) {
-                if (c.check?.ok && c.check.hasUpdates) state.expanded.add(c.avatar);
-            }
             const upd = getCounts().updates;
+            // A few are opened at once; a long list stays a list.
+            if (upd <= 3) for (const c of state.cards) if (c.check?.ok && c.check.hasUpdates) state.expanded.add(c.avatar);
             if (upd > 0) state.tab = 'updates';
             showNotice(`Checked ${s.ok} card(s) — ${upd} with updates${s.failed ? `, ${s.failed} failed` : ''}${s.cancelled ? `, ${s.cancelled} cancelled` : ''}.`, upd > 0 ? 'good' : '');
         } else {
@@ -522,7 +537,7 @@
     // Bind events
     el.btnScan.addEventListener('click', doScan);
     el.btnCheckAll.addEventListener('click', doCheckAll);
-    el.btnCancel.addEventListener('click', () => window.desktopPanel.invoke('cancel-check'));
+    el.btnCancel.addEventListener('click', () => call('cancel-check'));
     el.filterInput.addEventListener('input', () => {
         state.filter = el.filterInput.value;
         render();
@@ -544,7 +559,7 @@
     el.btnLinkSave.addEventListener('click', async () => {
         if (!state.linkTargetAvatar) return;
         const input = el.linkDirectInput.value.trim();
-        const res = await window.desktopPanel.invoke('link-card', { avatar: state.linkTargetAvatar, input });
+        const res = await call('link-card', { avatar: state.linkTargetAvatar, input });
         if (!res?.ok) {
             showNotice(res?.error || 'Invalid Chub link.', 'bad');
             return;
@@ -562,7 +577,7 @@
         el.btnSearchChub.disabled = true;
         el.searchResults.textContent = '';
         el.searchResults.appendChild(makeEl('div', 'card-sub', 'Searching...'));
-        const res = await window.desktopPanel.invoke('search-chub', { query });
+        const res = await call('search-chub', { query });
         el.btnSearchChub.disabled = false;
         el.searchResults.textContent = '';
         if (!res?.ok) {
@@ -583,7 +598,7 @@
             btnPick.dataset.fullPath = item.fullPath;
             btnPick.addEventListener('click', async () => {
                 if (!state.linkTargetAvatar) return;
-                const lr = await window.desktopPanel.invoke('link-card', {
+                const lr = await call('link-card', {
                     avatar: state.linkTargetAvatar,
                     input: item.fullPath,
                 });
@@ -612,7 +627,7 @@
     }
 
     // Initial load
-    window.desktopPanel.invoke('init').then(res => {
+    call('init').then(res => {
         if (res?.ok) {
             state.cards = res.cards || [];
             state.snapshots = res.snapshots || [];

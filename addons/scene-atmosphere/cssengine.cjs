@@ -15,9 +15,16 @@ const FORBIDDEN_CSS_PROPS = new Set([
     'top', 'left', 'right', 'bottom', 'inset', 'z-index', 'flex', 'flex-direction', 'flex-wrap',
     'flex-grow', 'flex-shrink', 'flex-basis', 'grid', 'grid-template-columns', 'grid-template-rows',
     'float', 'clear', 'overflow', 'overflow-x', 'overflow-y', 'visibility', 'pointer-events',
-    'transform', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'transform', 'translate', 'scale', 'rotate', 'zoom', 'contain', 'content-visibility', 'columns', 'column-count', 'order', 'box-sizing', 'appearance', 'behavior', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
     'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
 ]);
+
+// The same properties in their long and logical forms.
+const LAYOUT_PROP_RE = /^-?(?:margin|padding|inset|min-|max-|block-size|inline-size|flex|grid|overflow|overscroll|scroll|float|position-|place-|align-|justify-|gap|row-gap|column-|break-|writing-mode|animation)/;
+// Only functions that can't reach the internet. (url() has many ways to be written: image-set("…"), u\72l(…), src(…).)
+const SAFE_FUNCTIONS = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark', 'var', 'calc', 'min', 'max', 'clamp',
+    'linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient', 'repeating-conic-gradient',
+    'blur', 'brightness', 'contrast', 'drop-shadow', 'grayscale', 'hue-rotate', 'invert', 'opacity', 'saturate', 'sepia']);
 
 function safeScopeId(id) {
     return String(id || 'custom').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'custom';
@@ -44,7 +51,7 @@ function sanitizeCustomCss(rawCss) {
     while ((m = blockRe.exec(src)) !== null) {
         const rawSelector = m[1].trim();
         const body = m[2];
-        if (!rawSelector || rawSelector.startsWith('@')) {
+        if (!rawSelector || rawSelector.startsWith('@') || /[\\;]|\(\s*url|url\s*\(|\/\*/i.test(rawSelector) || (rawSelector.split('"').length - 1) % 2 || (rawSelector.split('\'').length - 1) % 2) {
             warnings.push(`Blocked rule: ${rawSelector.slice(0, 40)}`);
             continue;
         }
@@ -58,8 +65,21 @@ function sanitizeCustomCss(rawCss) {
             const prop = trimmed.slice(0, colon).trim().toLowerCase();
             const val = trimmed.slice(colon + 1).trim();
 
-            if (FORBIDDEN_CSS_PROPS.has(prop)) {
+            if (!/^-{0,2}[a-z][a-z0-9-]*$/.test(prop)) {
+                warnings.push(`Blocked property: ${prop.slice(0, 40)}`);
+                continue;
+            }
+            if (FORBIDDEN_CSS_PROPS.has(prop) || LAYOUT_PROP_RE.test(prop)) {
                 warnings.push(`Blocked layout property: ${prop}`);
+                continue;
+            }
+            // An open quote or comment would swallow what comes after it.
+            if ((val.split('"').length - 1) % 2 || (val.split('\'').length - 1) % 2 || /\/\*|\*\//.test(val)) {
+                warnings.push(`Blocked unfinished text in ${prop}`);
+                continue;
+            }
+            if (val.includes('\\')) {
+                warnings.push(`Blocked escaped characters in ${prop}`);
                 continue;
             }
             if (/url\s*\(/i.test(val)) {
@@ -68,6 +88,11 @@ function sanitizeCustomCss(rawCss) {
             }
             if (/expression\s*\(|-moz-binding/i.test(val) || prop === 'behavior') {
                 warnings.push(`Blocked unsafe CSS value in ${prop}`);
+                continue;
+            }
+            const strange = [...val.matchAll(/([\w-]*)\s*\(/g)].map(x => x[1].toLowerCase()).find(name => name && !SAFE_FUNCTIONS.has(name));
+            if (strange) {
+                warnings.push(`Blocked ${strange}() in ${prop}`);
                 continue;
             }
             safeDecls.push(`${prop}: ${val};`);
@@ -86,7 +111,7 @@ function scopeCssBlocks(sanitizedCss, scopeSelector) {
     if (!sanitizedCss) return '';
     return sanitizedCss.replace(/([^{}]+)\{([^{}]*)\}/g, (_all, rawSel, body) => {
         const scoped = rawSel
-            .split(',')
+            .split(/,(?![^()]*\))/) // not the commas in :is(a, b)
             .map(s => s.trim())
             .filter(Boolean)
             .map(s => (s.startsWith(scopeSelector) ? s : `${scopeSelector} ${s}`))
@@ -266,6 +291,7 @@ function compileThemeCss(rawTheme, opts = {}) {
     const fontStack = FONT_STACKS[t.style.font] || null;
     const warnings = [];
 
+    const text = themes.parseColor(p.body);
     const vars = [
         `--SmartThemeBodyColor: ${p.body};`,
         `--SmartThemeEmColor: ${p.em};`,
@@ -278,6 +304,10 @@ function compileThemeCss(rawTheme, opts = {}) {
         `--SmartThemeBorderColor: ${p.border};`,
         `--SmartThemeShadowColor: ${p.shadow};`,
         `--SmartThemeBlurStrength: ${p.blurPx}px;`,
+        // SillyTavern makes the colour of ticks in boxes from these.
+        `--SmartThemeCheckboxBgColorR: ${text.r};`,
+        `--SmartThemeCheckboxBgColorG: ${text.g};`,
+        `--SmartThemeCheckboxBgColorB: ${text.b};`,
         `--scene-accent-glow: ${p.accentGlow};`,
         `--scene-radius: ${t.style.radiusPx}px;`,
     ];
@@ -286,8 +316,9 @@ function compileThemeCss(rawTheme, opts = {}) {
     }
 
     const parts = [
-        `/* Scene Atmosphere: ${t.name} (${id}) */`,
-        `${scope} {\n  ${vars.join('\n  ')}\n}`,
+        `/* Scene Atmosphere: ${id} */`, // (never the name: it could end the comment)
+        // SillyTavern writes its own colours on <html> itself: only !important wins over that.
+        `${scope} {\n  ${vars.map(v => v.replace(/;$/, ' !important;')).join('\n  ')}\n}`,
         `${scope} #chat, ${scope} .mes, ${scope} #send_form, ${scope} .drawer-content, ${scope} #top-bar {`,
         `  transition: background-color ${transitionMs}ms ease, border-color ${transitionMs}ms ease, color ${transitionMs}ms ease, box-shadow ${transitionMs}ms ease;`,
         `}`,

@@ -36,6 +36,21 @@ function dedupeStrings(arr) {
     return out;
 }
 
+// "A, B" as names. A name with a comma in it stays whole when it is known.
+function splitNames(text, known = []) {
+    const whole = dedupeStrings(known).filter(n => n.includes(',')).sort((a, b) => b.length - a.length);
+    const out = [];
+    let rest = String(text ?? '').replace(/[\r\n]+/g, ',');
+    while (rest) {
+        rest = rest.replace(/^[\s,]+/, '');
+        const hit = whole.find(n => rest.toLowerCase().startsWith(n.toLowerCase()) && /^\s*(?:,|$)/.test(rest.slice(n.length)));
+        const end = hit ? hit.length : (rest.indexOf(',') + 1 || rest.length + 1) - 1;
+        out.push(hit || rest.slice(0, end));
+        rest = rest.slice(end);
+    }
+    return dedupeStrings(out);
+}
+
 function slugId(name) {
     const base = String(name || 'rule')
         .toLowerCase()
@@ -212,6 +227,7 @@ module.exports = {
     SCALAR_SLOTS,
     cleanString,
     dedupeStrings,
+    splitNames,
     normalizeLoadout,
     hasAnyLoadoutEffect,
     normalizeRule,

@@ -147,7 +147,9 @@ test('resolver.cjs computeApplyPlan emits minimal diffs and buildRevertLoadout r
     assert.equal(noop.changedCount, 0);
 
     // Revert restores ONLY preset and lorebooks
-    const revert = resolver.buildRevertLoadout(current, plan.actions);
+    const after = { ...current, preset: 'New Preset', lorebooks: ['KeepMe', 'AddMe'] };
+    const { loadout: revert, noWayBack } = resolver.buildRevertLoadout(current, after, after);
+    assert.deepEqual(noWayBack, []);
     assert.equal(revert.preset, 'Old Preset');
     assert.equal(revert.profile, null);
     assert.equal(revert.persona, null);

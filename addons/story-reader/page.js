@@ -3,139 +3,125 @@
     if (window.__stStoryReader) return;
     const PAGE = Math.random().toString(36).slice(2);
 
-    function getContext() {
-        return window.SillyTavern && typeof window.SillyTavern.getContext === 'function'
-            ? window.SillyTavern.getContext()
-            : null;
-    }
-
-    function waitMs(ms) {
-        return new Promise(resolve => setTimeout(resolve, ms));
-    }
-
-    function readActiveChat() {
-        const ctx = getContext();
-        if (!ctx) return null;
-        let avatar = '';
-        let characterName = '';
-        if (Array.isArray(ctx.characters) && ctx.characterId !== undefined && ctx.characterId !== null) {
-            const ch = ctx.characters[ctx.characterId];
-            if (ch) {
-                avatar = String(ch.avatar || '');
-                characterName = String(ch.name || '');
-            }
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const getContext = () => window.SillyTavern?.getContext?.() || null;
+    const until = async (fn, ms) => {
+        const end = Date.now() + ms;
+        for (;;) {
+            const got = fn();
+            if (got) return got;
+            if (Date.now() > end) return null;
+            await wait(100);
         }
-        const chatId = typeof ctx.getCurrentChatId === 'function'
-            ? String(ctx.getCurrentChatId() || '')
-            : String(ctx.chatId || '');
-        const messageCount = Array.isArray(ctx.chat) ? ctx.chat.length : 0;
-        return { avatar, characterName, chatId, messageCount };
+    };
+
+    // Whether this page may do the work: not a hidden page that is kept ready, not
+    // a read-only copy (there a POST that leads nowhere is answered with "OK").
+    let readOnly = null;
+    async function mayWork() {
+        if (window.__stDesktopKeptReadyHidden === true) return false;
+        readOnly ??= fetch('/api/desktop-is-this-read-only', { method: 'POST' }).then(r => r.ok, () => false);
+        if (await readOnly) return false;
+        if (document.hidden) await wait(250); // the tab in front goes first
+        return true;
+    }
+
+    // Every step is checked: SillyTavern refuses to switch while it saves or
+    // writes, and opening a chat by name would then make one under the wrong character.
+    async function openChat({ chatKind, charDir, chatName }) {
+        if (!await until(() => getContext()?.characters?.length > 0, 5000)) return 'SillyTavern is still loading. Try again in a moment.';
+        const busy = () => Boolean(getContext()?.isGenerating?.());
+        if (busy()) return 'SillyTavern is writing an answer. Wait until it is done, then jump.';
+        const chatNow = () => String(getContext()?.getCurrentChatId?.() || '');
+
+        if (chatKind === 'group') {
+            const group = (getContext().groups || []).find(g => (g.chats || []).map(String).includes(chatName));
+            if (!group) return 'The group of this chat isn\'t there any more.';
+            const here = () => String(getContext()?.groupId ?? '') === String(group.id);
+            if (!here()) {
+                const mod = await import('/scripts/group-chats.js');
+                if (busy()) return 'SillyTavern is writing an answer. Wait until it is done, then jump.';
+                await mod.openGroupById(group.id);
+                if (!await until(here, 5000)) return 'SillyTavern didn\'t open the group. Try again in a moment.';
+            }
+            if (chatNow() !== chatName) await getContext().openGroupChat(group.id, chatName);
+            if (!here() || !await until(() => chatNow() === chatName, 5000)) return 'SillyTavern didn\'t open this chat. Try again in a moment.';
+            return '';
+        }
+
+        const stem = c => String(c?.avatar || '').replace(/\.png$/i, '').toLowerCase();
+        const find = () => getContext().characters.findIndex(c => stem(c) === charDir.toLowerCase());
+        if (!charDir || find() < 0) return `The character of this chat (${charDir || '?'}) isn't there any more.`;
+        const here = () => {
+            const c = getContext();
+            return !c.groupId && c.characterId !== undefined && c.characterId !== null && stem(c.characters[c.characterId]) === charDir.toLowerCase();
+        };
+        if (!here()) {
+            await getContext().selectCharacterById(find());
+            if (!await until(here, 5000)) return 'SillyTavern didn\'t switch to this character. Try again in a moment.';
+        }
+        if (busy()) return 'SillyTavern is writing an answer. Wait until it is done, then jump.';
+        if (chatNow() !== chatName) await getContext().openCharacterChat(chatName);
+        if (!here() || !await until(() => chatNow() === chatName, 5000)) return 'SillyTavern didn\'t open this chat. Try again in a moment.';
+        return '';
+    }
+
+    // SillyTavern scrolls to the end after opening a chat, and again when its
+    // pictures are there. The user's own scrolling goes first.
+    function stayAt(el) {
+        const to = () => el.scrollIntoView({ block: 'center' });
+        const end = Date.now() + 1800;
+        const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+        const timer = setInterval(() => { if (Date.now() < end && el.isConnected) to(); else stop(); }, 100);
+        const stop = () => { clearInterval(timer); for (const e of events) removeEventListener(e, stop, true); };
+        for (const e of events) addEventListener(e, stop, { capture: true, passive: true });
+        to();
     }
 
     async function jumpToMessage(args) {
-        let ctx = getContext();
-        if (!ctx) return { ok: false, error: 'SillyTavern is still loading.' };
-
-        const chatKind = args.chatKind === 'group' ? 'group' : 'character';
-        const charDir = String(args.charDir || '').trim();
-        const chatName = String(args.chatName || '').trim();
+        const chatName = String(args.chatName || '');
         const mesId = Number(args.mesId);
+        const problem = await openChat({ chatKind: args.chatKind === 'group' ? 'group' : 'character', charDir: String(args.charDir || ''), chatName });
+        if (problem) return { ok: false, error: problem };
 
-        if (chatKind === 'character' && charDir) {
-            for (let w = 0; w < 15 && (!Array.isArray(ctx.characters) || ctx.characters.length === 0); w++) {
-                await waitMs(200);
-                ctx = getContext() || ctx;
-            }
-            const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
-            const targetIdx = chars.findIndex(c => {
-                if (!c || !c.avatar) return false;
-                const stem = String(c.avatar).replace(/\.png$/i, '').toLowerCase();
-                return stem === charDir.toLowerCase();
-            });
-            if (targetIdx < 0) {
-                return { ok: false, error: `Character "${charDir}" not found in SillyTavern.` };
-            }
-            const needCharSwitch = ctx.characterId === undefined || ctx.characterId === null || Number(ctx.characterId) !== targetIdx;
-            if (needCharSwitch && typeof ctx.selectCharacterById === 'function') {
-                await Promise.resolve(ctx.selectCharacterById(targetIdx));
-                for (let w = 0; w < 20; w++) {
-                    await waitMs(150);
-                    ctx = getContext() || ctx;
-                    if (ctx.characterId !== undefined && Number(ctx.characterId) === targetIdx) break;
-                }
-            }
-            ctx = getContext() || ctx;
-            const curChat = typeof ctx.getCurrentChatId === 'function' ? String(ctx.getCurrentChatId() || '') : '';
-            if (chatName && curChat !== chatName && typeof ctx.openCharacterChat === 'function') {
-                await Promise.resolve(ctx.openCharacterChat(chatName));
-                await waitMs(500);
-            }
-        }
+        const count = await until(() => getContext()?.chat?.length, 3000) || 0;
+        if (!(mesId >= 0 && mesId < count)) return { ok: false, opened: true, error: `The chat is open, but it has no message #${mesId} any more.` };
 
-        const findEl = () => document.querySelector(`.mes[mesid="${mesId}"]`);
-        let el = findEl();
-        let moreTries = 0;
-        while (!el && moreTries < 5) {
-            const moreBtn = document.getElementById('show_more_messages');
-            if (!moreBtn || moreBtn.offsetParent === null) break;
-            moreBtn.click();
-            moreTries++;
-            await waitMs(300);
-            el = findEl();
+        const find = () => document.querySelector(`#chat .mes[mesid="${mesId}"]`);
+        const first = () => document.querySelector('#chat .mes')?.getAttribute('mesid') ?? null;
+        await until(() => first() !== null, 5000);
+        // Long chats show their end only: "Show more messages" brings the rest.
+        for (let i = 0; i < 500 && !find(); i++) {
+            const more = document.getElementById('show_more_messages');
+            const before = first();
+            if (!more) break;
+            more.click();
+            if (!await until(() => first() !== before, 5000)) break;
         }
-        if (!el) {
-            for (let i = 0; i < 6 && !el; i++) {
-                await waitMs(200);
-                el = findEl();
-            }
-        }
+        const el = await until(find, 1500);
+        if (!el) return { ok: false, opened: true, error: 'The chat is open, but the message can\'t be shown.' };
 
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            const prevOutline = el.style.outline;
-            const prevOffset = el.style.outlineOffset;
-            el.style.outline = '2px solid #6ea8fe';
-            el.style.outlineOffset = '2px';
-            setTimeout(function () {
-                el.style.outline = prevOutline;
-                el.style.outlineOffset = prevOffset;
-            }, 2200);
-            return { ok: true, scrolled: true, mesId };
-        }
-
-        return { ok: true, scrolled: false, mesId, error: 'Chat opened, but message element is not visible in DOM.' };
+        stayAt(el);
+        const outline = [el.style.outline, el.style.outlineOffset];
+        el.style.outline = '2px solid #6ea8fe';
+        el.style.outlineOffset = '2px';
+        setTimeout(() => { [el.style.outline, el.style.outlineOffset] = outline; }, 2600);
+        return { ok: true, scrolled: true, mesId };
     }
 
     async function runJob(jobId) {
-        if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function') return;
-        let job;
-        try {
-            job = await window.SillyTavernDesktop.invoke('story-reader', 'job-pull', jobId, PAGE);
-        } catch {
-            return;
-        }
-        if (!job || !job.claimed) return;
-
+        const app = window.SillyTavernDesktop;
+        if (!app?.invoke || !await mayWork()) return;
+        const job = await app.invoke('story-reader', 'job-pull', jobId, PAGE).catch(() => null);
+        if (!job?.claimed) return;
         let result;
         try {
-            if (job.kind === 'active-chat') {
-                const info = readActiveChat();
-                result = info ? { ok: true, active: info } : { ok: false, error: 'SillyTavern is still loading.' };
-            } else if (job.kind === 'jump-to-message') {
-                result = await jumpToMessage(job);
-            } else {
-                result = { ok: false, error: 'Unknown job kind: ' + String(job.kind) };
-            }
+            result = job.kind === 'jump-to-message' ? await jumpToMessage(job) : { ok: false, error: `Unknown job kind: ${job.kind}` };
         } catch (err) {
-            result = { ok: false, error: err && err.message ? err.message : String(err) };
+            result = { ok: false, error: err?.message || String(err) };
         }
-
-        try {
-            await window.SillyTavernDesktop.invoke('story-reader', 'job-done', jobId, result, PAGE);
-        } catch {
-            // Timed out or deactivated
-        }
+        await app.invoke('story-reader', 'job-done', jobId, result, PAGE).catch(() => { /* too late, or turned off */ });
     }
 
-    window.__stStoryReader = { runJob, readActiveChat };
+    window.__stStoryReader = { runJob };
 })();

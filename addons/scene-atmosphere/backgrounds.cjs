@@ -173,7 +173,9 @@ function matchLocalBackgrounds(bgList, sceneOrChips, opts = {}) {
     };
 }
 
-function safeBackgroundFilename(label, ext = '.jpg') {
+// mark: a few characters made from the picture itself, so another picture found
+// with the same words gets another name (SillyTavern overwrites a file that has it).
+function safeBackgroundFilename(label, ext = '.jpg', mark = '') {
     const normExt = String(ext || '.jpg').toLowerCase();
     const finalExt = SAFE_SAVE_EXTS.has(normExt) ? (normExt === '.jpeg' ? '.jpg' : normExt) : '.jpg';
     let base = String(label || '')
@@ -184,7 +186,7 @@ function safeBackgroundFilename(label, ext = '.jpg') {
     if (!base || RESERVED_WIN_NAMES.test(base)) {
         base = 'scene-background';
     }
-    return `${base}${finalExt}`;
+    return `${base}${mark ? `-${mark}` : ''}${finalExt}`;
 }
 
 module.exports = {

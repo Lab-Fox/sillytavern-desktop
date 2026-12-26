@@ -143,6 +143,8 @@ async function safeFetch(url, opts = {}) {
         'User-Agent': USER_AGENT,
         ...(opts.headers || {}),
     };
+    // The token is for the API only, never for the picture server.
+    try { if (!AUTH_HOSTS.has(new URL(currentUrl).hostname.toLowerCase())) headers = stripSensitiveHeaders(headers); } catch { /* said below */ }
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
         let parsed;
@@ -291,6 +293,16 @@ async function fetchCharacterByPath(fullPath, opts = {}) {
         return { ok: false, reason: 'invalid-json', status: res.status, error: norm.error };
     }
 
+    // The picture's address never changes, but its server says when it was put there.
+    const pic = opts.withPicture && norm.remoteMeta.pictureUrl
+        ? await safeFetch(norm.remoteMeta.pictureUrl, { ...opts, method: 'HEAD' })
+        : null;
+    if (pic?.ok && pic.response.ok) {
+        const head = name => String(pic.response.headers?.get?.(name) || '');
+        norm.remoteMeta.pictureStamp = head('etag') || head('last-modified');
+        norm.remoteMeta.pictureAt = Date.parse(head('last-modified')) || 0;
+    }
+
     return {
         ok: true,
         fullPath: clean,
@@ -339,6 +351,22 @@ async function searchChubCharacters(query, opts = {}) {
 }
 
 async function fetchAvatarBuffer(url, opts = {}) {
+    // The time limit covers the whole download, not only its start.
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), Number(opts.downloadMs) || 60000);
+    const stop = () => ac.abort();
+    opts.signal?.addEventListener('abort', stop, { once: true });
+    try {
+        return await downloadAvatar(url, { ...opts, timeoutMs: opts.timeoutMs || 30000 }, ac.signal);
+    } catch (err) {
+        return { ok: false, reason: 'network-error', error: `The picture couldn't be downloaded: ${ac.signal.aborted ? 'it took too long' : err?.message || err}.` };
+    } finally {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', stop);
+    }
+}
+
+async function downloadAvatar(url, opts, signal) {
     const maxBytes = Math.max(1024, Number(opts.maxBytes) || DEFAULT_MAX_AVATAR_BYTES);
     const res = await safeFetch(url, {
         ...opts,
@@ -369,8 +397,10 @@ async function fetchAvatarBuffer(url, opts = {}) {
         const reader = response.body.getReader();
         const chunks = [];
         let total = 0;
+        const cut = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true }));
+        cut.catch(() => {});
         while (true) {
-            const { done, value } = await reader.read();
+            const { done, value } = await Promise.race([reader.read(), cut]).catch(err => { reader.cancel().catch(() => {}); throw err; });
             if (done) break;
             if (!value) continue;
             total += value.byteLength;

@@ -55,7 +55,7 @@ test('exporter.cjs produces safe Markdown, HTML, and .NET-validated EPUB 3 archi
 
     const html = exporter.exportHtml(meta, msgs, { showSpeakers: false, chapterSize: 5, splitByBookmarks: true, bookmarkMesIds: [2], bookmarkTitles: { 2: 'Inside' } });
     assert.equal(html.ok, true);
-    assert.match(html.content, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.doesNotMatch(html.content, /alert\(1\)/);
     assert.doesNotMatch(html.content, /class="speaker"/);
     assert.match(html.content, /data-theme="sepia"/);
 
@@ -85,7 +85,7 @@ test('exporter.cjs produces safe Markdown, HTML, and .NET-validated EPUB 3 archi
         ]) {
             assert.equal(raw.includes(expected), true, `missing EPUB entry: ${expected}`);
         }
-        assert.equal(raw.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
+        assert.equal(raw.includes('alert(1)'), false);
         assert.equal(raw.includes('<strong>lantern</strong>'), true);
         assert.equal(raw.includes('<em>stepped inside</em>'), true);
     } finally {
@@ -109,6 +109,12 @@ test('bookmarks.cjs deduplicates upserts, finds chapter breaks sorted, removes, 
     const forChat = store.findForChat('chats/Aria/c1.jsonl');
     assert.deepEqual(forChat.bookmarkMesIds, [3, 12]);
     assert.equal(forChat.bookmarkTitles[12], 'Bridge Duel');
+
+    // Saved again from the Reader, which has no note: the note stays. An empty one takes it away.
+    store.upsert({ chatRelPath: 'chats/Aria/c1.jsonl', mesId: 12, excerpt: 'Steel clashed.' });
+    assert.equal(store.findForChat('chats/Aria/c1.jsonl').bookmarkTitles[12], 'Bridge Duel');
+    assert.equal(store.setNote(b2.bookmark.id, 'Rainy arrival').bookmark.note, 'Rainy arrival');
+    assert.equal(store.setNote('nope', 'x').ok, false);
 
     const json = store.exportJson();
     store.remove(b1.bookmark.id);

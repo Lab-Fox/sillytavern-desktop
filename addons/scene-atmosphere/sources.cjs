@@ -14,6 +14,7 @@ const TAG_ALIASES = {
         silver_hair: 'gray_hair',
         indoors: 'interior',
         science_fiction: 'sci-fi',
+        east_asian_architecture: 'torii',
     },
     safebooru: {
         dark_fantasy: 'fantasy',

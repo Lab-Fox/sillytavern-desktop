@@ -59,7 +59,7 @@ const syntheticLines = [
     JSON.stringify({ name: 'Seraphina', is_user: false, is_system: false, send_date: '2026-12-27 12:00', mes: 'The rain tapped softly against the observatory glass.' }),
     JSON.stringify({ name: 'Fox', is_user: true, is_system: false, send_date: '2026-12-27 12:01', mes: 'I set a **brass lantern** beside the star chart.' }),
     JSON.stringify({ name: 'Seraphina', is_user: false, is_system: false, send_date: '2026-12-27 12:02', mes: '<think>secret internal note</think>Look! The *Golden Astrolabe* is aligned with the northern ridge.' }),
-    JSON.stringify({ name: 'System', is_user: false, is_system: true, send_date: '2026-12-27 12:03', mes: 'HIDDEN_SYSTEM_MARKER' }),
+    JSON.stringify({ name: 'System', is_user: false, is_system: true, extra: { type: 'generic' }, send_date: '2026-12-27 12:03', mes: 'HIDDEN_SYSTEM_MARKER' }),
     JSON.stringify({ name: 'Fox', is_user: true, is_system: false, send_date: '2026-12-27 12:04', mes: 'We should follow its bearing before dawn.' }),
 ];
 fs.writeFileSync(CHAT_PATH, syntheticLines.join('\n') + '\n', 'utf8');

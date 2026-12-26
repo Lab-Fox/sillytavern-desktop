@@ -5,7 +5,9 @@ const path = require('path');
 const crypto = require('crypto');
 const schema = require('./schema.cjs');
 const resolver = require('./resolver.cjs');
-const commands = require('./commands.cjs');
+const { buildSteps } = require('./steps.cjs');
+const carry = require('./carry.cjs');
+const { createPageJobs, NO_PAGE } = require('./jobs.cjs');
 
 const MAX_ACTIVITY = 25;
 let activeCleanup = null;
@@ -16,10 +18,13 @@ function activate(api) {
         activeCleanup = null;
     }
 
-    const pendingJobs = new Map();
+    const jobs = createPageJobs(api, '__stCharLoadouts');
     let lastSnapshot = null;
-    let lastAutoKey = '';
-    let lastAutoAt = 0;
+    const handled = new Map(); // page -> the chat its rules were applied to
+    const carriedOf = new Map(); // page -> what its rules changed (each tab has a theme, a persona and lorebooks of its own)
+    const limit = map => { while (map.size > 20) map.delete(map.keys().next().value); };
+    let queue = Promise.resolve(); // one loadout at a time
+    const inTurn = fn => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
 
     const getRules = () => {
         const raw = api.storage.get('rules', []);
@@ -34,7 +39,6 @@ function activate(api) {
 
     const setRules = rules => {
         api.storage.set('rules', rules);
-        lastAutoKey = '';
     };
 
     const getSettings = () => ({
@@ -55,27 +59,47 @@ function activate(api) {
         return list;
     };
 
-    const runPageJob = (payload, timeoutMs = 20000) => {
-        if (api.pages.count() <= 0) {
-            return Promise.resolve({ ok: false, error: 'Open SillyTavern first.' });
+    // The last one is kept for a new start, per SillyTavern folder: another install
+    // has other presets and themes. A tab that is new begins with it, as far as it
+    // still is what the rules had set.
+    const getCarried = snapshot => {
+        const token = snapshot?.page || '';
+        if (carriedOf.has(token)) return carriedOf.get(token);
+        const saved = api.storage.get('carried', null);
+        const slots = saved && saved.folder === (api.sillytavern.folder() || '') ? saved.slots || {} : {};
+        const cur = snapshot?.current || {}, on = new Set((cur.lorebooks || []).map(b => b.toLowerCase()));
+        const still = Object.entries(slots).filter(([slot, c]) => (slot === 'lorebooks'
+            ? (c.on || []).every(b => on.has(b.toLowerCase())) && !(c.off || []).some(b => on.has(b.toLowerCase()))
+            : c.set === cur[slot]));
+        return Object.fromEntries(still);
+    };
+    const setCarried = (snapshot, slots) => {
+        const token = snapshot?.page || '';
+        carriedOf.delete(token);
+        carriedOf.set(token, slots);
+        limit(carriedOf);
+        if (JSON.stringify(slots) !== JSON.stringify(api.storage.get('carried', null)?.slots)) api.storage.set('carried', { folder: api.sillytavern.folder() || '', slots });
+    };
+
+    const hasChat = s => Boolean(s?.avatar || s?.groupId || s?.chatId);
+    const chatKey = s => `${s?.avatar || ''}|${s?.groupId || ''}|${s?.chatId || ''}`;
+
+    const lookUp = (snapshot, rules = getRules()) => {
+        const resolved = resolver.resolveLoadout(snapshot, rules);
+        const { loadout, back, again } = hasChat(snapshot)
+            ? carry.wantedLoadout(snapshot.current || {}, resolved.loadout, getCarried(snapshot))
+            : { loadout: resolved.loadout, back: [], again: false };
+        return { resolved, loadout, back, again };
+    };
+
+    // again: the profile is in use, but is to be loaded once more.
+    const planFor = (current, loadout, again) => {
+        const plan = resolver.computeApplyPlan(current || {}, loadout);
+        if (again && !plan.actions.some(a => a.slot === 'profile')) {
+            plan.actions.unshift({ slot: 'profile', from: current?.profile || '', to: loadout.profile });
+            plan.changedCount++;
         }
-        const jobId = crypto.randomBytes(8).toString('hex');
-        return new Promise(resolve => {
-            const timer = setTimeout(() => {
-                if (pendingJobs.has(jobId)) {
-                    pendingJobs.delete(jobId);
-                    resolve({ ok: false, error: 'Timed out waiting for SillyTavern page.' });
-                }
-            }, timeoutMs);
-            pendingJobs.set(jobId, { payload, claimed: false, owner: null, resolve, timer });
-            try {
-                api.pages.run(`window.__stCharLoadouts?.runJob(${JSON.stringify(jobId)})`);
-            } catch (err) {
-                clearTimeout(timer);
-                pendingJobs.delete(jobId);
-                resolve({ ok: false, error: err?.message || String(err) });
-            }
-        });
+        return plan;
     };
 
     const buildStatePayload = snapshot => {
@@ -94,13 +118,14 @@ function activate(api) {
                 activity,
             };
         }
-        const resolved = resolver.resolveLoadout(snapshot, rules);
-        const plan = resolver.computeApplyPlan(snapshot.current || {}, resolved.loadout);
+        const { resolved, loadout, back, again } = lookUp(snapshot, rules);
+        const plan = planFor(snapshot.current, loadout, again);
         return {
             ok: true,
             pageReady: true,
             snapshot,
             resolved,
+            back,
             plan,
             rules,
             settings,
@@ -109,90 +134,100 @@ function activate(api) {
     };
 
     const refreshSnapshot = async () => {
-        const res = await runPageJob({ kind: 'read-snapshot' });
-        if (res?.ok && res.snapshot) {
-            lastSnapshot = res.snapshot;
-            return res.snapshot;
-        }
+        const res = await jobs.run({ kind: 'read-snapshot' });
+        lastSnapshot = res?.ok && res.snapshot ? { ...res.snapshot, page: res.page } : null;
         return lastSnapshot;
     };
 
-    const executePlan = async (snapshot, actions, trigger, matchedRuleNames = []) => {
-        const cmds = commands.buildSlashCommands(actions);
-        if (cmds.length === 0) {
-            return { ok: true, applied: [], errors: [], entry: null, afterState: snapshot };
+    const BUSY = 'SillyTavern is writing an answer.';
+    // The profile first: it brings a preset of its own, so what is still to do
+    // can only be said after it. All in the page the snapshot is from.
+    const applyLoadout = async (snapshot, loadout, { quiet = [], again = false, later = false } = {}) => {
+        const key = chatKey(snapshot);
+        let state = snapshot;
+        const applied = [], errors = [], gone = [];
+        let stopped = '', css, held = false;
+        for (const first of [true, false]) {
+            const part = first ? { profile: loadout.profile } : { ...loadout, profile: null, ...(held ? { preset: null } : {}) };
+            const steps = buildSteps(planFor(state.current, part, first && again).actions, quiet, loadout);
+            if (!steps.length) continue;
+            const res = await jobs.run({ kind: 'apply-steps', steps, key, first: !applied.length }, 60000, snapshot.page);
+            applied.push(...(res.applied || []));
+            errors.push(...(res.errors || [res.error || 'Failed to apply the loadout.']));
+            gone.push(...(res.gone || []));
+            css ??= res.css;
+            held ||= Boolean(res.held);
+            if (res.afterState) state = { ...res.afterState, page: snapshot.page };
+            stopped = res.stopped || (res.errors ? '' : 'failed');
+            if (stopped) break;
         }
-        const previousState = snapshot?.current ? JSON.parse(JSON.stringify(snapshot.current)) : {};
-        const execRes = await runPageJob({ kind: 'execute-commands', commands: cmds }, 30000);
-        const afterState = execRes?.afterState || snapshot;
-        if (afterState) lastSnapshot = afterState;
+        if (stopped === 'busy') errors.push(later ? `${BUSY} The rest is applied when it is done.` : `${BUSY} Try again when it is done.`);
+        lastSnapshot = state;
+        return { state, applied, errors, stopped, gone, css };
+    };
 
+    const note = (snapshot, res, trigger, matchedRuleNames = []) => {
         const entry = {
             id: `act_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
             at: Date.now(),
             trigger,
-            avatar: String(snapshot?.avatar || ''),
-            characterName: String(snapshot?.characterName || snapshot?.avatar || ''),
-            chatId: String(snapshot?.chatId || ''),
-            appliedActions: JSON.parse(JSON.stringify(actions)),
-            previousState,
+            avatar: String(snapshot.avatar || ''),
+            characterName: String(snapshot.characterName || snapshot.avatar || ''),
+            chatId: String(snapshot.chatId || ''),
+            previousState: snapshot.current || {},
+            afterState: res.state.current || {},
             matchedRuleNames,
-            applied: Array.isArray(execRes?.applied) ? execRes.applied : [],
-            errors: Array.isArray(execRes?.errors) ? execRes.errors : (execRes?.ok ? [] : [execRes?.error || 'Failed to apply loadout.']),
+            applied: res.applied,
+            errors: res.errors,
+            hint: res.hint || '',
         };
-        const activity = pushActivity(entry);
-        return {
-            ok: Boolean(execRes?.ok),
-            applied: entry.applied,
-            errors: entry.errors,
-            entry,
-            activity,
-            afterState,
-        };
+        // The same rule with a name that is gone would fill the list, chat by chat.
+        const top = getActivity()[0];
+        const again = trigger === 'auto' && !res.applied.length && top && !top.applied?.length && JSON.stringify(top.errors) === JSON.stringify(res.errors);
+        if (!again && (res.applied.length || res.errors.length)) pushActivity(entry);
     };
 
-    // Page RPC handlers
-    api.pages.handle('job-pull', (_page, jobId, pageToken) => {
-        const job = pendingJobs.get(String(jobId || ''));
-        if (!job || job.claimed) return { claimed: false };
-        job.claimed = true;
-        job.owner = String(pageToken || '');
-        return { claimed: true, ...job.payload };
-    });
-
-    api.pages.handle('job-done', (_page, jobId, result, pageToken) => {
-        const key = String(jobId || '');
-        const job = pendingJobs.get(key);
-        if (!job || (job.owner && job.owner !== String(pageToken || ''))) return { ok: false };
-        clearTimeout(job.timer);
-        pendingJobs.delete(key);
-        job.resolve(result && typeof result === 'object' ? result : { ok: false, error: 'Invalid page response.' });
-        return { ok: true };
-    });
-
-    api.pages.handle('context-changed', async (_page, snapshot) => {
-        if (!snapshot || typeof snapshot !== 'object') return { ok: false };
-        lastSnapshot = snapshot;
-        const settings = getSettings();
-        const rules = getRules();
-        const resolved = resolver.resolveLoadout(snapshot, rules);
-        const plan = resolver.computeApplyPlan(snapshot.current || {}, resolved.loadout);
-
-        const autoKey = `${snapshot.avatar || ''}|${snapshot.chatId || ''}`;
-        const now = Date.now();
-        const deduped = autoKey === lastAutoKey && (now - lastAutoAt) < 1500;
-
-        if (!settings.autoApply || settings.paused || snapshot.isGenerating || deduped || plan.changedCount === 0) {
-            api.sidepanel.send({ type: 'state-updated', ...buildStatePayload(snapshot) });
-            return { ok: true, applied: false, skipped: true };
+    // What the rules want in this chat, and what was there before where they want nothing.
+    const applyRules = async (snapshot, trigger) => {
+        const { resolved, loadout, back, again } = lookUp(snapshot);
+        const before = getCarried(snapshot);
+        const res = await applyLoadout(snapshot, loadout, { quiet: back, again, later: trigger === 'auto' });
+        setCarried(snapshot, carry.settle(before, snapshot.current, res.state.current, resolved.loadout, res));
+        // Nothing to go back to: said once, when it happens.
+        if (!snapshot.current?.profile && res.state.current?.profile && resolved.loadout.profile) {
+            res.hint = 'There was no connection profile before, so this connection stays on in other chats too. Save yours as a profile, then it can come back.';
         }
+        note(snapshot, res, trigger, resolved.matchedRules.map(r => r.name));
+        return res;
+    };
 
-        lastAutoKey = autoKey;
-        lastAutoAt = now;
-        const ruleNames = resolved.matchedRules.map(r => r.name);
-        const execRes = await executePlan(snapshot, plan.actions, 'auto', ruleNames);
-        api.sidepanel.send({ type: 'state-updated', ...buildStatePayload(execRes.afterState) });
-        return { ok: execRes.ok, applied: execRes.applied.length > 0, errors: execRes.errors };
+    const tellPanel = snapshot => api.sidepanel.send({ type: 'state-updated', ...buildStatePayload(snapshot) });
+
+    api.pages.handle('context-changed', async (page, snapshot, pageToken) => {
+        if (!snapshot || typeof snapshot !== 'object' || !jobs.isMainServer(page?.url)) return { ok: false };
+        const token = String(pageToken || '');
+        const key = chatKey(snapshot);
+        return await inTurn(async () => {
+            snapshot.page = token;
+            lastSnapshot = snapshot;
+            const settings = getSettings();
+            // Once per opened chat: a chat that only loads again keeps what was chosen by hand.
+            const again = handled.get(token) === key;
+            const waits = snapshot.isGenerating && !again;
+            if (!waits) {
+                handled.delete(token);
+                handled.set(token, key);
+                limit(handled);
+            }
+            if (again || waits || !settings.autoApply || settings.paused || !hasChat(snapshot)) {
+                tellPanel(snapshot);
+                return { ok: true, applied: false, skipped: true };
+            }
+            const res = await applyRules(snapshot, 'auto');
+            if (res.stopped) handled.delete(token); // the page tells again: when the answer is done, or for the chat that is open now
+            tellPanel(res.state);
+            return { ok: res.errors.length === 0, applied: res.applied.length > 0, errors: res.errors };
+        });
     });
 
     // Inject page script
@@ -224,48 +259,55 @@ function activate(api) {
         return buildStatePayload(snap);
     });
 
-    api.sidepanel.handle('apply-now', async () => {
+    const answer = res => ({ ...buildStatePayload(res.state), ok: res.errors.length === 0, applied: res.applied, errors: res.errors, message: res.hint || '' });
+
+    api.sidepanel.handle('apply-now', () => inTurn(async () => {
         const snap = await refreshSnapshot();
-        if (!snap) return { ok: false, error: 'Open SillyTavern first.' };
-        const rules = getRules();
-        const resolved = resolver.resolveLoadout(snap, rules);
-        const plan = resolver.computeApplyPlan(snap.current || {}, resolved.loadout);
-        if (plan.changedCount === 0) {
+        if (!snap) return { ok: false, error: NO_PAGE };
+        const { loadout, again } = lookUp(snap);
+        if (planFor(snap.current, loadout, again).changedCount === 0) {
             return { ...buildStatePayload(snap), applied: [], errors: [], message: 'Already matches active loadout.' };
         }
-        const execRes = await executePlan(snap, plan.actions, 'manual', resolved.matchedRules.map(r => r.name));
-        return {
-            ...buildStatePayload(execRes.afterState),
-            ok: execRes.ok,
-            applied: execRes.applied,
-            errors: execRes.errors,
-        };
-    });
+        return answer(await applyRules(snap, 'manual'));
+    }));
 
-    api.sidepanel.handle('revert-activity', async (opts = {}) => {
-        const id = String(opts?.activityId || '');
-        const entry = getActivity().find(a => a.id === id);
+    api.sidepanel.handle('revert-activity', (opts = {}) => inTurn(async () => {
+        const entry = getActivity().find(a => a.id === String(opts?.activityId || ''));
         if (!entry) return { ok: false, error: 'Activity entry not found.' };
         const snap = await refreshSnapshot();
-        if (!snap) return { ok: false, error: 'Open SillyTavern first.' };
-        const revertLoadout = resolver.buildRevertLoadout(entry.previousState || {}, entry.appliedActions || []);
-        const plan = resolver.computeApplyPlan(snap.current || {}, revertLoadout);
-        if (plan.changedCount === 0) {
-            return { ...buildStatePayload(snap), applied: [], errors: [], message: 'Already at previous values.' };
+        if (!snap) return { ok: false, error: NO_PAGE };
+        const { loadout, noWayBack } = resolver.buildRevertLoadout(entry.previousState, entry.afterState, snap.current);
+        const hint = noWayBack.includes('profile') ? 'There was no connection profile before, so the connection stays as it is.' : '';
+        if (resolver.computeApplyPlan(snap.current || {}, loadout).changedCount === 0) {
+            return { ...buildStatePayload(snap), applied: [], errors: [], message: hint || 'Already at previous values.' };
         }
-        const execRes = await executePlan(snap, plan.actions, 'revert', [`Revert: ${entry.characterName}`]);
-        return {
-            ...buildStatePayload(execRes.afterState),
-            ok: execRes.ok,
-            applied: execRes.applied,
-            errors: execRes.errors,
-        };
-    });
+        const left = { ...getCarried(snap) };
+        if (loadout.theme && left.theme?.before === loadout.theme && left.theme.css !== undefined) loadout.css = left.theme.css;
+        const res = await applyLoadout(snap, loadout);
+        // What is back is no longer a rule's: nothing to bring back later.
+        const now = res.state.current || {};
+        for (const slot of schema.SCALAR_SLOTS) if (loadout[slot] && now[slot] === loadout[slot]) delete left[slot];
+        if (loadout.lorebooks.mode !== 'keep' && resolver.computeApplyPlan(now, { lorebooks: loadout.lorebooks }).changedCount === 0) delete left.lorebooks;
+        setCarried(snap, left);
+        res.hint = hint;
+        note(snap, res, 'revert', [`Revert: ${entry.characterName}`]);
+        return answer(res);
+    }));
 
     api.sidepanel.handle('save-rule', (opts = {}) => {
-        const norm = schema.normalizeRule(opts?.rule);
-        if (!norm.ok) return { ok: false, error: norm.error };
         const rules = getRules();
+        const raw = opts?.rule && typeof opts.rule === 'object' ? { ...opts.rule } : opts?.rule;
+        // The editor sends its two lists as they were typed.
+        const old = rules.find(r => r.id === raw?.id);
+        if (typeof raw?.match?.tags === 'string') {
+            raw.match = { ...raw.match, tags: schema.splitNames(raw.match.tags, [...(old?.match?.tags || []), ...(lastSnapshot?.options?.allTags || [])]) };
+        }
+        if (typeof raw?.loadout?.lorebooks?.names === 'string') {
+            const names = schema.splitNames(raw.loadout.lorebooks.names, [...(old?.loadout.lorebooks.names || []), ...(lastSnapshot?.options?.lorebooks || [])]);
+            raw.loadout = { ...raw.loadout, lorebooks: { ...raw.loadout.lorebooks, names } };
+        }
+        const norm = schema.normalizeRule(raw);
+        if (!norm.ok) return { ok: false, error: norm.error };
         const idx = rules.findIndex(r => r.id === norm.rule.id);
         norm.rule.updatedAt = Date.now();
         if (idx >= 0) {
@@ -294,7 +336,7 @@ function activate(api) {
 
     api.sidepanel.handle('capture-rule', async (opts = {}) => {
         const snap = await refreshSnapshot();
-        if (!snap) return { ok: false, error: 'Open SillyTavern first.' };
+        if (!snap) return { ok: false, error: NO_PAGE };
         const scope = String(opts?.scope || 'character').toLowerCase();
         let match = {};
         if (scope === 'character') match = { avatar: snap.avatar };
@@ -353,11 +395,7 @@ function activate(api) {
     });
 
     activeCleanup = () => {
-        for (const job of pendingJobs.values()) {
-            clearTimeout(job.timer);
-            job.resolve({ ok: false, error: 'Add-on deactivated.' });
-        }
-        pendingJobs.clear();
+        jobs.stop();
     };
 }
 

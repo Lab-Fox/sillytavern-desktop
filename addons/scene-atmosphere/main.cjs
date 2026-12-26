@@ -8,6 +8,7 @@ const detector = require('./detector.cjs');
 const cssengine = require('./cssengine.cjs');
 const backgrounds = require('./backgrounds.cjs');
 const sources = require('./sources.cjs');
+const { createPageJobs } = require('./jobs.cjs');
 
 const MAX_IMAGE_CACHE = 50;
 const MAX_BG_UNDO = 20;
@@ -60,10 +61,17 @@ function activate(api) {
     }
 
     const imageCache = new Map();
-    const pendingJobs = new Map();
+    const jobs = createPageJobs(api, '__stSceneAtmosphere');
     let lastDetection = null;
     let lastBgList = [];
-    let previewTheme = null;
+    let previewTheme = null; // the editor's, for as long as it says it is open
+    let previewTimer = null;
+    const endPreview = () => {
+        clearTimeout(previewTimer);
+        const had = Boolean(previewTheme);
+        previewTheme = null;
+        return had;
+    };
 
     const getCustomThemes = () => {
         const raw = api.storage.get('customThemes', []);
@@ -124,7 +132,7 @@ function activate(api) {
 
     const refreshLocalBgList = () => {
         const bgDir = getBgDir();
-        lastBgList = bgDir ? backgrounds.listLocalBackgrounds(bgDir) : [];
+        lastBgList = bgDir ? backgrounds.listLocalBackgrounds(bgDir, { maxDepth: 0 }) : []; // SillyTavern doesn't use folders in it
         return lastBgList;
     };
 
@@ -154,56 +162,20 @@ function activate(api) {
         }
     };
 
+    // Off means off: Auto would bring a theme back with the next message.
     const clearActiveTheme = () => {
-        previewTheme = null;
+        endPreview();
         api.storage.set('activeThemeId', null);
+        if (getSettings().mode === 'auto') api.storage.set('mode', 'manual');
         syncPages();
     };
 
-    const runPageJob = (payload, timeoutMs = 20000) => {
-        if (api.pages.count() <= 0) {
-            return Promise.resolve({ ok: false, error: 'Open SillyTavern first.' });
-        }
-        const jobId = crypto.randomBytes(8).toString('hex');
-        return new Promise(resolve => {
-            const timer = setTimeout(() => {
-                if (pendingJobs.has(jobId)) {
-                    pendingJobs.delete(jobId);
-                    resolve({ ok: false, error: 'Timed out waiting for SillyTavern page.' });
-                }
-            }, timeoutMs);
-            pendingJobs.set(jobId, { payload, claimed: false, resolve, timer });
-            try {
-                api.pages.run(`window.__stSceneAtmosphere?.runJob(${JSON.stringify(jobId)})`);
-            } catch (err) {
-                clearTimeout(timer);
-                pendingJobs.delete(jobId);
-                resolve({ ok: false, error: err?.message || String(err) });
-            }
-        });
-    };
-
     // Page RPC handlers
-    api.pages.handle('current-theme', () => compileActivePayload());
+    // (Another SillyTavern in the same app keeps its own look.)
+    api.pages.handle('current-theme', page => (jobs.isMainServer(page?.url) ? compileActivePayload() : { active: false }));
 
-    api.pages.handle('job-pull', (_page, jobId) => {
-        const job = pendingJobs.get(String(jobId || ''));
-        if (!job || job.claimed) return { claimed: false };
-        job.claimed = true;
-        return { claimed: true, ...job.payload };
-    });
-
-    api.pages.handle('job-done', (_page, jobId, res) => {
-        const key = String(jobId || '');
-        const job = pendingJobs.get(key);
-        if (!job) return { ok: false };
-        clearTimeout(job.timer);
-        pendingJobs.delete(key);
-        job.resolve(res && typeof res === 'object' ? res : { ok: false, error: 'Invalid page response.' });
-        return { ok: true };
-    });
-
-    api.pages.handle('scene-ping', async (_page, sceneInput) => {
+    api.pages.handle('scene-ping', async (page, sceneInput) => {
+        if (!jobs.isMainServer(page?.url)) return { ok: true, skipped: true };
         const settings = getSettings();
         if (settings.mode === 'manual' || settings.pinned) return { ok: true, skipped: true };
         const customThemes = getCustomThemes();
@@ -221,7 +193,7 @@ function activate(api) {
             if (settings.autoApplyLinkedBg) {
                 const themeObj = themes.findThemeById(det.themeId, customThemes);
                 if (themeObj?.linkedBackground) {
-                    const bgRes = await runPageJob({ kind: 'set-local-bg', file: themeObj.linkedBackground });
+                    const bgRes = await jobs.run({ kind: 'set-local-bg', file: themeObj.linkedBackground });
                     if (bgRes?.ok && bgRes.prevBg !== bgRes.bg) {
                         const stack = pushBgUndo({ prevBg: bgRes.prevBg || '', appliedBg: bgRes.bg, at: Date.now(), source: 'linked' });
                         api.sidepanel.send({ type: 'bg-changed', bg: bgRes.bg, bgUndoStack: stack });
@@ -240,12 +212,14 @@ function activate(api) {
         api.log(`Failed to load page.js: ${err.message}`);
     }
 
+    syncPages(); // turned on again, or updated, with SillyTavern open
+
     // Window Extensions menu quick reset
     api.menu.add({
         label: 'Scene Atmosphere: reset to normal theme',
         click: () => {
             clearActiveTheme();
-            api.sidepanel.send({ type: 'theme-cleared' });
+            api.sidepanel.send({ type: 'theme-cleared', mode: getSettings().mode });
         },
     });
 
@@ -267,9 +241,10 @@ function activate(api) {
     });
 
     api.sidepanel.handle('detect-now', async () => {
-        const jobRes = await runPageJob({ kind: 'read-scene' }, 10000);
-        const sceneInput = jobRes?.ok ? (jobRes.scene || {}) : {};
-        const currentBg = jobRes?.ok ? (jobRes.currentBg || '') : '';
+        const jobRes = await jobs.run({ kind: 'read-scene' }, 10000);
+        if (!jobRes?.ok) return { ok: false, error: jobRes?.error || 'SillyTavern didn\'t answer.' };
+        const sceneInput = jobRes.scene || {};
+        const currentBg = jobRes.currentBg || '';
         const customThemes = getCustomThemes();
         const det = detector.detectScene(sceneInput, customThemes);
         lastDetection = det;
@@ -293,14 +268,14 @@ function activate(api) {
         const themeObj = themes.findThemeById(themeId, customThemes);
         if (!themeObj) return { ok: false, error: 'Theme not found.' };
 
-        previewTheme = null;
+        endPreview();
         api.storage.set('activeThemeId', themeObj.id);
         const compiled = cssengine.compileThemeCss(themeObj, { ambient: getSettings().ambientEnabled });
         syncPages();
 
         let linkedBgApplied = null;
         if (opts?.applyLinkedBg && themeObj.linkedBackground) {
-            const bgRes = await runPageJob({ kind: 'set-local-bg', file: themeObj.linkedBackground });
+            const bgRes = await jobs.run({ kind: 'set-local-bg', file: themeObj.linkedBackground });
             if (bgRes?.ok) {
                 linkedBgApplied = bgRes.bg;
                 if (bgRes.prevBg !== bgRes.bg) {
@@ -321,13 +296,13 @@ function activate(api) {
 
     api.sidepanel.handle('preview-theme', (opts = {}) => {
         if (!opts || !opts.theme) {
-            previewTheme = null;
-            syncPages();
+            if (endPreview()) syncPages();
             return { ok: true, previewing: false, warnings: [] };
         }
         const norm = themes.normalizeTheme(opts.theme, { forceCustom: true });
         if (!norm.ok) return { ok: false, error: norm.error };
         previewTheme = norm.theme;
+        keepPreview();
         const compiled = cssengine.compileThemeCss(previewTheme, { ambient: getSettings().ambientEnabled });
         syncPages();
         return {
@@ -338,28 +313,33 @@ function activate(api) {
         };
     });
 
+    // The open editor says so every two seconds; a panel that is closed says nothing.
+    const keepPreview = () => {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => { if (endPreview()) syncPages(); }, 7000);
+    };
+    api.sidepanel.handle('preview-open', () => {
+        if (previewTheme) keepPreview();
+        return { ok: Boolean(previewTheme) };
+    });
+
     api.sidepanel.handle('clear-theme', () => {
         clearActiveTheme();
-        return { ok: true };
+        return { ok: true, mode: getSettings().mode };
     });
 
     api.sidepanel.handle('save-custom-theme', (opts = {}) => {
         const norm = themes.normalizeTheme(opts?.theme, { forceCustom: true });
         if (!norm.ok) return { ok: false, error: norm.error };
 
-        const t = norm.theme;
-        const builtinIds = new Set(themes.BUILTIN_THEMES.map(b => b.id));
-        if (builtinIds.has(t.id)) {
-            t.id = `${t.id}-custom`;
-        }
-
         const customThemes = getCustomThemes();
-        const idx = customThemes.findIndex(c => c.id === t.id);
+        const idx = opts?.theme?.id ? customThemes.findIndex(c => c.id === norm.theme.id) : -1;
+        const t = idx >= 0 ? norm.theme : themes.asNewTheme(norm.theme, customThemes);
         if (idx >= 0) customThemes[idx] = t;
         else customThemes.push(t);
         api.storage.set('customThemes', customThemes);
 
-        previewTheme = null;
+        endPreview();
         if (opts?.applyNow) {
             api.storage.set('activeThemeId', t.id);
         }
@@ -384,7 +364,7 @@ function activate(api) {
         if (activeThemeId === id) {
             activeThemeId = null;
             api.storage.set('activeThemeId', null);
-            previewTheme = null;
+            endPreview();
             syncPages();
         }
         return { ok: true, customThemes, activeThemeId };
@@ -405,15 +385,13 @@ function activate(api) {
         const res = themes.importThemeJson(opts?.json || '');
         if (!res.ok) return { ok: false, error: res.error };
 
-        const t = res.theme;
-        const builtinIds = new Set(themes.BUILTIN_THEMES.map(b => b.id));
-        if (builtinIds.has(t.id)) t.id = `${t.id}-custom`;
-
         const customThemes = getCustomThemes();
-        const idx = customThemes.findIndex(c => c.id === t.id);
-        if (idx >= 0) customThemes[idx] = t;
-        else customThemes.push(t);
-        api.storage.set('customThemes', customThemes);
+        const same = customThemes.find(c => JSON.stringify({ ...c, id: '' }) === JSON.stringify({ ...res.theme, id: '' }));
+        const t = same || themes.asNewTheme(res.theme, customThemes);
+        if (!same) {
+            customThemes.push(t);
+            api.storage.set('customThemes', customThemes);
+        }
         return { ok: true, theme: t, customThemes };
     });
 
@@ -461,6 +439,8 @@ function activate(api) {
         return { ok: true, ...entry };
     });
 
+    api.sidepanel.handle('all-backgrounds', () => ({ ok: true, files: refreshLocalBgList().map(b => b.file) }));
+
     api.sidepanel.handle('list-local-backgrounds', (opts = {}) => {
         const list = refreshLocalBgList();
         const target = (Array.isArray(opts?.chips) && opts.chips.length > 0) ? opts.chips : lastDetection;
@@ -475,8 +455,11 @@ function activate(api) {
 
     api.sidepanel.handle('local-bg-data', (opts = {}) => {
         const bgDir = getBgDir();
-        const full = isPathInsideDir(bgDir, opts?.relPath || '');
+        let full = isPathInsideDir(bgDir, opts?.relPath || '');
         if (!full || !fs.existsSync(full)) return { ok: false, error: 'Background file not found.' };
+        // SillyTavern's own small copy, when it has one.
+        const small = path.join(bgDir, '..', 'thumbnails', 'bg', path.basename(full));
+        try { if (fs.statSync(small).size > 0) full = small; } catch { /* the picture itself */ }
         try {
             const st = fs.statSync(full);
             if (st.size > MAX_LOCAL_READ_BYTES) return { ok: false, error: 'Background file is too large.' };
@@ -494,12 +477,12 @@ function activate(api) {
         const full = isPathInsideDir(bgDir, file);
         if (!full || !fs.existsSync(full)) return { ok: false, error: 'Background file not found.' };
 
-        const jobRes = await runPageJob({ kind: 'set-local-bg', file: path.basename(full) });
+        const jobRes = await jobs.run({ kind: 'set-local-bg', file: path.basename(full) });
         if (!jobRes?.ok) return { ok: false, error: jobRes?.error || 'Could not apply background.' };
         const stack = jobRes.prevBg !== jobRes.bg
             ? pushBgUndo({ prevBg: jobRes.prevBg || '', appliedBg: jobRes.bg, at: Date.now(), source: 'local' })
             : getBgUndoStack();
-        return { ok: true, bg: jobRes.bg, prevBg: jobRes.prevBg, bgUndoStack: stack };
+        return { ok: true, bg: jobRes.bg, prevBg: jobRes.prevBg, chatLocked: Boolean(jobRes.chatLocked), bgUndoStack: stack };
     });
 
     api.sidepanel.handle('apply-online-bg', async (opts = {}) => {
@@ -510,8 +493,9 @@ function activate(api) {
         if (!imgRes.ok) return { ok: false, error: imgRes.error || 'Could not download wallpaper.' };
 
         const ext = extFromContentType(imgRes.contentType);
-        const filename = backgrounds.safeBackgroundFilename(opts?.label || 'scene', ext);
-        const jobRes = await runPageJob({
+        const mark = crypto.createHash('sha1').update(imgRes.buffer).digest('hex').slice(0, 8);
+        const filename = backgrounds.safeBackgroundFilename(opts?.label || 'scene', ext, mark);
+        const jobRes = await jobs.run({
             kind: 'upload-global-bg',
             imageBase64: imgRes.buffer.toString('base64'),
             contentType: imgRes.contentType,
@@ -520,22 +504,28 @@ function activate(api) {
         if (!jobRes?.ok) return { ok: false, error: jobRes?.error || 'Could not upload background to SillyTavern.' };
 
         refreshLocalBgList();
-        const stack = pushBgUndo({ prevBg: jobRes.prevBg || '', appliedBg: jobRes.bg, at: Date.now(), source: 'online' });
-        return { ok: true, bg: jobRes.bg, prevBg: jobRes.prevBg, bgUndoStack: stack };
+        const stack = jobRes.prevBg !== jobRes.bg
+            ? pushBgUndo({ prevBg: jobRes.prevBg || '', appliedBg: jobRes.bg, at: Date.now(), source: 'online' })
+            : getBgUndoStack();
+        return { ok: true, bg: jobRes.bg, prevBg: jobRes.prevBg, chatLocked: Boolean(jobRes.chatLocked), bgUndoStack: stack };
     });
 
     api.sidepanel.handle('undo-bg', async () => {
         const stack = getBgUndoStack().slice();
         if (stack.length === 0) return { ok: false, error: 'Nothing to undo.' };
         const top = stack[0];
-        if (!top.prevBg) {
-            return { ok: false, error: 'Previous background name was empty.' };
+        // One that is gone must not block the ones before it.
+        const file = top.prevBg ? isPathInsideDir(getBgDir(), top.prevBg) : null;
+        if (!top.prevBg || (top.prevBg !== '__transparent.png' && !(file && fs.existsSync(file)))) {
+            stack.shift();
+            api.storage.set('bgUndoStack', stack);
+            return { ok: false, error: `The background before${top.prevBg ? ` ("${top.prevBg}")` : ''} isn't there any more.`, bgUndoStack: stack };
         }
-        const jobRes = await runPageJob({ kind: 'set-local-bg', file: top.prevBg });
+        const jobRes = await jobs.run({ kind: 'set-local-bg', file: top.prevBg });
         if (!jobRes?.ok) return { ok: false, error: jobRes?.error || 'Could not restore previous background.' };
         stack.shift();
         api.storage.set('bgUndoStack', stack);
-        return { ok: true, bg: top.prevBg, bgUndoStack: stack };
+        return { ok: true, bg: top.prevBg, chatLocked: Boolean(jobRes.chatLocked), bgUndoStack: stack };
     });
 
     api.sidepanel.handle('palette-from-samples', (opts = {}) => {
@@ -579,15 +569,11 @@ function activate(api) {
     });
 
     activeCleanup = () => {
-        previewTheme = null;
+        endPreview();
         if (api.pages.count() > 0) {
-            try { api.pages.run('window.__stSceneAtmosphere?.clearTheme()'); } catch {}
+            try { api.pages.run('window.__stSceneAtmosphere?.stop?.()'); } catch {}
         }
-        for (const job of pendingJobs.values()) {
-            clearTimeout(job.timer);
-            job.resolve({ ok: false, error: 'Add-on deactivated.' });
-        }
-        pendingJobs.clear();
+        jobs.stop();
         unsubProfile?.();
     };
 }

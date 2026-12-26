@@ -76,6 +76,7 @@
         snapshot: null,
         resolved: null,
         plan: null,
+        back: [], // slots no rule wants: they go back to what was there before
         rules: [],
         settings: { autoApply: true, paused: false },
         activity: [],
@@ -105,6 +106,7 @@
         state.snapshot = res.snapshot || null;
         state.resolved = res.resolved || null;
         state.plan = res.plan || null;
+        state.back = res.back || [];
         state.rules = Array.isArray(res.rules) ? res.rules : state.rules;
         if (res.settings) state.settings = res.settings;
         state.activity = Array.isArray(res.activity) ? res.activity : state.activity;
@@ -137,7 +139,7 @@
         el.slotList.textContent = '';
 
         const snap = state.snapshot;
-        if (!snap || (!snap.avatar && !snap.chatId)) {
+        if (!snap || (!snap.avatar && !snap.groupId && !snap.chatId)) {
             el.activeCard.appendChild(makeEl('div', 'char-name', 'No character chat open'));
             el.activeCard.appendChild(makeEl('div', 'sub', 'Open any character in SillyTavern to preview and apply loadouts.'));
             el.btnApplyNow.disabled = true;
@@ -147,7 +149,7 @@
         }
 
         el.activeCard.appendChild(makeEl('div', 'char-name', snap.characterName || snap.avatar));
-        el.activeCard.appendChild(makeEl('div', 'sub', `${snap.avatar}${snap.chatId ? ' · ' + snap.chatId : ''}`));
+        el.activeCard.appendChild(makeEl('div', 'sub', [snap.avatar || 'Group', snap.chatId].filter(Boolean).join(' · ')));
         const allTags = [...(snap.stTags || []), ...(snap.cardTags || [])];
         if (allTags.length > 0) {
             const row = makeEl('div', 'tag-row');
@@ -172,14 +174,14 @@
                     const last = srcs[srcs.length - 1];
                     top.appendChild(makeEl('span', `pill ${last.scope}`, `${last.scope}: ${last.ruleName}`));
                 } else {
-                    top.appendChild(makeEl('span', 'pill', 'Keep'));
+                    top.appendChild(makeEl('span', 'pill', act && state.back.includes('lorebooks') ? 'Back to before' : 'Keep'));
                 }
             } else {
                 const prov = sources[meta.key];
                 if (prov) {
                     top.appendChild(makeEl('span', `pill ${prov.scope}`, `${prov.scope}: ${prov.ruleName}`));
                 } else {
-                    top.appendChild(makeEl('span', 'pill', 'Keep'));
+                    top.appendChild(makeEl('span', 'pill', act && state.back.includes(meta.key) ? 'Back to before' : 'Keep'));
                 }
             }
             row.appendChild(top);
@@ -313,11 +315,12 @@
             const dt = new Date(a.at).toLocaleTimeString();
             const summary = (a.applied || []).join(' · ') || 'No changes';
             item.appendChild(makeEl('div', 'sub', `${summary} (${dt})`));
+            if (a.hint) item.appendChild(makeEl('div', 'sub', a.hint));
             if (Array.isArray(a.errors) && a.errors.length > 0) {
                 item.appendChild(makeEl('div', 'sub', `Errors: ${a.errors.join('; ')}`));
             }
 
-            if (Array.isArray(a.appliedActions) && a.appliedActions.length > 0 && a.trigger !== 'revert') {
+            if ((a.applied || []).length > 0 && a.trigger !== 'revert') {
                 const actions = makeEl('div', 'item-actions');
                 const btnRev = makeEl('button', 'sm', 'Revert');
                 btnRev.type = 'button';
@@ -326,7 +329,7 @@
                     btnRev.textContent = 'Reverting...';
                     const res = await window.desktopPanel.invoke('revert-activity', { activityId: a.id });
                     applyState(res);
-                    if (res?.ok) showNotice('Reverted previous loadout changes.', 'good');
+                    if (res?.ok) showNotice(res.message || 'Reverted previous loadout changes.', 'good');
                     else showNotice((res?.errors || []).join('; ') || res?.error || 'Revert failed.', 'bad');
                 });
                 actions.appendChild(btnRev);
@@ -397,7 +400,7 @@
         else if (scope === 'chat') match = { avatar: el.edAvatar.value.trim(), chatId: el.edChatId.value.trim() };
         else if (scope === 'tag') {
             match = {
-                tags: el.edTags.value.split(',').map(s => s.trim()).filter(Boolean),
+                tags: el.edTags.value,
                 matchAll: el.edMatchAll.checked,
             };
         }
@@ -415,7 +418,7 @@
                 theme: el.edTheme.value.trim() || null,
                 lorebooks: {
                     mode: lbMode,
-                    names: lbMode === 'keep' ? [] : el.edLbNames.value.split(',').map(s => s.trim()).filter(Boolean),
+                    names: lbMode === 'keep' ? [] : el.edLbNames.value,
                 },
             },
         };
@@ -447,7 +450,7 @@
         el.btnApplyNow.disabled = true;
         const res = await window.desktopPanel.invoke('apply-now');
         applyState(res);
-        if (res?.ok && (res.applied || []).length > 0) showNotice(`Applied ${res.applied.length} change(s).`, 'good');
+        if (res?.ok && (res.applied || []).length > 0) showNotice(`Applied ${res.applied.length} change(s).${res.message ? ` ${res.message}` : ''}`, 'good');
         else if (res?.message) showNotice(res.message, '');
         else showNotice((res?.errors || []).join('; ') || res?.error || 'Apply failed.', 'bad');
     });

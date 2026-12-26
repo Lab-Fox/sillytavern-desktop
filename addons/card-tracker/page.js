@@ -39,76 +39,103 @@
         }
     }
 
-    async function refreshCharacters() {
+    // Only this card. (Reading all of them again would leave an open group chat.)
+    async function refreshCard(avatar) {
         const ctx = getContext();
-        if (ctx && typeof ctx.getCharacters === 'function') {
-            await Promise.resolve(ctx.getCharacters()).catch(function () {});
-        }
+        if (typeof ctx?.getOneCharacter !== 'function') return;
+        const at = ctx.characters.findIndex(c => c?.avatar === avatar);
+        if (at < 0) return;
+        await ctx.getOneCharacter(avatar);
+        // Its form, when it is the open one: SillyTavern saves what stands there.
+        if (!ctx.groupId && String(ctx.characterId) === String(at)) await ctx.selectCharacterById(at, { switchMenu: false });
+        const row = document.querySelector(`#rm_print_characters_block .character_select[data-chid="${at}"] .ch_name`);
+        if (row) row.textContent = getContext().characters[at]?.name || row.textContent;
     }
 
-    async function runJob(jobId) {
-        if (!window.SillyTavernDesktop || typeof window.SillyTavernDesktop.invoke !== 'function') return;
-        let job;
-        try {
-            job = await window.SillyTavernDesktop.invoke('card-tracker', 'job-pull', jobId, PAGE);
-        } catch {
-            return;
+    // A World Info as it is in its file. SillyTavern keeps a copy per tab that can
+    // be older (changed in another tab) or newer (saved a second later).
+    async function readWorld(ctx, name) {
+        const read = async () => {
+            const res = await fetch('/api/worldinfo/get', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ctx.getRequestHeaders()), body: JSON.stringify({ name }), cache: 'no-cache' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            return data && data.entries ? data : null;
+        };
+        const mine = await ctx.loadWorldInfo(name);
+        let data = await read();
+        if (data && mine && JSON.stringify(mine.entries) !== JSON.stringify(data.entries)) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            data = await read();
         }
-        if (!job || !job.claimed) return;
+        return data;
+    }
 
-        let result;
-        let after = null;
+    // Whether this page may do the work: not a hidden page that is kept ready, not
+    // a read-only copy (there a POST that leads nowhere is answered with "OK").
+    let readOnly = null;
+    async function mayWork() {
+        if (window.__stDesktopKeptReadyHidden === true) return false;
+        readOnly ??= fetch('/api/desktop-is-this-read-only', { method: 'POST' }).then(r => r.ok, () => false);
+        if (await readOnly) return false;
+        if (document.hidden) await new Promise(resolve => setTimeout(resolve, 250)); // the tab in front goes first
+        return true;
+    }
+
+    async function send(url, options) {
+        const res = await fetch(url, options);
+        if (res.ok) return;
+        const txt = await res.text().catch(() => '');
+        let said = txt;
+        try { const j = JSON.parse(txt); said = [j.message, j.error].filter(Boolean).join(' '); } catch { /* plain text */ }
+        throw new Error(said || ('HTTP ' + res.status));
+    }
+
+    const JOBS = {
+        'merge-attributes': async (job, ctx) => {
+            await send('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: Object.assign({ 'Content-Type': 'application/json' }, ctx.getRequestHeaders()),
+                body: JSON.stringify(job.payload),
+            });
+            return { after: () => refreshCard(job.payload.avatar) };
+        },
+        'edit-avatar': async (job, ctx) => {
+            const fd = new FormData();
+            fd.append('avatar', new Blob([base64ToBytes(job.imageBase64)], { type: job.contentType || 'image/png' }), 'avatar.png');
+            fd.append('avatar_url', job.avatarKey);
+            await send('/api/characters/edit-avatar', { method: 'POST', headers: ctx.getRequestHeaders({ omitContentType: true }), body: fd });
+            return { after: async () => { await refreshAvatarInDom(job.avatarKey); await refreshCard(job.avatarKey); } };
+        },
+        'read-world': async (job, ctx) => ({ data: await readWorld(ctx, job.name) }),
+        'save-world': async (job, ctx) => {
+            const data = job.data || ctx.convertCharacterBook(JSON.parse(JSON.stringify(job.book)));
+            await ctx.saveWorldInfo(job.name, data, true);
+            // It says nothing when the server couldn't write it.
+            const saved = await readWorld(ctx, job.name);
+            if (!saved || JSON.stringify(saved.entries) !== JSON.stringify(JSON.parse(JSON.stringify(data.entries)))) throw new Error('SillyTavern couldn\'t save it.');
+            try { ctx.reloadWorldInfoEditor?.(job.name); } catch { /* not open */ }
+            return {};
+        },
+    };
+
+    async function runJob(jobId) {
+        const app = window.SillyTavernDesktop;
+        if (!app?.invoke || !await mayWork()) return;
+        const job = await app.invoke('card-tracker', 'job-pull', jobId, PAGE).catch(() => null);
+        if (!job?.claimed) return;
+
+        let result, after = null;
         try {
             const ctx = getContext();
-            if (job.kind === 'ping') {
-                result = { ok: Boolean(ctx && typeof ctx.getRequestHeaders === 'function') };
-            } else if (!ctx || typeof ctx.getRequestHeaders !== 'function') {
-                throw new Error('SillyTavern is still loading — try again in a moment.');
-            } else if (job.kind === 'merge-attributes') {
-                const res = await fetch('/api/characters/merge-attributes', {
-                    method: 'POST',
-                    headers: Object.assign({ 'Content-Type': 'application/json' }, ctx.getRequestHeaders()),
-                    body: JSON.stringify(job.payload),
-                });
-                if (!res.ok) {
-                    const txt = await res.text().catch(function () { return ''; });
-                    throw new Error(txt || ('HTTP ' + res.status));
-                }
-                result = { ok: true };
-                after = refreshCharacters;
-            } else if (job.kind === 'edit-avatar') {
-                const bytes = base64ToBytes(job.imageBase64);
-                const blob = new Blob([bytes], { type: job.contentType || 'image/png' });
-                const fd = new FormData();
-                fd.append('avatar', blob, 'avatar.png');
-                fd.append('avatar_url', job.avatarKey);
-                const res = await fetch('/api/characters/edit-avatar', {
-                    method: 'POST',
-                    headers: ctx.getRequestHeaders({ omitContentType: true }),
-                    body: fd,
-                });
-                if (!res.ok) {
-                    const txt = await res.text().catch(function () { return ''; });
-                    throw new Error(txt || ('HTTP ' + res.status));
-                }
-                result = { ok: true };
-                after = async function () {
-                    await refreshAvatarInDom(job.avatarKey);
-                    await refreshCharacters();
-                };
-            } else {
-                result = { ok: false, error: 'Unknown job kind: ' + String(job.kind) };
-            }
+            if (typeof ctx?.getRequestHeaders !== 'function') throw new Error('SillyTavern is still loading. Try again in a moment.');
+            if (!Object.hasOwn(JOBS, job.kind)) throw new Error('Unknown job kind: ' + String(job.kind));
+            ({ after = null, ...result } = await JOBS[job.kind](job, ctx));
+            result.ok = true;
         } catch (err) {
-            result = { ok: false, error: err && err.message ? err.message : String(err) };
+            result = { ok: false, error: err?.message || String(err) };
         }
-
-        try {
-            await window.SillyTavernDesktop.invoke('card-tracker', 'job-done', jobId, result, PAGE);
-        } catch {
-            // Timed out or deactivated
-        }
-        if (after) await after().catch(function () {});
+        await app.invoke('card-tracker', 'job-done', jobId, result, PAGE).catch(() => { /* too late, or turned off */ });
+        if (after) await after().catch(() => {});
     }
 
     window.__stCardTracker = { runJob };

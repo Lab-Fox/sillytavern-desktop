@@ -186,3 +186,5 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .r-acts { display: flex; gap: 4px; }
 .r-text p { margin: 0 0 8px; }
 .r-text p:last-child { margin-bottom: 0; }
+.r-text hr { border: 0; border-top: 1px solid var(--r-border); margin: 10px 0; }
+.marks { display: flex; gap: 4px; flex: none; }

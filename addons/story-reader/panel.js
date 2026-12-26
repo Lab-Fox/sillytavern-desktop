@@ -2,6 +2,8 @@
     'use strict';
 
     const $ = id => document.getElementById(id);
+    // A call that fails is an answer too, so no button stays as it was.
+    const call = (channel, args) => window.desktopPanel.invoke(channel, args).catch(err => ({ ok: false, error: String(err?.message || err).replace(/^.*?Error: /, '') }));
     const el = {
         chatCountBadge: $('chatCountBadge'),
         noticeBar: $('noticeBar'),
@@ -29,6 +31,8 @@
         chkThink: $('chkThink'),
         chkOoc: $('chkOoc'),
         chkSpeakers: $('chkSpeakers'),
+        chkHidden: $('chkHidden'),
+        chkChapters: $('chkChapters'),
         btnExpEpub: $('btnExpEpub'),
         btnExpHtml: $('btnExpHtml'),
         btnExpMd: $('btnExpMd'),
@@ -40,7 +44,6 @@
     const state = {
         tab: 'search',
         chats: [],
-        chatCount: 0,
         bookmarks: [],
         prefs: {
             paper: 'dark',
@@ -49,6 +52,8 @@
             stripThinking: true,
             stripOoc: false,
             showSpeakers: true,
+            showHidden: true,
+            splitByBookmarks: false,
         },
         searching: false,
         searchMatches: [],
@@ -84,6 +89,7 @@
             view.hidden = tab !== name;
         }
         if (tab === 'bookmarks') renderBookmarks();
+        if (tab === 'reader') refreshChats();
     }
 
     function applyPrefsUi() {
@@ -94,6 +100,8 @@
         el.chkThink.checked = Boolean(state.prefs.stripThinking);
         el.chkOoc.checked = Boolean(state.prefs.stripOoc);
         el.chkSpeakers.checked = Boolean(state.prefs.showSpeakers);
+        el.chkHidden.checked = Boolean(state.prefs.showHidden);
+        el.chkChapters.checked = Boolean(state.prefs.splitByBookmarks);
         for (const btn of document.querySelectorAll('.paper-btn')) {
             btn.classList.toggle('active', btn.dataset.paper === state.prefs.paper);
         }
@@ -108,18 +116,27 @@
         for (const c of state.chats) {
             const opt = document.createElement('option');
             opt.value = c.relPath;
-            opt.textContent = c.kind === 'group' ? `[Group] ${c.chatName}` : `${c.charDir} — ${c.chatName}`;
+            opt.textContent = c.kind === 'group' ? `${c.groupName || 'Group'} — ${c.chatName}` : `${c.charDir} — ${c.chatName}`;
             el.selChat.appendChild(opt);
         }
         if (state.reader?.meta?.relPath) el.selChat.value = state.reader.meta.relPath;
     }
 
-    function isBookmarked(relPath, mesId) {
-        return state.bookmarks.some(b => b.chatRelPath === relPath && Number(b.mesId) === Number(mesId));
+    // Chats begun since are in the list too.
+    async function refreshChats() {
+        const res = await call('list-chats');
+        if (!res?.ok || JSON.stringify(res.chats) === JSON.stringify(state.chats)) return;
+        state.chats = res.chats;
+        populateChatSelect();
+        renderCounts();
+    }
+
+    function isBookmarked(relPath, m) {
+        return state.bookmarks.some(b => b.chatRelPath === relPath && (b.mark && m.mark ? b.mark === m.mark : Number(b.mesId) === Number(m.mesId)));
     }
 
     function renderCounts() {
-        el.chatCountBadge.textContent = `${state.chatCount} chat${state.chatCount === 1 ? '' : 's'}`;
+        el.chatCountBadge.textContent = `${state.chats.length} chat${state.chats.length === 1 ? '' : 's'}`;
         el.cntBookmarks.textContent = String(state.bookmarks.length);
     }
 
@@ -138,7 +155,10 @@
             const top = makeEl('div', 'item-top');
             top.appendChild(makeEl('div', 'item-title', `${m.characterName || m.charDir || 'Group'} · ${m.chatName}`));
             const tag = m.swipeIndex !== null ? `#${m.mesId} (swipe ${m.swipeIndex})` : `#${m.mesId}`;
-            top.appendChild(makeEl('span', 'pill', tag));
+            const marks = makeEl('span', 'marks');
+            if (m.isHidden) marks.appendChild(makeEl('span', 'pill', 'hidden'));
+            marks.appendChild(makeEl('span', 'pill', tag));
+            top.appendChild(marks);
             item.appendChild(top);
 
             item.appendChild(makeEl('div', 'sub', m.speakerName));
@@ -153,22 +173,23 @@
             const acts = makeEl('div', 'actions');
             const btnRead = makeEl('button', 'sm primary', 'Read');
             btnRead.type = 'button';
-            btnRead.addEventListener('click', () => openInReader(m.chatRelPath, m.mesId));
+            btnRead.addEventListener('click', () => openInReader(m.chatRelPath, m.mesId, m.mark));
 
             const btnJump = makeEl('button', 'sm', 'Jump');
             btnJump.type = 'button';
-            btnJump.addEventListener('click', () => jumpTo(m.chatKind, m.charDir, m.chatName, m.mesId));
+            btnJump.addEventListener('click', () => jumpTo(m.chatKind, m.charDir, m.chatName, m.mesId, m.mark));
 
-            const btnBm = makeEl('button', 'sm', isBookmarked(m.chatRelPath, m.mesId) ? 'Bookmarked' : 'Bookmark');
+            const btnBm = makeEl('button', 'sm', isBookmarked(m.chatRelPath, m) ? 'Bookmarked' : 'Bookmark');
             btnBm.type = 'button';
             btnBm.addEventListener('click', async () => {
-                const res = await window.desktopPanel.invoke('save-bookmark', {
+                const res = await call('save-bookmark', {
                     chatRelPath: m.chatRelPath,
                     chatKind: m.chatKind,
                     charDir: m.charDir,
                     characterName: m.characterName,
                     chatName: m.chatName,
                     mesId: m.mesId,
+                    mark: m.mark,
                     speakerName: m.speakerName,
                     excerpt: `${m.snippet.before}${m.snippet.match}${m.snippet.after}`,
                 });
@@ -177,7 +198,7 @@
                     renderCounts();
                     btnBm.textContent = 'Bookmarked';
                     showNotice('Saved bookmark.', 'good');
-                }
+                } else showNotice(res?.error || 'Could not save the bookmark.', 'bad');
             });
 
             acts.appendChild(btnRead);
@@ -202,6 +223,7 @@
         }
 
         const { meta, messages, focusMesId } = state.reader;
+        for (const b of [el.btnExpEpub, el.btnExpHtml, el.btnExpMd]) b.disabled = !messages?.length;
         if (!messages || messages.length === 0) {
             el.readerBody.appendChild(makeEl('div', 'empty', 'This chat has no readable messages after filtering.'));
             return;
@@ -217,17 +239,18 @@
             head.appendChild(makeEl('span', 'r-speaker', label));
 
             const acts = makeEl('div', 'r-acts');
-            const saved = isBookmarked(meta.relPath, m.mesId);
+            const saved = isBookmarked(meta.relPath, m);
             const btnBm = makeEl('button', 'sm', saved ? 'Saved' : 'Bookmark');
             btnBm.type = 'button';
             btnBm.addEventListener('click', async () => {
-                const res = await window.desktopPanel.invoke('save-bookmark', {
+                const res = await call('save-bookmark', {
                     chatRelPath: meta.relPath,
                     chatKind: meta.kind,
                     charDir: meta.charDir,
                     characterName: meta.characterName,
                     chatName: meta.chatName,
                     mesId: m.mesId,
+                    mark: m.mark,
                     speakerName: m.name,
                     excerpt: m.text.slice(0, 200),
                 });
@@ -236,12 +259,12 @@
                     renderCounts();
                     btnBm.textContent = 'Saved';
                     showNotice('Bookmarked message #' + m.mesId + '.', 'good');
-                }
+                } else showNotice(res?.error || 'Could not save the bookmark.', 'bad');
             });
 
             const btnJump = makeEl('button', 'sm', 'Jump');
             btnJump.type = 'button';
-            btnJump.addEventListener('click', () => jumpTo(meta.kind, meta.charDir, meta.chatName, m.mesId));
+            btnJump.addEventListener('click', () => jumpTo(meta.kind, meta.charDir, meta.chatName, m.mesId, m.mark));
 
             acts.appendChild(btnBm);
             acts.appendChild(btnJump);
@@ -279,20 +302,31 @@
             top.appendChild(makeEl('div', 'item-title', `${b.characterName || b.charDir || 'Group'} · ${b.chatName}`));
             top.appendChild(makeEl('span', 'pill warn', `#${b.mesId}`));
             item.appendChild(top);
-            if (b.note) item.appendChild(makeEl('div', 'sub', b.note));
             item.appendChild(makeEl('div', 'snippet', b.excerpt || ''));
+            const note = makeEl('input');
+            note.type = 'text';
+            note.maxLength = 200;
+            note.value = b.note || '';
+            note.placeholder = 'Note, also the name of its chapter';
+            note.setAttribute('aria-label', 'Note');
+            note.addEventListener('change', async () => {
+                const res = await call('note-bookmark', { id: b.id, note: note.value });
+                if (res?.ok) state.bookmarks = res.bookmarks || state.bookmarks;
+                else showNotice(res?.error || 'Could not save the note.', 'bad');
+            });
+            item.appendChild(note);
 
             const acts = makeEl('div', 'actions');
             const btnRead = makeEl('button', 'sm primary', 'Read');
             btnRead.type = 'button';
-            btnRead.addEventListener('click', () => openInReader(b.chatRelPath, b.mesId));
+            btnRead.addEventListener('click', () => openInReader(b.chatRelPath, b.mesId, b.mark));
             const btnJump = makeEl('button', 'sm', 'Jump');
             btnJump.type = 'button';
-            btnJump.addEventListener('click', () => jumpTo(b.chatKind, b.charDir, b.chatName, b.mesId));
+            btnJump.addEventListener('click', () => jumpTo(b.chatKind, b.charDir, b.chatName, b.mesId, b.mark));
             const btnDel = makeEl('button', 'sm danger', 'Delete');
             btnDel.type = 'button';
             btnDel.addEventListener('click', async () => {
-                const res = await window.desktopPanel.invoke('delete-bookmark', { id: b.id });
+                const res = await call('delete-bookmark', { id: b.id });
                 if (res?.ok) {
                     state.bookmarks = res.bookmarks || [];
                     renderCounts();
@@ -317,7 +351,7 @@
         el.searchStats.textContent = 'Searching...';
         showNotice('');
 
-        const res = await window.desktopPanel.invoke('search', {
+        const res = await call('search', {
             query,
             speaker: el.selSpeaker.value,
             characterFilter: el.charFilterInput.value.trim(),
@@ -341,9 +375,9 @@
         renderSearchResults();
     }
 
-    async function openInReader(chatRelPath, focusMesId = null) {
+    async function openInReader(chatRelPath, focusMesId = null, mark = '') {
         if (!chatRelPath) return;
-        const res = await window.desktopPanel.invoke('open-reader', { chatRelPath, focusMesId });
+        const res = await call('open-reader', { chatRelPath, focusMesId, mark });
         if (!res?.ok) {
             showNotice(res?.error || 'Could not open chat.', 'bad');
             return;
@@ -353,16 +387,19 @@
         el.selChat.value = chatRelPath;
         switchTab('reader');
         renderReader();
+        const broken = res.meta.skippedLines;
+        const says = [res.focusLost, broken ? `${broken} line${broken === 1 ? ' of this chat\'s file is' : 's of this chat\'s file are'} damaged and left out.` : ''].filter(Boolean).join(' ');
+        showNotice(says, 'bad');
     }
 
-    async function jumpTo(chatKind, charDir, chatName, mesId) {
-        const res = await window.desktopPanel.invoke('jump-message', { chatKind, charDir, chatName, mesId });
-        if (res?.ok && res.scrolled) showNotice(`Jumped to message #${mesId}.`, 'good');
+    async function jumpTo(chatKind, charDir, chatName, mesId, mark) {
+        const res = await call('jump-message', { chatKind, charDir, chatName, mesId, mark });
+        if (res?.ok) showNotice(res.changed ? `The message was changed since. This is #${res.mesId}, the one with its number.` : `Jumped to message #${res.mesId}.`, res.changed ? '' : 'good');
         else showNotice(res?.error || 'Could not scroll to message.', 'bad');
     }
 
     async function updatePrefs(patch, reloadReader = false) {
-        const res = await window.desktopPanel.invoke('save-prefs', patch);
+        const res = await call('save-prefs', patch);
         if (res?.ok && res.prefs) {
             state.prefs = res.prefs;
             applyPrefsUi();
@@ -375,13 +412,14 @@
     async function doExport(format) {
         const rel = state.reader?.meta?.relPath;
         if (!rel) return;
-        const res = await window.desktopPanel.invoke('export-chat', { chatRelPath: rel, format });
+        showNotice('');
+        const res = await call('export-chat', { chatRelPath: rel, format });
         if (res?.cancelled) return;
         if (!res?.ok) {
             showNotice(res?.error || 'Export failed.', 'bad');
             return;
         }
-        showNotice(`Exported ${res.filename} (${res.bytes} bytes, ${res.chapterCount} ch).`, 'good');
+        showNotice(`Exported ${res.filename}: ${res.messageCount} messages, ${res.chapterCount} chapter${res.chapterCount === 1 ? '' : 's'}.${res.skippedLines ? ` ${res.skippedLines} damaged line${res.skippedLines === 1 ? ' is' : 's are'} left out.` : ''}`, res.skippedLines ? '' : 'good');
     }
 
     // Bind events
@@ -391,7 +429,7 @@
 
     el.btnSearch.addEventListener('click', doSearch);
     el.searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-    el.btnCancelSearch.addEventListener('click', () => window.desktopPanel.invoke('cancel-search'));
+    el.btnCancelSearch.addEventListener('click', () => call('cancel-search'));
 
     el.selChat.addEventListener('change', () => {
         if (el.selChat.value) openInReader(el.selChat.value, null);
@@ -406,9 +444,11 @@
     el.chkOoc.addEventListener('change', () => updatePrefs({ stripOoc: el.chkOoc.checked }, true));
     el.chkSpeakers.addEventListener('change', () => {
         state.prefs.showSpeakers = el.chkSpeakers.checked;
-        window.desktopPanel.invoke('save-prefs', { showSpeakers: el.chkSpeakers.checked });
+        call('save-prefs', { showSpeakers: el.chkSpeakers.checked });
         renderReader();
     });
+    el.chkHidden.addEventListener('change', () => updatePrefs({ showHidden: el.chkHidden.checked }, true));
+    el.chkChapters.addEventListener('change', () => updatePrefs({ splitByBookmarks: el.chkChapters.checked }, false));
 
     el.btnExpEpub.addEventListener('click', () => doExport('epub'));
     el.btnExpHtml.addEventListener('click', () => doExport('html'));
@@ -424,13 +464,12 @@
         });
     }
 
-    window.desktopPanel.invoke('init').then(res => {
+    call('init').then(res => {
         if (!res?.ok) {
             showNotice(res?.error || 'Failed to load Story Reader.', 'bad');
             return;
         }
         state.chats = res.chats || [];
-        state.chatCount = Number(res.chatCount) || 0;
         state.bookmarks = res.bookmarks || [];
         if (res.prefs) state.prefs = res.prefs;
         renderCounts();

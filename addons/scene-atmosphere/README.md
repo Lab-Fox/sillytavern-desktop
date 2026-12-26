@@ -15,10 +15,10 @@ Detects the current roleplay scene (era, location, and weather) locally with **z
 - **Custom Dynamic Theme Studio:**
   Create, edit, duplicate, preview live, delete, and import/export themes as JSON (`st-scene-atmosphere-theme`). Customize colors, font style, frame style, ambient FX (`candlelight`, `rain`, `snow`, `fireflies`, `neon`, `sunbeam`), trigger keywords/eras, optional linked local background, and **safe custom CSS**.
 - **Custom CSS Sanitizer:**
-  Strips `@import`, `url(...)`, `expression()`, and layout-breaking properties (`display`, `position`, `width`, `height`, etc.) while keeping safe cosmetic tweaks like `border-radius` and colors.
-- **Modes:** `Manual`, `Suggest`, and `Auto`, plus **Pin** to hold the current vibe while chatting.
+  Allows only functions that can't load anything (colours, gradients, filters, `calc`), and strips `@import`, `url(...)`, `expression()`, and layout-breaking properties (`display`, `position`, `width`, `height`, etc.) while keeping safe cosmetic tweaks like `border-radius` and colors.
+- **Modes:** `Manual`, `Suggest`, and `Auto`, plus **Pin** to hold the current vibe while chatting. **Reset** turns the theme off, and Auto with it.
 - **Keyless 16:9 Scenery Search & Global Backgrounds:**
-  Scans your local `backgrounds/` folder (nested up to depth 3) and searches 4 keyless landscape providers (`Wallhaven`, `Safebooru`, `Konachan`, `Wikimedia Commons`) with URL deduplication and round-robin interleaving. Applies backgrounds **globally** in SillyTavern with an **Undo BG** stack.
+  Scans your local `backgrounds/` folder and searches 4 keyless landscape providers (`Wallhaven`, `Safebooru`, `Konachan`, `Wikimedia Commons`) with URL deduplication and round-robin interleaving. Applies backgrounds **globally** in SillyTavern with an **Undo BG** stack.
 - **Match UI Colors to Background:**
   Samples colors from any local or searched wallpaper locally in the panel and opens the Theme Studio pre-filled with a readable matched palette.
 
@@ -35,6 +35,7 @@ Detects the current roleplay scene (era, location, and weather) locally with **z
 |---|---|
 | `manifest.json` | Add-on metadata (`1.0.0`, `minAppVersion: 1.9.0`, uses `files`, `pages`) |
 | `main.cjs` | Main-process IPC, storage, job bridge, local background scanning, image fetch cache, Undo stack |
+| `jobs.cjs` | Hands work to one page of the SillyTavern in use (never another install, a read-only copy or a hidden page) |
 | `page.js` | SillyTavern page script: theme/ambient injection, clean teardown, global background apply & verification |
 | `themes.cjs` | 12 built-in themes, WCAG contrast guard, `paletteFromRgbSamples`, theme normalization & JSON import/export |
 | `detector.cjs` | Zero-AI Era × Location × Mood classifier with negation guard and recency weighting |

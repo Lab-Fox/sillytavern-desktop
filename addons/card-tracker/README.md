@@ -9,13 +9,15 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
 - **Automatic Source Detection:**
   Scans your SillyTavern `characters/` PNG cards (`ccv3` and `chara` chunks) and identifies linked Chub.ai sources in priority order: manual link override → `extensions.chub.full_path` → `extensions.source_url` → Chub/CharacterHub URL inside `creator_notes`.
 - **Line-Level Diff Viewer:**
-  Compares `name`, `description`, `personality`, `scenario`, `first_mes`, `mes_example`, `creator_notes`, `system_prompt`, `post_history_instructions`, `alternate_greetings`, `tags`, `character_book`, and optional `avatar`. Ignores CRLF-only and trailing-whitespace differences so you never see fake updates.
+  Compares `name`, `description`, `personality`, `scenario`, `first_mes`, `mes_example`, `creator_notes`, `system_prompt`, `post_history_instructions`, `alternate_greetings`, `tags`, `character_book`, and optional `avatar`. Ignores differences that change nothing (line ends, trailing spaces, SillyTavern's own way to write a lorebook), so a card that is the same has no updates.
 - **Pinned Fields & Selective Apply:**
-  Check only the fields you want to update. Pin fields you customized locally (such as a rewritten `First Message`) so they stay unchecked by default. Updates go through SillyTavern's `POST /api/characters/merge-attributes` so existing chats remain intact.
+  Check only the fields you want to update. Pin fields you customized locally (such as a rewritten `First Message`): they stay unchecked and no longer count as an update. Text that is only in your card, with nothing on Chub, is never chosen by itself. Updates go through SillyTavern's `POST /api/characters/merge-attributes` so existing chats remain intact.
+- **Embedded Lorebooks:**
+  When a card's lorebook lives in World Info, that is the one your chats use. The update says its name, is never chosen by itself, and replaces that World Info too.
 - **Optional Avatar Image Update:**
-  Avatar updates are always unchecked by default. When opted in, the current PNG is backed up before calling `POST /api/characters/edit-avatar`.
+  A new picture on Chub is noticed by the date and the fingerprint its server gives (one small extra request per card, no download). Avatar updates are always unchecked by default. When opted in, the current PNG is backed up before calling `POST /api/characters/edit-avatar`.
 - **1-Click Undo Snapshots:**
-  Every applied update saves a pre-update snapshot in `user/snapshots/` (up to `30`, auto-pruned oldest-first) including optional avatar PNG backup. Restore from the **History** tab or directly inside a card's diff panel.
+  Every applied update saves a pre-update snapshot in `user/snapshots/` (up to `30`, auto-pruned oldest-first) including the avatar PNG and the World Info. When you changed something after the update, Undo asks before it replaces that too. Restore from the **History** tab or directly inside a card's diff panel.
 - **Manual Linking & Search:**
   Paste any `creator/slug` or `chub.ai` / `characterhub.org` URL, or explicitly click **Search** to find a character on Chub.ai and link it. Ignore cards you don't want checked.
 
@@ -32,7 +34,8 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
 |---|---|
 | `manifest.json` | Add-on metadata (`1.0.0`, `minAppVersion: 1.9.0`, uses `files`, `pages`) |
 | `main.cjs` | Main-process IPC, scan/check/apply/undo orchestration, snapshot store, safe filename guards |
-| `page.js` | SillyTavern page bridge for `merge-attributes` and `edit-avatar` |
+| `jobs.cjs` | Hands work to one page of the SillyTavern in use (never another install, a read-only copy or a hidden page) |
+| `page.js` | SillyTavern page bridge for `merge-attributes`, `edit-avatar` and World Info |
 | `png.cjs` | Bounds-checked PNG chunk reader (`tEXt`, `zTXt`, `iTXt`) and V1/V2/V3 field normalizer |
 | `scanner.cjs` | `parseChubPath`, `detectCardSource`, and `scanCharactersDir` |
 | `diff.cjs` | Exact Chub → Tavern V2 mapper, bounded line diff, `diffCard`, merge/undo payload builders |

@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_INFLATE_BYTES = 16 * 1024 * 1024; // 16 MB cap against zip-bomb chunks
@@ -116,6 +117,19 @@ function readCardFromPngBuffer(buf) {
     return { ok: true, spec, chunk: preferred, card, rawChunks };
 }
 
+// Tells pictures apart, whatever text is in the file.
+function pictureHash(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIG)) return '';
+    const hash = crypto.createHash('sha1');
+    for (let pos = 8; pos + 12 <= buf.length;) {
+        const end = pos + 8 + buf.readUInt32BE(pos);
+        const type = buf.toString('ascii', pos + 4, pos + 8);
+        if (['IHDR', 'PLTE', 'tRNS', 'IDAT'].includes(type)) hash.update(buf.subarray(pos + 8, end));
+        pos = end + 4;
+    }
+    return hash.digest('hex');
+}
+
 function readCardFromPngFile(filePath) {
     try {
         const buf = fs.readFileSync(filePath);
@@ -152,6 +166,7 @@ function extractCardFields(card) {
             character_version: '',
             character_book: null,
             extensions: {},
+            create_date: '',
         };
     }
 
@@ -179,6 +194,7 @@ function extractCardFields(card) {
         character_version: asString(d.character_version ?? card.character_version),
         character_book: rawBook ? JSON.parse(JSON.stringify(rawBook)) : null,
         extensions: JSON.parse(JSON.stringify(rawExt)),
+        create_date: asString(card.create_date ?? d.create_date), // when SillyTavern brought it in
     };
 }
 
@@ -186,5 +202,6 @@ module.exports = {
     MAX_INFLATE_BYTES,
     readCardFromPngBuffer,
     readCardFromPngFile,
+    pictureHash,
     extractCardFields,
 };
