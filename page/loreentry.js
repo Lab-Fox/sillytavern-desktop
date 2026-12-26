@@ -35,7 +35,10 @@
         }
         function place(get, put) {
             const s = el('select'), sync = () => { const v = get(), all = v === undefined ? [['', 'Different'], ...L.PLACES] : L.PLACES; s.replaceChildren(...all.map(([id, text]) => { const o = el('option', '', text); o.value = id; o.selected = id === (v ?? ''); return o; })); };
-            s.addEventListener('change', () => { if (s.value) put(s.value); }); sync(); return { node: labelled('Place', s), sync };
+            s.addEventListener('change', () => { if (s.value) put(s.value); }); sync();
+            // (a picture of where that is: page/settingpics.js)
+            const node = labelled('Place', s), pic = () => { node.dataset.picAt = s.value; node.dataset.picDepth = String(x.entry()?.depth ?? 4); }; node.dataset.stdeskPic = 'lore-place'; for (const t of ['pointerenter', 'focusin', 'change', 'input']) node.addEventListener(t, pic, true); pic();
+            return { node, sync };
         }
         function kind(get, put) {
             const box = el('div', 'seg'), sync = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === get())); }; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'When it comes');

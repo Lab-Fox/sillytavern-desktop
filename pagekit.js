@@ -384,7 +384,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'translate', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'translate', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -412,7 +412,7 @@ function wrapEnable(id, code, cfg) {
         if (ai != null) prelude += `if (!window.__stDesktopAi) { ${ai} }\n    `;
         const ps = id === 'layout' ? readPresetSettingsBundle() : null;
         if (ps != null) prelude += `if (!window.__stDesktopPresetSettings) { ${ps} }\n    `;
-        if (id === 'layout') prelude += cameCode() + listKeysCode(); // (a new version of a preset keeps one's own regexes; the keys of the chats)
+        if (id === 'layout') prelude += sentCode() + cameCode() + listKeysCode(); // (a new version of a preset keeps one's own regexes; the keys of the chats)
     } else if (id === 'chatfind') {
         const tr = readTextReplaceBundle();
         if (tr != null) prelude = `if (!window.__stDesktopTextReplace) { ${tr} }\n    `;
@@ -432,7 +432,7 @@ function wrapEnable(id, code, cfg) {
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     } else if (id === 'prompteditor') {
         for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PresetSettings', readPresetSettingsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
-        prelude += cameCode() + clipCode() + listKeysCode();
+        prelude += sentCode() + cameCode() + clipCode() + listKeysCode();
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
         if (ts != null) prelude = `if (!window.__stDesktopTutorialSteps) { ${ts} }\n    `;
@@ -653,6 +653,16 @@ function readPromptClipBundle() {
     return promptClipBundle;
 }
 const clipCode = () => { const c = readPromptClipBundle(); return c ? `if (!window.__stDesktopPromptClip) { ${c} }\n    ` : ''; };
+let sentBundle = null;
+// What the AI really gets (page/sent.js); it names prompts as the prompt editor does
+function sentCode() {
+    if (sentBundle === null) try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'sent.js'), 'utf8');
+        sentBundle = `window.__stDesktopSent = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KINDS, kindOf, textOf, take, squash, process, finish, turned, asReal, GROUPS, groupOf, meter, round, sample, example };\n})();`;
+    } catch { sentBundle = ''; }
+    const pe = readPromptEditorBundle();
+    return sentBundle ? `${pe ? `if (!window.__stDesktopPromptEditor) { ${pe} }\n    ` : ''}if (!window.__stDesktopSent) { ${sentBundle} }\n    ` : '';
+}
 let listKeysBundle = null;
 // The same keys in all lists
 function listKeysCode() {

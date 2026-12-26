@@ -58,6 +58,12 @@ const SCREENS = {
     'prompt editor': { open: `${K}.prompteditor.open({})`, only: 'prompteditor', wait: 900 },
     graph: { open: `${K}.prompteditor.setView('graph')`, only: 'prompteditor,nodestudio', wait: 1500 },
     'what is sent': { open: `${K}.prompteditor.setView('sent')`, only: 'prompteditor', wait: 1500, close: `${K}.prompteditor.close()` },
+    // (Batches 38 to 40)
+    'picture beside the chat': { open: `document.querySelector('#chat .mes .avatar img').click(); setTimeout(() => ${part('picture')}.querySelector('.keep').focus(), 500)`, only: 'picture', wait: 700, close: `window.__stDesktopPageKit.picture.close()` },
+    background: { open: `document.querySelector('#bg1').style.backgroundImage = 'url("backgrounds/bedroom%20clean.jpg")'; window.__stDesktopPageKit.backdrop.refresh(); ${K}.layout.openDrawer('#Backgrounds')`, only: 'backdrop', wait: 700, close: `document.querySelector('#bg1').style.backgroundImage = 'url("backgrounds/__transparent.png")'; window.__stDesktopPageKit.backdrop.refresh()` },
+    translation: { open: `(p => { const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 300 })); ${K}.plus.translate().fromMenu('lantern'); })(document.querySelector('#chat .mes .mes_text'))`, only: 'translate', close: `${K}.plus.translate().close(); getSelection().removeAllRanges()` },
+    'the meter': { open: `window.__stDesktopPageKit.sent.fresh().then(() => setTimeout(() => ${part('layout')}.querySelector('.meter').click(), 200))`, only: 'layout', wait: 1100, esc: 1 },
+    'pictures for settings': { open: `${K}.plus.showSetting('#rm_api_block', ['#custom_prompt_post_processing']).then(() => setTimeout(() => document.querySelector('#custom_prompt_post_processing').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })), 500))`, only: 'setting-pics', wait: 1700, esc: 1 },
     // (Batches 30 to 34)
     chats: { open: `${part('layout')}.querySelector('.quick-chat').click()`, only: 'layout', wait: 700, esc: 1 },
     'chat menu': { open: `${part('layout')}.querySelector('.quick .more').click()`, only: 'layout', esc: 1 },

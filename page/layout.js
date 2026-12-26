@@ -1510,7 +1510,7 @@
 
     function refreshContext() {
         if (!ui) return;
-        const { used, maxCtx, pct } = contextSummary(getCtx());
+        const m = kit.sent?.now()?.meter, { used, maxCtx, pct } = m?.max ? { used: m.used + m.reply, maxCtx: m.max, pct: m.pct } : contextSummary(getCtx());
         ctxInfo = { used, maxCtx, pct };
         kit.chatscreen?.setContext(ctxInfo);
     }
@@ -1735,6 +1735,7 @@
     function closeMenu(back = false) {
         const chip = menuChip;
         kit.chatbar?.closed();
+        kit.meter?.closed();
         menuKind = '';
         menuChip?.setAttribute('aria-expanded', 'false');
         menuChip = null;
@@ -1837,8 +1838,9 @@
         menuKbIdx = -1;
         ui.menu.replaceChildren();
         const ofChat = menuKind === 'chats' || menuKind === 'more';
-        ui.menu.setAttribute('role', menuKind === 'ai' || ofChat ? 'dialog' : 'menu');
-        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : 'Choose');
+        ui.menu.setAttribute('role', menuKind === 'ai' || menuKind === 'meter' || ofChat ? 'dialog' : 'menu');
+        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : menuKind === 'meter' ? 'Context' : 'Choose');
+        if (menuKind === 'meter') { menuEntries = []; kit.meter.draw(ui.menu); if (byKey) kit.meter.focus(); return; }
         if (ofChat) { menuEntries = []; kit.chatbar.draw(menuKind, ui.menu, { byKey }); return; }
         if (menuKind === 'ai') { menuEntries = []; kit.ai.draw(ui.menu, { byKey }); return; }
         menuEntries = collectMenuEntries(ctx);
@@ -2330,7 +2332,7 @@
         root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const style = el('style');
-        style.textContent = SHADOW_CSS + (kit.chatbar?.CSS || '');
+        style.textContent = SHADOW_CSS + (kit.chatbar?.CSS || '') + (kit.meter?.CSS || '');
 
         // Font Awesome's rules live in the page's stylesheets, which do not
         // cross into the shadow root.
@@ -2413,7 +2415,12 @@
         keep.type = 'button';
         keep.setAttribute('data-guide', 'layout-keep');
         keep.append(icon('fa-solid fa-thumbtack'));
-        quick.append(quickWho, ai, find, moreBtn, keep);
+        const meter = el('button', 'meter');
+        meter.type = 'button';
+        meter.hidden = true;
+        meter.setAttribute('data-guide', 'layout-chip-context');
+        meter.addEventListener('click', e => openMenu('meter', meter, e.detail === 0));
+        quick.append(quickWho, meter, ai, find, moreBtn, keep);
         const grip = el('button', 'top-grip');
         grip.type = 'button';
         grip.hidden = true;
@@ -2477,7 +2484,7 @@
         document.body.appendChild(host);
 
         ui = {
-            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, quickNew, chips, find, more: moreBtn, keep, grip, menu,
+            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, quickNew, meter, chips, find, more: moreBtn, keep, grip, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2527,9 +2534,11 @@
             kit.chatscreen?.disable();
             kit.chatbar?.disable();
             kit.people?.disable();
+            kit.sent?.use('layout', false); kit.settingPics?.disable();
             syncStay();
             if (ui) ui.scrollEnd.hidden = true;
         } else {
+            kit.sent?.use('layout', true); kit.settingPics?.enable();
             kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector, focus: next => (next === undefined ? focus : setFocus(next)) });
             kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false });
             kit.chatbar?.enable({ close: closeMenu, resized: () => { if (menuKind === 'chats' || menuKind === 'more') positionMenu(menuChip); } });
@@ -2540,6 +2549,8 @@
             syncFromDom();
             onChatScroll();
         }
+        if (showStrip && showQuick) kit.meter?.enable(ui.meter, { close: closeMenu, changed: refreshContext, panel: ensurePanelOpen, sent: openInspector, size: () => kit.parts.plus?.showSetting?.('#left-nav-panel', ['#openai_max_context_counter', '#openai_max_context']) });
+        else { kit.meter?.disable(); if (ui) ui.meter.hidden = true; }
         applyCompletionMode();
         if (showQuick) refresh();
         kit.parts.plus?.layoutChanged?.();
@@ -2572,6 +2583,7 @@
         kit.chatscreen?.disable();
         kit.chatbar?.disable();
         kit.people?.disable();
+        kit.sent?.use('layout', false); kit.meter?.disable(); kit.settingPics?.disable();
         kit.ai?.disable();
         syncStay();
         pendingKey = null;

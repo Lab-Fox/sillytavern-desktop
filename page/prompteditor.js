@@ -106,6 +106,12 @@
         .block.cur > b { color: var(--hot); } .block.cur > b small { opacity: 1; }
         .block summary { cursor: pointer; opacity: 0.8; }
         .msg { margin-top: 10px; } .msg small { opacity: 0.8; }
+        .snt-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 2px 0 12px; font-size: 13px; opacity: 0.92; } .snt-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 7%, transparent); } .snt-seg button { padding: 4px 11px; border-radius: 8px; } .snt-seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 16%, transparent); }
+        .snt-note { margin: 0 0 12px; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--hot) 14%, transparent); }
+        .snt-m, .snt-chat { margin: 0 0 9px; border: 1px solid var(--line); border-radius: 10px; } .snt-m { --who: #8fa8cf; border-left: 4px solid var(--who); } .snt-m[data-role="user"] { --who: var(--hot); } .snt-m[data-role="assistant"] { --who: #5fb8a4; } .snt-m[data-role="tool"] { --who: #999; }
+        .snt-m > b { display: flex; justify-content: space-between; gap: 12px; padding: 7px 13px 2px; color: color-mix(in srgb, var(--who) 38%, var(--SmartThemeBodyColor, #e8ebf0)); font-size: 13px; } .snt-m > b small, .snt-n small { flex: 0 0 auto; margin-left: auto; color: var(--SmartThemeBodyColor, #e8ebf0); font-weight: 400; font-size: 12.5px; opacity: 0.8; }
+        .snt-p { padding: 6px 13px 10px; } .snt-p + .snt-p, .snt-p + [data-id="chatHistory"], [data-id="chatHistory"] + .snt-p { border-top: 1px dashed var(--line); } .snt-p.cur { box-shadow: inset 0 0 0 1px var(--hot); border-radius: 7px; } .snt-n { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 3px; font-weight: 600; font-size: 13px; } .snt-n em { font-style: normal; font-weight: 400; color: color-mix(in srgb, var(--hot) 62%, var(--SmartThemeBodyColor, #e8ebf0)); } .snt-more { margin-bottom: 4px; font-size: 12.5px; opacity: 0.8; }
+        .snt-p pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; } .snt-p pre.cut { max-height: 6em; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); } .snt-all { margin-top: 3px; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; opacity: 0.85; } .snt-chat summary { padding: 9px 13px; cursor: pointer; } .snt-chat summary small { opacity: 0.8; } .snt-chat[open] { padding: 0 10px 4px; } .snt-chat[open] summary { padding: 9px 3px; } .snt-m .snt-chat { margin: 8px 13px; }
         .change { display: flex; gap: 12px; width: 100%; min-height: 34px; align-items: center; padding: 0 10px; border-radius: 8px; text-align: left; }
         .change:not(:disabled):hover { background: var(--soft); }
         .change:disabled { opacity: 1; }
@@ -559,7 +565,7 @@
             !graph.length && ['Choose several', () => { many = true; picked = new Set(); setSide('text'); drawList(); }, { small: 'Ctrl+click' }],
             list && ['What changed since saving', () => { setSide('changes'); drawPane(); }],
             list && rx?.total() > 0 && ['All regexes', () => { rx.show(); setSide('regex'); drawPane(); }, { small: String(rx.total()) }],
-            view === 'sent' && ['Copy all of it', () => { navigator.clipboard?.writeText(R.readSent(mgr?.messages).flatMap(b => b.parts.map(p => p.text)).join('\n\n')).then(() => say('Copied.'), () => say('Copying did not work.')); }],
+            view === 'sent' && ['Copy all of it', () => { navigator.clipboard?.writeText((sentNow()?.final || []).map(m => SN().textOf(m)).join('\n\n')).then(() => say('Copied.'), () => say('Copying did not work.')); }],
             view !== 'graph' && vs?.others().length > 0 && ['All to their original', () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }], view !== 'graph' && vs?.compared().length > 0 && ['Back to mine', () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
             undo.length > 0 && view !== 'graph' && ['Undo', undoLast, { small: 'Ctrl+Z' }], redo.length > 0 && view !== 'graph' && ['Redo', redoLast, { small: 'Ctrl+Y' }],
             kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
@@ -796,7 +802,10 @@
         const seg = (words, options, now, run) => { const box = el('div', 'seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', words); for (const [v, text] of options) { const b = btn(v === now ? 'on' : '', text, 'ui-plus-pe-where', () => { if (v !== now) run(v); }); b.setAttribute('aria-pressed', String(v === now)); b.dataset.at = `${words} ${v}`; b.disabled = readOnly; box.append(b); } return box; };
         const kids = [seg('Sent as', Object.entries(WHO), p.role || 'system', v => changeAt(id, { role: v })),
             seg('Place', [['0', 'In this order'], ['1', 'In the chat']], chat ? '1' : '0', v => changeAt(id, now => ({ injection_position: Number(v), injection_depth: now.injection_depth ?? 4, injection_order: now.injection_order ?? 100 })))];
+        // (a picture of where that is: page/settingpics.js)
+        for (const [i, b] of [...kids[1].children].entries()) Object.assign(b.dataset, { stdeskPic: 'prompt-place', picAt: String(i), picDepth: String(depth), picRole: p.role || 'system', picName: R.plainName(p) });
         if (chat) kids.push(numberField('messages from the end', depth, v => changeAt(id, { injection_depth: v }), true));
+        if (chat) Object.assign(kids.at(-1).dataset, { stdeskPic: 'prompt-place', picAt: '1', picDepth: String(depth), picRole: p.role || 'system', picName: R.plainName(p) });
         const how = btn(`how${howOpen ? ' on' : ''}`, set || 'More', 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, set ? `More: ${set}` : 'More: order, only for some replies'); how.dataset.at = 'how'; how.setAttribute('aria-expanded', String(howOpen));
         kids.push(how); swap(ui.who, ...kids); ui.how = how;
         if (had) ui.who.querySelector(`[data-at="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
@@ -894,26 +903,63 @@
         many.addEventListener('toggle', fill); fill();
         return many;
     }
+    // ---- What is sent: as it goes out, after Post-Processing (page/sent.js) ----
+    const SN = () => window.__stDesktopSent;
+    let sentLast = false; // the one that was sent last instead of the next one
+    const sentNow = () => { const s = kit.sent; if (!s || !messagesFit()) return null; const real = s.real(); if (!real) sentLast = false; return sentLast ? real : s.now(); };
+    function sentPart(m, p) {
+        const S = SN(), n = el('div', 'snt-p'), h = el('div', 'snt-n'), pre = el('pre', '', (p.pre || '') + p.text), piece = p.piece, long = p.text.length > 420;
+        n.dataset.id = piece.id; h.append(el('span', '', piece.kind === 'chat' && piece.mes >= 0 ? `${piece.name} #${piece.mes}` : piece.name || 'Prompt'));
+        if (piece.changed) h.append(el('em', '', 'changed by an extension'));
+        if (S.turned(m, p)) h.append(el('em', '', `${WHO[p.was] || p.was}, but goes as ${WHO[m.role] || m.role}`));
+        const more = [piece.several?.join(', '), piece.entries?.length && `${piece.entries.length} entr${piece.entries.length > 1 ? 'ies' : 'y'}: ${piece.entries.map(e => e.name).join(', ')}`].filter(Boolean).join('. ');
+        h.append(el('small', '', R.sizeText(piece.tokens))); n.append(h); if (more) n.append(el('div', 'snt-more', more));
+        if (long) { pre.classList.add('cut'); const b = btn('snt-all', 'Show all', 'ui-plus-pe-sent', () => { const open = pre.classList.toggle('cut'); b.textContent = open ? 'Show all' : 'Show less'; }); n.append(pre, b); } else n.append(pre);
+        return n;
+    }
+    // Many messages of the chat in a row are folded: built when they are looked at, the newest first of all
+    function sentChat(list, build, count, tokens) {
+        const d = el('details', 'snt-chat'), s = el('summary', '', `Chat: ${count} messages `), box = el('div'); box.dataset.id = 'chatHistory'; s.append(el('small', '', R.sizeText(tokens))); s.dataset.guide = 'ui-plus-pe-sent'; d.append(s);
+        d.addEventListener('toggle', () => { if (!d.open || d.children.length > 1) return; const last = list.slice(-60); if (last.length < list.length) d.append(el('div', 'note', `The last ${last.length}:`)); d.append(...last.map(build)); });
+        box.append(d); return box;
+    }
+    function sentMessage(m) {
+        const n = el('div', 'snt-m'), h = el('b', '', WHO[m.role] || m.role), rows = []; n.dataset.role = m.role; h.append(el('small', '', [m.parts.length > 1 && `${m.parts.length} parts go as 1 message`, R.sizeText(m.tokens)].filter(Boolean).join(' · ')));
+        for (let i = 0; i < m.parts.length;) {
+            let k = i; while (k < m.parts.length && m.parts[k].piece.kind === 'chat') k++;
+            if (k - i > 3) { const run = m.parts.slice(i, k); rows.push(sentChat(run, p => sentPart(m, p), run.length, run.reduce((s, p) => s + p.piece.tokens, 0))); i = k; } else { rows.push(sentPart(m, m.parts[i])); i++; }
+        }
+        n.append(h, ...rows); return n;
+    }
     function drawSent() {
-        const blocks = messagesFit() ? R.readSent(mgr.messages) : [];
-        const mark = JSON.stringify(blocks) + presetName;
+        const S = SN(), w = sentNow(), mark = w ? JSON.stringify([w.at, w.type, w.squashed, sentLast, !!kit.sent.real(), w.final.length]) + presetName : 'none';
         if (sentMark === mark) return;
         sentMark = mark;
-        const top = ui.sent.scrollTop, names = new Map(prompts().map(p => [p?.identifier, R.plainName(p)]));
-        ui.sent.replaceChildren(...blocks.map(b => {
-            const n = el('div', 'block'), h = el('b'); n.dataset.id = b.id; n.classList.toggle('cur', b.id === current);
-            h.append(el('span', '', names.get(b.id) || b.id), el('small', '', [WHO[b.role], R.sizeText(b.tokens)].filter(Boolean).join(' · ')));
-            n.append(h, partsOf(b));
-            return n;
-        }));
-        if (!blocks.length) ui.sent.append(el('div', 'empty', 'Open a chat to see what is sent.'));
-        ui.sent.scrollTop = top;
+        const top = ui.sent.scrollTop, out = [];
+        if (w) {
+            const head = el('div', 'snt-top'), kind = S.kindOf(w.type), joined = w.final.length !== w.messages.length;
+            if (kit.sent.real()) { const seg = el('span', 'snt-seg'); for (const [v, t] of [[false, 'Next message'], [true, 'Last sent']]) { const b = btn('', t, 'ui-plus-pe-sent', () => { sentLast = v; drawSent(); }); b.setAttribute('aria-pressed', String(sentLast === v)); seg.append(b); } head.append(seg); }
+            head.append(el('span', '', [kind[0] && kind[2], w.squashed && 'System messages squashed', joined ? `${w.messages.length} messages go out as ${w.final.length}` : `${w.final.length} messages`, `about ${R.sizeText(w.meter.used)}`].filter(Boolean).join(' · ')));
+            out.push(head);
+            if (w.changed || w.gone > 0) out.push(el('div', 'snt-note', 'Extensions changed this at the last moment.'));
+            else if (!sentLast && w.meter.cut) out.push(el('div', 'snt-note', `No room for the ${w.meter.cut} oldest messages of the chat.`));
+            const plain = m => m.parts.every(p => p.piece.kind === 'chat');
+            for (let i = 0; i < w.final.length;) {
+                let k = i; while (k < w.final.length && plain(w.final[k])) k++;
+                if (k - i > 3) { const run = w.final.slice(i, k); out.push(sentChat(run, sentMessage, run.reduce((s, m) => s + m.parts.length, 0), run.reduce((s, m) => s + m.tokens, 0))); i = k; } else { out.push(sentMessage(w.final[i])); i++; }
+            }
+        } else out.push(el('div', 'empty', messagesFit() ? (ctx()?.groupId ? 'In a group this is known after the next reply.' : 'One moment…') : 'Open a chat to see what is sent.'));
+        ui.sent.replaceChildren(...out); ui.sent.scrollTop = top; markSent();
     }
+    const markSent = () => { for (const b of ui.sent.querySelectorAll('[data-id]')) b.classList.toggle('cur', b.dataset.id === current); };
     function scrollSent() {
-        for (const b of ui.sent.querySelectorAll('.block')) b.classList.toggle('cur', b.dataset.id === current);
-        const b = ui.sent.querySelector(`.block[data-id="${CSS.escape(current)}"]`);
-        if (b) ui.sent.scrollTop += b.getBoundingClientRect().top - ui.sent.getBoundingClientRect().top - 4;
+        markSent();
+        const b = ui.sent.querySelector(`[data-id="${CSS.escape(current)}"]`);
+        if (!b) return;
+        // (near the beginning: then with the line that says how it goes out)
+        const to = ui.sent.scrollTop + b.getBoundingClientRect().top - ui.sent.getBoundingClientRect().top - 4; ui.sent.scrollTop = to < 140 ? 0 : to;
     }
+    const onSent = () => { if (isOpen && view === 'sent') { const first = sentMark === 'none'; drawSent(); if (first) requestAnimationFrame(scrollSent); } };
 
     // ---- What changed since saving ----
     function changesNow() {
@@ -1253,7 +1299,7 @@
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
                 fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else ed?.view.focus(); }, undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
             }) || null;
-            kit.came?.use('prompteditor', true);
+            kit.came?.use('prompteditor', true); kit.sent?.use('prompteditor', true); window.addEventListener('stdesk:sent', onSent);
             window.addEventListener('click', fromList, true);
             kit.esc?.register('prompteditor', 79, back);
             kit.parts.promptmgr?.sync?.(); // (the branches in SillyTavern's own list)
@@ -1264,7 +1310,7 @@
             if (!on) return;
             close();
             on = false;
-            kit.came?.use('prompteditor', false);
+            kit.came?.use('prompteditor', false); kit.sent?.use('prompteditor', false); window.removeEventListener('stdesk:sent', onSent);
             window.removeEventListener('click', fromList, true);
             kit.esc?.unregister('prompteditor');
             for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);

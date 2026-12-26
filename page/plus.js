@@ -1404,6 +1404,8 @@
         layoutChanged,
         // what is typed and not sent: for the list of characters and chats
         draft: (who, file) => (file === undefined ? drafts?.ofPerson(who) : drafts?.of(who, file)) || '',
+        // (a setting of SillyTavern: its panel opens and it lights up)
+        showSetting: (drawerSel, sels) => jumpToSetting({ drawerSel, sels }),
         openFind(opts) {
             return openFind(opts);
         },
