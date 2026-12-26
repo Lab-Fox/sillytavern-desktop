@@ -228,6 +228,13 @@ export function toggleChatFind(wc, opts = {}) {
     return wc.executeJavaScript(`(() => { const p = window.__stDesktopPageKit && window.__stDesktopPageKit.parts && window.__stDesktopPageKit.parts.chatfind; if (!p || typeof p.toggle !== 'function') return false; try { return p.toggle(${arg}) !== false; } catch { return false; } })()`, true).catch(() => false);
 }
 
+// "Translate" in the right-click menu (page/translate.js, Batch 39)
+export const canTranslate = wc => { const entry = pages.get(wc); return Boolean(entry && !wc?.isDestroyed?.() && entry.status.plus === 'on'); };
+export function translateMarked(wc, text) {
+    if (!canTranslate(wc)) return Promise.resolve(false);
+    return wc.executeJavaScript(`(() => { try { return window.__stDesktopPageKit.parts.plus.translate().fromMenu(${JSON.stringify(String(text || ''))}) !== false; } catch { return false; } })()`, true).catch(() => false);
+}
+
 // The page "SillyTavern+" in SillyTavern's Settings (Batch 26).
 export function openPlusPage(wc) {
     const entry = pages.get(wc);
@@ -377,7 +384,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['presetcame', 'promptregex', 'promptversions', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'lore', 'translate', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -669,7 +676,7 @@ let calmBundle = null;
 function calmCode() {
     if (calmBundle === null) try {
         const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();\nwindow.__stDesktopThinkFormat = (() => {\n${file('thinkformat.js')}\nreturn { KEY, clean, same, words, isThinkTag, foundIn, split, begins };\n})();\nwindow.__stDesktopParams = (() => {\n${file('params.js')}\nreturn { KEY, texts, empty, print, clean, isUsed, find, decide, pick, freeName, shortName, keep, remember, guard, bodyError, quoted, unquote, names, nameList, fields, setField, usualFor, usualOf, note, typed, baseOf, sent, fileName, toFile, fromFile };\n})();\nwindow.__stDesktopLore = (() => {\n${file('lore.js')}\nreturn { kindOf, KINDS, nameOf, underOf, sizeOf, find, FILTERS, passes, moved, hits, why, usedWords, PLACES, placeOf, placed, chanceOf, extras, common, titlesFor, CLIP, toClip, readClip };\n})();`;
+        calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();\nwindow.__stDesktopThinkFormat = (() => {\n${file('thinkformat.js')}\nreturn { KEY, clean, same, words, isThinkTag, foundIn, split, begins };\n})();\nwindow.__stDesktopParams = (() => {\n${file('params.js')}\nreturn { KEY, texts, empty, print, clean, isUsed, find, decide, pick, freeName, shortName, keep, remember, guard, bodyError, quoted, unquote, names, nameList, fields, setField, usualFor, usualOf, note, typed, baseOf, sent, fileName, toFile, fromFile };\n})();\nwindow.__stDesktopLore = (() => {\n${file('lore.js')}\nreturn { kindOf, KINDS, nameOf, underOf, sizeOf, find, FILTERS, passes, moved, hits, why, usedWords, PLACES, placeOf, placed, chanceOf, extras, common, titlesFor, CLIP, toClip, readClip };\n})();\nwindow.__stDesktopTranslate = (() => {\n${file('translate.js')}\nreturn { CODES, langName, guess, cleanPrefs, chose, MOST, trimmed, isShort, sentenceAt, pieces, serviceOf, serviceName, longest, requestFor, whyNot, placeAt };\n})();`;
     } catch { calmBundle = ''; }
     return calmBundle ? `if (!window.__stDesktopDrafts) { ${calmBundle} }\n    ` : '';
 }

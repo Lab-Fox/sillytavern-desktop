@@ -29,7 +29,7 @@ try {
     await P.ev(`${K}.layout.openDrawer('#user-settings-block'); 'ok'`); check('Settings has the tab', await until(`!!${tab('SillyTavern+')}`)); await P.ev(`${tab('SillyTavern+')}.click(); 'ok'`);
     check('it shows the page instead of the settings', await until(`${seen} && !document.querySelector('#themes').offsetParent`)); check('the tab is the marked one', await P.ev(`${tab('SillyTavern+')}.classList.contains('active') && !${tab('Settings')}.classList.contains('active')`));
     const items = await P.ev(`[...${R}.querySelectorAll('input, button')].filter(e => e.getClientRects().length).map(e => e.dataset.id)`), words = await P.ev(`${R}.querySelector('.page').innerText.trim().split(/\\s+/).length`);
-    check('names, Focus at start, where I stopped, wheel, own CSS; word list, keys, tutorial, reset', items.join() === 'names,focusStart,resume,wheel,allowCustomCss,words,keys,tutorial,reset', items.join()); check('few words', words <= 34, String(words)); console.log('  words:', words); await shot('pluspage');
+    check('names, Focus at start, where I stopped, wheel, own CSS, translate; word list, keys, tutorial, reset', items.join() === 'names,focusStart,resume,wheel,allowCustomCss,translate,words,keys,tutorial,reset', items.join()); check('few words', words <= 34, String(words)); console.log('  words:', words); await shot('pluspage');
     await P.ev(`${tab('Settings')}.click(); 'ok'`); check('the tab "Settings" leads back', await until(`!${seen} && !!document.querySelector('#themes').offsetParent`)); await P.ev(`${tab('SillyTavern+')}.click(); 'ok'`); await until(seen);
 
     // ---- The switches ----

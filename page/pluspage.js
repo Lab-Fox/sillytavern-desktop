@@ -36,7 +36,7 @@
     `;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-    // api: { parts(): the app's switches, keys(): shows the list of keys, reset(): the looks of this page as on the first day }
+    // api: { parts(): the app's switches, translate(): page/translate.js, keys(): shows the list of keys, reset(): the looks of this page as on the first day }
     kit.plusPage = api => {
         let host = null, root = null, asking = false, obs = null, rec = null; // rec: the recorder, only in the Developer app
         const block = () => document.querySelector(BLOCK), layout = () => kit.parts.layout, isOpen = () => !!host && block()?.getAttribute(VIEW) === 'plus';
@@ -65,6 +65,8 @@
                 choice('wheel', 'Right-click wheel', p.wheel, v => save({ wheel: v }), 'Hold the right mouse button for quick actions. A short click gives the normal menu.'));
             if (p.wheel) box.lastChild.lastChild.before(button('wheelEdit', 'Edit', () => kit.parts.wheel?.openCustomizer?.()));
             box.append(choice('allowCustomCss', 'Keep this look with my own CSS', p.allowCustomCss, v => save({ allowCustomCss: v }), "SillyTavern's Custom CSS is made for its own layout. Off: with Custom CSS in use, icons and header step back."));
+            const tr = api.translate?.();
+            if (tr) box.append(choice('translate', 'Translate marked words', tr.prefs().button, v => tr.setButton(v), 'A button at words you mark in a message. Without it, Translate is still in the right-click menu.'));
             if (rec?.there) {
                 box.append(choice('recorder', 'Recorder', rec.on, async v => { rec = await window.__stDesktopPlus?.recorder?.('set', v) || rec; draw(); }, 'Notes slow clicks and errors in a file on this PC, never what is in chats, cards or prompts. F8 when something is wrong. Only in the Developer app.'));
                 box.lastChild.lastChild.before(button('recorderFolder', 'Open', () => window.__stDesktopPlus?.recorder?.('folder')));

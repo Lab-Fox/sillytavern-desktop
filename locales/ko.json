@@ -144,6 +144,7 @@
     "Paste as plain text": "일반 텍스트로 붙여넣기",
     "Delete": "삭제",
     "Select all": "모두 선택",
+    "Translate \"{text}\"": "\"{text}\" 번역",
     "Search {engine} for \"{text}\"": "{engine}에서 “{text}” 검색",
     "Back": "뒤로",
     "Forward": "앞으로",

@@ -299,6 +299,7 @@ try {
         await cs.openPlus(); await wait(150); scan(csRoot); cs.close();
         cs.openMessage(0); await wait(150); scan(csRoot); cs.close();
         document.querySelector('#chat .mes .avatar img').click(); await wait(700); scan(document.querySelector('[data-stdesk-part="picture"]').shadowRoot); window.__stDesktopPageKit.picture.close(); // (large beside the chat)
+        { const p = document.querySelector('#chat .mes .mes_text'), r = document.createRange(), tr = window.__stDesktopPageKit.parts.plus.translate(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 300 })); tr.fromMenu('lantern'); await wait(200); scan(document.querySelector('[data-stdesk-part="translate"]').shadowRoot); tr.close(); getSelection().removeAllRanges(); } // (asks for the language: nothing is sent)
         { const n = SillyTavern.getContext().chat.length, del = () => [...csRoot.querySelectorAll('.item')].find(e => e.textContent.trim() === 'Delete');
           cs.openMessage(n - 1); await wait(150); del()?.click(); await wait(600); scan(csRoot); csRoot.querySelector('.undo button')?.click(); for (let i = 0; i < 40 && SillyTavern.getContext().chat.length !== n; i++) await wait(100); await wait(600); }
         // The small AI panel, and what is behind ⋯ in the preset window.

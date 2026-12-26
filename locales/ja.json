@@ -144,6 +144,7 @@
     "Paste as plain text": "書式なしで貼り付け",
     "Delete": "削除",
     "Select all": "すべて選択",
+    "Translate \"{text}\"": "「{text}」を翻訳",
     "Search {engine} for \"{text}\"": "{engine} で「{text}」を検索",
     "Back": "戻る",
     "Forward": "進む",

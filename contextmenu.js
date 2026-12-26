@@ -38,6 +38,7 @@ const httpish = url => /^https?:/i.test(url);
 //   search() → engine id   settings.searchEngine
 //   inspect() → bool       show "Inspect element"
 //   extra(params, wc) → template items from desktop extensions
+//   translate(wc) → null, or what to do with the marked words (page/translate.js)
 export function attach(wc, opts) {
     wc.on('context-menu', (_e, p) => {
         const template = build(wc, p, opts);
@@ -99,6 +100,9 @@ export function build(wc, p, opts) {
     } else if (sel) {
         groups.push([{ label: t('Copy'), role: 'copy', accelerator: 'Ctrl+C' }]);
     }
+
+    const translate = sel ? opts.translate?.(wc) : null;
+    if (translate) groups.push([{ label: t('Translate "{text}"', { text: short(sel) }), click: () => translate(p.selectionText) }]);
 
     if (sel && opts.search) {
         const [name, base] = SEARCH_ENGINES[opts.search()] || SEARCH_ENGINES.google;

@@ -1192,6 +1192,7 @@ function attachPageMenu(wc, host, instance) {
         openExternal: openExternalSafe,
         search: () => settings.searchEngine,
         inspect: () => settings.inspectMenu,
+        translate: page => (pagekit.canTranslate(page) ? text => pagekit.translateMarked(page, text) : null),
         extra: (p, page) => [...ext.contextItems(p, page), ...crx.contextItems(page, p)],
     });
 }

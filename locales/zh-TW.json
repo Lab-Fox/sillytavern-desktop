@@ -144,6 +144,7 @@
     "Paste as plain text": "貼上為純文字",
     "Delete": "刪除",
     "Select all": "全選",
+    "Translate \"{text}\"": "翻譯「{text}」",
     "Search {engine} for \"{text}\"": "用 {engine} 搜尋「{text}」",
     "Back": "上一頁",
     "Forward": "下一頁",
