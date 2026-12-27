@@ -1,29 +1,5 @@
-// The small AI panel of SillyTavern+: its rules, without a page. Used by page/aipanel.js and
+// What of a preset was changed since it was saved, without a page. Used by
 // page/presets.js (put into the page by pagekit.js) and by the unit tests.
-
-const STEP = { steady: -0.3, wild: 0.3 };
-// base: the temperature that would be sent. undefined: none is sent, so there is nothing to move.
-// Never down to zero by itself: some services refuse it.
-export function styleTemp(base, style, max, min) {
-    const t = base === undefined || base === null || base === '' ? NaN : Number(base);
-    if (!Number.isFinite(t)) return undefined;
-    const step = Object.hasOwn(STEP, String(style)) ? STEP[style] : 0;
-    const top = Number(max) > 0 ? Math.max(Number(max), t) : Infinity;
-    const low = Math.min(t, Math.max(Number(min) || 0, 0.05));
-    return Math.round(Math.min(top, Math.max(low, t + step)) * 100) / 100;
-}
-
-const word = x => (x ? x[0].toUpperCase() + x.slice(1) : '');
-export function pickedWords(picked, { noTemp = false } = {}) {
-    const style = String(picked?.style || '');
-    return !noTemp && Object.hasOwn(STEP, style) ? word(style) : '';
-}
-
-export function cleanLimit(text, { min, max } = {}) {
-    const n = String(text ?? '').trim() === '' ? NaN : Math.round(Number(text));
-    if (!Number.isFinite(n)) return null;
-    return Math.min(Number(max) || Infinity, Math.max(Number(min) || 1, n));
-}
 
 // One text for one value: the order of names doesn't count, nor whether a number is written as text.
 const plain = v => {

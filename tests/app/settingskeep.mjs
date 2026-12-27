@@ -4,7 +4,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. The AI is a made-up one on this PC.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK, PRESETS_OPEN } from './lib.mjs';
 import { openTestChat, skipWelcome, addProfile } from '../copilot/clone-setup.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
 
@@ -15,17 +15,17 @@ const PORT = 20135, DIR = path.join(CLONE, 'data', 'default-user', 'OpenAI Setti
 let a, P, fake;
 const until = async (e, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await P.ev(e).catch(() => 0)) return true; await sleep(80); } return false; };
 const L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, K = 'window.__stDesktopPageKit', C = 'SillyTavern.getContext()', pm = `${C}.getPresetManager('openai')`;
-const g = id => `${L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
+const g = id => `${id.startsWith('ai-') ? QUICK : L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
 const click = async ([x, y]) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); await sleep(180); };
-const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.ai-panel')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
+const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.ai-panel, [data-stdesk-part]') && !e.closest('.menu')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
 const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], ArrowDown: [40] };
 const key = async k => { await P.send('Input.dispatchKeyEvent', { type: KEYS[k][1] ? 'keyDown' : 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: KEYS[k][0], ...(KEYS[k][1] ? { text: KEYS[k][1] } : {}) }); await P.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: KEYS[k][0] }); await sleep(180); };
 const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); } };
-const isPanel = () => P.ev(`(() => { const m = ${menu}; return !m.hidden && !!m.querySelector('.ai-panel'); })()`);
-const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai')); };
-const closePanel = async () => { if (await isPanel()) await key('Escape'); };
-const rowOf = label => `[...${L}.querySelectorAll('.ai-setting')].find(r => r.firstChild.textContent === ${JSON.stringify(label)})`, ctl = label => `${rowOf(label)}.querySelector('[data-guide="ai-setting"]')`;
-const rows = () => P.ev(`[...${L}.querySelectorAll('.ai-setting')].map(r => { const c = r.control; return [r.firstChild.textContent, c.tagName.toLowerCase(), c.getAttribute('role') === 'switch' ? c.getAttribute('aria-checked') : c.value].join('|'); })`);
+const isPanel = () => P.ev(PRESETS_OPEN);
+const openPanel = async () => { if (!await isPanel()) { await on(g('layout-chip-ai')); await until(PRESETS_OPEN); await sleep(450); } };
+const closePanel = async () => { if (await isPanel()) { await on(g('layout-chip-ai')); await until(`!${PRESETS_OPEN}`); await sleep(200); } };
+const rowOf = label => `[...${QUICK}.querySelectorAll('.ai-settings .ai-setting')].find(r => r.firstChild.textContent === ${JSON.stringify(label)})`, ctl = label => `${rowOf(label)}.querySelector('[data-guide="ai-setting"]')`;
+const rows = () => P.ev(`[...${QUICK}.querySelectorAll('.ai-settings .ai-setting')].map(r => { const c = r.control; return [r.firstChild.textContent, c.tagName.toLowerCase(), c.getAttribute('role') === 'switch' ? c.getAttribute('aria-checked') : c.value].join('|'); })`);
 const DOT = `(d => !!d && d.getBoundingClientRect().width > 3)(${L}.querySelector('.ai-dot'))`;
 const text = id => P.ev(`${C}.chatCompletionSettings.prompts.find(p => p.identifier === '${id}')?.content`);
 const type = async (label, v) => { await openPanel(); await on(ctl(label)); await P.ev(`${ctl(label)}.select(); 'ok'`); await P.send('Input.insertText', { text: v }); await sleep(60); };
@@ -45,8 +45,8 @@ const PROMPTS = v => [['sk-init', 'Init', '{{setvar::tense::}}{{setvar::cot::}}{
     ['sk-use', 'Rules v' + v, 'Write in {{getvar::tense}}, {{getvar::len}} words. {{getvar::cot}} POV:{{getvar::pov}}.', true]];
 const body = v => ({ temperature: 1, openai_max_tokens: 400, stream_openai: false, chat_completion_source: 'custom', custom_model: 'fake-model', prompts: [...PROMPTS(v).map(([identifier, name, content]) => ({ identifier, name, role: 'system', content, system_prompt: false, marker: false })), { identifier: 'main', name: 'Main Prompt', role: 'system', content: 'Main.', system_prompt: true }, { identifier: 'chatHistory', name: 'Chat History', system_prompt: true, marker: true }],
     prompt_order: [{ character_id: 100001, order: [...PROMPTS(v).map(([identifier, , , enabled]) => ({ identifier, enabled })), { identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] });
-const offered = () => P.ev(`[...${L}.querySelectorAll('.ai-offer')].filter(l => !l.hidden).map(l => [l.querySelector('span').textContent, l.querySelector('small').textContent, l.querySelector('input').checked].join('|'))`);
-const tick = label => on(`[...${L}.querySelectorAll('.ai-offer')].find(l => l.querySelector('span').textContent === '${label}')`);
+const offered = () => P.ev(`[...${QUICK}.querySelectorAll('.ai-offer')].filter(l => !l.hidden && !l.flips).map(l => [l.querySelector('span').textContent, l.querySelector('small').textContent, l.querySelector('input').checked].join('|'))`);
+const tick = label => on(`[...${QUICK}.querySelectorAll('.ai-offer')].filter(l => !l.flips).find(l => l.querySelector('span').textContent === '${label}')`);
 const line = id => P.ev(`(b => b && b.getBoundingClientRect().height > 5 ? b.textContent : '')(${g(id)})`);
 const rule = async () => (await send()).find(c => /POV:/.test(c))?.replace(/\s+/g, ' ');
 const inOrder = () => P.ev(`(await import('/scripts/openai.js')).promptManager.getPromptOrderForCharacter({ id: 100001 }).filter(e => e.enabled && /^sk-/.test(e.identifier)).map(e => e.identifier).join()`);
@@ -66,16 +66,16 @@ try {
     check('(connected to the made-up AI)', await until(`!document.querySelector('#send_form.no-connection')`));
     await P.ev(`await (async () => { const p = ${pm}; await p.savePreset('${PLAIN}', structuredClone(p.getCompletionPresetByName('Default'))); await p.savePreset('${V1}', ${JSON.stringify(body(1))}); })(); 'ok'`);
     await use(PLAIN); await openPanel(); await sleep(300);
-    check('a preset without variables: no such line', await line('ai-setting-add') === '' && await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
+    check('a preset without variables: nothing there', await P.ev(`!${QUICK}.querySelector('.ai-settings .ai-setting')`)); await closePanel();
 
     // Settings out of a preset that has none
     await back(V1); await openPanel(); await sleep(300); await shot('1-line');
-    check('a preset with variables: one quiet line, nothing else', await line('ai-setting-add') === 'Add settings from this preset' && (await rows()).length === 0);
+    check('a preset with variables: one quiet line, nothing else', await line('ai-setting-add') === '+ Add' && (await rows()).length === 0 && await P.ev(`${g('ai-quick-fold')}.getAttribute('aria-expanded')`) === 'false');
     // (a test chat may still remember variables of the last run)
     await P.ev(`(() => { const v = ${C}.chatMetadata.variables || {}; for (const k in v) delete v[k]; return 'ok'; })()`);
     const before = await rule(); await openPanel(); await sleep(200); await on(g('ai-setting-add')); await shot('2-list');
     check('the list: choices first, nothing ticked', JSON.stringify(await offered()) === JSON.stringify(['Tense|2 choices|false', 'Pov|2 choices|false', 'Cot|On / off|false', 'Len|300|false']), JSON.stringify(await offered()));
-    check('it fits, and names are text', await P.ev(`(() => { const m = ${menu}, r = m.getBoundingClientRect(); return r.bottom <= innerHeight && r.right <= innerWidth && m.scrollWidth <= m.clientWidth + 1 && !m.querySelector('b'); })()`));
+    check('it fits, and names are text', await P.ev(`(() => { const m = ${QUICK}.querySelector('.ai-add'), r = m.getBoundingClientRect(); return r.right <= innerWidth && m.scrollWidth <= m.clientWidth + 1 && !m.querySelector('b'); })()`));
     for (const l of ['Tense', 'Pov', 'Cot', 'Len']) await tick(l);
     // (SillyTavern says a second later that it saved: the list has to live through that)
     await sleep(2500); check('a while after ticking the list is still there', (await offered()).every(o => o.endsWith('true')) && (await offered()).length === 4);
@@ -83,7 +83,6 @@ try {
     const now = await rows();
     check('they are in the panel, with what is on now', JSON.stringify(now) === JSON.stringify(['Pov|select|', 'Tense|select|sk-past', 'Cot|button|false', 'Len|input|300']) || JSON.stringify([...now].sort()) === JSON.stringify(['Cot|button|false', 'Len|input|300', 'Pov|select|', 'Tense|select|sk-past']), JSON.stringify(now));
     check('the names of the prompts are the choices', await P.ev(`[...${ctl('Tense')}.options].map(o => o.textContent).join()`) === 'None,<b>Past</b>,Present');
-    check('the line is for changing the list now', await until(`${g('ai-setting-add')}.textContent === 'Change this list'`, 2000), await line('ai-setting-add'));
     check('and the preset is not saved', await until(DOT, 4000));
     await closePanel(); const same = await rule();
     check('the AI gets exactly what it got before', !!before && same === before, JSON.stringify([before, same]));
@@ -138,7 +137,7 @@ try {
     check('the list knows what is shown', (await offered()).every(o => o.endsWith('true')) && (await offered()).length === 4, JSON.stringify(await offered()));
     await tick('Len'); await key('Escape'); await sleep(300);
     check('Escape closes it, and what was unticked is out', !await isPanel() && !/@setting Len/.test(await text('sk-init')) && /\{\{setvar::len::700\}\}/.test(await text('sk-init')) && /@setting Tense/.test(await text('sk-init')));
-    await openPanel(); check('the panel is itself again', (await rows()).length === 3 && await line('ai-model') !== ''); await closePanel();
+    await openPanel(); check('the panel is itself again', (await rows()).length === 3); await closePanel();
     await P.ev(`await (async () => { const p = ${pm}; p.selectPreset(p.findPreset('Default')); await new Promise(r => setTimeout(r, 1200)); for (const n of ['${V1}', '${V2}', '${V3}', '${PLAIN}']) await p.deletePreset(n); await new Promise(r => setTimeout(r, 1500)); })().catch(() => {}); 'ok'`);
     P.close();
 } catch (e) {

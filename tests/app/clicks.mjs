@@ -43,6 +43,8 @@ try {
     P = await a.page('localhost:8123/', 240);
     await until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${L} && !!${R} && !!${W}`, 60000);
     await P.send('Emulation.setDeviceMetricsOverride', { width: 1340, height: 800, deviceScaleFactor: 1, mobile: false });
+    await P.ev(`localStorage.setItem('stdesk-people.mode', 'list'); 'ok'`); await P.send('Page.reload'); await sleep(2500); // (our list of characters: SillyTavern's own is the usual one since Batch 43)
+    await until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${L} && !!${R} && !!${W}`, 60000);
     made = await addPeople(P, CLONE, [{ name: 'CK One', chats: [{ file: 'First', ago: 5, say: ['Hello.', 'Hi.', 'A lantern hangs there.'] }] }, { name: 'CK Two', chats: [{ file: 'Second', ago: 9, say: ['Good evening.'] }] }]);
     await addProfile(P, `http://127.0.0.1:${PORT}/v1`);
     await P.ev(`await ${C}.executeSlashCommandsWithOptions('/profile await=true timeout=8000 Desktop test (fake model)'); 'ok'`);
@@ -65,10 +67,10 @@ try {
     await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(400);
     await job('The models', 1, `!${L}.querySelector('.menu').hidden && !!${L}.querySelector('.menu .menu-item')`, g('layout-chip-model'));
     await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(400);
-    await job('Longer replies (and a number)', 2, `Number(${C}.chatCompletionSettings.openai_max_tokens) === 900`, g('layout-chip-ai'), g('ai-limit'), async () => { await P.ev(`(e => { const r = e.getRootNode(); r.activeElement?.select?.(); })(${g('ai-limit')}); 'ok'`); await P.send('Input.insertText', { text: '900' }); for (const type of ['keyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); });
-    await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(400);
-    await job('Edit the prompts', 2, `window.__stDesktopPageKit.parts.prompteditor.getState().open`, g('layout-chip-ai'), g('ai-prompts'));
-    await P.ev(`window.__stDesktopPageKit.parts.prompteditor.close(); 'ok'`); await sleep(300);
+    // (Batch 51: one click to the preset, SillyTavern's own field and list are right there)
+    await job('Longer replies (and a number)', 2, `Number(${C}.chatCompletionSettings.openai_max_tokens) === 900`, g('layout-chip-ai'), `document.querySelector('#openai_max_tokens')`, async () => { await P.ev(`document.querySelector('#openai_max_tokens').select(); 'ok'`); await P.send('Input.insertText', { text: '900' }); await sleep(200); });
+    await job('Edit the prompts', 1, `window.__stDesktopPageKit.parts.prompteditor.getState().open`, `document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot.querySelector('button:has(.fa-pen)')`);
+    await P.ev(`window.__stDesktopPageKit.parts.prompteditor.close(); ${g('layout-chip-ai')}.click(); 'ok'`); await sleep(500);
     await job('Find something', 1, `(s => /^(INPUT)$/.test(s?.activeElement?.tagName || ''))(${part('plus')})`, g('layout-find'));
     await P.ev(`window.__stDesktopPageKit.parts.plus.closeFind(); 'ok'`); await sleep(300);
     const old = await P.ev(`${C}.getCurrentChatId()`);

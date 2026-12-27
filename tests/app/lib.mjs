@@ -13,6 +13,9 @@ export const CLONE = process.env.ST_CLONE;
 
 let pass = 0, fail = 0;
 export const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? `  -> ${info}` : ''}`); };
+// The Quick settings in SillyTavern's panel "Presets" (page/aipanel.js, Batch 51), and whether the panel is open.
+export const QUICK = `document.querySelector('[data-stdesk-part="quick"]').shadowRoot`;
+export const PRESETS_OPEN = `document.querySelector('#left-nav-panel').classList.contains('openDrawer')`;
 export const finish = () => { console.log(`\n${pass}/${pass + fail} passed`); process.exitCode = fail ? 1 : 0; };
 
 async function socket(url) {

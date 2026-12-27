@@ -2,7 +2,7 @@
 // Three are compared, as Git does it: how the preset came, how it is now, and the new file. What only one side changed is that
 // side's; a text both changed stays as the user has it, and the maker's new one is a version behind it. Nothing is changed in place.
 import { FIRST, KEY, versionsIn, withBody, withVersion } from './promptversions.js';
-import { carryOver, isOn, previousPreset, readSettings, writeSetting } from './presetsettings.js';
+import { QUICK, carryOver, carryQuick, isOn, previousPreset, readSettings, writeSetting } from './presetsettings.js';
 import { LINKS, asMeant, baseOf, carryRegexes, linksIn, withLinks } from './promptregex.js';
 import { applied, joinedLike } from './versionregex.js';
 import { movedIds } from './prompteditor.js';
@@ -366,6 +366,7 @@ export function applyUpdate({ from, pairs }, choices = {}) {
     }
     const list_ = b => (Array.isArray(b.regex_scripts) ? b.regex_scripts : []);
     ext = applied(ext, prompts, [...list_(eN), ...list_(eW)]);
+    { const { [QUICK]: _, ...bare } = ext; ext = carryQuick(eW, QUICK in eN ? { ...bare, [QUICK]: copy(eN[QUICK]) } : bare, prompts, to); } // (switches in the Quick settings: the user's own)
     if (Object.keys(ext).length || 'extensions' in now || 'extensions' in next) body.extensions = ext;
 
     const out = { body, ids, rx, items };

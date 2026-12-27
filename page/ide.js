@@ -64,7 +64,7 @@
             min-height: 0;
             border-radius: 9px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 10%);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(20, 22, 28, 0.98)) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(20, 22, 28, 0.98)) 97%, #000));
             overflow: hidden;
             box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
         }
@@ -257,7 +257,7 @@
             border-radius: 2px;
         }
         .cm-host .cm-tooltip {
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 98%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 98%, #000));
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 10%);
             border-radius: 7px;
             color: var(--SmartThemeBodyColor, #e8ebf0);
@@ -309,7 +309,7 @@
             position: absolute; z-index: 5; top: 6px; right: 8px; width: min(420px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow: auto;
             display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 11px; font-size: 13.5px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 80%, #fff 14%);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #16181e) 98%, #000); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #16181e) 98%, #000)); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
         }
         .mk-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .mk-row > label, .mk-lbl { flex: 0 0 52px; opacity: 0.7; }
@@ -390,7 +390,7 @@
             flex-direction: column;
             border: 1px solid var(--SmartThemeBorderColor, #444);
             border-radius: 14px;
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000));
             box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55));
             overflow: hidden;
         }
@@ -399,7 +399,7 @@
         .modal-ico { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; }
         .modal-ico:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); }
         .modal-mount { flex: 1 1 auto; min-height: 0; padding: 6px 12px 8px; }
-        .modal-menu { position: absolute; right: 12px; top: 46px; z-index: 3; min-width: 226px; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); font-size: 14px; }
+        .modal-menu { position: absolute; right: 12px; top: 46px; z-index: 3; min-width: 226px; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); font-size: 14px; }
         .modal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
         .modal-item:hover, .modal-item:focus-visible { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); }
         .modal-item span { flex: 1 1 auto; } .modal-item small { opacity: 0.55; } .modal-item i { color: var(--SmartThemeQuoteColor, #e18a24); font-size: 12px; }

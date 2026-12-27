@@ -3,7 +3,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK, PRESETS_OPEN } from './lib.mjs';
 import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
@@ -22,8 +22,8 @@ const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.n
 const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); } };
 const on = async e => { await until(`!!(${e})`, 4000); const [x, y] = await P.ev(`(e => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(${e})`); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); await sleep(180); };
 const escape = async () => { for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(180); };
-const g = id => `${L}.querySelector('[data-guide="${id}"]')`, isPanel = () => P.ev(`(m => !m.hidden && !!m.querySelector('.ai-panel'))(${L}.querySelector('.menu'))`);
-const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai')); await sleep(200); }, closePanel = async () => { if (await isPanel()) await escape(); };
+const g = id => `${id.startsWith('ai-') ? QUICK : L}.querySelector('[data-guide="${id}"]')`, isPanel = () => P.ev(PRESETS_OPEN);
+const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai')); await sleep(700); }, closePanel = async () => { if (await isPanel()) await on(g('layout-chip-ai')); await sleep(400); };
 const line = id => P.ev(`(b => b && b.getBoundingClientRect().height > 5 ? b.textContent : '')(${g(id)})`);
 const live = () => P.ev(`(${S}.extensions?.regex_scripts || []).map(r => (r.disabled ? '-' : '') + r.scriptName).join('|')`), links = () => P.ev(`JSON.parse(JSON.stringify(${S}.extensions?.st_desktop_regex?.links || {}))`);
 const file = name => JSON.parse(fs.readFileSync(path.join(DIR, `${name}.json`), 'utf8')), inFile = name => (file(name).extensions?.regex_scripts || []).map(r => (r.disabled ? '-' : '') + r.scriptName).join('|');

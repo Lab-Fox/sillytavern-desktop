@@ -287,7 +287,7 @@
             flex-direction: column;
             border: 1px solid var(--SmartThemeBorderColor, #555);
             border-radius: 12px;
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 96%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 96%, #000));
             box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
             overflow: hidden;
         }

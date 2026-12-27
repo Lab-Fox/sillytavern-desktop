@@ -96,7 +96,7 @@
             });
         }
         const toMine = () => together(compared(), V.toMine, n => (n === 1 ? 'is as you had it again' : 'are as you had them again'), true), toOriginals = () => together(others(), V.toOriginal, n => (n === 1 ? 'shows its original now' : 'show their original now'), [['Back to mine', toMine]]);
-        const star = id => { const r = of(id); if (r) api.act(() => put(id, V.withStar(r, !r.star)), r.star ? 'No longer in the AI panel.' : 'You can switch it in the AI panel now.'); };
+        const star = id => { const r = of(id); if (r) api.act(() => put(id, V.withStar(r, !r.star)), r.star ? 'No longer in the Quick settings.' : 'You can switch it in the Quick settings now.'); };
         let settle = () => {}; // a name still being typed above the text counts
         function step(by) { settle(); const id = api.at(), to = V.stepTo(of(id), by); if (!to) return false; choose(id, to); return true; }
         function rename(id, vid, name) {
@@ -181,7 +181,7 @@
                 ? { field: v.name, done: (name, on) => { if (name !== null) rename(id, v.id, name); if (on) show_(items(id, show_)); } }
                 : [v.name, () => choose(id, v.id), { on: v.id === rec.on, peek: v.id === rec.on ? null : V.versionText(p, rec, v.id), more: () => show_([
                     ['Rename', () => show_(page(v.id)), { off: api.readOnly() }], ['Make it its own prompt', () => toOwn(id, v.id), { off: api.readOnly() }], '-', ['Delete', () => remove(id, v.id), { off: api.readOnly() }],
-                ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }], ['Show in the AI panel', () => star(id), { on: !!rec.star, off: api.readOnly() }]];
+                ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }], ['Show versions in Quick settings', () => star(id), { on: !!rec.star, off: api.readOnly() }]];
             return page('');
         }
 
@@ -194,7 +194,7 @@
         }
         function bar(openAt) {
             const box = api.el('div', 'vers'), prev = btn('ico vprev', undefined, 'ui-plus-pe-versions', () => step(-1), 'Version before (Alt+←)'), next = btn('ico vnext', undefined, 'ui-plus-pe-versions', () => step(1), 'Next version (Alt+→)');
-            const name = api.el('input', 'vname'), starred = btn('ico vstar', undefined, 'ui-plus-pe-star', () => { if (shown) star(shown.id); }, 'Switch it in the AI panel too'), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), 'All versions'), number = document.createTextNode('');
+            const name = api.el('input', 'vname'), starred = btn('ico vstar', undefined, 'ui-plus-pe-star', () => { if (shown) star(shown.id); }, 'Switch it in the Quick settings too'), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), 'All versions'), number = document.createTextNode('');
             starred.append(icon('fa-star')); prev.append(icon('fa-chevron-left')); next.append(icon('fa-chevron-right')); count.append(icon('fa-code-branch'), number); count.setAttribute('aria-haspopup', 'menu');
             name.type = 'text'; name.dataset.guide = 'ui-plus-pe-versions'; name.setAttribute('aria-label', 'Name of this version');
             let shown = null;

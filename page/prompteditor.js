@@ -17,7 +17,7 @@
         button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
         button:disabled { opacity: 0.38; cursor: default; }
         .backdrop { position: absolute; inset: 0; pointer-events: auto; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; padding: 26px; }
-        .win { position: relative; width: min(1180px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 14px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55)); overflow: hidden; container-type: inline-size; outline: none; }
+        .win { position: relative; width: min(1180px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 14px; background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55)); overflow: hidden; container-type: inline-size; outline: none; }
         .win.graph, .win.big { width: 100%; height: 100%; } .backdrop:has(> .win.big) { padding: 10px; }
         .head { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; height: 54px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); }
         .preset { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -119,14 +119,14 @@
         .change small { opacity: 0.8; }
         .empty { margin: auto; padding: 24px; text-align: center; opacity: 0.8; }
         .box { position: relative; flex: 1 1 auto; min-width: 0; }
-        .menu { position: fixed; z-index: 5; pointer-events: auto; min-width: 216px; max-width: 330px; max-height: min(480px, calc(100vh - 24px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); }
+        .menu { position: fixed; z-index: 5; pointer-events: auto; min-width: 216px; max-width: 330px; max-height: min(480px, calc(100vh - 24px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); }
         .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 11px; border-radius: 7px; text-align: left; }
         .item:hover:not(:disabled), .item:focus-visible { background: var(--soft); }
         .item span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .item small { opacity: 0.8; } .item i { color: var(--hot); font-size: 12px; }
         .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
         .menu p { margin: 4px 11px; font-size: 12.5px; opacity: 0.8; }
-        .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 40px); display: flex; align-items: center; gap: 14px; padding: 9px 16px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 94%, #fff); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 4; }
+        .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 40px); display: flex; align-items: center; gap: 14px; padding: 9px 16px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 10px; background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 94%, #fff)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 4; }
         .toast button { color: var(--hot); font-weight: 600; }
         @container (max-width: 760px) {
             .body:not(.graphed) { flex-direction: column; } .left { flex: 0 0 44%; min-width: 0; max-width: none; border-bottom: 1px solid var(--line); } .split.side { display: none; }
@@ -549,6 +549,13 @@
         const from = inPane || rowEl(id)?.querySelector('.branch');
         if (from) { const next = items => openMenu(items, menuAt); openMenu(vs.items(id, next), null, from); }
     }
+    // Its switch in the panel, where one is quick at it (page/aipanel.js). what: [{ p: id }] or [{ s: section, ids }]
+    const PS = window.__stDesktopPresetSettings;
+    function quickItem(what) {
+        if (!what.length || !kit.ai?.quick?.can() || !PS?.withQuick) return [];
+        const s = mgr.serviceSettings, all = what.every(w => PS.inQuick(s.extensions, w));
+        return [[all ? 'Take out of Quick settings' : 'Show in Quick settings', () => { if (act(() => { s.extensions = what.reduce((e, w) => (PS.inQuick(e, w) === !all ? e : PS.withQuick(e, w, !all)), s.extensions || {}); }, all ? 'Taken out of the Quick settings.' : 'It is in the Quick settings of the preset panel now.')) kit.ai.refresh(); }, { off: readOnly }]];
+    }
     function promptItems(ids) {
         const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), at = visibleIds().indexOf(ids[0]);
         return [
@@ -557,6 +564,7 @@
             at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 }], at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓' }],
             ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
             ['New section', () => newSection(ids)],
+            ...quickItem(ids.filter(id => rowsNow().find(r => r.id === id)?.canToggle).map(p => ({ p }))),
             mine && '-', mine && ['Take out of the list', () => takeOut(ids, false)], mine && ['Delete', () => takeOut(ids, true), { small: hint('delete') }],
         ];
     }
@@ -693,7 +701,7 @@
         const more = btn('ico', undefined, 'ui-plus-pe-section', e => {
             const ids = s.promptIds.filter(id => id !== s.dividerId);
             openMenu([
-                ['All on', () => toggle(ids, true)], ['All off', () => toggle(ids, false)], ['Choose all', () => { picked = new Set(ids); drawList(); }],
+                ['All on', () => toggle(ids, true)], ['All off', () => toggle(ids, false)], ['Choose all', () => { picked = new Set(ids); drawList(); }], ...quickItem(ids.length ? [{ s: s.name, ids }] : []),
                 !s.auto && '-', !s.auto && ['Rename', () => { naming = s.id; drawList(); }],
                 !s.auto && ['Remove the heading', () => { remember(); keepSections(sections.filter(x => x.id !== s.id)).then(draw); say('The heading is gone, the prompts stay.', true); }],
                 s.auto && row && '-', s.auto && row && ['Edit this line', () => select(row.id)],
@@ -1197,7 +1205,7 @@
         },
         // (the preset of its maker is fetched first: it can be large)
         async came(id) { await vs?.loadCame(); const x = vs?.cameItem(id); return x && [x[0], () => fromOutside(x[1]), x[2]]; },
-        // (for the small panel of the AI; gives what another prompt misses now, in words)
+        // (for the Quick settings; gives what another prompt misses now, in words)
         async choose(id, vid) { let lost = ''; await fromOutside(() => vs.choose(id, vid, w => { lost = w; })); return lost; },
         back: () => fromOutside(() => vs.toMine()),
         add: ids => fromOutside(() => vs.add(ids)), join: ids => fromOutside(() => vs.join(ids)), duplicate: id => fromOutside(() => duplicate(id)), remove: ids => fromOutside(() => takeOut(ids, true)),

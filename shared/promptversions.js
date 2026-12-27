@@ -3,7 +3,7 @@
 // phone) edits that version, and without this app the preset works with it. The others are kept in the preset, next to
 // its regexes: extensions.st_desktop_versions = { [prompt id]: { on, list: [{ id, name, body }] } }; the chosen one
 // has no body there. Regexes that are only for one version (regexes, off): shared/versionregex.js. from: the prompt it was
-// before several were put into one. star: they can be switched in the small panel of the AI; back: the version that was shown
+// before several were put into one. star: they can be switched in the Quick settings; back: the version that was shown
 // before all prompts were put to their original, to compare. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptVersions.
 
@@ -154,6 +154,6 @@ export function versionChange(before, now) {
     if (a.some(v => !has.has(v.id))) return 'version deleted';
     if (before?.on !== now?.on) return `now ${shownIn(now, now.on).name}`;
     if (b.some((v, i) => v.name !== a[i].name)) return 'version renamed';
-    if (!!before?.star !== !!now?.star) return now.star ? 'in the AI panel' : 'not in the AI panel';
+    if (!!before?.star !== !!now?.star) return now.star ? 'in the Quick settings' : 'not in the Quick settings';
     return JSON.stringify(a) === JSON.stringify(b) ? '' : 'other version changed';
 }

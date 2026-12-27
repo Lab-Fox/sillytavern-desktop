@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK } from './lib.mjs';
 import { openTestChat, skipWelcome, plainClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
@@ -100,12 +100,12 @@ try {
         // ---- A star ----
         await open('e-style'); await on(q('.own')); await item('New version'); await sleep(200); await P.send('Input.insertText', { text: 'Mine: ' }); await sleep(500); await on(q('.vstar')); check('the star', (await vers('e-style'))?.star === true && await P.ev(`${q('.vstar')}.getAttribute('aria-pressed')`) === 'true', J(await vers('e-style'))); await shot('9-star'); await close();
         const panel = () => on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); await panel();
-        const sel = `${L}.querySelector('.ai-panel select[data-id="e-style"]')`; check('the AI\'s panel has it', await until(`!!${sel}`, 4000), await P.ev(`${L}.querySelector('.ai-panel')?.innerText.slice(0, 200)`)); await shot('10-panel');
+        const sel = `${QUICK}.querySelector('.ai-panel select[data-id="e-style"]')`; check('the AI\'s panel has it', await until(`!!${sel}`, 4000), await P.ev(`${QUICK}.querySelector('.ai-panel')?.innerText.slice(0, 200)`)); await shot('10-panel');
         const pick = v => P.ev(`(s => { s.value = [...s.options].find(o => o.textContent === ${J(v)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })(${sel})`); await pick('Original'); check('switched there', await until(`${PM}.getPromptById('e-style').content === 'Write {{setvar::mood::dark}}short.'`)); await pick('Version 2'); check('and back', await until(`${PM}.getPromptById('e-style').content.includes('Mine: ')`)); check('the star is still there', (await vers('e-style')).star === true);
 
         // ---- All to their original and back ----
         const mine = (await prompt('e-style')).content; await open('e-reads'); await on(q('.own')); await item('New version'); await P.send('Input.insertText', { text: 'Also mine. ' }); await sleep(500); await on(q('.more')); await item('All to their original'); check('all show their original', (await prompt('e-style')).content.startsWith('Write') && (await prompt('e-reads')).content.startsWith('The mood') && /2 prompts show their original now/.test(await toast()), await toast()); await shot('11-originals'); await close();
-        if (!await P.ev(`(p => !!p?.getClientRects().length)(${L}.querySelector('.ai-panel'))`)) await panel(); const back = words(L, '.ai-panel .ai-more', 'Back to my'); check('the way back stands in the panel too', await until(`!!${back}`, 4000)); await open('e-style'); await on(q('.more')); await item('Back to mine'); check('and back to mine', (await prompt('e-style')).content === mine && (await prompt('e-reads')).content.includes('Also mine') && !(await vers('e-style')).back, J(await vers('e-style'))); await on(q('.more')); check('then there is nothing to go back to', !await P.ev(`!!${words(E, '.menu .item', 'Back to mine')}`)); await key('Escape');
+        if (!await P.ev(`(p => !!p?.getClientRects().length)(${QUICK}.querySelector('.ai-panel'))`)) await panel(); const back = words(QUICK, '.ai-panel .ai-more', 'Back to my'); check('the way back stands in the panel too', await until(`!!${back}`, 4000)); await open('e-style'); await on(q('.more')); await item('Back to mine'); check('and back to mine', (await prompt('e-style')).content === mine && (await prompt('e-reads')).content.includes('Also mine') && !(await vers('e-style')).back, J(await vers('e-style'))); await on(q('.more')); check('then there is nothing to go back to', !await P.ev(`!!${words(E, '.menu .item', 'Back to mine')}`)); await key('Escape');
         await on(q('.save')); check('saved with the preset', await until(`${pm}.getCompletionPresetByName(${J(NAME)}).extensions.st_desktop_versions['e-style'].star === true`));
     }
     check('no errors on the page', (await P.ev(`__err.length`)) === 0, (await P.ev(`__err.join(' | ')`)).slice(0, 400));

@@ -4,7 +4,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. The AI is a made-up one on this PC.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK, PRESETS_OPEN } from './lib.mjs';
 import { openTestChat, skipWelcome, addProfile } from '../copilot/clone-setup.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
 
@@ -15,17 +15,17 @@ const PORT = 20133, DIR = path.join(CLONE, 'data', 'default-user', 'OpenAI Setti
 let a, P, fake;
 const until = async (e, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await P.ev(e).catch(() => 0)) return true; await sleep(80); } return false; };
 const L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, K = 'window.__stDesktopPageKit', C = 'SillyTavern.getContext()', pm = `${C}.getPresetManager('openai')`;
-const g = id => `${L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
+const g = id => `${id.startsWith('ai-') ? QUICK : L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
 const click = async ([x, y]) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); await sleep(180); };
-const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.ai-panel')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
+const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.ai-panel, [data-stdesk-part]') && !e.closest('.menu')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
 const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], ArrowDown: [40] };
 const key = async k => { await P.send('Input.dispatchKeyEvent', { type: KEYS[k][1] ? 'keyDown' : 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: KEYS[k][0], ...(KEYS[k][1] ? { text: KEYS[k][1] } : {}) }); await P.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: KEYS[k][0] }); await sleep(180); };
 const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); } };
-const isPanel = () => P.ev(`(() => { const m = ${menu}; return !m.hidden && !!m.querySelector('.ai-panel'); })()`);
-const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai')); };
-const closePanel = async () => { if (await isPanel()) await key('Escape'); };
-const rowOf = label => `[...${L}.querySelectorAll('.ai-setting')].find(r => r.firstChild.textContent === ${JSON.stringify(label)})`, ctl = label => `${rowOf(label)}.querySelector('[data-guide="ai-setting"]')`;
-const rows = () => P.ev(`[...${L}.querySelectorAll('.ai-setting')].map(r => { const c = r.control; return [r.firstChild.textContent, c.tagName.toLowerCase(), c.getAttribute('role') === 'switch' ? c.getAttribute('aria-checked') : c.value].join('|'); })`);
+const isPanel = () => P.ev(PRESETS_OPEN);
+const openPanel = async () => { if (!await isPanel()) { await on(g('layout-chip-ai')); await until(PRESETS_OPEN); await sleep(450); } };
+const closePanel = async () => { if (await isPanel()) { await on(g('layout-chip-ai')); await until(`!${PRESETS_OPEN}`); await sleep(200); } };
+const rowOf = label => `[...${QUICK}.querySelectorAll('.ai-settings .ai-setting')].find(r => r.firstChild.textContent === ${JSON.stringify(label)})`, ctl = label => `${rowOf(label)}.querySelector('[data-guide="ai-setting"]')`;
+const rows = () => P.ev(`[...${QUICK}.querySelectorAll('.ai-settings .ai-setting')].map(r => { const c = r.control; return [r.firstChild.textContent, c.tagName.toLowerCase(), c.getAttribute('role') === 'switch' ? c.getAttribute('aria-checked') : c.value].join('|'); })`);
 const DOT = `(d => !!d && d.getBoundingClientRect().width > 3)(${L}.querySelector('.ai-dot'))`;
 const text = id => P.ev(`${C}.chatCompletionSettings.prompts.find(p => p.identifier === '${id}')?.content`);
 const type = async (label, v) => { await openPanel(); await on(ctl(label)); await P.ev(`${ctl(label)}.select(); 'ok'`); await P.send('Input.insertText', { text: v }); await sleep(60); };
@@ -68,12 +68,12 @@ try {
         await p.savePreset('${A2}', add(add(base(), 'ps-settings', ${JSON.stringify(SETTINGS.replace('::300}}', '::222}}'))}, true), 'ps-use', ${JSON.stringify(USE)}));
         await p.savePreset('${A}', add(add(base(), 'ps-settings', ${JSON.stringify(SETTINGS)}, true), 'ps-use', ${JSON.stringify(USE)})); })(); 'ok'`);
     await use(B); await openPanel();
-    check('a preset without settings: nothing more in the panel', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`) && (await rows()).length === 0); await closePanel();
+    check('a preset without settings: nothing more in the panel', await P.ev(`!${QUICK}.querySelector('.ai-settings .ai-setting')`) && (await rows()).length === 0); await closePanel();
 
     // Shown
     await use(A); await openPanel(); await shot('1-settings');
     check('the four settings stand under the preset, with the maker\'s values', JSON.stringify(await rows()) === JSON.stringify(['Response length|input|300', 'Theme|select|Dark', 'Show thoughts|button|true', 'Writer|textarea|a dry novelist']), JSON.stringify(await rows()));
-    const box = await P.ev(`(() => { const m = ${menu}, r = m.getBoundingClientRect(); return { in: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, wide: m.scrollWidth > m.clientWidth, high: m.scrollHeight > m.clientHeight + 1, over: [...m.querySelectorAll('.ai-setting')].some(x => x.scrollWidth > x.clientWidth + 1) }; })()`);
+    const box = await P.ev(`(() => { const m = ${QUICK}.querySelector('.ai-panel'), r = m.getBoundingClientRect(), p = document.querySelector('#left-nav-panel').getBoundingClientRect(); return { in: r.left >= p.left && r.right <= p.right, wide: m.scrollWidth > m.clientWidth, high: m.scrollHeight > m.clientHeight + 1, over: [...m.querySelectorAll('.ai-setting')].some(x => x.scrollWidth > x.clientWidth + 1) }; })()`);
     check('all of it fits', box.in && !box.wide && !box.high && !box.over, JSON.stringify(box));
     check('only shown: nothing to save, no way back at the start value', !await P.ev(DOT) && await P.ev(`${rowOf('Response length')}.back.hidden`)); await closePanel();
     const s0 = await send(), said = l => l.find(t => /Response Length/.test(t)) || '';
@@ -105,8 +105,8 @@ try {
     check('it is still there when the panel opens again, with the reason', await val('Writer') === 'two {{open' && /partner/.test(await noteOf('Writer')), await val('Writer'));
     await on(ctl('Show thoughts')); await sleep(1200);
     check('and after another setting was changed', await val('Writer') === 'two {{open' && /partner/.test(await noteOf('Writer')), await val('Writer')); await on(ctl('Show thoughts'));
-    await type('Writer', 'half {{again'); await P.ev(`document.querySelectorAll('#toast-container .toast').forEach(e => e.remove()); 'ok'`); await click([700, 500]); await sleep(400);
-    check('a click beside the panel: a message says that nothing was changed', !await isPanel() && /Writer/.test(await P.ev(`document.querySelector('#toast-container')?.innerText || ''`)), await P.ev(`document.querySelector('#toast-container')?.innerText || ''`));
+    await type('Writer', 'half {{again'); await P.ev(`document.querySelectorAll('#toast-container .toast').forEach(e => e.remove()); 'ok'`); await click([700, 500]); await sleep(900);
+    check('a click beside the panel: one can see that nothing was changed', await isPanel() ? /partner/.test(await noteOf('Writer')) : /Writer/.test(await P.ev(`document.querySelector('#toast-container')?.innerText || ''`)), await P.ev(`document.querySelector('#toast-container')?.innerText || ''`));
     await type('Writer', 'a poet::like {{char}}'); await key('Enter'); check('mended: the message goes', !await noteOf('Writer') && (await text('ps-settings')).includes('a poet::like')); await closePanel();
 
     // Another preset with the same settings while one types
@@ -129,14 +129,16 @@ try {
     const setText = (id, t) => P.ev(`(async () => { const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.find(p => p.identifier === '${id}').content = ${JSON.stringify(t)}; await m.saveServiceSettings(); return 'ok'; })()`);
     await setText('ps-settings', SETTINGS.replace('::300}}', '::120}}'));
     check('written into the prompt by hand: the open panel shows it', await until(`${ctl('Response length')}.value === '120'`, 5000)); await closePanel();
+    // (the panel first: opened after it, it would close the form)
+    const write = async v => { await P.ev(`(c => { c.value = '${v}'; c.dispatchEvent(new Event('change', { bubbles: true })); })(${ctl('Response length')}); 'ok'`); await sleep(250); }; await openPanel();
     await P.ev(`(async () => { const m = (await import('/scripts/openai.js')).promptManager; m.loadPromptIntoEditForm(m.getPromptById('ps-settings')); m.showPopup?.(); return 'ok'; })()`); await sleep(400);
-    await type('Response length', '130'); await key('Enter');
+    await write('130');
     const FORM = `document.querySelector('#completion_prompt_manager_popup_entry_form_prompt')`;
     check('SillyTavern\'s own form for this prompt is open: it has the new value too', (await P.ev(`${FORM}.value`)).includes('::130}}'));
-    await P.ev(`${FORM}.value += ' // mine'; 'ok'`); await type('Response length', '140'); await key('Enter');
+    await P.ev(`${FORM}.value += ' // mine'; 'ok'`); await write('140');
     check('also when something was changed in the form, and that stays', /::140}}[\s\S]* \/\/ mine$/.test(await P.ev(`${FORM}.value`))); await closePanel();
     await P.ev(`(async () => { const m = (await import('/scripts/openai.js')).promptManager; m.hidePopup?.(); m.clearEditForm?.(); m.getPromptOrderEntry(m.activeCharacter, 'ps-settings').enabled = false; await m.saveServiceSettings(); return 'ok'; })()`); await sleep(300); await openPanel();
-    check('its prompt is switched off: the settings go', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
+    check('its prompt is switched off: the settings go', await P.ev(`!${QUICK}.querySelector('.ai-settings .ai-setting')`)); await closePanel();
     await use(B); await use(A);
 
     // In the main prompt: SillyTavern has a second box for it
@@ -155,12 +157,12 @@ try {
     // Many, and a name that is no HTML
     await use(MANY); await openPanel(); await shot('4-many');
     check('nine settings: six, and "3 more"', (await rows()).length === 6 && await P.ev(`${g('ai-setting-more')}.textContent`) === '3 more');
-    await on(g('ai-setting-more')); check('then all nine, inside the page', (await rows()).length === 9 && await P.ev(`(r => r.top >= 0 && r.bottom <= innerHeight)(${menu}.getBoundingClientRect())`));
+    await on(g('ai-setting-more')); check('then all nine', (await rows()).length === 9);
     check('a name is only text', (await rows())[0].startsWith('<img') && !await P.ev(`!!window.psBad`));
     await closePanel(); await use(A); await setText('ps-settings', SETTINGS); 
     // (SillyTavern asks once to turn the engine on when a text has {{if}} or a comment: as if that was answered with No)
     await P.ev(`(await import('/scripts/util/AccountStorage.js')).accountStorage.setItem('slash_command_experimental_engine_warning_shown', 'true'); ${C}.powerUserSettings.experimental_macro_engine = false; ${K}.ai.refresh(); 'ok'`); await openPanel(); await shot('5-engine-off');
-    check('the macro engine is off: it says so', await P.ev(`(e => !!e && !e.hidden)([...${L}.querySelector('.ai-group:has(> .ai-settings)').children].find(e => /Experimental Macro Engine/.test(e.textContent)))`)); 
+    check('the macro engine is off: it says so', await P.ev(`(e => !!e && !e.hidden)([...${QUICK}.querySelectorAll('.ai-body > .ai-hint')].find(e => /Experimental Macro Engine/.test(e.textContent)))`)); 
     await type('Writer', 'like {{char}}'); await key('Enter');
     check('and then a text that needs it is refused, a plain one works', /Macro Engine/.test(await noteOf('Writer')) && await text('ps-settings') === SETTINGS, await text('ps-settings'));
     await type('Writer', 'a poet | a drunk'); await key('Enter'); const old = await P.ev(`${C}.substituteParams(${C}.chatCompletionSettings.prompts.find(p => p.identifier === 'ps-settings').content + 'W={{getvar::writer}} L={{getvar::length}}')`);
@@ -177,7 +179,7 @@ try {
 
     // A text connection has no such prompts
     await P.ev(`(() => { const s = document.querySelector('#main_api'); s.value = 'textgenerationwebui'; jQuery(s).trigger('change'); return 'ok'; })()`); await sleep(1500); await openPanel();
-    check('a text connection: no settings', await P.ev(`${L}.querySelector('.ai-group:has(> .ai-settings)').hidden`)); await closePanel();
+    check('a text connection: no settings', await P.ev(`!${QUICK}.querySelector('.ai-settings .ai-setting')`)); await closePanel();
     await P.ev(`(() => { const s = document.querySelector('#main_api'); s.value = 'openai'; jQuery(s).trigger('change'); return 'ok'; })()`); await sleep(1500);
     await P.ev(`await ${C}.executeSlashCommandsWithOptions('/profile await=true timeout=8000 Desktop test (fake model)'); 'ok'`); await until(`!document.querySelector('#send_form.no-connection')`); await sleep(800); await use(B); await use(A);
 

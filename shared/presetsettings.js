@@ -262,6 +262,43 @@ export function hideSetting(text, name) {
     return at < 0 ? text : text.slice(0, at) + text.slice(s.whole[0]);
 }
 
+// ---- switches of prompts in the Quick settings (Batch 51) ----
+// The user's own choice, kept in the preset beside its regexes: extensions.st_desktop_quick = [{ p: prompt id } | { s: name, ids, was }].
+// s: several prompts with one switch (a section); was: those that were on when it was switched off.
+export const QUICK = 'st_desktop_quick';
+const quickList = ext => (Array.isArray(ext?.[QUICK]) ? ext[QUICK] : []).filter(e => e && (typeof e.p === 'string' || (typeof e.s === 'string' && e.s && Array.isArray(e.ids))));
+const quickKey = e => (e.p !== undefined ? `p:${e.p}` : `s:${e.s}`);
+const withList = (ext, list) => { const { [QUICK]: _, ...rest } = ext || {}; return list.length ? { ...rest, [QUICK]: list } : rest; };
+// → [{ key, label, on, ids }], those whose prompts are in the list
+export function quickRows(ext, prompts, order) {
+    if (!Array.isArray(prompts) || !Array.isArray(order)) return [];
+    const on = new Map(order.map(o => [o?.identifier, !!o?.enabled])), names = new Map(prompts.map(p => [p?.identifier, String(p?.name || p?.identifier || '')])), seen = new Set();
+    return quickList(ext).flatMap(e => {
+        const key = quickKey(e), ids = (e.p !== undefined ? [e.p] : e.ids).filter(id => on.has(id) && names.has(id)); if (!ids.length || seen.has(key)) return []; seen.add(key);
+        return [{ key, label: e.p !== undefined ? names.get(e.p) : e.s, on: ids.some(id => on.get(id)), ids }];
+    });
+}
+export const inQuick = (ext, what) => quickList(ext).some(e => quickKey(e) === quickKey(what));
+// what: { p } or { s, ids }
+export function withQuick(ext, what, yes) {
+    const list = quickList(ext).filter(e => quickKey(e) !== quickKey(what));
+    return withList(ext, yes ? [...list, what] : list);
+}
+// → { changes: [[id, on]], extensions }. A section that is switched on again has the prompts on that were on before.
+export function quickSwitch(ext, key, yes, order) {
+    const e = quickList(ext).find(x => quickKey(x) === key), on = new Map((order || []).map(o => [o?.identifier, !!o?.enabled])); if (!e) return { changes: [], extensions: ext };
+    if (e.p !== undefined) return { changes: [[e.p, yes]], extensions: ext };
+    const ids = e.ids.filter(id => on.has(id)), was = (e.was || []).filter(id => ids.includes(id)), now = ids.filter(id => on.get(id));
+    if (!yes) return { changes: now.map(id => [id, false]), extensions: withList(ext, quickList(ext).map(x => (x === e ? { ...e, was: now } : x))) };
+    return { changes: (was.length ? was : ids).map(id => [id, true]), extensions: ext };
+}
+// The user's switches for a new version of the preset. to: old id → new id, where they differ
+export function carryQuick(old, next, prompts, to = id => id) {
+    const there = new Set((prompts || []).map(p => p?.identifier)), had = quickList(next);
+    const mine = quickList(old).flatMap(e => { if (e.p !== undefined) { const p = to(e.p); return p && there.has(p) ? [{ p }] : []; } const ids = e.ids.map(to).filter(id => id && there.has(id)); return ids.length ? [{ s: e.s, ids }] : []; }).filter(e => !had.some(x => quickKey(x) === quickKey(e)));
+    return mine.length ? withList(next, [...had, ...mine]) : next;
+}
+
 // ---- a new version of a preset ----
 // old, next: { prompts, order }. What to write into next so that one's own values stay: contents and enabled by identifier.
 // kept: [{ name, raw, label, value }]; lost: [{ label, value }], what the new version doesn't take.

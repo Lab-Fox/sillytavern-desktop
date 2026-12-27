@@ -153,7 +153,7 @@
             flex-direction: column;
             border: 1px solid var(--SmartThemeBorderColor, #444);
             border-radius: 14px;
-            background-color: var(--SmartThemeBlurTintColor, #1f232c);
+            background: var(--stdesk-solid, var(--SmartThemeBlurTintColor, #1f232c));
             box-shadow: 0 14px 38px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.55));
             overflow: hidden;
             pointer-events: auto;
@@ -1145,7 +1145,7 @@
             display: flex; flex-direction: column;
             border-radius: 12px;
             border: 1.5px solid var(--SmartThemeBorderColor, #444);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 33, 0.98)) 96%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 33, 0.98)) 96%, #000));
             box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65);
             overflow: hidden;
         }

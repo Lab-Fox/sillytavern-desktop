@@ -25,7 +25,7 @@
         :host { all: initial; position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 2000; pointer-events: none; color: #fff; font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13px; }
         [hidden] { display: none !important; }
         * { box-sizing: border-box; }
-        .frame { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 12px; background: var(--SmartThemeBlurTintColor, #171717); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor, #ddd) 14%, transparent); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+        .frame { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: 12px; background: var(--stdesk-solid, var(--SmartThemeBlurTintColor, #171717)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor, #ddd) 14%, transparent); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
         .frame.moving { cursor: grabbing; }
         .frame:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #e18a24); outline-offset: 2px; }
         img { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; pointer-events: none; }

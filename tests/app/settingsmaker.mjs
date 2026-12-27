@@ -4,7 +4,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. The AI is a made-up one on this PC.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK } from './lib.mjs';
 import { openTestChat, skipWelcome, addProfile } from '../copilot/clone-setup.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
 
@@ -100,9 +100,9 @@ try {
     check('the AI gets exactly what it got before', JSON.stringify(after) === JSON.stringify(before), JSON.stringify([before[0], after[0]]));
     await P.ev(`window.__stDesktopPageKit.parts.layout.closeAll?.(); 'ok'`);
     await on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`);
-    const rows = await P.ev(`[...${L}.querySelectorAll('.ai-setting')].map(r => r.firstChild.textContent + '|' + (r.control.getAttribute('aria-checked') || r.control.value))`);
+    const rows = await P.ev(`[...${QUICK}.querySelectorAll('.ai-settings .ai-setting')].map(r => r.firstChild.textContent + '|' + (r.control.getAttribute('aria-checked') || r.control.value))`);
     check('the small AI panel shows all three', JSON.stringify(rows) === JSON.stringify(['Response Length|300', 'Theme|Dark', 'Show thoughts|true']), JSON.stringify(rows)); await shot('4-panel');
-    await P.ev(`(() => { const r = [...${L}.querySelectorAll('.ai-setting')]; r[1].control.value = 'Cozy'; r[1].control.dispatchEvent(new Event('change', { bubbles: true })); r[2].control.click(); return 'ok'; })()`); await sleep(300); await key('Escape');
+    await P.ev(`(() => { const r = [...${QUICK}.querySelectorAll('.ai-settings .ai-setting')]; r[1].control.value = 'Cozy'; r[1].control.dispatchEvent(new Event('change', { bubbles: true })); r[2].control.click(); return 'ok'; })()`); await sleep(300); await key('Escape');
     const less = await send();
     check('changed there: the other text goes, the new value comes', /Response Length: 300 words, no more\.\nTheme: Cozy\n\s*Be Seraphina\./.test(less.join('\n')), less[0]);
 
@@ -133,7 +133,7 @@ try {
     check('the example preset can be imported', await until(`${pm}.getSelectedPresetName() === '${EXAMPLE}'`)); await sleep(1500);
     const e1 = (await send()).join('\n');
     check('and works: what it sends', e1.includes('about 300 words.') && e1.includes('Keep it warm') && !/Nobody is safe, and|in italics|setvar|@setting|\{\{/.test(e1) && !e1.startsWith('\n'), e1.slice(0, 400));
-    await on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); check('its four settings are in the panel', await P.ev(`${L}.querySelectorAll('.ai-setting').length`) === 4); await key('Escape');
+    await on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); check('its four settings are in the panel', await P.ev(`${QUICK}.querySelectorAll('.ai-settings .ai-setting').length`) === 4); await key('Escape');
     const warn = await P.ev(`await (async () => { const m = ${PMOD}, S = window.__stDesktopPresetSettings, order = m.getPromptOrderForCharacter(m.activeCharacter); return m.serviceSettings.prompts.flatMap(p => S.checkSettings(p.content || '', { id: p.identifier, prompts: m.serviceSettings.prompts, order })).map(d => d.message); })()`);
     check('no warning in it', Array.isArray(warn) && !warn.length, JSON.stringify(warn));
     await P.ev(`await (async () => { const p = ${pm}; p.selectPreset(p.findPreset('Default')); await new Promise(r => setTimeout(r, 1200)); for (const n of ['${NAME}', '${EXAMPLE}']) await p.deletePreset(n); await new Promise(r => setTimeout(r, 1500)); })().catch(() => {}); 'ok'`);

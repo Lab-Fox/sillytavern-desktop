@@ -350,3 +350,8 @@ body.stdesk-plus-layout.stdesk-plus-strip #persona_sort_order {
 body.stdesk-plus-layout.stdesk-plus-strip #bg-header-fixed .bg-header-row-1 {
     flex-wrap: wrap;
 }
+
+/* SillyTavern's "?" stands still in the corner while its panel scrolls: there it lay on what was under it. */
+#left-nav-panel.stdesk-scrolled > .topRightInset {
+    visibility: hidden;
+}

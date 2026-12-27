@@ -18,6 +18,8 @@
     // open some of them from inside: they stay out of it. Focus isn't a window.)
     const WINDOWS = ['prompteditor', 'presets', 'params', 'plus-keys', 'plus-find', 'chatfind', 'layout-inspector', 'layout-menu', 'chat-menu', 'wheel-customizer', 'wheel-open'];
     const LOOK = `
+        /* The background of windows and menus: the theme's colour, on a ground that lets nothing shine through (dark under light letters, light under dark ones). */
+        :host { --stdesk-solid: linear-gradient(var(--SmartThemeBlurTintColor, #1f232c), var(--SmartThemeBlurTintColor, #1f232c)), oklch(from var(--SmartThemeBodyColor, #e8ebf0) clamp(0.17, (0.6 - l) * 1000, 0.97) 0 0); }
         :host { font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif); }
         button, input, select, textarea { font-family: inherit; }
         *, :host { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 28%, transparent) transparent; }

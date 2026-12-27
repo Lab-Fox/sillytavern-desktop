@@ -5,7 +5,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. The AI is a made-up one on this PC.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK, PRESETS_OPEN } from './lib.mjs';
 import { openTestChat, skipWelcome, addProfile } from '../copilot/clone-setup.mjs';
 import { start as fakeModel } from '../copilot/fake-model.mjs';
 
@@ -16,14 +16,13 @@ const A = 'AS preset one', B = 'AS preset two', C = 'AS preset three', FILE = pa
 let a, P, fake;
 const until = async (e, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await P.ev(e).catch(() => 0)) return true; await sleep(80); } return false; };
 const L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, W = `document.querySelector('[data-stdesk-part="presets"]').shadowRoot`, K = 'window.__stDesktopPageKit';
-const g = id => `${L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
+const g = id => `${id.startsWith('ai-') ? QUICK : L}.querySelector('[data-guide="${id}"]')`, menu = `${L}.querySelector('.menu')`;
 const click = async ([x, y]) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }); await sleep(180); };
-const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.row')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
+const on = async e => click(await P.ev(`(() => { const e = (${e}); if (e.closest('.row, .ai-panel, .ai-temp, #left-nav-panel')) e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
 const KEYS = { Escape: 27, Enter: 13, Tab: 9 };
 const key = async (k, text) => { await P.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: KEYS[k], ...(k === 'Enter' ? { text: '\r' } : {}) }); await P.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: KEYS[k] }); await sleep(180); };
-const seg = (id, t) => `[...${L}.querySelectorAll('[data-guide="${id}"]')].find(b => (b.firstElementChild || b).textContent.trim() === '${t}')`;
-const isPanel = () => P.ev(`(() => { const m = ${menu}; return !m.hidden && !!m.querySelector('.ai-panel'); })()`);
-const openPanel = async () => { if (!await isPanel()) await on(g('layout-chip-ai')); };
+const isPanel = () => P.ev(PRESETS_OPEN);
+const openPanel = async () => { if (!await isPanel()) { await on(g('layout-chip-ai')); await until(PRESETS_OPEN); await sleep(450); } };
 const DOT = `(d => !!d && d.getBoundingClientRect().width > 3)(${L}.querySelector('.ai-dot'))`, dot = () => P.ev(DOT);
 const oai = k => P.ev(`SillyTavern.getContext().chatCompletionSettings.${k}`);
 const put = (id, v) => P.ev(`(() => { const i = document.querySelector('${id}'); i.value = '${v}'; jQuery(i).trigger('input'); return 'ok'; })()`);
@@ -33,7 +32,7 @@ const saved = async (k, v) => { for (let i = 0; i < 40; i++) { try { if (JSON.pa
 const send = async what => { const n = fake.requests.length; fake.reply({ text: 'Fine.' }); fake.reply({ text: 'Fine.' }); await P.ev(`await (async () => { ${what}; })(); 'ok'`); for (let i = 0; i < 60 && fake.requests.length === n; i++) await sleep(100); await sleep(500); return fake.requests.slice(n).map(r => r.body); };
 const openWindow = async () => { await on(`${g('layout-chip-preset')}.querySelector('.chip-text')`); await until(`!${W}.querySelector('.overlay').hidden`); await until(`!!${row(A)}`, 3000); await sleep(400); }; // (500 presets on a busy PC take a moment)
 const isWindow = () => P.ev(`!${W}.querySelector('.overlay').hidden`);
-const closeAll = async () => { for (let i = 0; i < 4; i++) await key('Escape'); };
+const closeAll = async () => { for (let i = 0; i < 4; i++) await key('Escape'); if (await isPanel()) { await on(g('layout-chip-ai')); await until(`!${PRESETS_OPEN}`); await sleep(200); } };
 const row = n => `[...${W}.querySelectorAll('.row')].find(r => r.dataset.name === '${n}')`;
 const item = t => `[...${W}.querySelectorAll('.menu-item')].find(b => b.textContent.trim() === '${t}')`;
 const rowMenu = async (n, t) => { await on(`${row(n)}.querySelector('.rname')`.replace('.rname', '.more')); await on(item(t)); await sleep(300); };
@@ -90,49 +89,29 @@ try {
     await P.ev(`(() => { const s = document.querySelector('#chat_completion_source'); s.value = '${source}'; jQuery(s).trigger('change'); return 'ok'; })()`); await sleep(600); await use(B); await use(A);
     await P.ev(`await SillyTavern.getContext().executeSlashCommandsWithOptions('/profile await=true timeout=8000 Desktop test (fake model)'); 'ok'`); await until(`!document.querySelector('#send_form.no-connection')`); await sleep(900);
 
-    // 5. An add-on asks in the middle of a reply
-    await openPanel(); await on(seg('ai-style', 'Wild')); await closeAll();
-    await P.ev(`(() => { const c = SillyTavern.getContext(); let once = true; window.asAsk = async type => { if (type === 'quiet' || !once) return; once = false; await c.generateQuietPrompt({ quietPrompt: 'Sum up.' }); }; c.eventSource.on(c.eventTypes.GENERATION_AFTER_COMMANDS, window.asAsk); return 'ok'; })()`);
-    const two = await send(`SillyTavern.getContext().generate('regenerate')`);
-    check('an add-on asks in the middle of a reply: Wild is for the reply, not for its question', two.length === 2 && two[1].temperature > two[0].temperature, JSON.stringify(two.map(b => b.temperature)));
-    await P.ev(`(() => { const c = SillyTavern.getContext(); c.eventSource.removeListener(c.eventTypes.GENERATION_AFTER_COMMANDS, window.asAsk); return 'ok'; })()`);
-
-    // 5, 11. Text connections (their events by hand; nothing is sent)
+    // 11. Text connections
     const api = v => P.ev(`(() => { const s = document.querySelector('#main_api'); s.value = '${v}'; jQuery(s).trigger('change'); return 'ok'; })()`);
     await api('textgenerationwebui'); await sleep(1500);
-    const text = await P.ev(`await (async () => { const c = SillyTavern.getContext(), t = c.eventTypes, e = c.eventSource, out = {};
-        await e.emit(t.GENERATION_STARTED, 'normal', {}, false);
-        await e.emit(t.GENERATION_STARTED, 'quiet', {}, false); const q = { temperature: 1 }; await e.emit(t.GENERATE_AFTER_DATA, q, false); out.quiet = q.temperature;
-        const r = { temperature: 1 }; await e.emit(t.GENERATE_AFTER_DATA, r, false); out.reply = r.temperature;
-        const x = { temperature: 1 }; await e.emit(t.GENERATE_AFTER_DATA, x, false); out.after = x.temperature; return out; })()`);
-    check('a text connection: Wild for the reply, not for a question in the middle of it', text.quiet === 1 && text.reply === 1.3 && text.after === 1, JSON.stringify(text));
     await sleep(1200); const t0 = await dot(), was = await P.ev(`document.querySelector('#amount_gen').value`);
-    await openPanel(); await on(g('ai-limit')); await P.ev(`${g('ai-limit')}.select(); 'ok'`); await P.send('Input.insertText', { text: String(+was + 33) }); await key('Enter');
+    await put('#amount_gen', String(+was + 33));
     check('a text connection: Limit is part of the preset, so there is something to save', !t0 && await until(DOT, 5000), JSON.stringify([t0, was]));
     await closeAll(); await api('novel'); await sleep(2500);
     check('its limit isn\'t a change in another service\'s preset', !await dot(), JSON.stringify(await P.ev(`${K}.parts.presets.unsaved()`)));
     await api('textgenerationwebui'); await sleep(800); await put('#amount_gen', was); await sleep(300); await api('openai'); await sleep(1500);
-    await openPanel(); if (await P.ev(`${seg('ai-style', 'Wild')}.getAttribute('aria-pressed')`) === 'true') await on(seg('ai-style', 'Preset')); await closeAll();
-
-    // 14. Limit typed with real keys, then a click in the chat
-    await openPanel(); await on(g('ai-limit')); await P.ev(`${g('ai-limit')}.select(); 'ok'`); await P.send('Input.insertText', { text: '432' }); await click([700, 420]); await sleep(300);
-    check('a number typed and a click beside the panel: it counts', !await isPanel() && await oai('openai_max_tokens') === 432, String(await oai('openai_max_tokens')));
-    await openPanel(); await on(g('ai-limit')); await P.ev(`${g('ai-limit')}.select(); 'ok'`); await P.send('Input.insertText', { text: '433' }); await key('Escape'); await sleep(300);
-    check('and with Escape', !await isPanel() && await oai('openai_max_tokens') === 433, String(await oai('openai_max_tokens')));
 
     // 6. The window stays inside the page
     await use(A);
     await P.ev(`await (async () => { const p = ${pm}, b = structuredClone(p.getCompletionPresetByName('${A}')); for (let i = 10; i < 34; i++) await p.savePreset('AS preset ' + i, structuredClone(b)); p.selectPreset(p.findPreset('${A}')); })(); 'ok'`); await sleep(1500);
     await size(1340, 560);
-    await on(g('layout-open-ai')); await on(g('ai-preset')); await sleep(500);
+    await openWindow(); await sleep(300);
     const head = `${W}.querySelector('[data-collapse="all"], .sec-head[data-collapse]')`;
-    if (await P.ev(`!!${head}`)) { await P.ev(`(() => { const l = ${W}.querySelector('.list'); return 'ok'; })()`); for (let i = 0; i < 2; i++) { if (i) { await closeAll(); await on(g('layout-open-ai')); await on(g('ai-preset')); await sleep(500); } await on(`${W}.querySelector('[data-collapse="all"]')`); await sleep(250);
+    if (await P.ev(`!!${head}`)) { await P.ev(`(() => { const l = ${W}.querySelector('.list'); return 'ok'; })()`); for (let i = 0; i < 2; i++) { if (i) { await closeAll(); await openWindow(); await sleep(300); } await on(`${W}.querySelector('[data-collapse="all"]')`); await sleep(250);
         const b = await P.ev(`(r => [Math.round(r.top), Math.round(r.bottom), innerHeight])(${W}.querySelector('.panel').getBoundingClientRect())`); check(`${i ? 'opened again' : 'a section closed'}: the whole window is in the page`, b[0] >= 0 && b[1] <= b[2], JSON.stringify(b)); } }
     else check('(there are sections)', false);
     await closeAll(); await size(1340, 430); await put('#openai_max_tokens', 600); await use(A); await sleep(300);
-    await on(g('layout-open-ai')); await put('#openai_max_tokens', 611); await until(`!!${g('ai-save')}?.getBoundingClientRect().width`, 5000); await sleep(200);
-    const pb = await P.ev(`(r => [Math.round(r.top), Math.round(r.bottom), innerHeight])(${menu}.getBoundingClientRect())`);
-    check('"Not saved" appears while the panel is open: it stays in the page', pb[0] >= 0 && pb[1] <= pb[2], JSON.stringify(pb));
+    await openPanel(); await put('#openai_max_tokens', 611); await until(`!!${g('ai-save')}?.getBoundingClientRect().width`, 5000); await sleep(200);
+    const pb = await P.ev(`(r => [Math.round(r.top), Math.round(r.bottom), innerHeight])((e => (e.scrollIntoView({ block: 'nearest' }), e.getBoundingClientRect()))(${g('ai-save')}))`);
+    check('"Not saved" appears while the panel is open: one can click Save', pb[0] >= 0 && pb[1] <= pb[2], JSON.stringify(pb));
     await closeAll(); await size(1340, 800); await use(A);
 
     // 9. A click beside a menu only closes it
@@ -152,17 +131,10 @@ try {
     check('a narrow page starts with the list, whatever is remembered', await P.ev(`${W}.querySelector('.list').getBoundingClientRect().width > 100`) && await P.ev(`localStorage.getItem('stdesk-presets.details')`) === '1');
     await closeAll(); await P.ev(`localStorage.removeItem('stdesk-presets.details'); 'ok'`); await size(1340, 800); await sleep(300);
 
-    // 12. No temperature last time: still to be picked
-    await P.ev(`await (async () => { const c = SillyTavern.getContext(), drop = d => { delete d.temperature; }; c.eventSource.makeFirst(c.eventTypes.CHAT_COMPLETION_SETTINGS_READY, drop); window.asDrop = drop; })(); 'ok'`);
-    await send(`SillyTavern.getContext().generate('regenerate')`); await P.ev(`(() => { const c = SillyTavern.getContext(); c.eventSource.removeListener(c.eventTypes.CHAT_COMPLETION_SETTINGS_READY, window.asDrop); return 'ok'; })()`);
-    await openPanel(); await on(seg('ai-style', 'Wild')); await closeAll();
-    const w = (await send(`SillyTavern.getContext().generate('regenerate')`))[0];
-    check('Style can be picked although the model took no temperature last time', w?.temperature > 1.2, String(w?.temperature));
-
     // 13. The keyboard
     const at = () => P.ev(`(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e?.closest?.('[data-guide]')?.dataset.guide || e?.className || e?.tagName; })()`);
-    await P.ev(`${g('layout-open-ai')}.focus(); 'ok'`); await key('Enter'); const k1 = await at(); await key('Escape'); const k2 = await at();
-    check('by keyboard: Enter goes into the panel, Escape back to its icon', ['ai-connection', 'ai-model'].includes(k1) && k2 === 'layout-open-ai', JSON.stringify([k1, k2]));
+    await P.ev(`${g('layout-open-ai')}.focus(); 'ok'`); await key('Enter'); await until(PRESETS_OPEN); const k1 = await isPanel(); await key('Enter'); await until(`!${PRESETS_OPEN}`); const k2 = await at();
+    check('by keyboard: Enter opens the presets, Enter again closes them, the icon keeps the keyboard', k1 && !await isPanel() && k2 === 'layout-open-ai', JSON.stringify([k1, k2]));
     await openWindow(); let stop = ''; for (let i = 0; i < 6 && stop !== 'ui-preset-row-more'; i++) { await key('Tab'); stop = await at(); }
     if (stop === 'ui-preset-row-more') await key('Enter'); const k3 = await P.ev(`!${W}.querySelector('.menu').hidden && ${W}.activeElement?.classList.contains('menu-item')`);
     check('by keyboard: the ⋯ of a preset can be reached and opens its menu', stop === 'ui-preset-row-more' && k3, JSON.stringify([stop, k3]));

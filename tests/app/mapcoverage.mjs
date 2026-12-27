@@ -7,7 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, RUNS, CLONE, ROOT, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { openTestChat, skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 const NAME = 'mapcoverage';
@@ -42,6 +42,7 @@ const until = async (fn, ms = 20000, step = 100) => {
 };
 
 let a;
+const keep = keepClone(CLONE); // (also when it stops early)
 try {
     a = await launch({
         name: NAME,
@@ -305,17 +306,17 @@ try {
           const s = document.querySelector('#custom_prompt_post_processing'); s.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); await wait(200); scan(document.querySelector('[data-stdesk-part="setting-pics"]').shadowRoot); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await wait(100); }
         { const n = SillyTavern.getContext().chat.length, del = () => [...csRoot.querySelectorAll('.item')].find(e => e.textContent.trim() === 'Delete');
           cs.openMessage(n - 1); await wait(150); del()?.click(); await wait(600); scan(csRoot); csRoot.querySelector('.undo button')?.click(); for (let i = 0; i < 40 && SillyTavern.getContext().chat.length !== n; i++) await wait(100); await wait(600); }
-        // The small AI panel, and what is behind ⋯ in the preset window.
+        // The Quick settings, and what is behind ⋯ in the preset window.
         { // (a preset whose maker marked settings: seven, one of them changed)
             const m = (await import('/scripts/openai.js')).promptManager; m.serviceSettings.prompts.push({ identifier: 'mc-settings', name: 'mc', role: 'system', content: Array.from({ length: 7 }, (_, i) => '{{// @setting S' + i + ' | number | x | default 5 }}{{setvar::mc' + i + '::' + i + '}}').join('') + '{{setvar::mcplain::5}}{{getvar::mcplain}}', system_prompt: false, marker: false }); m.getPromptOrderForCharacter(m.activeCharacter).unshift({ identifier: 'mc-settings', enabled: true });
             // (and a prompt with versions and a star)
-            m.serviceSettings.extensions = { ...m.serviceSettings.extensions, st_desktop_versions: { main: { on: 'b', star: true, list: [{ id: 'original', name: 'Original', body: { content: 'x' } }, { id: 'b', name: 'B' }] } } }; }
+            m.serviceSettings.extensions = { ...m.serviceSettings.extensions, st_desktop_quick: [{ p: 'mc-settings' }], st_desktop_versions: { main: { on: 'b', star: true, list: [{ id: 'original', name: 'Original', body: { content: 'x' } }, { id: 'b', name: 'B' }] } } }; }
         { const ai = lay.querySelector('[data-guide="layout-chip-ai"]'), tokens = document.querySelector('#openai_max_tokens'), was = tokens.value;
           const put = v => { tokens.value = v; jQuery(tokens).trigger('input'); };
           put(String(+was + 7)); await wait(1800); // (Save is there only with something to save)
-          ai.click(); await wait(400); scan(lay);
+          const quick = () => document.querySelector('[data-stdesk-part="quick"]').shadowRoot; ai.click(); await wait(900); scan(quick());
           // (and the list of what could be a setting)
-          lay.querySelector('[data-guide="ai-setting-add"]').click(); await wait(200); scan(lay); lay.querySelector('[data-guide="ai-offer-done"]').click(); await wait(200); ai.click(); put(was); await wait(300); }
+          quick().querySelector('[data-guide="ai-setting-add"]').click(); await wait(200); scan(quick()); quick().querySelector('[data-guide="ai-offer-done"]').click(); await wait(200); ai.click(); put(was); await wait(300); }
         { const w = document.querySelector('[data-stdesk-part="presets"]').shadowRoot, esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
           localStorage.setItem('stdesk-presets.details', '1');
           const pm = SillyTavern.getContext().getPresetManager('openai'), first = pm.getSelectedPresetName(), own = ['Coverage v1.0', 'Coverage v2.0']; // (two to sort)
@@ -754,5 +755,6 @@ try {
     check('no visible control in a drawer is left without an entry', unmappedAll.length === 0, unmappedAll.length ? unmappedAll.slice(0, 12).join(' | ') : '0');
 } finally {
     try { if (a) await a.quit(); } catch { /* gone */ }
+    keep();
 }
 finish();

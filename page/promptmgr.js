@@ -211,7 +211,7 @@
             padding: 8px 11px;
             border-radius: 10px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 70%, #fff 10%);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(20, 23, 30, 0.97)) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(20, 23, 30, 0.97)) 97%, #000));
             box-shadow: 0 12px 34px rgba(0, 0, 0, 0.62);
             backdrop-filter: blur(12px);
         }
@@ -261,7 +261,7 @@
             padding: 9px 12px;
             border-radius: 9px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 70%, transparent);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 32, 0.97)) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 25, 32, 0.97)) 97%, #000));
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
             font-size: 12.5px;
         }
@@ -277,7 +277,7 @@
             padding: 5px;
             border-radius: 9px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 12%);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 97%, #000));
             box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
             display: flex;
             flex-direction: column;
@@ -330,7 +330,7 @@
             flex-direction: column;
             border-radius: 12px;
             border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #555) 85%, #fff 12%);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 97%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(22, 24, 30, 0.98)) 97%, #000));
             box-shadow: 0 20px 54px rgba(0, 0, 0, 0.72);
             overflow: hidden;
         }
@@ -1332,6 +1332,7 @@
             ['Move After Chat History', () => bulkMoveTo(targetIds, 'after:chatHistory')],
             ['Move to Bottom', () => bulkMoveTo(targetIds, 'bottom')],
             ['Group into Section…', () => openGroupDialog(targetIds)],
+            ...(() => { const Q = kit.ai?.quick, what = targetIds.filter(x => byId.get(x) && pm.isPromptToggleAllowed?.(byId.get(x)) !== false).map(p => ({ p })); if (!what.length || !Q?.can()) return []; const all = what.every(w => Q.has(w)); return [[all ? 'Take out of Quick settings' : 'Show in Quick settings', () => what.forEach(w => Q.has(w) !== !all && Q.set(w, !all)), { off: readOnly }]]; })(),
             '-',
             [multi ? `Copy ${n} prompts to another preset…` : 'Copy to another preset…', () => openMigrateDialog(targetIds), { cls: 'accent', off: readOnly }],
             !multi && ['Copy Prompt JSON', () => {

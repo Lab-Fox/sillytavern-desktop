@@ -1,38 +1,11 @@
-// The rules of the small AI panel (shared/ai.js): style, what of a preset was changed.
+// shared/ai.js: what of a preset was changed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { styleTemp, pickedWords, fingerprint, changedKeys, settled, moved, cleanLimit } from '../../shared/ai.js';
+import { fingerprint, changedKeys, settled, moved } from '../../shared/ai.js';
 
-test('style moves the temperature around the preset, within what the service takes', () => {
-    assert.equal(styleTemp(1, 'steady', 2), 0.7);
-    assert.equal(styleTemp(1, 'wild', 2), 1.3);
-    assert.equal(styleTemp(0.95, 'wild', 1), 1);
-    assert.equal(styleTemp(1, '', 2), 1);
-    assert.equal(styleTemp(1, 'nonsense', 2), 1);
-    assert.equal(styleTemp(1.1, 'wild'), 1.4); // no limit known
-    assert.equal(styleTemp(1.5, 'wild', 1), 1.5); // above the limit already: left alone
-    assert.equal(styleTemp(undefined, 'wild', 2), undefined);
-    assert.equal(styleTemp('1', 'wild', 2), 1.3);
-    assert.equal(styleTemp(NaN, 'wild', 2), undefined);
-});
 
-test('what was picked stands in the button', () => {
-    assert.equal(pickedWords({}), '');
-    assert.equal(pickedWords({ style: 'wild' }), 'Wild');
-    assert.equal(pickedWords({ length: 'long', style: 'steady' }), 'Steady'); // (length: from an older test build)
-    assert.equal(pickedWords({ style: 'wild' }, { noTemp: true }), '');
-    assert.equal(pickedWords(null), '');
-});
 
-test('a typed limit: whole, within the bounds, or nothing', () => {
-    assert.equal(cleanLimit('800', { min: 1, max: 128000 }), 800);
-    assert.equal(cleanLimit('12.6', { min: 1, max: 100 }), 13);
-    assert.equal(cleanLimit('0', { min: 16, max: 2048 }), 16);
-    assert.equal(cleanLimit('99999', { min: 16, max: 2048 }), 2048);
-    assert.equal(cleanLimit('99999', {}), 99999);
-    for (const x of ['', '  ', 'abc', null, undefined, '-']) assert.equal(cleanLimit(x, { min: 1, max: 10 }), null, String(x));
-});
 
 test('changed: per setting, against the start and the saved preset', () => {
     const base = fingerprint({ temperature: 1, prompts: [{ a: 1 }], openai_model: 'x' });
@@ -70,12 +43,6 @@ test('changed: "1" and 1 are the same, SillyTavern writes both', () => {
     assert.deepEqual(changedKeys(fingerprint({ t: undefined }), { t: undefined }, {}), []);
 });
 
-test('Steady never goes to zero where the preset did not: some services refuse it', () => {
-    assert.equal(styleTemp(0.2, 'steady', 2), 0.05);
-    assert.equal(styleTemp(0.2, 'steady', 2, 0.1), 0.1);
-    assert.equal(styleTemp(0, 'steady', 2), 0);
-    assert.equal(styleTemp(0.05, 'steady', 2, 0.1), 0.05);
-});
 
 test('a list that SillyTavern shares between the preset and the settings still counts as changed', () => {
     const list = [], live = { logit_bias: list, temp: 1 }, saved = { logit_bias: list, temp: 1 }, base = fingerprint(live);

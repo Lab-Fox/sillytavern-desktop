@@ -4,7 +4,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.
 import fs from 'fs';
 import path from 'path';
-import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS, QUICK } from './lib.mjs';
 import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
@@ -100,7 +100,7 @@ try {
 
     // ---- After SillyTavern's own import ----
     await use(D); const mineD = file(D); await raw('PU Celia 1.3', body(1.3, x => `new-${x}`)); await until(`[...document.querySelectorAll('.toast')].some(t => /looks like a new version/.test(t.textContent))`, 5000); check('it offers the update', new RegExp(`Click here to update “${D}” with it\\. Your changes stay\\.`).test(await toasts()), await toasts()); await shot('u7-offer');
-    await P.ev(`toastr.clear(); 'ok'`); await on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); await sleep(300); const small = `${L}.querySelector('[data-guide="ai-setting-before"]')`; check('the small panel, too', await P.ev(`${small}.textContent`) === `Update “${D}” with it`, await P.ev(`${small}?.textContent`));
+    await P.ev(`toastr.clear(); 'ok'`); await on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); await sleep(300); const small = `${QUICK}.querySelector('[data-guide="ai-setting-before"]')`; check('the small panel, too', await P.ev(`${small}.textContent`) === `Update “${D}” with it`, await P.ev(`${small}?.textContent`));
     await on(small); await until(`!!${W}.querySelector('.up-one') && !/Looking/.test(${W}.querySelector('.up-says').textContent)`, 9000); const picks = await P.ev(`[...${W}.querySelectorAll('.up-pick')].map(s => s.value).join(' < ')`); check('the window: this one with that one', picks === `${D} < PU Celia 1.3` && /Then delete “PU Celia 1\.3”: all of it is in the updated one/.test(await P.ev(`${W}.querySelector('.dlg').innerText`)), picks); await shot('u8-between');
     await on(go); await until(`!${pm}.getAllPresets().includes('${D}')`, 12000); await settled(); await sleep(400); check('one is left, with the new name', disk() === 'PU Celia 1.3|PU Other' && await chosen() === 'PU Celia 1.3' && text('PU Celia 1.3', 'Length') === 'One paragraph.' && /1\.3/.test(text('PU Celia 1.3', 'Mood')) && (await lib('PU Celia 1.3'))?.star === true && await profile() === 'PU Celia 1.3', `${disk()} ${JSON.stringify(texts('PU Celia 1.3'))}`);
     await until(`[...document.querySelectorAll('.toast')].some(t => /Click here to undo/.test(t.textContent))`, 4000); await P.ev(`[...document.querySelectorAll('.toast')].find(t => /Click here to undo/.test(t.textContent)).click(); 'ok'`); await until(`${pm}.getAllPresets().includes('${D}')`, 9000); await sleep(1200); await settled(); check('Undo gives both back', disk() === `${D}|PU Celia 1.3|PU Other` && same(file(D), mineD) && /1\.3/.test(text('PU Celia 1.3', 'Style')), disk());

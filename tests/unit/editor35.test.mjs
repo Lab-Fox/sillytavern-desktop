@@ -34,7 +34,7 @@ test('the star stays with the preset, through switching and new versions', () =>
     const s = kept(withStar(two(), true)); assert.equal(s.star, true);
     const ext = withVersion({}, 'style', s), after = switchTo(P, s, FIRST).record; assert.equal(kept(after, ext).star, true); assert.equal(kept(addVersion(P, s, { id: 'c' }), ext).star, true);
     const off = withVersion(ext, 'style', withStar(s, false)); assert.ok(!('star' in off[KEY].style)); assert.equal(versionsIn(off, [P]).style.star, undefined);
-    assert.equal(versionChange(two(), s), 'in the AI panel'); assert.equal(versionChange(s, two()), 'not in the AI panel');
+    assert.equal(versionChange(two(), s), 'in the Quick settings'); assert.equal(versionChange(s, two()), 'not in the Quick settings');
     assert.equal(versionsIn({ [KEY]: { style: { ...two(), star: 'yes', back: 'nobody' } } }, [P]).style.star, undefined);
 });
 test('to the original and back; what one chooses meanwhile is not taken back', () => {

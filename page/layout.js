@@ -437,8 +437,6 @@
         .chip-ai { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 100%; margin-left: -13px; padding: 0 9px 0 13px; flex: 0 0 auto; }
         .chip-ai:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); }
         .chip-ai + .chip-text { margin-left: -6px; }
-        .ai-words { font-size: 12.5px; color: var(--SmartThemeQuoteColor); white-space: nowrap; }
-        .ai-words:empty { display: none; }
         .ai-dot { position: absolute; left: 25px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeQuoteColor); }
         .row-btn.unsaved { position: relative; }
         .row-btn.unsaved::after { content: ''; position: absolute; right: 9px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--SmartThemeQuoteColor); }
@@ -450,7 +448,7 @@
         /* Narrow: first the chat's name goes, then the model. */
         .quick { container-type: inline-size; }
         @container (max-width: 760px) { .quick-new span { display: none; } }
-        @container (max-width: 620px) { .quick-chat span, .ai-words { display: none; } .quick-who { gap: 4px; } .chip .chip-text { max-width: 130px; } }
+        @container (max-width: 620px) { .quick-chat span { display: none; } .quick-who { gap: 4px; } .chip .chip-text { max-width: 130px; } }
         @container (max-width: 400px) { .quick-new { display: none !important; } .chip-model { display: none; } .chip:first-child { padding-right: 13px; } }
 
         .menu {
@@ -463,7 +461,7 @@
             padding: 5px;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 9px;
-            background-color: var(--SmartThemeBlurTintColor);
+            background: var(--stdesk-solid, var(--SmartThemeBlurTintColor));
             color: var(--SmartThemeBodyColor);
             box-shadow: 0 8px 24px var(--SmartThemeShadowColor);
             pointer-events: auto;
@@ -512,66 +510,6 @@
         .menu-item.go::after { content: '\\203A'; margin-left: auto; padding-left: 10px; }
         .menu-empty { padding: 8px; opacity: 0.7; font-size: 12.5px; }
 
-        .menu:has(> .ai-panel) { width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 10px 14px; border-radius: 14px; overflow-y: auto; }
-        .ai-panel { font-size: 14px; }
-        .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; }
-        .ai-name { opacity: 0.7; flex: 0 0 auto; }
-        .ai-pick { display: flex; align-items: center; gap: 10px; flex: 0 1 210px; min-width: 0; height: 32px; padding: 0 11px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; }
-        .ai-pick span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-        .ai-pick i, .ai-go i { font-size: 10.5px; opacity: 0.55; }
-        .ai-seg { display: flex; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; overflow: hidden; }
-        .ai-seg button { min-height: 30px; padding: 3px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
-        .ai-seg small { font-size: 11px; opacity: 0.8; font-weight: 400; }
-        .ai-seg button[aria-pressed="true"] small { opacity: 1; }
-        .ai-seg small:empty { display: none; }
-        .ai-hint { text-align: right; font-size: 12px; opacity: 0.78; margin: 2px 0 6px; }
-        .ai-seg button + button { border-left: 1px solid var(--SmartThemeBorderColor); }
-        .ai-seg button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor); color: oklch(from var(--SmartThemeQuoteColor) clamp(0, (0.62 - l) * 1000, 1) 0 0); font-weight: 600; }
-        .ai-seg.none { opacity: 0.75; }
-        .ai-pick:hover, .ai-go:hover, .ai-seg button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
-        .ai-limit { display: flex; align-items: center; gap: 8px; }
-        .ai-limit span { opacity: 0.78; font-size: 13px; }
-        .ai-limit input { width: 74px; height: 30px; padding: 0 10px; text-align: right; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; }
-        .ai-limit input:focus { border-color: var(--SmartThemeQuoteColor); }
-        .ai-group { margin: 6px 0; padding: 4px 0; border: solid color-mix(in srgb, var(--SmartThemeBorderColor) 60%, transparent); border-width: 1px 0; }
-        .ai-setting .ai-name { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .ai-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 210px; flex: 0 0 auto; }
-        .ai-value span { opacity: 0.78; font-size: 13px; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .ai-value input, .ai-value select, .ai-value textarea { height: 30px; padding: 0 10px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; min-width: 0; margin: 0; }
-        .ai-value input { width: 74px; text-align: right; }
-        .ai-off { opacity: 0.6; }
-        .ai-value select { max-width: 176px; padding: 0 6px; cursor: pointer; text-overflow: ellipsis; }
-        .ai-value option { color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor); }
-        .ai-value textarea { width: 176px; height: auto; min-height: 30px; max-height: 104px; padding: 5px 10px; line-height: 1.35; resize: none; field-sizing: content; }
-        .ai-value :is(input, select, textarea):focus { border-color: var(--SmartThemeQuoteColor); }
-        .ai-switch { position: relative; width: 40px; height: 22px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 11px; }
-        .ai-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: currentColor; opacity: 0.6; transition: translate 0.12s; }
-        .ai-switch[aria-checked="true"] { background: var(--SmartThemeQuoteColor); }
-        .ai-switch[aria-checked="true"]::after { translate: 18px; background: #14161c; opacity: 1; }
-        .ai-back { width: 24px; height: 24px; border-radius: 7px; font-size: 11.5px; opacity: 0.55; }
-        .ai-back:hover, .ai-more:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
-        .ai-more { width: 100%; min-height: 30px; border-radius: 9px; opacity: 0.7; font-size: 13px; overflow-wrap: anywhere; }
-        .ai-lead { text-align: left; }
-        .ai-add > input { width: 100%; height: 32px; padding: 0 10px; margin: 2px 0 6px; font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor); border-radius: 9px; background: none; outline: none; box-sizing: border-box; }
-        .ai-add > input:focus { border-color: var(--SmartThemeQuoteColor); }
-        .ai-offers { max-height: min(380px, 55vh); overflow-y: auto; margin: 0 -8px; }
-        .ai-offer { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border-radius: 9px; cursor: pointer; }
-        .ai-offer[hidden] { display: none; }
-        .ai-offer:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
-        .ai-offer input { appearance: none; flex: none; display: grid; place-content: center; margin: 0; width: 17px; height: 17px; border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 45%, transparent); border-radius: 5px; cursor: pointer; }
-        .ai-offer input:checked { border-color: var(--SmartThemeQuoteColor); background: var(--SmartThemeQuoteColor); }
-        .ai-offer input:checked::before { content: ""; width: 10px; height: 10px; background: #14161c; clip-path: polygon(14% 44%, 0 65%, 40% 100%, 100% 16%, 84% 4%, 38% 67%); }
-        .ai-offer input:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: 2px; }
-        .ai-offer span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .ai-offer small { flex: 0 1 auto; max-width: 45%; opacity: 0.78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .ai-note { color: var(--SmartThemeQuoteColor); opacity: 1; }
-        .ai-unsaved { color: var(--SmartThemeQuoteColor); }
-        .ai-what::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: middle; }
-        .ai-save { height: 30px; padding: 0 14px; border: 1px solid currentColor; border-radius: 9px; font-weight: 600; }
-        .ai-save:disabled { opacity: 0.5; }
-        .ai-panel hr { border: 0; border-top: 1px solid var(--SmartThemeBorderColor); margin: 6px 0; opacity: 0.6; }
-        .ai-go { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 16px); height: 36px; margin: 0 -8px; padding: 0 8px; border-radius: 9px; }
-
         .hint {
             position: absolute;
             top: 18px;
@@ -581,7 +519,7 @@
             padding: 9px 16px;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 12px;
-            background-color: var(--SmartThemeBlurTintColor);
+            background: var(--stdesk-solid, var(--SmartThemeBlurTintColor));
             box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
             font-size: 13.5px;
             text-align: center;
@@ -607,7 +545,7 @@
             flex-direction: column;
             border: 1px solid var(--SmartThemeBorderColor);
             border-radius: 11px;
-            background-color: var(--SmartThemeBlurTintColor);
+            background: var(--stdesk-solid, var(--SmartThemeBlurTintColor));
             color: var(--SmartThemeBodyColor);
             box-shadow: 0 14px 38px var(--SmartThemeShadowColor);
             overflow: hidden;
@@ -707,7 +645,7 @@
             align-items: center;
             justify-content: center;
             border: 1px solid var(--SmartThemeBorderColor);
-            background-color: var(--SmartThemeBlurTintColor);
+            background: var(--stdesk-solid, var(--SmartThemeBlurTintColor));
             color: var(--SmartThemeBodyColor);
             box-shadow: 0 4px 12px var(--SmartThemeShadowColor);
             pointer-events: auto;
@@ -1404,9 +1342,8 @@
         document.querySelector(`[data-stdesk-extra="${CSS.escape(key)}"]`)?.removeAttribute('data-stdesk-extra');
         for (const list of [PANELS, STRIP]) { const i = list.findIndex(x => x.key === key); if (i >= 0) list.splice(i, 1); }
     }
-    function onRowButton(groupKey, byKey = false) {
+    function onRowButton(groupKey, to = '') {
         if (!on) return;
-        const wasAi = menuKind === 'ai' && menuChip === ui.rows.ai;
         closeMenu();
         const g = STRIP.find(x => x.key === groupKey);
         if (!g) return;
@@ -1414,9 +1351,8 @@
         const free = g.tabs.filter(k => k !== pinnedKey);
         let want = lastTab[g.key];
         if (g.key === 'ai') {
-            // Nothing connected: that comes first.
-            if (!document.querySelector('#send_form.no-connection')) { if (!wasAi) toggleAi(ui.rows.ai, byKey); return; }
-            want = 'connection';
+            // Nothing connected: that comes first. Else the preset and its Quick settings, whichever tab was open last (Batch 51).
+            want = to || (document.querySelector('#send_form.no-connection') ? 'connection' : 'presets');
         }
         if (!free.length) return;
         openPanel(free.includes(want) ? want : free[0]);
@@ -1829,35 +1765,17 @@
         const box = ui?.chips?.preset?.ai;
         if (!box || !kit.ai) return;
         kit.ai.refresh();
-        const words = kit.ai.words(), changed = kit.ai.unsaved().length > 0;
-        setQuickText(box.querySelector('.ai-words'), words);
+        const changed = kit.ai.unsaved().length > 0;
         box.querySelector('.ai-dot').hidden = !changed;
         ui.rows.ai?.classList.toggle('unsaved', changed && !showQuick);
-        box.title = [`AI: ${words || 'model, preset, temperature'}`, changed ? 'the preset has changes that are not saved' : ''].filter(Boolean).join(' · ');
+        box.title = changed ? 'AI: preset and Quick settings · the preset has changes that are not saved' : 'AI: preset and Quick settings';
     }
-    function toggleAi(btn, byKey = false) {
-        if (!on || !kit.ai) return;
-        openMenu('ai', btn, byKey);
+    // Its icon in the header, in front of the preset's name: that preset, connected or not.
+    function toggleAi() {
+        if (!on) return;
+        if (showStrip) { onRowButton('ai', 'presets'); return; }
+        closeMenu(); ensurePanelOpen('presets');
     }
-    // Where the prompts are written: the list among the presets, or for a text connection the Formatting tab.
-    async function openPromptList() {
-        closeMenu();
-        if (activeMainApi(getCtx()) !== 'openai') { ensurePanelOpen('formatting'); return; }
-        if (kit.parts.prompteditor?.canOpen?.()) { kit.parts.prompteditor.open(); return; }
-        ensurePanelOpen('presets');
-        // (the panel slides in, and the list draws itself when it is seen)
-        for (let last = NaN, i = 0; on && i < 30; i++) {
-            await new Promise(r => setTimeout(r, 80));
-            const list = document.querySelector('#completion_prompt_manager'), box = list?.closest('.scrollableInner');
-            if (!box || !list.getBoundingClientRect().height) continue;
-            const y = list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8;
-            box.scrollTop = y;
-            if (Math.abs(y - last) < 2) return;
-            last = y;
-        }
-    }
-    // The lists stand where the panel stood.
-    const aiAnchor = () => (menuChip?.isConnected ? menuChip : ui.chips.preset.btn);
 
     function scheduleCtx() {
         if (!on || ctxTimer) return;
@@ -2002,11 +1920,10 @@
         menuKbIdx = -1;
         ui.menu.replaceChildren();
         const ofChat = menuKind === 'chats' || menuKind === 'more';
-        ui.menu.setAttribute('role', menuKind === 'ai' || menuKind === 'meter' || ofChat ? 'dialog' : 'menu');
-        ui.menu.setAttribute('aria-label', menuKind === 'ai' ? 'AI' : menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : menuKind === 'meter' ? 'Context' : 'Choose');
+        ui.menu.setAttribute('role', menuKind === 'meter' || ofChat ? 'dialog' : 'menu');
+        ui.menu.setAttribute('aria-label', menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : menuKind === 'meter' ? 'Context' : 'Choose');
         if (menuKind === 'meter') { menuEntries = []; kit.meter.draw(ui.menu); if (byKey) kit.meter.focus(); return; }
         if (ofChat) { menuEntries = []; kit.chatbar.draw(menuKind, ui.menu, { byKey }); return; }
-        if (menuKind === 'ai') { menuEntries = []; kit.ai.draw(ui.menu, { byKey }); return; }
         menuEntries = collectMenuEntries(ctx);
         const needSearch = menuEntries.length > 8;
         let searchInput = null;
@@ -2518,7 +2435,7 @@
         ui.inspectorBackdrop.addEventListener('mousedown', e => { if (e.target === ui.inspectorBackdrop) closeInspector(); });
         ui.inspectorClose.addEventListener('click', closeInspector);
         for (const g of STRIP) {
-            wireRailButton(ui.rows[g.key], g.label, e => onRowButton(g.key, e?.detail === 0));
+            wireRailButton(ui.rows[g.key], g.label, () => onRowButton(g.key));
         }
         wireRailButton(ui.addonsBtn, 'Add-ons', e => onAddonsClick(e?.detail === 0));
         ui.addonsPop.addEventListener('keydown', onAddonsKey);
@@ -2542,7 +2459,7 @@
         // (left with the keyboard, it goes)
         ui.quick.addEventListener('focusout', () => setTimeout(() => { if (ui && headHides() && !typing() && !(mouse && overChat(mouse.x) && mouse.y <= 46 + NEAR)) aim('top', false, 300); }, 0));
         for (const [key, c] of Object.entries(ui.chips)) {
-            c.btn.addEventListener('click', e => { if (c.ai?.contains(e.target)) toggleAi(c.btn); else onChipClick(key, c.btn); });
+            c.btn.addEventListener('click', e => { if (c.ai?.contains(e.target)) toggleAi(); else onChipClick(key, c.btn); });
         }
         ui.leftHandle.addEventListener('mousedown', startDrag('left'));
         ui.rightHandle.addEventListener('mousedown', startDrag('right'));
@@ -2599,15 +2516,15 @@
         const text = el('span', 'chip-text');
         let ai = null;
         if (icon) {
-            // The icon is a place of its own in the button: the small panel. (By the keyboard: AI in the strip.)
+            // The icon is a place of its own in the button: the preset's panel. (By the keyboard: AI in the strip.)
             const i = el('i', icon);
             i.setAttribute('aria-hidden', 'true');
             ai = el('span', 'chip-ai');
-            ai.title = 'AI: model, replies, style';
+            ai.title = 'AI: preset and Quick settings';
             ai.setAttribute('data-guide', 'layout-chip-ai');
             const dot = el('span', 'ai-dot');
             dot.hidden = true;
-            ai.append(i, dot, el('span', 'ai-words'));
+            ai.append(i, dot);
             btn.append(ai);
         }
         btn.append(text);
@@ -2818,13 +2735,7 @@
         }
         ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }
-        kit.ai?.enable({
-            connection: () => (connectionManager(getCtx())?.profiles.length ? connectionLabel(getCtx()) : ''),
-            model: () => modelLabel(getCtx()), preset: () => presetLabel(getCtx()), changed: refreshAi,
-            pick: (key, byKey) => { const at = aiAnchor(); closeMenu(); onChipClick(key, at, byKey); },
-            resized: () => { if (menuKind === 'ai') positionMenu(menuChip); },
-            close: () => closeMenu(), prompts: openPromptList, all: () => { closeMenu(); ensurePanelOpen('presets'); },
-        });
+        kit.ai?.enable({ preset: () => presetLabel(getCtx()), changed: refreshAi });
         if (!showStrip) {
             pendingKey = null;
             pendingUntil = 0;

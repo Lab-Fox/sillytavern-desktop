@@ -48,7 +48,7 @@
             padding: 7px;
             border-radius: 12px;
             border: 1px solid var(--SmartThemeBorderColor, #555);
-            background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(24, 27, 34, 0.96)) 96%, #000);
+            background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(24, 27, 34, 0.96)) 96%, #000));
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);

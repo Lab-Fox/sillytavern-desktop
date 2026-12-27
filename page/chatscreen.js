@@ -42,8 +42,8 @@
         [hidden] { display: none !important; }
         * { box-sizing: border-box; }
         button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
-        .pop { position: absolute; width: max-content; min-width: 226px; max-width: min(320px, calc(100vw - 16px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 12px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: auto; }
-        .undo { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 14px; padding: 8px 15px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; background-color: var(--SmartThemeBlurTintColor); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); pointer-events: auto; }
+        .pop { position: absolute; width: max-content; min-width: 226px; max-width: min(320px, calc(100vw - 16px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 12px; background: var(--stdesk-solid, var(--SmartThemeBlurTintColor)); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: auto; }
+        .undo { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 14px; padding: 8px 15px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; background: var(--stdesk-solid, var(--SmartThemeBlurTintColor)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); pointer-events: auto; }
         .undo button { color: var(--SmartThemeQuoteColor); font-weight: 600; }
         .group { padding: 7px 9px 3px; font-size: 12px; opacity: 0.8; }
         .sep { height: 1px; margin: 5px 8px; background: var(--SmartThemeBorderColor); }

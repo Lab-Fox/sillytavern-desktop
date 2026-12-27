@@ -561,7 +561,7 @@ function readAiBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'ai.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        aiBundle = `window.__stDesktopAi = (() => {\n${stripped}\nreturn { styleTemp, pickedWords, cleanLimit, fingerprint, changedKeys, settled, moved };\n})();`;
+        aiBundle = `window.__stDesktopAi = (() => {\n${stripped}\nreturn { fingerprint, changedKeys, settled, moved };\n})();`;
     } catch { aiBundle = null; }
     return aiBundle;
 }
@@ -572,7 +572,7 @@ function readPresetSettingsBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset };\n})();`;
+        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset, QUICK, quickRows, inQuick, withQuick, quickSwitch, carryQuick };\n})();`;
     } catch { presetSettingsBundle = null; }
     return presetSettingsBundle;
 }

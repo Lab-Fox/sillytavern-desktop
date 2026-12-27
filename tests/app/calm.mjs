@@ -20,7 +20,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
     chat: [10, 20], // (the header hides since Batch 30: with it 15)
-    message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'ai panel': [10, 26], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34],
+    message: [6, 0], characters: [32, 60], presets: [45, 105], settings: [72, 118], 'quick settings': [6, 8], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34],
     'prompt editor': [17, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
 
@@ -72,7 +72,7 @@ try {
     await P.ev(`${K.replace('.parts', '')}.people.setMode('list'); 'ok'`); // (our list; without a choice it is SillyTavern's own)
     await count('characters', drawer('characters'));
     await count('presets', { open: `${K}.layout.openDrawer('#left-nav-panel')`, close: drawer('ai').close });
-    await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });
+    await count('quick settings', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="quick"] >> .ai-panel' });
     await count('settings', drawer('settings'));
     await count('SillyTavern+', { open: `${K}.plus.openPage()`, only: '[data-stdesk-part="plus-page"] >> .page', close: drawer('settings').close });
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
