@@ -89,7 +89,21 @@ const NOTE = {
     gone: (n, voc) => press(n, voc),
     cut: (n, voc) => ({ in: place(n.tokens, voc) || 'unknown', size: size(n.size), what: (Array.isArray(n.what) ? n.what : []).slice(0, 12).map(w => some({ at: place(w?.tokens, voc) || 'unknown', how: Object.hasOwn(KINDS, String(w?.how)) ? w.how : undefined, px: num(w?.px, 20000) })) }),
     crash: n => ({ why: /^(clean-exit|abnormal-exit|killed|crashed|oom|launch-failed|integrity-failure|memory-eviction|hang)$/.test(n.why) ? n.why : 'other' }),
-    mark: (n, voc) => ({ word: String(n.word ?? '').replace(/\s+/g, ' ').trim().slice(0, 500), picture: /^[\d-]{1,40}\.png$/.test(String(n.picture)) ? n.picture : undefined, open: (Array.isArray(n.open) ? n.open : []).slice(0, 6).map(t => place(t, voc)).filter(Boolean), size: size(n.size), counts: counts(n.counts), before: (Array.isArray(n.before) ? n.before : []).slice(-60).map(p => press(p, voc)) }),
+    mark: (n, voc) => ({
+        word: String(n.word ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
+        from: n.from === 'st' || n.from === 'sidepanel' || n.from === 'launcher' ? n.from : undefined,
+        picture: /^[\d-]{1,40}\.png$/.test(String(n.picture)) ? n.picture : undefined,
+        areas: Array.isArray(n.areas)
+            ? n.areas.slice(0, 8).map(a => some({
+                picture: /^[\d-]{1,40}\.png$/.test(String(a?.picture)) ? a.picture : undefined,
+                rect: Array.isArray(a?.rect) && a.rect.length === 4 ? a.rect.map(v => num(v, 20000)) : undefined,
+            })).filter(a => a.picture || a.rect)
+            : undefined,
+        open: (Array.isArray(n.open) ? n.open : []).slice(0, 6).map(t => place(t, voc)).filter(Boolean),
+        size: size(n.size),
+        counts: counts(n.counts),
+        before: (Array.isArray(n.before) ? n.before : []).slice(-60).map(p => press(p, voc)),
+    }),
 };
 // null: not a kind of note there is
 export function clean(note, voc) {

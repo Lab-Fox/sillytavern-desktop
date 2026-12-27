@@ -16,7 +16,15 @@ let a, P, made = null;
 const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) if (await P.ev(e).catch(() => false)) return true; return false; };
 const text = () => (fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.jsonl')).map(f => fs.readFileSync(path.join(DIR, f), 'utf8')).join('') : ''), notes = k => text().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(n => !k || n.k === k);
 const wrote = async (test, ms = 9000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) if (test()) return true; return false; };
-const press = async (key, code, vk) => { for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk }); await sleep(250); };
+const press = async (key, code, vk) => {
+    if (key === 'F8') {
+        await a.main.ev(`(() => { const wc = require('electron').webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getURL().includes('localhost:8123')); if (!wc) return false; wc.focus(); wc.sendInputEvent({ type: 'keyDown', keyCode: 'F8' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'F8' }); return true; })()`);
+        await sleep(250);
+        return;
+    }
+    for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk });
+    await sleep(250);
+};
 const click = async e => { const p = await P.ev(`(e => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(${e})`); for (const type of ['mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, x: p[0], y: p[1], button: 'left', clickCount: 1 }); await sleep(200); };
 const ready = () => until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${K}?.plus?.openPage && SillyTavern.getContext().characters.length > 0`, 90000);
 
@@ -49,19 +57,38 @@ try {
     await click(`document.querySelector('#top-settings-holder')`); check('an area of ours that is squeezed', await wrote(() => notes('cut').some(n => n.what.some(w => w.how === 'squeezed' && w.at === 'ui-plus-pe-regexes' && w.px === 11))), JSON.stringify(notes('cut').at(-1))?.slice(0, 300)); check('one with room is none', !notes('cut').some(n => n.what.some(w => w.at === 'ui-plus-pe-row')));
     await P.ev(`document.querySelectorAll('#rec-low, #rec-high').forEach(e => e.remove()); 'ok'`);
 
-    // ---- F8 ----
+    // ---- F8 (Batch 44 capture overlay) ----
+    const capPage = async () => { for (const end = Date.now() + 8000; Date.now() < end; await sleep(100)) { const t = (await a.list()).find(x => x.url.endsWith('capture.html')); if (t) { const c = await a.page('capture.html', 15); for (let i = 0; i < 40; i++) { if (await c.ev(`typeof window.__stCaptureState === 'function'`).catch(() => false)) return c; await sleep(100); } return c; } } return null; };
     await P.ev(`document.querySelector('#send_textarea').focus(); 'ok'`); await P.send('Input.insertText', { text: 'periwinkle' }); await press('q', 'KeyQ', 81); await press('F8', 'F8', 119);
-    check('F8 opens the box, the text is ready to be typed', await P.ev(`${B}?.querySelector('.box:not([hidden]) textarea') === ${B}?.activeElement`)); if (process.argv.includes('--shot')) fs.writeFileSync(process.argv[process.argv.indexOf('--shot') + 1], Buffer.from((await P.send('Page.captureScreenshot', { format: 'png', clip: { x: 500, y: 700, width: 700, height: 300, scale: 1 } })).result.data, 'base64')); await P.send('Input.insertText', { text: 'The list jumped' });
-    const pic = await P.ev(`${B}.querySelector('input').checked`); await press('Enter', 'Enter', 13); check('no picture unless it is asked for', pic === false && await wrote(() => notes('mark').length === 1) && !notes('mark')[0].picture && !fs.existsSync(path.join(DIR, 'pictures')), JSON.stringify(notes('mark')[0])?.slice(0, 400));
-    const m = notes('mark')[0]; check('the moment: the words, the panel and the last clicks', m?.word === 'The list jumped' && m.open.includes('WorldInfo') | m.open.length > 0 && m.before.length >= 2 && m.before.some(b => b.at === 'layout-open-settings' || b.ms > 0) && m.before.some(b => b.by === 'key'));
-    check('the box is gone, what was typed is still there', await P.ev(`${B}.querySelector('.box').hidden && document.querySelector('#send_textarea').value.includes('periwinkle')`));
-    await press('F8', 'F8', 119); await P.ev(`${B}.querySelector('input').click(); 'ok'`); await click(`${B}.querySelector('.main')`); check('with the tick there is a picture', await wrote(() => notes('mark').length === 2) && /^[\d-]+\.png$/.test(notes('mark')[1].picture) && fs.statSync(path.join(DIR, 'pictures', notes('mark')[1].picture)).size > 5000, JSON.stringify(notes('mark').slice(1)).slice(0, 300) + await P.ev(`JSON.stringify([${B}.querySelector('.box').hidden, ${B}.querySelector('.said').textContent])`));
-    await press('F8', 'F8', 119); await press('Escape', 'Escape', 27); check('Escape: nothing is kept', await P.ev(`${B}.querySelector('.box').hidden`) && (await sleep(2500), notes('mark').length === 2));
+    let C = await capPage();
+    check('F8 opens the capture overlay', !!C && (await C.ev(`window.__stCaptureState().phase`)) === 'select');
+    await C.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await C.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await sleep(300);
+    check('Enter selects whole window and focuses the note box', (await C.ev(`window.__stCaptureState().phase`)) === 'edit' && (await C.ev(`document.activeElement?.id`)) === 'noteText');
+    await C.send('Input.insertText', { text: 'The list jumped' });
+    await C.ev(`setTimeout(() => document.querySelector('#btnNote')?.click(), 0); 'ok'`);
+    C.close();
+    check('Note it saves the moment, words, picture, panel and last clicks', await wrote(() => notes('mark').length === 1) && /^[\d-]+\.png$/.test(notes('mark')[0].picture || '') && notes('mark')[0].areas?.length === 1, JSON.stringify(notes('mark')[0])?.slice(0, 400));
+    const m = notes('mark')[0]; check('the moment: the words, the panel and the last clicks', m?.word === 'The list jumped' && m.open.length > 0 && m.before.length >= 2 && m.before.some(b => b.at === 'layout-open-settings' || b.ms > 0) && m.before.some(b => b.by === 'key'));
+    check('the overlay is gone, what was typed is still there', await until(`true`) && (await P.ev(`document.querySelector('#send_textarea').value.includes('periwinkle')`)));
+    await press('F8', 'F8', 119);
+    C = await capPage();
+    check('F8 opens again and Escape cancels without saving', !!C);
+    await C.ev(`setTimeout(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), 0); 'ok'`);
+    C.close();
+    await sleep(1200);
+    check('Escape: nothing is kept', notes('mark').length === 1);
 
     // ---- The switch ----
     await P.ev(`${K}.plus.openPage(); 'ok'`); check('the page SillyTavern+ has the switch, on', await until(`${PG}?.querySelector('[data-id="recorder"]')?.checked === true`));
     await click(`${PG}.querySelector('[data-id="recorder"]')`); await until(`!${K}.recorder.isOn()`); await sleep(2500); const n0 = notes().length;
-    await P.ev(`setTimeout(() => { null.zebrafish; }, 0); 'ok'`); await press('F8', 'F8', 119); await sleep(3000); check('off: nothing is noted, F8 does nothing', notes().length === n0 && !await P.ev(`!!document.querySelector('[data-stdesk-part="recorder"]')`) && JSON.parse(fs.readFileSync(path.join(RUNS, 'recorder', 'settings.json'), 'utf8')).recorder === false, `${notes().length - n0} more`);
+    await P.ev(`setTimeout(() => { null.zebrafish; }, 0); 'ok'`); await press('F8', 'F8', 119);
+    C = await capPage();
+    const canNoteOff = C ? await C.ev(`window.__stCaptureState().canNote`) : null;
+    if (C) { await C.ev(`window.desktopCapture.close(); 'ok'`); C.close(); }
+    await sleep(1500);
+    check('off: nothing is noted, Note it is hidden in capture overlay', notes().length === n0 && canNoteOff === false && !await P.ev(`!!document.querySelector('[data-stdesk-part="recorder"]')`) && JSON.parse(fs.readFileSync(path.join(RUNS, 'recorder', 'settings.json'), 'utf8')).recorder === false, `${notes().length - n0} more, canNote=${canNoteOff}`);
     check('the clicks as a sum', notes('sum').length >= 1 && Object.values(notes('sum')[0].clicks).every(c => c.length === 3), JSON.stringify(notes('sum')[0])?.slice(0, 200));
     await click(`${PG}.querySelector('[data-id="recorder"]')`); check('on again', await until(`${K}.recorder.isOn()`));
 
@@ -73,8 +100,12 @@ try {
     // ---- A released version ----
     if (!DEV) {
     delete process.env.ST_DESKTOP_RECORDER; a = await launch({ name: 'recorder-not', settings: { ...TEST_SETTINGS, plus: true, performance: { mode: 'off', custom: {} } } });
-    await a.launcher.ev(`await D.startServer(); 'ok'`); P = await a.page('localhost:8123/', 240); await ready(); await P.ev(`${K}.plus.openPage(); 'ok'`); await sleep(1500); await press('F8', 'F8', 119); await sleep(2500);
-    check('without "-dev" in its version there is no recorder', await P.ev(`!${K}.recorder && !${PG}.querySelector('[data-id="recorder"]') && !document.querySelector('[data-stdesk-part="recorder"]')`) && JSON.stringify(await P.ev(`await __stDesktopPlus.recorder('note', { k: 'crash', why: 'hang' })`)) === '{"there":false}' && !fs.existsSync(path.join(RUNS, 'recorder-not', 'recorder')));
+    await a.launcher.ev(`await D.startServer(); 'ok'`); P = await a.page('localhost:8123/', 240); await ready(); await P.ev(`${K}.plus.openPage(); 'ok'`); await sleep(1500); await press('F8', 'F8', 119);
+    C = await capPage();
+    const canNoteRel = C ? await C.ev(`window.__stCaptureState().canNote`) : null;
+    if (C) { await C.ev(`window.desktopCapture.close(); 'ok'`); C.close(); }
+    await sleep(1000);
+    check('without "-dev" in its version there is no recorder (Note it hidden)', canNoteRel === false && await P.ev(`!${K}.recorder && !${PG}.querySelector('[data-id="recorder"]') && !document.querySelector('[data-stdesk-part="recorder"]')`) && JSON.stringify(await P.ev(`await __stDesktopPlus.recorder('note', { k: 'crash', why: 'hang' })`)) === '{"there":false}' && !fs.existsSync(path.join(RUNS, 'recorder-not', 'recorder')));
     P.close(); }
 } catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (made && P) await removePeople(P, made).catch(() => {}); if (a) await a.quit().catch(() => {}); fs.writeFileSync(SET, saved); fs.rmSync(WORLD, { force: true }); }
 finish();

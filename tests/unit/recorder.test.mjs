@@ -37,7 +37,7 @@ test('a note that isn\'t one is dropped, and what a note doesn\'t know as well',
 
 // Something private in every place of every kind of note, whatever its shape.
 const SECRET = ['Ilse Vandermeer', 'sk-or-v1-abcdef0123456789', 'C:\\Users\\Ilse\\cards\\Ilse.png', 'http://192.168.1.77:5001/v1?key=hunter2', 'She closed the shop. "Until the storm," she said.', 'Ilse', '#Ilse', 'g:Ilse', '.Ilse', '__proto__'];
-const FIELDS = ['app', 'st', 'plus', 'motion', 'size', 'zoom', 'extensions', 'counts', 'tokens', 'by', 'ms', 'late', 'ago', 'style', 'scripts', 'clicks', 'minutes', 'from', 'name', 'message', 'stack', 'times', 'file', 'line', 'type', 'id', 'what', 'how', 'why', 'picture', 'open', 'before', 'at', 'in', 'says', 'chat', 'text', 'value', 'title', 'detail'];
+const FIELDS = ['app', 'st', 'plus', 'motion', 'size', 'zoom', 'extensions', 'counts', 'tokens', 'by', 'ms', 'late', 'ago', 'style', 'scripts', 'clicks', 'minutes', 'from', 'name', 'message', 'stack', 'times', 'file', 'line', 'type', 'id', 'what', 'how', 'why', 'picture', 'areas', 'open', 'before', 'at', 'in', 'says', 'chat', 'text', 'value', 'title', 'detail'];
 const shapes = s => [s, [s], [[s]], { [s]: s }, [{ tokens: [s], file: s, fn: s, how: s, at: s, name: s, ms: s, px: s, by: s, n: s, mid: s, worst: s, k: s }], { messages: s, shown: s, [s]: 5 }, `at ${s} (${s}:1:2)\n    at ${s} (http://localhost:8000/script.js:1:2)`];
 test('nothing private comes out, wherever it is put in', () => {
     let tried = 0;

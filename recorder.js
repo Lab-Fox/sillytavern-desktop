@@ -60,24 +60,47 @@ export function flush(sync = false) {
 // Notes and pictures of more than two weeks ago go.
 function prune() {
     const old = dayOf(clock() - DAYS * 864e5);
-    for (const [d, re] of [[dir, /^(\d{4}-\d\d-\d\d)\.jsonl$/], [path.join(dir, 'pictures'), /^(\d{4}-\d\d-\d\d)-\d+\.png$/]]) {
+    for (const [d, re] of [[dir, /^(\d{4}-\d\d-\d\d)\.jsonl$/], [path.join(dir, 'pictures'), /^(\d{4}-\d\d-\d\d)-[\d-]+\.png$/]]) {
         let list = []; try { list = fs.readdirSync(d); } catch { continue; }
         for (const f of list) { const m = re.exec(f); if (m && m[1] < old) { try { fs.rmSync(path.join(d, f)); } catch { /* the next time */ } } }
     }
 }
 
-// "Something's wrong here": with a picture only when it was asked for this once (it shows the chat).
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const isPng = buf => Buffer.isBuffer(buf) && buf.length > 8 && buf.length <= 20 * 1024 * 1024 && buf.subarray(0, 8).equals(PNG_SIG);
+
+// "Something's wrong here" (F8): supports multi-area PNG buffers from capture.js, plus legacy wc capture fallback.
 export async function mark(raw, wc) {
     if (!on) return { error: 'off' };
     let picture;
-    if (raw?.shot === true && wc && !wc.isDestroyed?.()) {
+    let areas;
+    const at = new Date(clock());
+    const stamp = `${dayOf(at)}-${at.toTimeString().slice(0, 8).replace(/:/g, '')}`;
+    const picsDir = path.join(dir, 'pictures');
+    if (Array.isArray(raw?.pictures) && raw.pictures.length > 0) {
+        const list = raw.pictures.slice(0, 8);
+        const savedAreas = [];
         try {
-            const img = await wc.capturePage(), at = new Date(clock()), name = `${dayOf(at)}-${at.toTimeString().slice(0, 8).replace(/:/g, '')}.png`;
-            fs.mkdirSync(path.join(dir, 'pictures'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pictures', name), img.toPNG()); picture = name;
+            fs.mkdirSync(picsDir, { recursive: true });
+            const valid = list.filter(p => isPng(p?.png));
+            for (let i = 0; i < valid.length; i++) {
+                const name = valid.length === 1 ? `${stamp}.png` : `${stamp}-${i + 1}.png`;
+                fs.writeFileSync(path.join(picsDir, name), valid[i].png);
+                savedAreas.push({ picture: name, ...(Array.isArray(valid[i].rect) && valid[i].rect.length === 4 ? { rect: valid[i].rect } : {}) });
+            }
+            if (savedAreas.length) {
+                areas = savedAreas;
+                picture = savedAreas[0].picture;
+            }
+        } catch { /* keep the words without pictures */ }
+    } else if (raw?.shot === true && wc && !wc.isDestroyed?.()) {
+        try {
+            const img = await wc.capturePage(), name = `${stamp}.png`;
+            fs.mkdirSync(picsDir, { recursive: true }); fs.writeFileSync(path.join(picsDir, name), img.toPNG()); picture = name;
         } catch { /* the words are kept without it */ }
     }
-    const n = note({ ...raw, k: 'mark', picture }); flush(true);
-    return n ? { ok: true, picture: !!picture } : { error: 'not written' };
+    const n = note({ ...raw, k: 'mark', picture, areas }); flush(true);
+    return n ? { ok: true, picture: !!picture, areas: areas?.length || 0 } : { error: 'not written' };
 }
 
 // ---- What the page can't see itself ----

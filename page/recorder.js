@@ -142,10 +142,7 @@
     // What happened before: taken when the key is pressed, not when the box is saved
     const moment = () => ({ before: [...presses, ...(now ? [{ ...now, at: Date.now() }] : [])].filter(p => Date.now() - p.at < TRAIL).map(p => ({ tokens: p.tokens, by: p.by, ms: p.ms, late: p.late, ago: Date.now() - p.at })), open: [...document.querySelectorAll('.drawer-content.openDrawer, dialog[open]')].filter(seen).map(e => tokens([e])), size: size(), counts: counts() });
     function ask() {
-        const b = build(), m = moment();
-        if (kit.dialogOpen?.()) { b.moment = m; b.text.value = ''; b.pic.checked = false; save(); return; } // (nothing beside a dialog of SillyTavern can be typed in)
-        if (!b.pane.hidden) { close(); return; }
-        b.moment = m; b.back = document.activeElement; b.text.value = ''; b.pic.checked = false; b.said.hidden = true; b.pane.hidden = false; b.text.focus();
+        send('capture');
     }
     function close() { if (!box || box.pane.hidden) return; box.pane.hidden = true; box.back?.focus?.({ preventScroll: true }); box.back = null; }
     async function save() {
@@ -160,7 +157,7 @@
             if (on) return 'on';
             on = true; sumFrom = Date.now();
             const add = (where, type, fn) => { where.addEventListener(type, fn, { capture: true, passive: type !== 'keydown' }); offs.push(() => where.removeEventListener(type, fn, true)); };
-            add(window, 'keydown', e => { if (e.key === KEY && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.repeat && !document.documentElement.classList.contains('stdesk-guide-ask')) { e.preventDefault(); e.stopImmediatePropagation(); ask(); return; } if (!e.repeat) pressed(e); });
+            add(window, 'keydown', e => { if (!e.repeat) pressed(e); });
             add(window, 'pointerdown', pressed); add(document, 'change', changed);
             add(window, 'error', e => { if (e.error || e.message) failed(e.error, e.message); }); add(window, 'unhandledrejection', e => failed(e.reason instanceof Object ? e.reason : null, String(e.reason)));
             add(window, 'stdesk:notice', e => note({ k: 'notice', type: e.detail?.type, id: e.detail?.id })); add(window, 'pagehide', () => { settle(); summary(); });
@@ -177,6 +174,6 @@
             return 'on';
         },
         disable() { if (!on) return; settle(); summary(); on = false; for (const off of offs.splice(0)) off(); presses = []; looked.clear(); errors.clear(); box?.host.remove(); box = null; },
-        isOn: () => on, ask, state: () => ({ on, presses: presses.length, sums: sums.size }),
+        isOn: () => on, ask, moment, state: () => ({ on, presses: presses.length, sums: sums.size }),
     };
 })();

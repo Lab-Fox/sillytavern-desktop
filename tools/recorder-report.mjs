@@ -34,12 +34,25 @@ export function read(dir, days = 14) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const dir = process.argv[2], at = process.argv.indexOf('--days');
-    if (!dir || !fs.existsSync(dir)) { console.log('node tools/recorder-report.mjs <folder "recorder"> [--days 3]'); process.exit(1); }
+    const dir = process.argv[2], at = process.argv.indexOf('--days'), marksOnly = process.argv.includes('--marks');
+    if (!dir || !fs.existsSync(dir)) { console.log('node tools/recorder-report.mjs <folder "recorder"> [--days 3] [--marks]'); process.exit(1); }
     const { files, notes } = read(dir, at > 0 ? Number(process.argv[at + 1]) : 14), r = sumUp(notes), list = (head, l, line) => { if (l.length) console.log(`\n${head}\n${l.map(x => `  ${line(x)}`).join('\n')}`); };
+    const formatMark = m => {
+        const areaText = Array.isArray(m.areas) && m.areas.length
+            ? m.areas.map(a => `${a.picture || 'area'}${Array.isArray(a.rect) ? ` [${a.rect[0]},${a.rect[1]} ${a.rect[2]}x${a.rect[3]}]` : ''}`).join(', ')
+            : (m.picture || '');
+        const fromText = m.from ? `  from: ${m.from}` : '';
+        const openText = (m.open || []).join(', ') || 'nothing';
+        const beforeText = (m.before || []).slice(-10).map(b => `${b.at}${b.by === 'key' ? ' (key)' : ''} ${b.ms || 0}${b.late ? `+${b.late}` : ''} ms, ${Math.round((b.ago || 0) / 1000)} s ago`).join('; ');
+        return `${when(m.t)}  "${m.word || ''}"${fromText}${areaText ? `  picture: ${areaText}` : ''}  open: ${openText}\n      before: ${beforeText}`;
+    };
     console.log(`${notes.length} notes, ${files[0] || 'none'} to ${files.at(-1) || 'none'}`);
+    if (marksOnly) {
+        list('Something\'s wrong here (F8)', r.marks, formatMark);
+        process.exit(0);
+    }
     list('Started', r.starts.slice(-6), s => `${when(s.t)}  app ${s.app}, SillyTavern ${s.st}, ${s.size?.join('x')}, ${JSON.stringify(s.counts)}`);
-    list('Something\'s wrong here (F8)', r.marks, m => `${when(m.t)}  "${m.word || ''}"${m.picture ? `  picture: ${m.picture}` : ''}  open: ${(m.open || []).join(', ') || 'nothing'}\n      before: ${(m.before || []).slice(-10).map(b => `${b.at}${b.by === 'key' ? ' (key)' : ''} ${b.ms || 0}${b.late ? `+${b.late}` : ''} ms, ${Math.round((b.ago || 0) / 1000)} s ago`).join('; ')}`);
+    list('Something\'s wrong here (F8)', r.marks, formatMark);
     list('Crashes and hangs', r.crashes, c => `${when(c.t)}  ${c.why}`);
     list('Slow clicks (middle: until the picture, after it)', r.slow.slice(0, 20), s => `${String(s.n).padStart(4)} x ${s.at.padEnd(34)} ${s.ms} + ${s.late} ms, worst ${s.worst}, style ${s.style}`);
     list('Work behind slow moments, ms', r.work, w => `${String(Math.round(w[1])).padStart(6)}  ${w[0]}`);

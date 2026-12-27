@@ -455,6 +455,10 @@ Details: [addons/writing-helper](../addons/writing-helper/README.md).
 
 An assistant in a side panel of the SillyTavern window that helps with presets, cards, personas, lorebooks and chats: install it from **Extensions → Desktop add-ons → Get add-ons**, turn it on, then click the Add-ons button in the window's top bar or left bar (with several add-ons on, it shows a menu with amber counts and **Turn add-ons on or off…**).
 
+### Screen capture & notes (F8)
+
+Press **F8** anywhere in the app (SillyTavern, side panels, dialogs, or the launcher) to freeze the window and drag over one or more areas (**Enter** picks the whole window, **Esc** cancels). You can draw with **Pen**, **Arrow**, **Box**, and **Text**, pick a colour, **Undo** (`Ctrl+Z`), and permanently cover private text with **Hide** (opaque fill so the covered pixels are gone from the saved image). Add more areas with **+ area**, then use **Copy picture**, **Save as…**, or **Note it** (in Developer builds with the recorder on). Nothing leaves your PC.
+
 - **It knows SillyTavern and your setup:** how cards, lorebooks, personas and presets work, what is open, and the names of what you have. Just say what you want, in your own language.
 - **It knows how to do the common jobs well:** short guides (📖 **Playbooks**) for making and reviewing cards, first messages, lorebooks, presets, personas and chats are added by themselves when they fit. Type `/` to pick one, and write your own for the way you like things done.
 - **It makes regexes for the preset you use:** "Put the status block in a box", "Hide the thoughts", "Why does this regex do nothing?". It tries the regex on your last replies first, and the card shows one before and after. A regex that finds nothing, takes too long or loads something from the internet never gets to you. Deleting and sorting regexes stays with you.

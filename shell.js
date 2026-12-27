@@ -505,6 +505,11 @@ export class StWindow {
             this.setAsk(true);
             return;
         }
+        if (input.key === 'F8' && !input.isAutoRepeat && !input.control && !input.alt && !input.meta && !input.shift) {
+            e.preventDefault();
+            this.opts.capture?.(this, 'st');
+            return;
+        }
         if (input.key === 'F11') return handled() && this.toggleFullScreen();
         if (input.key === 'F5' || (input.control && key === 'r' && !input.alt)) return handled() && this.reload();
         if (!input.control || input.alt) return;

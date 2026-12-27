@@ -96,6 +96,12 @@ function show(stWin, p) {
     });
     // Opened, or the page reloaded (F5 in it): the add-on may send its state again.
     wc.on('did-finish-load', () => host.opened(p.id));
+    wc.on('before-input-event', (e, input) => {
+        if (input.type === 'keyDown' && !input.isAutoRepeat && input.key === 'F8' && !input.control && !input.alt && !input.meta && !input.shift) {
+            e.preventDefault();
+            host.capture?.(stWin, 'sidepanel', p.id);
+        }
+    });
     wc.once('destroyed', () => owner.delete(wc.id));
     stWin.setSidePanel(view, clampWidth(stWin, host.width()), p.id);
     host.panelChanged?.();

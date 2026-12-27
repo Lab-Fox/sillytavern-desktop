@@ -22,6 +22,7 @@ import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
+import * as capture from './capture.js';
 import { client as stClient } from './stclient.js';
 import * as stpage from './stpage.js';
 import * as appUpdate from './appupdate.js';
@@ -289,6 +290,19 @@ function logLine(line) {
 }
 pagekit.init({ logLine });
 if (recorder.init({ userData: USER_DATA, version: app.getVersion(), env: process.env, on: settings.recorder !== false, logLine })) { recorder.watchApp(); pagekit.setRecorder(recorder.isOn()); app.on('will-quit', () => recorder.flush(true)); }
+capture.initCapture({
+    isRecorderOn: () => recorder.isOn(),
+    mark: (raw, wc) => recorder.mark(raw, wc),
+    logLine,
+    getMoment: async stWin => {
+        const wc = stWin?.active?.view?.webContents;
+        if (!wc || wc.isDestroyed()) return null;
+        return Promise.race([
+            wc.executeJavaScript(`(() => { const r = window.__stDesktopPageKit?.parts?.recorder; return typeof r?.moment === 'function' ? r.moment() : null; })()`, false).catch(() => null),
+            new Promise(resolve => setTimeout(() => resolve(null), 300)),
+        ]);
+    },
+});
 pagekit.update(settings);
 pluspresets.init({ userData: USER_DATA, logLine });
 presetorigins.init({ userData: USER_DATA, logLine });
@@ -995,7 +1009,13 @@ function createLauncherWindow() {
     });
     // In the main process, so it works however broken a theme leaves the page.
     launcherWin.webContents.on('before-input-event', (e, input) => {
-        if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || !input.alt || !input.shift || input.key.toLowerCase() !== 't') return;
+        if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+        if (input.key === 'F8' && !input.control && !input.alt && !input.meta && !input.shift) {
+            e.preventDefault();
+            capture.start({ win: launcherWin, from: 'launcher' });
+            return;
+        }
+        if (!input.control || !input.alt || !input.shift || input.key.toLowerCase() !== 't') return;
         e.preventDefault();
         logLine('Theme reset to the default (Ctrl+Alt+Shift+T).');
         setTheme(themes.BUILTIN[0].id);
@@ -1573,6 +1593,7 @@ function createStWindow(instance, extra = {}) {
         chromePartition: wc => crx.partitionForBar(wc),
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
+        capture: (w, from) => capture.start({ win: w.win, stWin: w, from: from || 'st' }),
         guideMap: guideBarMap,
         // (with the header of SillyTavern+ the page has its own button for the same box)
         chatSearchEnabled: () => !!(settings.plus && (settings.plusParts?.strip === false || settings.plusParts?.quickBar === false) && ['chatSearch', 'wheel'].some(p => settings.plusParts[p] !== false)),
@@ -2877,6 +2898,11 @@ ipcMain.handle('plus:recorder', async (e, op, what) => {
     if (op === 'state') return { there: true, on: recorder.isOn() };
     if (op === 'note') { recorder.note(what); return null; }
     if (op === 'mark') return recorder.mark(what, e.sender);
+    if (op === 'capture') {
+        const w = windowOf(e.sender);
+        if (w && !w.isDestroyed()) capture.start({ win: w.win, stWin: w, from: 'st' });
+        return { ok: true };
+    }
     if (op === 'folder') { fs.mkdirSync(recorder.folder(), { recursive: true }); shell.openPath(recorder.folder()); return { ok: true }; }
     if (op !== 'set' || typeof what !== 'boolean') return { error: 'unknown operation' };
     settings.recorder = what; saveSettings(settings); if (what) recorder.setOn(true);
@@ -3892,6 +3918,7 @@ if (gotLock) {
             opened: id => ext.panelOpened(id),
             openAddons: () => showLauncher('extensions:desktop'),
             panelChanged: () => notifyAddonsChanged(),
+            capture: (stWin, from, panelId) => capture.start({ win: stWin.win, stWin, from: from || 'sidepanel', panelId: panelId || '' }),
         });
         // Before any SillyTavern window: tabs register with it as they open.
         initChrome();

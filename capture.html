@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Screen capture</title>
+<style>
+  :root {
+    --bg: #0f1116;
+    --panel: #181b22;
+    --panel-2: #222630;
+    --border: #343946;
+    --text: #e8ebf0;
+    --muted: #9da4b4;
+    --amber: #f0a93a;
+    --amber-ink: #1a1204;
+    --danger: #e85449;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font: 13.5px/1.4 "Segoe UI", system-ui, sans-serif;
+    user-select: none;
+  }
+  [hidden] { display: none !important; }
+  button, textarea, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+  }
+
+  /* ---- Phase 1: Select Area ---- */
+  .select-phase {
+    position: fixed;
+    inset: 0;
+    cursor: crosshair;
+  }
+  .select-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .select-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(8, 10, 14, 0.56);
+    pointer-events: none;
+  }
+  .select-box {
+    position: absolute;
+    border: 2px solid var(--amber);
+    box-shadow: 0 0 0 9999px rgba(8, 10, 14, 0.56);
+    pointer-events: none;
+  }
+  .select-size {
+    position: absolute;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--amber);
+    color: var(--amber-ink);
+    font-size: 11.5px;
+    font-weight: 700;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .select-hint {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(20, 22, 28, 0.94);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    pointer-events: auto;
+    white-space: nowrap;
+    max-width: calc(100vw - 24px);
+  }
+  .select-hint .kbd {
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .select-hint button {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    border-radius: 7px;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  .select-hint button:hover { border-color: var(--amber); color: var(--amber); }
+
+  /* ---- Phase 2: Annotate & Note ---- */
+  .edit-phase {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    background: var(--bg);
+  }
+  .stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 18px;
+    background: radial-gradient(circle at 50% 45%, #171a22 0%, #0b0d12 100%);
+    overflow: hidden;
+  }
+  .canvas-frame {
+    position: relative;
+    border: 2px solid var(--amber);
+    border-radius: 4px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+    line-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 96px);
+  }
+  #editCanvas {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100vh - 100px);
+    cursor: crosshair;
+    touch-action: none;
+  }
+  #editCanvas.tool-text { cursor: text; }
+  .inline-text {
+    position: absolute;
+    min-width: 110px;
+    max-width: 80%;
+    padding: 3px 7px;
+    border: 1.5px solid var(--amber);
+    border-radius: 5px;
+    background: rgba(18, 20, 26, 0.92);
+    color: var(--text);
+    font: 700 15px/1.25 "Segoe UI", system-ui, sans-serif;
+    z-index: 5;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgba(24, 27, 34, 0.96);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    max-width: calc(100% - 8px);
+    position: relative;
+  }
+  .tool-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .tool-btn:hover { background: #2c313d; }
+  .tool-btn.active {
+    border-color: var(--amber);
+    background: rgba(240, 169, 58, 0.18);
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .tool-btn:disabled { opacity: 0.45; cursor: default; }
+  .color-wrap { position: relative; display: inline-flex; }
+  .color-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .color-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    display: block;
+  }
+  .color-pop {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    z-index: 20;
+  }
+  .swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+  }
+  .swatch.active { border-color: var(--amber); transform: scale(1.08); }
+
+  /* ---- Right Sidebar ---- */
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .side-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .side-head h1 {
+    font-size: 16px;
+    font-weight: 700;
+    color: #f4f5f7;
+  }
+  .close-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .close-btn:hover { background: var(--panel-2); color: var(--text); border-color: var(--border); }
+  .side-sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    margin-top: -8px;
+  }
+  #noteText {
+    width: 100%;
+    min-height: 86px;
+    max-height: 220px;
+    resize: vertical;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #12141a;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  #noteText::placeholder { color: #6f7688; }
+
+  .areas-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .area-thumb {
+    position: relative;
+    width: 58px;
+    height: 44px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1.5px solid var(--border);
+    background: #0d0f14;
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .area-thumb.active { border-color: var(--amber); }
+  .area-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .area-del {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 0;
+    background: rgba(15, 17, 22, 0.88);
+    color: #fff;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .add-area-btn {
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    background: var(--panel-2);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .add-area-btn:hover { border-color: var(--amber); color: var(--amber); }
+  .areas-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .act-btn {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .act-btn:hover { background: #2c313d; }
+  .act-btn.primary {
+    margin-left: auto;
+    border-color: var(--amber);
+    background: var(--amber);
+    color: var(--amber-ink);
+    font-weight: 700;
+  }
+  .act-btn.primary:hover { filter: brightness(1.06); }
+  .status {
+    font-size: 12px;
+    color: #4ec98b;
+    min-height: 17px;
+  }
+  .status.bad { color: var(--danger); }
+  .side-foot {
+    margin-top: auto;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  @media (max-width: 820px) {
+    .edit-phase {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .sidebar {
+      border-left: 0;
+      border-top: 1px solid var(--border);
+      max-height: 44vh;
+      padding: 12px 14px;
+      gap: 9px;
+    }
+    .canvas-frame, #editCanvas { max-height: calc(56vh - 82px); }
+    .stage { padding: 10px; gap: 8px; }
+    #noteText { min-height: 54px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+  <!-- Phase 1: Select an area -->
+  <div id="selectPhase" class="select-phase" hidden>
+    <canvas id="selectCanvas" class="select-bg"></canvas>
+    <div id="selectScrim" class="select-scrim"></div>
+    <div id="selectBox" class="select-box" hidden></div>
+    <div id="selectSize" class="select-size" hidden></div>
+    <div class="select-hint">
+      <span>Drag over an area</span>
+      <span class="kbd">Enter</span><span>whole window</span>
+      <span class="kbd">Esc</span><span>cancel</span>
+      <button type="button" id="btnSelectWhole">Whole window</button>
+    </div>
+  </div>
+
+  <!-- Phase 2: Annotate & Note -->
+  <div id="editPhase" class="edit-phase" hidden>
+    <div class="stage" id="stage">
+      <div class="canvas-frame" id="canvasFrame">
+        <canvas id="editCanvas"></canvas>
+        <input type="text" id="inlineText" class="inline-text" placeholder="Type text…" aria-label="Text annotation" hidden>
+      </div>
+      <div class="toolbar" role="toolbar" aria-label="Annotation tools">
+        <button type="button" class="tool-btn active" data-tool="pen">Pen</button>
+        <button type="button" class="tool-btn" data-tool="arrow">Arrow</button>
+        <button type="button" class="tool-btn" data-tool="box">Box</button>
+        <button type="button" class="tool-btn" data-tool="text">Text</button>
+        <button type="button" class="tool-btn" data-tool="hide">Hide</button>
+        <div class="color-wrap">
+          <button type="button" class="color-btn" id="btnColor" title="Colour" aria-label="Annotation colour" aria-expanded="false">
+            <span class="color-dot" id="colorDot"></span>
+          </button>
+          <div class="color-pop" id="colorPop" hidden></div>
+        </div>
+        <button type="button" class="tool-btn" id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+        <button type="button" class="tool-btn" id="btnWholeArea" title="Use the whole window">Whole window</button>
+      </div>
+    </div>
+    <aside class="sidebar">
+      <div class="side-head">
+        <h1>Something to tell?</h1>
+        <button type="button" class="close-btn" id="btnClose" title="Close (Esc)" aria-label="Close">×</button>
+      </div>
+      <p class="side-sub">F8, then drag over what you mean. It works everywhere in the app, also in add-ons.</p>
+      <textarea id="noteText" placeholder="What happened here? (optional)" aria-label="Note"></textarea>
+      <div class="areas-row" id="areasRow"></div>
+      <div class="areas-hint">Several areas in one note</div>
+      <div class="actions">
+        <button type="button" class="act-btn" id="btnCopy">Copy picture</button>
+        <button type="button" class="act-btn" id="btnSave">Save as…</button>
+        <button type="button" class="act-btn primary" id="btnNote" hidden>Note it</button>
+      </div>
+      <div class="status" id="status" role="status"></div>
+      <div class="side-foot">Stays on this PC. "Hide" covers private text for good.</div>
+    </aside>
+  </div>
+
+<script type="module">
+  import {
+    COLORS,
+    MAX_AREAS,
+    normalizeRect,
+    drawAnnotation,
+    renderAreaToCanvas,
+    compositeAreaCanvases,
+  } from './shared/capture.js';
+
+  const $ = id => document.getElementById(id);
+  const api = window.desktopCapture;
+
+  const state = {
+    cw: 1,
+    ch: 1,
+    scaleFactor: 1,
+    scaleX: 1,
+    scaleY: 1,
+    canNote: false,
+    baseCanvas: document.createElement('canvas'),
+    areas: [], // [{ rect: { x, y, width, height }, strokes: [] }]
+    activeIdx: 0,
+    addingArea: false,
+    tool: 'pen',
+    color: COLORS[0],
+    drag: null,
+    selectDrag: null,
+    pendingText: null,
+    statusTimer: 0,
+  };
+
+  function showStatus(text, bad = false) {
+    clearTimeout(state.statusTimer);
+    const el = $('status');
+    el.textContent = text;
+    el.classList.toggle('bad', bad);
+    if (text) state.statusTimer = setTimeout(() => { el.textContent = ''; }, 2400);
+  }
+
+  function loadImage(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+  }
+
+  function currentArea() {
+    return state.areas[state.activeIdx] || null;
+  }
+
+  function setTool(tool) {
+    commitInlineText();
+    state.tool = tool;
+    for (const b of document.querySelectorAll('[data-tool]')) {
+      b.classList.toggle('active', b.dataset.tool === tool);
+    }
+    $('editCanvas').classList.toggle('tool-text', tool === 'text');
+  }
+
+  function initColors() {
+    $('colorDot').style.background = state.color;
+    const pop = $('colorPop');
+    pop.replaceChildren(...COLORS.map(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch' + (c === state.color ? ' active' : '');
+      b.style.background = c;
+      b.setAttribute('aria-label', `Colour ${c}`);
+      b.addEventListener('click', () => {
+        state.color = c;
+        $('colorDot').style.background = c;
+        for (const s of pop.querySelectorAll('.swatch')) s.classList.toggle('active', s === b);
+        pop.hidden = true;
+        $('btnColor').setAttribute('aria-expanded', 'false');
+      });
+      return b;
+    }));
+    $('btnColor').addEventListener('click', () => {
+      const open = pop.hidden;
+      pop.hidden = !open;
+      $('btnColor').setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('pointerdown', e => {
+      if (!pop.hidden && !pop.contains(e.target) && !e.target.closest?.('#btnColor')) {
+        pop.hidden = true;
+        $('btnColor').setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  function enterSelect(adding = false) {
+    commitInlineText();
+    state.addingArea = adding;
+    $('editPhase').hidden = true;
+    $('selectPhase').hidden = false;
+    $('selectBox').hidden = true;
+    $('selectSize').hidden = true;
+    $('selectScrim').hidden = false;
+    const sc = $('selectCanvas');
+    sc.width = state.baseCanvas.width;
+    sc.height = state.baseCanvas.height;
+    sc.getContext('2d').drawImage(state.baseCanvas, 0, 0);
+  }
+
+  function acceptArea(rect) {
+    if (!rect) return;
+    if (state.addingArea && state.areas.length < MAX_AREAS) {
+      state.areas.push({ rect, strokes: [] });
+      state.activeIdx = state.areas.length - 1;
+    } else {
+      state.areas = [{ rect, strokes: [] }];
+      state.activeIdx = 0;
+    }
+    state.addingArea = false;
+    enterEdit();
+  }
+
+  function enterEdit() {
+    $('selectPhase').hidden = true;
+    $('editPhase').hidden = false;
+    renderEditor();
+    renderThumbs();
+    $('noteText').focus({ preventScroll: true });
+  }
+
+  function renderEditor() {
+    const area = currentArea();
+    if (!area) return;
+    const c = $('editCanvas');
+    const phys = renderAreaToCanvas(
+      state.baseCanvas,
+      area,
+      state.scaleX,
+      state.scaleY,
+      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+    );
+    c.width = phys.width;
+    c.height = phys.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(phys, 0, 0);
+    // Display size in CSS px capped to stage max bounds while keeping exact aspect ratio.
+    const stageRect = $('stage').getBoundingClientRect();
+    const maxW = Math.max(120, (stageRect.width || innerWidth - 360) - 36);
+    const maxH = Math.max(120, (stageRect.height || innerHeight) - 100);
+    const dispScale = Math.min(1, maxW / area.rect.width, maxH / area.rect.height);
+    c.style.width = `${Math.round(area.rect.width * dispScale)}px`;
+    c.style.height = `${Math.round(area.rect.height * dispScale)}px`;
+    // Draw live preview stroke if currently dragging.
+    if (state.drag?.preview) {
+      const avg = (state.scaleX + state.scaleY) / 2;
+      const dx = area.rect.x, dy = area.rect.y;
+      const p = state.drag.preview;
+      let t = p;
+      if (p.tool === 'pen') t = { ...p, points: p.points.map(pt => ({ x: (pt.x - dx) * state.scaleX, y: (pt.y - dy) * state.scaleY })) };
+      else if (p.tool === 'arrow') t = { ...p, x0: (p.x0 - dx) * state.scaleX, y0: (p.y0 - dy) * state.scaleY, x1: (p.x1 - dx) * state.scaleX, y1: (p.y1 - dy) * state.scaleY };
+      else if (p.tool === 'box' || p.tool === 'hide') t = { ...p, x: (p.x - dx) * state.scaleX, y: (p.y - dy) * state.scaleY, width: p.width * state.scaleX, height: p.height * state.scaleY };
+      drawAnnotation(ctx, t, avg);
+    }
+    $('btnUndo').disabled = area.strokes.length === 0;
+  }
+
+  function renderThumbs() {
+    const row = $('areasRow');
+    const nodes = state.areas.map((area, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'area-thumb' + (idx === state.activeIdx ? ' active' : '');
+      btn.setAttribute('aria-label', `Area ${idx + 1}`);
+      const c = renderAreaToCanvas(
+        state.baseCanvas,
+        area,
+        state.scaleX,
+        state.scaleY,
+        (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+      );
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = c.toDataURL('image/png');
+      btn.append(img);
+      btn.addEventListener('click', () => {
+        commitInlineText();
+        state.activeIdx = idx;
+        renderEditor();
+        renderThumbs();
+      });
+      if (state.areas.length > 1) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'area-del';
+        del.textContent = '×';
+        del.setAttribute('aria-label', `Remove area ${idx + 1}`);
+        del.addEventListener('click', e => {
+          e.stopPropagation();
+          state.areas.splice(idx, 1);
+          state.activeIdx = Math.min(state.activeIdx, state.areas.length - 1);
+          renderEditor();
+          renderThumbs();
+        });
+        btn.append(del);
+      }
+      return btn;
+    });
+    if (state.areas.length < MAX_AREAS) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'add-area-btn';
+      add.id = 'btnAddArea';
+      add.textContent = '+ area';
+      add.addEventListener('click', () => enterSelect(true));
+      nodes.push(add);
+    }
+    row.replaceChildren(...nodes);
+  }
+
+  function pointerToAreaDip(e) {
+    const area = currentArea();
+    const c = $('editCanvas');
+    const r = c.getBoundingClientRect();
+    const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+    const fy = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+    return {
+      x: area.rect.x + fx * area.rect.width,
+      y: area.rect.y + fy * area.rect.height,
+      localX: fx * r.width,
+      localY: fy * r.height,
+    };
+  }
+
+  function commitInlineText() {
+    const input = $('inlineText');
+    if (!state.pendingText || input.hidden) {
+      input.hidden = true;
+      state.pendingText = null;
+      return;
+    }
+    const text = input.value.trim();
+    const { x, y } = state.pendingText;
+    input.value = '';
+    input.hidden = true;
+    state.pendingText = null;
+    if (text && currentArea()) {
+      currentArea().strokes.push({ tool: 'text', color: state.color, x, y, text });
+      renderEditor();
+      renderThumbs();
+    }
+  }
+
+  function exportAllCanvases() {
+    return state.areas.map(area => renderAreaToCanvas(
+      state.baseCanvas,
+      area,
+      state.scaleX,
+      state.scaleY,
+      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+    ));
+  }
+
+  function exportCompositeBase64() {
+    commitInlineText();
+    const canvases = exportAllCanvases();
+    const out = compositeAreaCanvases(
+      canvases,
+      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+    );
+    return out ? out.toDataURL('image/png') : '';
+  }
+
+  // ---- Wire Phase 1 drag ----
+  const selPhase = $('selectPhase');
+  selPhase.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest?.('button')) return;
+    state.selectDrag = { x0: e.clientX, y0: e.clientY };
+    selPhase.setPointerCapture(e.pointerId);
+  });
+  selPhase.addEventListener('pointermove', e => {
+    if (!state.selectDrag) return;
+    const { x0, y0 } = state.selectDrag;
+    const rect = normalizeRect(x0, y0, e.clientX, e.clientY, state.cw, state.ch);
+    if (!rect) {
+      $('selectBox').hidden = true;
+      $('selectSize').hidden = true;
+      $('selectScrim').hidden = false;
+      return;
+    }
+    $('selectScrim').hidden = true;
+    const box = $('selectBox');
+    box.hidden = false;
+    Object.assign(box.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    const size = $('selectSize');
+    size.hidden = false;
+    size.textContent = `${rect.width} × ${rect.height}`;
+    const sy = rect.y > 26 ? rect.y - 24 : rect.y + rect.height + 6;
+    Object.assign(size.style, { left: `${Math.min(innerWidth - 90, rect.x)}px`, top: `${Math.min(innerHeight - 24, sy)}px` });
+  });
+  selPhase.addEventListener('pointerup', e => {
+    if (!state.selectDrag) return;
+    const { x0, y0 } = state.selectDrag;
+    state.selectDrag = null;
+    const rect = normalizeRect(x0, y0, e.clientX, e.clientY, state.cw, state.ch);
+    if (rect) acceptArea(rect);
+  });
+  $('btnSelectWhole').addEventListener('click', () => acceptArea({ x: 0, y: 0, width: state.cw, height: state.ch }));
+
+  // ---- Wire Phase 2 drawing ----
+  const editCanvas = $('editCanvas');
+  editCanvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !currentArea()) return;
+    const pt = pointerToAreaDip(e);
+    if (state.tool === 'text') {
+      e.preventDefault();
+      commitInlineText();
+      state.pendingText = { x: pt.x, y: pt.y };
+      const inp = $('inlineText');
+      inp.value = '';
+      inp.style.left = `${Math.max(4, Math.min($('canvasFrame').clientWidth - 120, pt.localX))}px`;
+      inp.style.top = `${Math.max(4, Math.min($('canvasFrame').clientHeight - 32, pt.localY))}px`;
+      inp.style.color = state.color;
+      inp.hidden = false;
+      inp.focus();
+      requestAnimationFrame(() => { if (!inp.hidden) inp.focus(); });
+      return;
+    }
+    commitInlineText();
+    editCanvas.setPointerCapture(e.pointerId);
+    if (state.tool === 'pen') {
+      state.drag = { tool: 'pen', preview: { tool: 'pen', color: state.color, points: [{ x: pt.x, y: pt.y }] } };
+    } else if (state.tool === 'arrow') {
+      state.drag = { tool: 'arrow', x0: pt.x, y0: pt.y, preview: { tool: 'arrow', color: state.color, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y } };
+    } else if (state.tool === 'box' || state.tool === 'hide') {
+      state.drag = { tool: state.tool, x0: pt.x, y0: pt.y, preview: { tool: state.tool, color: state.color, x: pt.x, y: pt.y, width: 0, height: 0 } };
+    }
+    renderEditor();
+  });
+  editCanvas.addEventListener('pointermove', e => {
+    if (!state.drag || !currentArea()) return;
+    const pt = pointerToAreaDip(e);
+    if (state.drag.tool === 'pen') {
+      state.drag.preview.points.push({ x: pt.x, y: pt.y });
+    } else if (state.drag.tool === 'arrow') {
+      state.drag.preview.x1 = pt.x;
+      state.drag.preview.y1 = pt.y;
+    } else if (state.drag.tool === 'box' || state.drag.tool === 'hide') {
+      const left = Math.min(state.drag.x0, pt.x);
+      const top = Math.min(state.drag.y0, pt.y);
+      state.drag.preview.x = left;
+      state.drag.preview.y = top;
+      state.drag.preview.width = Math.abs(pt.x - state.drag.x0);
+      state.drag.preview.height = Math.abs(pt.y - state.drag.y0);
+    }
+    renderEditor();
+  });
+  const endDraw = () => {
+    if (!state.drag || !currentArea()) return;
+    const item = state.drag.preview;
+    state.drag = null;
+    const valid = item.tool === 'pen'
+      ? item.points.length >= 1
+      : item.tool === 'arrow'
+        ? Math.hypot(item.x1 - item.x0, item.y1 - item.y0) >= 4
+        : (item.width >= 3 && item.height >= 3);
+    if (valid) {
+      currentArea().strokes.push(item);
+      renderThumbs();
+    }
+    renderEditor();
+  };
+  editCanvas.addEventListener('pointerup', endDraw);
+  editCanvas.addEventListener('pointercancel', endDraw);
+
+  $('inlineText').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitInlineText(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('inlineText').hidden = true; state.pendingText = null; }
+  });
+  $('inlineText').addEventListener('blur', () => commitInlineText());
+
+  for (const b of document.querySelectorAll('[data-tool]')) {
+    b.addEventListener('click', () => setTool(b.dataset.tool));
+  }
+  const undo = () => {
+    commitInlineText();
+    const area = currentArea();
+    if (!area || !area.strokes.length) return;
+    area.strokes.pop();
+    renderEditor();
+    renderThumbs();
+  };
+  $('btnUndo').addEventListener('click', undo);
+  $('btnWholeArea').addEventListener('click', () => {
+    const area = currentArea();
+    if (!area) return;
+    area.rect = { x: 0, y: 0, width: state.cw, height: state.ch };
+    renderEditor();
+    renderThumbs();
+  });
+  $('btnClose').addEventListener('click', () => api.close());
+
+  $('btnCopy').addEventListener('click', async () => {
+    const dataUrl = exportCompositeBase64();
+    if (!dataUrl) return;
+    const res = await api.copy(dataUrl);
+    showStatus(res?.ok ? 'Copied.' : (res?.error || 'Could not copy.'), !res?.ok);
+  });
+  $('btnSave').addEventListener('click', async () => {
+    const dataUrl = exportCompositeBase64();
+    if (!dataUrl) return;
+    const res = await api.saveAs(dataUrl);
+    if (res?.canceled) return;
+    showStatus(res?.ok ? 'Saved.' : (res?.error || 'Could not save.'), !res?.ok);
+  });
+  $('btnNote').addEventListener('click', async () => {
+    commitInlineText();
+    const canvases = exportAllCanvases();
+    const areas = state.areas.map((a, i) => ({
+      pngBase64: canvases[i].toDataURL('image/png'),
+      rect: [a.rect.x, a.rect.y, a.rect.width, a.rect.height],
+    }));
+    $('btnNote').disabled = true;
+    const res = await api.note({ word: $('noteText').value, areas });
+    if (!res?.ok) {
+      $('btnNote').disabled = false;
+      showStatus(res?.error || 'Could not note it.', true);
+    }
+  });
+
+  addEventListener('keydown', e => {
+    if (!$('selectPhase').hidden) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (state.addingArea && state.areas.length > 0) { state.addingArea = false; enterEdit(); }
+        else api.close();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        acceptArea({ x: 0, y: 0, width: state.cw, height: state.ch });
+      }
+      return;
+    }
+    const inText = e.target === $('noteText') || e.target === $('inlineText');
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (!$('colorPop').hidden) { $('colorPop').hidden = true; $('btnColor').setAttribute('aria-expanded', 'false'); return; }
+      api.close();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target === $('noteText')) {
+      e.preventDefault();
+      if (!$('btnNote').hidden) $('btnNote').click();
+      else $('btnCopy').click();
+      return;
+    }
+    if (!inText && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undo();
+    }
+  });
+
+  addEventListener('resize', () => {
+    if (!$('editPhase').hidden) renderEditor();
+  });
+
+  // Expose minimal read-only state hook for automated app tests.
+  window.__stCaptureState = () => ({
+    phase: !$('selectPhase').hidden ? 'select' : 'edit',
+    areas: state.areas.length,
+    activeIdx: state.activeIdx,
+    strokes: currentArea()?.strokes?.length || 0,
+    tool: state.tool,
+    canNote: state.canNote,
+    size: [state.cw, state.ch],
+    scale: [state.scaleX, state.scaleY],
+  });
+
+  (async () => {
+    initColors();
+    const data = await api.init();
+    const [cw, ch] = data.contentSize || [1280, 720];
+    state.cw = cw;
+    state.ch = ch;
+    state.scaleFactor = data.scaleFactor || 1;
+    state.canNote = Boolean(data.canNote);
+    $('btnNote').hidden = !state.canNote;
+
+    const base = state.baseCanvas;
+    base.width = Math.max(1, Math.round(cw * state.scaleFactor));
+    base.height = Math.max(1, Math.round(ch * state.scaleFactor));
+    state.scaleX = base.width / Math.max(1, cw);
+    state.scaleY = base.height / Math.max(1, ch);
+    const ctx = base.getContext('2d');
+    ctx.fillStyle = '#0f1116';
+    ctx.fillRect(0, 0, base.width, base.height);
+    for (const v of data.views || []) {
+      try {
+        const img = await loadImage(v.dataUrl);
+        ctx.drawImage(
+          img,
+          Math.round(v.bounds.x * state.scaleX),
+          Math.round(v.bounds.y * state.scaleY),
+          Math.round(v.bounds.width * state.scaleX),
+          Math.round(v.bounds.height * state.scaleY),
+        );
+      } catch { /* skip broken view */ }
+    }
+    enterSelect(false);
+  })();
+</script>
+</body>
+</html>
