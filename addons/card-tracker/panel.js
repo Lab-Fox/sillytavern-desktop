@@ -21,6 +21,7 @@
         cntUnlinked: $('cntUnlinked'),
         cntHistory: $('cntHistory'),
         filterInput: $('filterInput'),
+        statusSel: $('statusSel'),
         cardList: $('cardList'),
         historyList: $('historyList'),
         emptyState: $('emptyState'),
@@ -39,9 +40,11 @@
         cards: [],
         snapshots: [],
         filter: '',
+        applying: new Set(), // cards that are being updated: their button stays off, also when the list is drawn anew
+        status: '', // which of the tracked cards
+        run: null, // the check that is going on (checks.cjs)
         expanded: new Set(),
         selectedFieldsByAvatar: new Map(), // avatar -> Set(fieldKey)
-        checking: false,
         linkTargetAvatar: null,
         noticeTimer: null,
         confirmUndo: null, // the snapshot whose Undo waits for a second click
@@ -61,6 +64,11 @@
         el.noticeBar.className = 'notice' + (kind ? ' ' + kind : '');
         el.noticeBar.textContent = text;
     }
+
+    const REASONS = { 'not-found': 'Gone from Chub', unauthorized: 'Private on Chub', 'server-error': 'Chub has a fault', 'invalid-json': 'Odd answer', blocked: 'Bad link' };
+    const inWords = ms => (ms < 90000 ? 'about a minute' : ms < 5400000 ? `about ${Math.round(ms / 60000)} minutes` : `about ${Math.round(ms / 3600000)} hours`);
+    const when = at => new Date(at).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+    const closedText = at => `Chub has had too many questions from this PC. It answers again ${when(at)}.`;
 
     function setProgress(done, total) {
         if (!total || total <= 0) {
@@ -133,6 +141,9 @@
                 if (c.ignored || !c.source || !(c.check?.ok && c.check.hasUpdates)) return false;
             } else if (state.tab === 'tracked') {
                 if (!c.source) return false;
+                if (state.status === 'failed' && !(c.check && !c.check.ok)) return false;
+                if (state.status === 'mine' && !(c.check?.ok && c.check.mine && c.check.changedCount > c.check.pinnedChangedCount)) return false;
+                if (state.status === 'never' && c.check) return false;
             } else if (state.tab === 'unlinked') {
                 if (c.source) return false;
             }
@@ -233,6 +244,7 @@
             panel.appendChild(box);
         }
 
+        if (card.check?.fetchedAt) panel.appendChild(makeEl('div', 'card-sub', `Chub's version as of ${new Date(card.check.fetchedAt).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`));
         const foot = makeEl('div', 'diff-foot');
         const btnSelUnpinned = makeEl('button', 'sm', 'Select Suggested');
         btnSelUnpinned.type = 'button';
@@ -247,26 +259,29 @@
         btnUndo.hidden = !latestSnap;
         btnUndo.addEventListener('click', () => latestSnap && undoSnapshot(latestSnap.id));
 
-        const btnApply = makeEl('button', 'sm primary btn-apply', `Apply Selected (${sel.size})`);
+        const busy = () => state.applying.has(card.avatar), btnApply = makeEl('button', 'sm primary btn-apply', busy() ? 'Applying...' : `Apply Selected (${sel.size})`);
         btnApply.type = 'button';
-        btnApply.disabled = sel.size === 0;
+        btnApply.disabled = busy() || sel.size === 0;
         function updateApplyBtnState() {
+            if (busy()) return;
             btnApply.textContent = `Apply Selected (${sel.size})`;
             btnApply.disabled = sel.size === 0;
         }
         btnApply.addEventListener('click', async () => {
             const fields = [...sel];
-            if (fields.length === 0) return;
+            if (fields.length === 0 || busy()) return;
+            state.applying.add(card.avatar);
             btnApply.disabled = true;
             btnApply.textContent = 'Applying...';
             const res = await call('apply-update', {
                 avatar: card.avatar,
                 selectedFields: fields,
             });
+            state.applying.delete(card.avatar);
             if (res?.card) updateCardInState(res.card);
             if (Array.isArray(res?.snapshots)) state.snapshots = res.snapshots;
             if (!res?.ok) {
-                showNotice(res?.error || 'Update failed.', 'bad');
+                showNotice(res?.closedUntil ? closedText(res.closedUntil) : res?.error || 'Update failed.', 'bad');
                 render();
                 return;
             }
@@ -336,11 +351,11 @@
         } else if (card.check?.ok && card.check.hasUpdates) {
             pills.appendChild(makeEl('span', 'pill good', `${card.check.changedCount - card.check.pinnedChangedCount} changed`));
         } else if (card.check?.ok && card.check.changedCount > 0) {
-            pills.appendChild(makeEl('span', 'pill', 'Only pinned differ'));
+            pills.appendChild(makeEl('span', 'pill', card.check.mine ? 'Probably your changes' : 'Only pinned differ'));
         } else if (card.check?.ok) {
             pills.appendChild(makeEl('span', 'pill', 'Up to date'));
         } else if (card.check && !card.check.ok) {
-            pills.appendChild(makeEl('span', 'pill bad', card.check.reason || 'Error'));
+            pills.appendChild(makeEl('span', 'pill bad', REASONS[card.check.reason] || 'Failed'));
         } else if (card.source) {
             pills.appendChild(makeEl('span', 'pill accent', card.source.via === 'manual' ? 'Manual' : 'Chub'));
         } else {
@@ -368,9 +383,10 @@
                     state.selectedFieldsByAvatar.delete(card.avatar);
                     if (res.card.check?.hasUpdates) state.expanded.add(card.avatar);
                 }
-                if (!res?.ok) showNotice(res?.error || `Check failed (${res?.reason || 'error'}).`, 'bad');
+                if (res?.closedUntil) showNotice(closedText(res.closedUntil), 'bad');
+                else if (!res?.ok) showNotice(REASONS[res?.reason] ? `"${card.name}": ${REASONS[res.reason].toLowerCase()}.` : res?.error || 'Check failed.', 'bad');
                 else if (res.card?.check?.hasUpdates) showNotice(`Found ${res.card.check.changedCount - res.card.check.pinnedChangedCount} updated field(s) for "${card.name}".`, 'good');
-                else showNotice(`"${card.name}" is up to date.`, '');
+                else showNotice(res.card?.check?.mine && res.card.check.changedCount ? `"${card.name}": the creator hasn't changed it since the card came here, so what differs is probably yours. (Or the card came from an older file: open it to see.)` : `"${card.name}" is up to date.`, '');
                 render();
             });
             actions.appendChild(btnCheck);
@@ -454,6 +470,11 @@
         }
     }
 
+    function showButtons() {
+        el.btnCheckAll.hidden = Boolean(state.run?.running);
+        el.btnCancel.hidden = !state.run?.running;
+    }
+
     function render() {
         const counts = getCounts();
         el.cntUpdates.textContent = String(counts.updates);
@@ -470,8 +491,8 @@
             btn.classList.toggle('active', state.tab === tab);
         }
 
-        el.btnCheckAll.hidden = state.checking;
-        el.btnCancel.hidden = !state.checking;
+        showButtons();
+        el.statusSel.hidden = state.tab !== 'tracked';
 
         if (state.tab === 'history') {
             if (el.filterInput.parentElement) el.filterInput.parentElement.hidden = true;
@@ -513,31 +534,64 @@
         }
     }
 
-    async function doCheckAll() {
-        state.checking = true;
-        setProgress(0, getCounts().tracked);
-        render();
-        const res = await call('check-all');
-        state.checking = false;
-        setProgress(0, 0);
-        if (res?.ok) {
-            state.cards = res.cards || state.cards;
-            const s = res.summary || { ok: 0, failed: 0, cancelled: 0 };
-            const upd = getCounts().updates;
-            // A few are opened at once; a long list stays a list.
-            if (upd <= 3) for (const c of state.cards) if (c.check?.ok && c.check.hasUpdates) state.expanded.add(c.avatar);
-            if (upd > 0) state.tab = 'updates';
-            showNotice(`Checked ${s.ok} card(s) — ${upd} with updates${s.failed ? `, ${s.failed} failed` : ''}${s.cancelled ? `, ${s.cancelled} cancelled` : ''}.`, upd > 0 ? 'good' : '');
+    // Answers come every few seconds: the list is drawn anew when nobody is working in it.
+    let soon = null;
+    function renderSoon() {
+        clearTimeout(soon);
+        soon = setTimeout(() => {
+            if (state.expanded.size && el.cardList.contains(document.activeElement) && document.activeElement !== document.body) { renderSoon(); return; }
+            const top = el.cardList.parentElement.scrollTop;
+            render();
+            el.cardList.parentElement.scrollTop = top;
+        }, 400);
+    }
+
+    function showRun(run) {
+        const was = state.run;
+        state.run = run;
+        if (run.running) {
+            setProgress(run.done, run.total);
+            el.progressText.textContent = run.closedUntil ? `${run.done} / ${run.total}` : `${run.done} / ${run.total}, ${inWords(run.leftMs)}`;
+            if (run.closedUntil) showNotice(`${closedText(run.closedUntil)} What was found is kept, and it goes on by itself then.`, 'bad');
+            else if (run.offline) showNotice(`No answer from Chub. It is tried again at ${new Date(run.againAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}; ${run.done} of ${run.total} are done and kept.`, 'bad');
+            else if (!was?.running || was.offline || was.closedUntil) showNotice('Asking Chub slowly, so it doesn\'t mind. You can close this panel; it goes on.', '');
         } else {
-            showNotice(res?.error || 'Check failed.', 'bad');
+            setProgress(0, 0);
+            const { updates } = getCounts();
+            if (run.broken) showNotice(`The check stopped because of a fault. ${run.done} of ${run.total} are done and kept. The launcher's console says more.`, 'bad');
+            else if (run.stopped) showNotice(`Stopped. ${run.done} of ${run.total} are done and kept.`, '');
+            else if (run.finished && (was?.running || run.total)) {
+                const mine = state.cards.filter(c => c.check?.ok && c.check.mine && c.check.changedCount > c.check.pinnedChangedCount).length;
+                showNotice(`Checked ${run.done} card(s) — ${updates} with updates${run.failed ? `, ${run.failed} not found or failed` : ''}${mine ? `, ${mine} probably changed only by you` : ''}.`, updates > 0 ? 'good' : '');
+                showFound();
+            }
+            render();
         }
-        render();
+        showButtons(); // (the list itself is drawn when a card came: somebody may be reading in it)
+    }
+
+    // A few are opened at once; a long list stays a list.
+    function showFound() {
+        const { updates } = getCounts();
+        if (updates > 0) state.tab = 'updates';
+        if (updates <= 3) for (const c of state.cards) if (c.check?.ok && c.check.hasUpdates) state.expanded.add(c.avatar);
+    }
+
+    async function doCheckAll() {
+        el.btnCheckAll.disabled = true;
+        const res = await call('check-all');
+        el.btnCheckAll.disabled = false;
+        if (!res?.ok) { showNotice(res?.error || 'Check failed.', 'bad'); return; }
+        state.cards = res.cards || state.cards;
+        if (res.state.total) showRun((await call('check-state')).state || res.state);
+        else { showNotice(`All ${res.fresh} cards were checked within the last week. "Check" on a card asks again.`, ''); showFound(); render(); }
     }
 
     // Bind events
     el.btnScan.addEventListener('click', doScan);
     el.btnCheckAll.addEventListener('click', doCheckAll);
     el.btnCancel.addEventListener('click', () => call('cancel-check'));
+    el.statusSel.addEventListener('change', () => { state.status = el.statusSel.value; render(); });
     el.filterInput.addEventListener('input', () => {
         state.filter = el.filterInput.value;
         render();
@@ -581,7 +635,7 @@
         el.btnSearchChub.disabled = false;
         el.searchResults.textContent = '';
         if (!res?.ok) {
-            el.searchResults.appendChild(makeEl('div', 'card-sub', res?.error || 'Search failed.'));
+            el.searchResults.appendChild(makeEl('div', 'card-sub', res?.closedUntil ? closedText(res.closedUntil) : res?.error || 'Search failed.'));
             return;
         }
         if (!res.items || res.items.length === 0) {
@@ -620,9 +674,8 @@
 
     if (window.desktopPanel && typeof window.desktopPanel.onMessage === 'function') {
         window.desktopPanel.onMessage(msg => {
-            if (msg && msg.type === 'check-progress') {
-                setProgress(msg.done, msg.total);
-            }
+            if (msg?.type === 'check-state') showRun(msg.state);
+            else if (msg?.type === 'card-checked') { updateCardInState(msg.card); renderSoon(); }
         });
     }
 
@@ -633,6 +686,7 @@
             state.snapshots = res.snapshots || [];
             if (getCounts().updates === 0 && getCounts().tracked > 0) state.tab = 'tracked';
             render();
+            call('check-state').then(r => { if (r?.state?.running) showRun(r.state); else if (r?.closedUntil) showNotice(closedText(r.closedUntil), 'bad'); });
         } else {
             showNotice(res?.error || 'Failed to load Card Tracker.', 'bad');
         }

@@ -276,6 +276,8 @@ function sameValue(key, a, b) {
 function diffCard(localFields, remoteFields, opts = {}) {
     const pinnedSet = new Set(Array.isArray(opts.pinnedFields) ? opts.pinnedFields : []);
     const avatarChanged = Boolean(opts.avatarChanged);
+    // The creator hasn't touched the card since it came here: what differs is the user's own.
+    const mine = Boolean(opts.mine);
     const local = localFields && typeof localFields === 'object' ? localFields : {};
     const remote = remoteFields && typeof remoteFields === 'object' ? remoteFields : {};
 
@@ -384,15 +386,15 @@ function diffCard(localFields, remoteFields, opts = {}) {
 
         if (meta.kind === 'lorebook') {
             const d = diffBooks(local.character_book, remote.character_book);
-            // A lorebook of the user's own on a card that has none on Chub is no update.
-            if ((d.added || d.removed) && !(world && d.newCount === 0)) {
+            // Chub doesn't give a lorebook: it is the user's own, or the creator only links to it. No update.
+            if ((d.added || d.removed) && d.newCount > 0) {
                 if (pinned) pinnedChangedCount++;
                 changedFields.push({
                     key: meta.key,
                     label: meta.label,
                     kind: meta.kind,
                     pinned,
-                    defaultSelected: !pinned && !world && d.newCount > 0,
+                    defaultSelected: !pinned && !world,
                     ...d,
                     summary: `${d.oldCount} → ${d.newCount} entr${d.newCount === 1 ? 'y' : 'ies'} (+${d.added} / -${d.removed})`,
                     note: world
@@ -405,8 +407,12 @@ function diffCard(localFields, remoteFields, opts = {}) {
         }
     }
 
+    if (mine) for (const f of changedFields) if (f.kind !== 'avatar') f.defaultSelected = false;
+    const own = mine ? changedFields.filter(f => f.kind !== 'avatar' && !f.pinned).length : 0;
+
     return {
-        hasUpdates: changedFields.length > pinnedChangedCount, // pinned: meant to be different
+        mine,
+        hasUpdates: changedFields.length > pinnedChangedCount + own, // pinned: meant to be different
         changedFields,
         unchangedFields,
         stats: {

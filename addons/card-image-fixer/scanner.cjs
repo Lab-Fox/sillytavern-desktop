@@ -286,6 +286,30 @@ function sniffNonPngFormat(buf) {
     return null;
 }
 
+// A browser that hides itself from websites (Firefox's "resist fingerprinting" and
+// its relatives) gives a page made-up pixels instead of the picture: 8 random
+// pixels, over and over. A site or an extension that saves a card in it saves those.
+function isNoisePattern(rgba) {
+    const TILE = 32;
+    if (rgba.length < TILE * 64) return false;
+    for (let i = TILE; i < TILE * 8; i++) if (rgba[i] !== rgba[i - TILE]) return false;
+    const pixels = rgba.length / 4;
+    const step = Math.max(1, Math.floor(pixels / 20000));
+    for (let p = 0; p < pixels; p += step) {
+        const i = p * 4, t = (p % 8) * 4;
+        if (rgba[i] !== rgba[t] || rgba[i + 1] !== rgba[t + 1] || rgba[i + 2] !== rgba[t + 2]) return false;
+    }
+    // Noise, not a drawn pattern: the 8 pixels have next to nothing in common.
+    const seen = new Set();
+    let jump = 0;
+    for (let p = 0; p < 8; p++) {
+        const i = p * 4, n = ((p + 1) % 8) * 4;
+        seen.add((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]);
+        jump += Math.abs(rgba[i] - rgba[n]) + Math.abs(rgba[i + 1] - rgba[n + 1]) + Math.abs(rgba[i + 2] - rgba[n + 2]);
+    }
+    return seen.size >= 7 && jump / 24 > 20;
+}
+
 function classifyImageStatus(buf, placeholders = [], opts = {}) {
     const minSize = opts.minSize ?? 48;
     if (!Buffer.isBuffer(buf) || buf.length === 0) {
@@ -357,6 +381,18 @@ function classifyImageStatus(buf, placeholders = [], opts = {}) {
                 };
             }
         }
+    }
+
+    if (isNoisePattern(rgba)) {
+        return {
+            broken: true,
+            reason: 'pattern',
+            detail: 'The picture was replaced by a pattern of stripes or dots. A browser that hides itself from websites does this when it saves a card.',
+            width,
+            height,
+            idatHash: hash,
+            dHash: stats.dHash,
+        };
     }
 
     if (stats.transparentRatio >= 0.98) {
@@ -449,10 +485,14 @@ function scanCardFile(filePath, placeholders = [], opts = {}) {
     };
 }
 
+// What a kept result was made with: other rules (the number) or placeholders look at each picture anew.
+const RULES = 2;
+const keyOf = placeholders => `${RULES}|${placeholders.map(p => p.idatHash || p.label).sort().join('|')}`;
+
 function scanDirectory(charsDir, opts = {}) {
     const startMs = Date.now();
     const placeholders = opts.placeholders || loadPlaceholders(opts.stRoot);
-    const placeholderKey = placeholders.map(p => p.idatHash || p.label).sort().join('|');
+    const placeholderKey = keyOf(placeholders);
     const cache = opts.cache && typeof opts.cache === 'object' ? opts.cache : {};
     const ignoreSet = opts.ignoreSet instanceof Set
         ? opts.ignoreSet
@@ -549,7 +589,7 @@ function scanDirectory(charsDir, opts = {}) {
 async function scanDirectoryAsync(charsDir, opts = {}, onProgress) {
     const startMs = Date.now();
     const placeholders = opts.placeholders || loadPlaceholders(opts.stRoot);
-    const placeholderKey = placeholders.map(p => p.idatHash || p.label).sort().join('|');
+    const placeholderKey = keyOf(placeholders);
     const cache = opts.cache && typeof opts.cache === 'object' ? opts.cache : {};
     const ignoreSet = opts.ignoreSet instanceof Set
         ? opts.ignoreSet

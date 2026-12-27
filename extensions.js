@@ -146,7 +146,10 @@ const say = (id, msg) => host.logLine(`[extension ${loaded.get(id)?.manifest?.na
 function makeApi(id, entry) {
     const { reg } = entry;
     const dataFile = path.join(dir, id, 'data.json');
-    const readData = () => { try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return {}; } };
+    // Another program (virus scanner, backup) may hold the file for a moment: tried again, and never taken for an empty one.
+    const patiently = fn => { for (let i = 0; ; i++) { try { return fn(); } catch (e) { if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15); } } };
+    const readForSure = () => { let text; try { text = patiently(() => fs.readFileSync(dataFile, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; } try { return JSON.parse(text) || {}; } catch { return {}; } };
+    const readData = () => { try { return readForSure(); } catch { return {}; } };
     return Object.freeze({
         id,
         dir: path.join(dir, id),
@@ -154,7 +157,7 @@ function makeApi(id, entry) {
         log: msg => say(id, String(msg)),
         storage: Object.freeze({
             get: (key, fallback) => { const d = readData(); return key in d ? d[key] : fallback; },
-            set: (key, value) => { const d = readData(); d[key] = value; const tmp = `${dataFile}.tmp`; fs.writeFileSync(tmp, JSON.stringify(d, null, 2)); fs.renameSync(tmp, dataFile); }, // (whole or not at all: a crash in between would lose every setting)
+            set: (key, value) => { const d = readForSure(); d[key] = value; const tmp = `${dataFile}.tmp`; fs.writeFileSync(tmp, JSON.stringify(d, null, 2)); patiently(() => fs.renameSync(tmp, dataFile)); }, // (whole or not at all: a crash in between would lose every setting)
             all: () => readData(),
         }),
         // Events: 'server-started', 'server-stopped', 'profile-switched' ({ folder }),

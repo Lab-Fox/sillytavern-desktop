@@ -279,6 +279,9 @@
             font-weight: 700;
             font-size: 12.5px;
         }
+        .frame-lost { padding: 10px 12px; font-size: 12.5px; line-height: 1.4; }
+        .frame-tidy { display: block; margin-top: 8px; padding: 4px 10px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.28); font-size: 12px; }
+        .frame-tidy:hover, .frame-tidy:focus-visible { background: rgba(255, 255, 255, 0.14); }
         .frame-title {
             flex: 1 1 auto;
             overflow: hidden;
@@ -1142,6 +1145,7 @@
             if (p.x + w > maxX) maxX = p.x + w;
             if (p.y + h > maxY) maxY = p.y + h;
         }
+        if (ids.length === graph.nodes.length) for (const r of lostRects()) { minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); }
         if (!Number.isFinite(minX)) return;
         const rect = ui.canvasWrap.getBoundingClientRect();
         const pad = 54;
@@ -1219,11 +1223,29 @@
         return hidden;
     }
 
+    // The prompts of a section that are in the graph now (others were deleted or taken out of the list).
+    const membersOf = frame => frame.nodeIds.filter(id => studioState.positions[id] && nodeElMap.has(id));
+    // Such a section has a place of its own: above the graph until it is moved.
+    const LOST = { w: 280, h: 120 };
+    function lostRect(frame) {
+        const at = studioState.frames.filter(f => f.nodeIds.length && !membersOf(f).length).indexOf(frame);
+        return { x: frame.x ?? 40 + at * (LOST.w + 24), y: frame.y ?? -110, ...LOST };
+    }
+    const lostRects = () => studioState.frames.filter(f => f.nodeIds.length && !membersOf(f).length).map(lostRect);
+    // The prompt list says what a section is, the graph's own file where it is.
+    const framesFrom = (sections, kept) => sections.map(s => {
+        const own = (kept || []).find(f => f.id === s.id);
+        return {
+            id: s.id, name: s.name, color: s.color || '#2a84c2',
+            collapsed: !!s.collapsed, nodeIds: [...(s.promptIds || [])],
+            ...(Number.isFinite(own?.x) && Number.isFinite(own?.y) ? { x: own.x, y: own.y } : {}),
+        };
+    });
+
     function computeFrameRect(frame) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const nid of frame.nodeIds) {
+        for (const nid of membersOf(frame)) {
             const p = studioState.positions[nid];
-            if (!p) continue;
             const nEl = nodeElMap.get(nid);
             const w = nEl ? nEl.offsetWidth : 248;
             const h = nEl ? nEl.offsetHeight : 140;
@@ -1232,7 +1254,7 @@
             if (p.x + w > maxX) maxX = p.x + w;
             if (p.y + h > maxY) maxY = p.y + h;
         }
-        if (!Number.isFinite(minX)) return { x: 200, y: 120, w: 280, h: 120 };
+        if (!Number.isFinite(minX)) return lostRect(frame);
         return {
             x: minX - 24,
             y: minY - 46,
@@ -1503,6 +1525,19 @@
             hdr.append(colBtn, swBtn, title, cnt, rmBtn);
             hdr.addEventListener('pointerdown', e => startFrameDrag(e, f));
             box.append(hdr);
+            if (!membersOf(f).length) {
+                colBtn.hidden = true;
+                box.classList.remove('collapsed'); // (nothing to fold: it says why)
+                box.classList.add('lost');
+                const tidy = el('button', 'frame-tidy', 'Remove this section');
+                tidy.type = 'button';
+                tidy.setAttribute('data-guide', 'ui-plus-studio-frame');
+                tidy.addEventListener('pointerdown', e => e.stopPropagation());
+                tidy.addEventListener('click', () => rmBtn.click());
+                const say = el('div', 'frame-lost', f.nodeIds.length === 1 ? 'Its prompt isn\'t in this preset\'s list any more.' : 'Its prompts aren\'t in this preset\'s list any more.');
+                say.append(tidy);
+                box.append(say);
+            }
             frag.append(box);
             frameElMap.set(f.id, box);
         }
@@ -1719,6 +1754,10 @@
             if (p.x + 248 > maxX) maxX = p.x + 248;
             if (p.y + 140 > maxY) maxY = p.y + 140;
         }
+        for (const r of lostRects()) {
+            minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
+            maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
+        }
         if (!Number.isFinite(minX)) return;
         minX -= 80; minY -= 80; maxX += 80; maxY += 80;
         const scale = Math.min(w / Math.max(1, maxX - minX), h / Math.max(1, maxY - minY));
@@ -1727,6 +1766,7 @@
 
         // Frames
         for (const f of studioState.frames) {
+            if (!f.nodeIds.length) continue;
             const r = computeFrameRect(f);
             ctx.fillStyle = 'rgba(42, 132, 194, 0.22)';
             ctx.fillRect(r.x * scale + ox, r.y * scale + oy, r.w * scale, r.h * scale);
@@ -1800,7 +1840,8 @@
     function startFrameDrag(e, frame) {
         if (e.button !== 0 || spaceHeld) return;
         e.stopPropagation();
-        const ids = frame.nodeIds.filter(id => studioState.positions[id]);
+        const ids = membersOf(frame);
+        const place = ids.length ? null : lostRect(frame);
         const orig = new Map(ids.map(id => [id, { ...studioState.positions[id] }]));
         const startX = e.clientX, startY = e.clientY;
         let moved = false;
@@ -1810,6 +1851,7 @@
             const dy = (mv.clientY - startY) / studioState.viewport.zoom;
             if (!moved && Math.hypot(dx, dy) < 3) return;
             moved = true;
+            if (place) { frame.x = Math.round(place.x + dx); frame.y = Math.round(place.y + dy); }
             for (const id of ids) {
                 const base = orig.get(id);
                 const nx = Math.round(base.x + dx);
@@ -3271,10 +3313,7 @@
                 layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false,
             };
             if (pmRes?.state && Array.isArray(pmRes.state.sections)) {
-                loaded.frames = pmRes.state.sections.map(s => ({
-                    id: s.id, name: s.name, color: s.color || '#2a84c2',
-                    collapsed: !!s.collapsed, nodeIds: [...(s.promptIds || [])],
-                }));
+                loaded.frames = framesFrom(pmRes.state.sections, loaded.frames);
             }
             studioState = loaded;
             const hadPositions = Object.keys(studioState.positions || {}).length > 0;
@@ -3332,10 +3371,7 @@
             layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false,
         };
         if (pmRes?.state && Array.isArray(pmRes.state.sections)) {
-            loaded.frames = pmRes.state.sections.map(s => ({
-                id: s.id, name: s.name, color: s.color || '#2a84c2',
-                collapsed: !!s.collapsed, nodeIds: [...(s.promptIds || [])],
-            }));
+            loaded.frames = framesFrom(pmRes.state.sections, loaded.frames);
         }
         studioState = loaded;
         const hadPositions = Object.keys(studioState.positions || {}).length > 0;

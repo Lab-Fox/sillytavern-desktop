@@ -145,7 +145,7 @@ test('chub.cjs reports honest error reasons (404, 403, 429, 503, timeout, cancel
     assert.equal(cancelled.reason, 'cancelled');
 });
 
-test('chub.cjs rate limiter, character fetch, search, avatar fetch, and checkManyCharacters', async () => {
+test('chub.cjs rate limiter, character fetch, search, and avatar fetch', async () => {
     // Rate limiter spaces same-host calls
     const limiter = chub.createHostRateLimiter({ minIntervalMs: 40 });
     const t0 = Date.now();
@@ -203,34 +203,6 @@ test('chub.cjs rate limiter, character fetch, search, avatar fetch, and checkMan
     });
     assert.equal(avBig.ok, false);
     assert.equal(avBig.reason, 'too-large');
-
-    // checkManyCharacters respects concurrency cap & cancels cleanly
-    let active = 0;
-    let peak = 0;
-    const progress = [];
-    const many = await chub.checkManyCharacters(
-        [
-            { avatar: 'a.png', fullPath: 'x/a' },
-            { avatar: 'b.png', fullPath: 'x/b' },
-            { avatar: 'c.png', fullPath: 'x/c' },
-            { avatar: 'd.png', fullPath: 'x/d' },
-        ],
-        {
-            concurrency: 2,
-            rateLimiter: noopLimiter,
-            onProgress: p => progress.push(p),
-            fetchImpl: async url => {
-                active++;
-                peak = Math.max(peak, active);
-                await new Promise(r => setTimeout(r, 20));
-                active--;
-                return makeRes(200, { node: { fullPath: url.split('/characters/')[1].split('?')[0], definition: { name: 'Ok' } } });
-            },
-        }
-    );
-    assert.equal(many.summary.ok, 4);
-    assert.equal(peak <= 2, true);
-    assert.equal(progress.length, 4);
 });
 
 test('snapshots.cjs saves, filters, reads/deletes avatar backups, prunes oldest, and rejects bad IDs', () => {

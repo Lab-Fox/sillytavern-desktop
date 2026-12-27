@@ -42,6 +42,8 @@
       "pluschatfind.js",
       "deletedchats.js",
       "recorder.js",
+      "serverrescue.js",
+      "logtext.js",
       "presetorigins.js",
       "pluspromptmgr.js",
       "plusstudio.js",

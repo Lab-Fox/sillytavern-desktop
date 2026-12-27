@@ -80,7 +80,11 @@ export function cleanStudioState(raw) {
             const nodeIds = Array.isArray(f.nodeIds)
                 ? [...new Set(f.nodeIds.map(x => String(x || '').trim()).filter(Boolean))].slice(0, 300)
                 : [];
-            frames.push({ id, name, color, collapsed: f.collapsed === true, nodeIds });
+            const frame = { id, name, color, collapsed: f.collapsed === true, nodeIds };
+            // Its own place, for a section none of whose prompts is in the graph.
+            const x = clamp(f.x, -50000, 50000, null), y = clamp(f.y, -50000, 50000, null);
+            if (x !== null && y !== null) Object.assign(frame, { x: Math.round(x), y: Math.round(y) });
+            frames.push(frame);
         }
     }
 

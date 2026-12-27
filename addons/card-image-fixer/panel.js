@@ -161,6 +161,7 @@
     function reasonLabel(reason) {
         if (reason === 'placeholder') return 'Placeholder';
         if (reason === 'blank') return 'Blank';
+        if (reason === 'pattern') return 'Pattern';
         if (reason === 'tiny') return 'Tiny';
         if (reason === 'corrupt') return 'Corrupt';
         if (reason === 'empty') return 'Empty';
@@ -548,7 +549,7 @@
 
             const badge = document.createElement('span');
             badge.className = 'tile-badge' + (item.exactMatch ? ' exact' : '');
-            badge.textContent = item.exactMatch ? `${item.sourceLabel} ★ Exact` : item.sourceLabel;
+            badge.textContent = item.exactMatch ? `★ This card on ${item.sourceLabel}` : item.sourceLabel;
 
             media.appendChild(img);
             media.appendChild(ph);
@@ -575,7 +576,8 @@
         const parts = [];
         for (const [id, info] of Object.entries(res.bySource || {})) {
             const label = state.providers.find(p => p.id === id)?.label || id;
-            parts.push(info.ok ? `${label}: ${info.count}` : `${label}: err`);
+            parts.push(info.ok ? `${label}: ${info.count}` : /HTTP 429/.test(info.error) ? `${label}: too many questions, try later` : `${label}: no answer`);
+            if (info.originalHidden) parts.push('This card\'s own picture is marked NSFW: allow NSFW to see it');
         }
         el.sourceStatus.textContent = parts.join(' · ');
     }

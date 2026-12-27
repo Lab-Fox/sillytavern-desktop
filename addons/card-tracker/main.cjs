@@ -8,6 +8,8 @@ const diff = require('./diff.cjs');
 const chub = require('./chub.cjs');
 const snapshots = require('./snapshots.cjs');
 const { createPageJobs } = require('./jobs.cjs');
+const { createPaceFile, createPace, createChecks, dueCards, cardDate } = require('./checks.cjs');
+const { createRemoteStore } = require('./remotes.cjs');
 
 let activeCleanup = null;
 
@@ -52,7 +54,13 @@ function activate(api) {
     const remoteCache = new Map(); // avatar -> { fullPath, fields, remoteMeta, fetchedAt, error, reason }
     const snapshotStore = snapshots.createSnapshotStore(path.join(__dirname, 'user', 'snapshots'), { maxSnapshots: 30 });
     let lastScan = { cards: [], summary: { total: 0, linked: 0, unlinked: 0, ignored: 0, errors: 0 } };
-    let activeAbort = null;
+    // (Tests with a Chub of their own on this PC set the pace themselves.)
+    const testPace = getMockOptions().allowLocalhost ? JSON.parse(process.env.ST_CARD_TRACKER_PACE || '{"gapMs":0,"perHour":100000,"pauses":[200]}') : {};
+    const pace = createPace(createPaceFile(path.join(__dirname, 'user', 'pace.json')), testPace);
+    const want = on => { try { api.storage.set('checkWanted', on); } catch (err) { api.log(`Couldn't note that a check goes on: ${err.message}`); } };
+    const remotes = createRemoteStore(path.join(__dirname, 'user', 'chub'));
+    let remotesLoaded = null; // the folder they were read for
+    let loading = null;
 
     const getManualLinks = () => {
         const raw = api.storage.get('manualLinks', {});
@@ -136,6 +144,7 @@ function activate(api) {
                 diffResult = diff.diffCard(card.fields, cached.fields, {
                     pinnedFields: card.pinnedFields,
                     avatarChanged: pictureChanged(card, cached, getPictures()),
+                    mine: Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields.create_date),
                     world: cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null,
                 });
                 checkState = {
@@ -145,6 +154,7 @@ function activate(api) {
                     hasUpdates: diffResult.hasUpdates,
                     changedCount: diffResult.stats.changedCount,
                     pinnedChangedCount: diffResult.stats.pinnedChangedCount,
+                    mine: diffResult.mine,
                 };
             } else if (!cached.ok) {
                 checkState = {
@@ -197,6 +207,14 @@ function activate(api) {
     const scanAll = async () => {
         scanning ||= scanner.scanCharactersDir(getCharsDir(), dressing(), fileCache).finally(() => { scanning = null; });
         lastScan = await scanning;
+        const here = api.sillytavern.folder() || '';
+        if (remotesLoaded !== here) {
+            checks.stop(); // (another SillyTavern: other cards)
+            remotesLoaded = here;
+            remoteCache.clear();
+            loading = remotes.load(here, lastScan.cards.map(c => c.avatar)).then(all => { if (remotesLoaded === here) for (const [avatar, e] of all) if (!remoteCache.has(avatar)) remoteCache.set(avatar, e); });
+        }
+        await loading; // (also when another scan began it)
         return answerAll();
     };
 
@@ -239,83 +257,77 @@ function activate(api) {
         if (!card) return { ok: false, error: 'Card not found.' };
         if (!card.source?.fullPath) return { ok: false, error: 'Card is not linked to Chub.' };
 
+        if (pace.closedUntil()) return { ok: false, reason: 'rate-limited', closedUntil: pace.closedUntil(), error: CLOSED };
+        pace.used();
         const res = await chub.fetchCharacterByPath(card.source.fullPath, getChubOpts({ withPicture: true }));
-        remoteCache.set(avatar, {
-            fullPath: card.source.fullPath,
+        if (res.reason === 'rate-limited') {
+            pace.close(res.retryAfterMs);
+            return { ok: false, reason: res.reason, closedUntil: pace.closedUntil(), error: CLOSED };
+        }
+        if (res.pictureClosedMs !== undefined) pace.close(res.pictureClosedMs);
+        remember({ avatar, fullPath: card.source.fullPath }, res);
+        return {
+            ok: Boolean(res.ok),
+            reason: res.reason || null,
+            error: res.error || null,
+            card: buildClientCard(card, countSnapshotsByAvatar()),
+        };
+    });
+
+    const CLOSED = 'Chub has had too many questions from this PC and doesn\'t answer for now.';
+    let closing = false;
+
+    // An answer of Chub, kept for the next start too. Without internet the old one stays.
+    const remember = ({ avatar, fullPath }, res) => {
+        if (!res.ok && remoteCache.get(avatar)?.ok && !['not-found', 'unauthorized'].includes(res.reason)) return;
+        const before = remoteCache.get(avatar);
+        // The picture's server didn't answer: what is known about it stays.
+        if (res.ok && res.remoteMeta && !res.remoteMeta.pictureStamp && before?.ok && before.fullPath === fullPath && before.remoteMeta?.pictureStamp) {
+            res.remoteMeta.pictureStamp = before.remoteMeta.pictureStamp;
+            res.remoteMeta.pictureAt = before.remoteMeta.pictureAt;
+        }
+        const entry = {
+            fullPath,
             ok: Boolean(res.ok),
             fields: res.fields || null,
             remoteMeta: res.remoteMeta || null,
             fetchedAt: res.fetchedAt || Date.now(),
             reason: res.reason || null,
             error: res.error || null,
-        });
-        rememberPictures([card]);
-        const snapCounts = countSnapshotsByAvatar();
-        return {
-            ok: Boolean(res.ok),
-            reason: res.reason || null,
-            error: res.error || null,
-            card: buildClientCard(card, snapCounts),
         };
+        remoteCache.set(avatar, entry);
+        try { remotes.save(remotesLoaded || '', avatar, entry); } catch (err) { api.log(`Couldn't keep an answer of Chub: ${err.message}`); }
+        rememberPictures(lastScan.cards.filter(c => c.avatar === avatar));
+    };
+    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); };
+
+    const checks = createChecks({
+        pace,
+        fetchOne: (target, signal) => chub.fetchCharacterByPath(target.fullPath, getChubOpts({ withPicture: true, signal })),
+        onResult: (target, res) => {
+            try { remember(target, res); } catch (err) { api.log(`Couldn't keep an answer of Chub: ${err.message}`); }
+            const card = rescanSingle(target.avatar);
+            if (card) api.sidepanel.send({ type: 'card-checked', card: buildClientCard(card, countSnapshotsByAvatar()) });
+        },
+        onChange: state => {
+            if (closing) return;
+            if (!state.running) want(false);
+            api.sidepanel.send({ type: 'check-state', state });
+        },
+        onError: err => api.log(`The check stopped: ${err.stack || err}`),
+        pauses: testPace.pauses,
     });
-
-    api.sidepanel.handle('check-all', async () => {
-        if (activeAbort) activeAbort.abort();
-        const ac = new AbortController();
-        activeAbort = ac;
-
+    const startChecks = async () => {
         await scanAll();
-        if (ac.signal.aborted) return { ok: true, summary: { total: 0, ok: 0, failed: 0, cancelled: 0 }, cards: answerAll().cards };
-        const targets = lastScan.cards
-            .filter(c => !c.parseError && !c.ignored && c.source?.fullPath)
-            .map(c => ({ avatar: c.avatar, fullPath: c.source.fullPath }));
-
-        if (targets.length === 0) {
-            if (activeAbort === ac) activeAbort = null;
-            return { ok: true, summary: { total: 0, ok: 0, failed: 0, cancelled: 0 }, cards: answerAll().cards };
-        }
-
-        const out = await chub.checkManyCharacters(targets, getChubOpts({
-            concurrency: 2,
-            withPicture: true,
-            signal: ac.signal,
-            onProgress: prog => {
-                api.sidepanel.send({ type: 'check-progress', ...prog });
-            },
-        }));
-
-        for (const r of out.results) {
-            if (!r || r.reason === 'cancelled') continue;
-            remoteCache.set(r.avatar, {
-                fullPath: r.fullPath,
-                ok: Boolean(r.ok),
-                fields: r.fields || null,
-                remoteMeta: r.remoteMeta || null,
-                fetchedAt: r.fetchedAt || Date.now(),
-                reason: r.reason || null,
-                error: r.error || null,
-            });
-        }
-
-        if (activeAbort === ac) activeAbort = null;
-        await scanAll(); // it took a while: cards may have been edited meanwhile
-        rememberPictures(lastScan.cards);
-        const snapCounts = countSnapshotsByAvatar();
-        return {
-            ok: true,
-            summary: out.summary,
-            cards: lastScan.cards.map(c => buildClientCard(c, snapCounts)),
-        };
-    });
-
-    api.sidepanel.handle('cancel-check', () => {
-        if (activeAbort) {
-            activeAbort.abort();
-            activeAbort = null;
-            return { ok: true, cancelled: true };
-        }
-        return { ok: true, cancelled: false };
-    });
+        if (closing) return { ok: false, error: 'Card Tracker was turned off.' };
+        const due = dueCards(lastScan.cards, remoteCache);
+        checks.start(due); // (takes its time: the panel is told)
+        want(checks.state().running);
+        return { ok: true, state: checks.state(), fresh: lastScan.summary.linked - due.length, ...answerAll() };
+    };
+    api.sidepanel.handle('check-all', startChecks);
+    api.sidepanel.handle('check-state', () => ({ ok: true, state: checks.state(), closedUntil: pace.closedUntil() }));
+    api.sidepanel.handle('cancel-check', () => ({ ok: true, cancelled: checks.stop() }));
 
     api.sidepanel.handle('apply-update', async (opts = {}) => {
         const avatar = String(opts?.avatar || '');
@@ -323,7 +335,22 @@ function activate(api) {
         const selected = Array.isArray(opts?.selectedFields) ? opts.selectedFields.map(String) : [];
         if (selected.length === 0) return { ok: false, error: 'Select at least one field to apply.' };
 
-        const cached = remoteCache.get(avatar);
+        let cached = remoteCache.get(avatar);
+        // Kept answers can be old: then Chub is asked once more, so nothing old is written into the card.
+        if (cached?.ok && Date.now() - (cached.fetchedAt || 0) > 24 * 60 * 60 * 1000) {
+            if (pace.closedUntil()) return { ok: false, closedUntil: pace.closedUntil(), error: CLOSED };
+            const was = cached;
+            pace.used();
+            const res = await chub.fetchCharacterByPath(was.fullPath, getChubOpts({ withPicture: true }));
+            if (res.reason === 'rate-limited') { pace.close(res.retryAfterMs); return { ok: false, closedUntil: pace.closedUntil(), error: CLOSED }; }
+            if (!res.ok) return { ok: false, reason: res.reason, error: `What is shown is from ${new Date(was.fetchedAt).toLocaleDateString()}, and Chub doesn't give the card now: ${res.error}` };
+            remember({ avatar, fullPath: was.fullPath }, res);
+            cached = remoteCache.get(avatar);
+            if (JSON.stringify(cached.fields) !== JSON.stringify(was.fields) || (selected.includes('avatar') && cached.remoteMeta?.pictureStamp !== was.remoteMeta?.pictureStamp)) {
+                const fresh = rescanSingle(avatar);
+                return { ok: false, error: 'Chub has a newer version than the one that was shown. Look at the differences again, then apply.', card: fresh ? buildClientCard(fresh, countSnapshotsByAvatar()) : null };
+            }
+        }
         if (!cached || !cached.ok || !cached.fields) {
             return { ok: false, error: 'Check for updates first before applying.' };
         }
@@ -345,7 +372,9 @@ function activate(api) {
         if (wantsAvatar) {
             const avUrl = cached.remoteMeta?.avatarUrl || '';
             if (!avUrl) return { ok: false, error: 'Remote card has no avatar URL.' };
+            if (pace.closedUntil()) return { ok: false, closedUntil: pace.closedUntil(), error: CLOSED };
             const avRes = await chub.fetchAvatarBuffer(avUrl, getChubOpts());
+            if (avRes.reason === 'rate-limited') { pace.close(avRes.retryAfterMs); return { ok: false, closedUntil: pace.closedUntil(), error: CLOSED }; }
             if (!avRes.ok) return { ok: false, error: avRes.error || 'Failed to download remote avatar.' };
             newAvatarBuf = avRes.buffer;
             newAvatarCt = avRes.contentType || 'image/png';
@@ -514,7 +543,7 @@ function activate(api) {
         const links = getManualLinks();
         links[avatar] = { fullPath: parsed, linkedAt: Date.now() };
         api.storage.set('manualLinks', links);
-        remoteCache.delete(avatar);
+        forget(avatar);
         return { ok: true, fullPath: parsed, ...dressAgain() };
     });
 
@@ -523,7 +552,7 @@ function activate(api) {
         const links = getManualLinks();
         delete links[avatar];
         api.storage.set('manualLinks', links);
-        remoteCache.delete(avatar);
+        forget(avatar);
         return { ok: true, ...dressAgain() };
     });
 
@@ -563,7 +592,11 @@ function activate(api) {
         const query = String(opts?.query || '').trim();
         if (!query) return { ok: true, items: [] };
         const nsfw = opts?.nsfw !== undefined ? Boolean(opts.nsfw) : getSettings().nsfwSearch;
-        return await chub.searchChubCharacters(query, getChubOpts({ nsfw, limit: 12 }));
+        if (pace.closedUntil()) return { ok: false, reason: 'rate-limited', closedUntil: pace.closedUntil(), error: CLOSED };
+        pace.used();
+        const res = await chub.searchChubCharacters(query, getChubOpts({ nsfw, limit: 12 }));
+        if (res.reason === 'rate-limited') pace.close(res.retryAfterMs);
+        return res.reason === 'rate-limited' ? { ...res, closedUntil: pace.closedUntil(), error: CLOSED } : res;
     });
 
     api.sidepanel.handle('save-settings', (patch = {}) => {
@@ -584,11 +617,13 @@ function activate(api) {
         }
     });
 
+    // A check that was going on when the app closed goes on (Stop ends it for good).
+    const later = setTimeout(() => { if (api.storage.get('checkWanted', false)) startChecks().catch(() => { /* next time */ }); }, 20000);
+
     activeCleanup = () => {
-        if (activeAbort) {
-            activeAbort.abort();
-            activeAbort = null;
-        }
+        clearTimeout(later);
+        closing = true;
+        checks.shut();
         jobs.stop();
     };
 }

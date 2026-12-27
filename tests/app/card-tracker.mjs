@@ -313,14 +313,14 @@ try {
         Boolean(avSnapReady) && hashAfterAv !== hashBeforeAv && fieldsAfterAv.description === ORIG_DESC && fieldsAfterAv.first_mes === ORIG_FIRST_MES,
         JSON.stringify({ changed: hashAfterAv !== hashBeforeAv }));
     await P.ev(`document.querySelector('#tabHistory').click(); 'ok'`);
-    const filterHiddenInHist = await P.ev(`Boolean(document.querySelector('#filterInput').parentElement.hidden)`);
+    const filterHiddenInHist = await P.ev(`document.querySelector('#filterInput').getClientRects().length === 0`);
     check('History tab hides card filter bar', Boolean(filterHiddenInHist));
     await until(() => P.ev(`document.querySelectorAll('#historyList .hist-item').length === 1`).catch(() => false), 8000);
     await P.ev(`document.querySelector('#historyList .hist-item button').click(); 'ok'`);
     const avUndone = await until(() => P.ev(`Number(document.querySelector('#cntHistory').textContent) === 0`).catch(() => false), 15000);
     const fieldsAfterAvUndo = readLocalFields(HERO_PATH);
     check('Avatar Undo consumes snapshot and keeps card fields intact',
-        Boolean(avUndone) && fieldsAfterAvUndo.description === ORIG_DESC && fieldsAfterAvUndo.first_mes === ORIG_FIRST_MES);
+        Boolean(avUndone) && fieldsAfterAvUndo.description === ORIG_DESC && fieldsAfterAvUndo.first_mes === ORIG_FIRST_MES, await P.ev(`document.querySelector('#noticeBar').textContent`));
 
     // Link unlinked card via mock Chub search
     await P.ev(`document.querySelector('#tabUnlinked').click(); 'ok'`);

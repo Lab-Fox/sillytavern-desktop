@@ -33,10 +33,16 @@ async function setup(fn, { world = null, created = '2026-01-01T00:00:00Z' } = {}
     fs.mkdirSync(path.join(user, 'worlds'));
     const remote = { node: { fullPath: 'maker/a', topics: ['x'], definition: { name: 'A', personality: 'desc', tavern_personality: '', scenario: 'place', first_message: 'hi', example_dialogs: '', description: 'notes', extensions: {} } } };
     const picture = { etag: '"one"', at: 'Thu, 01 Jan 2025 00:00:00 GMT', color: 9 };
-    const heads = [];
+    const heads = [], pictures = { closed: 0 }, asked = [], door = { after: null, seconds: 81489 }; // Chub closes its door after so many
     const server = http.createServer((req, res) => {
+        if (req.url.startsWith('/api/')) { asked.push(req.url); }
+        if (req.url.startsWith('/api/') && door.after !== null && asked.length > door.after) { res.writeHead(429, { 'retry-after': String(door.seconds) }); res.end('error 1015'); return; }
+        if (door.guard) { res.writeHead(403, { 'content-type': 'text/html' }); res.end('<html>blocked</html>'); return; }
+        if (door.fault) { res.writeHead(500); res.end(); return; }
+        if (req.url.includes('/gone')) { res.writeHead(404); res.end(); return; }
         if (req.url.startsWith('/api/')) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(remote)); return; }
         heads.push([req.method, req.headers.authorization || '']);
+        if (pictures.closed) { res.writeHead(429, { 'retry-after': String(pictures.closed) }); res.end(); return; }
         res.setHeader('etag', picture.etag); res.setHeader('last-modified', picture.at); res.setHeader('content-type', 'image/png');
         res.end(req.method === 'HEAD' ? undefined : cardPng({}, picture.color));
     });
@@ -62,7 +68,8 @@ async function setup(fn, { world = null, created = '2026-01-01T00:00:00Z' } = {}
     };
     const idat = buf => { for (let p = 8; ;) { const n = buf.readUInt32BE(p); if (buf.toString('ascii', p + 4, p + 8) === 'IDAT') return buf.subarray(p + 8, p + 8 + n); p += n + 12; } };
     const currentColor = () => zlib.inflateSync(idat(fs.readFileSync(file)))[1];
-    main.activate({
+    const sent = [];
+    const api = {
         storage: { get: (k, d) => (store.has(k) ? clone(store.get(k)) : d), set: (k, v) => store.set(k, clone(v)) },
         sillytavern: { url: () => HERE.url, folder: () => root },
         pages: { count: () => 1, addScript() {}, handle: (c, f) => page.set(c, f), run: code => {
@@ -71,14 +78,20 @@ async function setup(fn, { world = null, created = '2026-01-01T00:00:00Z' } = {}
             jobs.push(job.kind);
             page.get('job-done')(HERE, id, fail.has(job.kind) ? { ok: false, error: 'no' } : { ok: true, ...work[job.kind](job) }, 't');
         } },
-        sidepanel: { handle: (c, f) => panel.set(c, f), send() {} }, menu: { add() {} }, log() {},
-    });
+        sidepanel: { handle: (c, f) => panel.set(c, f), send: m => sent.push(m) }, menu: { add() {} }, log() {},
+    };
+    main.activate(api);
     const call = (c, a) => panel.get(c)(a);
     const snaps = path.join(path.dirname(require.resolve('../../addons/card-tracker/main.cjs')), 'user');
     const had = fs.existsSync(snaps);
     try {
         await call('init');
-        await fn({ remote, picture, heads, read, write, call, worlds, saveWorld, store, jobs, fail, file, currentColor, check: async () => (await call('check-one', { avatar: 'a.png' })).card, apply: f => call('apply-update', { avatar: 'a.png', selectedFields: f }) });
+        const run = async () => { await call('check-all'); for (let i = 0; i < 400 && (await call('check-state')).state.running && !(await call('check-state')).state.closedUntil && !(await call('check-state')).state.offline; i++) await new Promise(r => setTimeout(r, 5)); return (await call('check-state')).state; };
+        const restart = () => { main.deactivate(); main.activate(api); return call('init'); };
+        const pace = async state => { fs.mkdirSync(snaps, { recursive: true }); fs.writeFileSync(path.join(snaps, 'pace.json'), JSON.stringify({ chubPace: state })); await restart(); }; // (as another start finds it)
+        const kept = change => { for (const d of fs.readdirSync(path.join(snaps, 'chub'))) for (const f of fs.readdirSync(path.join(snaps, 'chub', d))) { const p = path.join(snaps, 'chub', d, f), e = JSON.parse(fs.readFileSync(p, 'utf8')); change(e); fs.writeFileSync(p, JSON.stringify(e)); } };
+        const until = async ok => { for (let i = 0; i < 400 && !await ok(); i++) await new Promise(r => setTimeout(r, 5)); return ok(); };
+        await fn({ pace, kept, until, pictures, base, off: () => main.deactivate(), begin: () => { main.deactivate(); main.activate(api); }, asked, door, run, dir, sent, restart, remote, picture, heads, read, write, call, worlds, saveWorld, store, jobs, fail, file, currentColor, check: async () => (await call('check-one', { avatar: 'a.png' })).card, apply: f => call('apply-update', { avatar: 'a.png', selectedFields: f }) });
     } finally {
         main.deactivate();
         server.close();
@@ -156,7 +169,7 @@ test('what is only here isn\'t taken away unasked', () => setup(async t => {
     t.write(card);
     await t.call('scan');
     const now = await t.check();
-    assert.deepEqual(now.diff.changedFields.map(f => [f.key, f.defaultSelected]), [['system_prompt', false], ['alternate_greetings', false], ['character_book', false]]);
+    assert.deepEqual(now.diff.changedFields.map(f => [f.key, f.defaultSelected]), [['system_prompt', false], ['alternate_greetings', false]]);
 }));
 
 test('SillyTavern\'s own way to write a lorebook is no change', () => {
@@ -198,8 +211,156 @@ test('Check looks at the card as it is now', () => setup(async t => {
     const card = t.read(); card.data.first_mes = 'rewritten here'; t.write(card);
     assert.deepEqual((await t.check()).diff.changedFields.map(f => f.key), ['first_mes']);
     card.data.first_mes = 'hi'; card.data.scenario = 'mine, longer'; t.write(card);
-    const all = await t.call('check-all');
+    const all = await t.call('scan');
     assert.deepEqual(all.cards[0].diff.changedFields.map(f => f.key), ['scenario']);
+}));
+
+const many = (t, n, more = () => ({})) => { for (let i = 0; i < n; i++) { const c = t.read(); c.data.name = `N${i}`; c.data.extensions.chub.full_path = `maker/n${i}`; Object.assign(c.data, more(i)); fs.writeFileSync(path.join(t.dir, `n${i}.png`), cardPng(c)); } };
+
+test('Chub closes its door: stop at once, keep everything, ask nothing more, go on later', () => setup(async t => {
+    many(t, 9);
+    t.door.after = 4;
+    const state = await t.run();
+    assert.deepEqual([state.done, state.total, state.running], [4, 10, true]);
+    assert.ok(Math.abs(state.closedUntil - Date.now() - 81489000) < 5000);
+    assert.equal(t.asked.length, 5); // the one that was refused, and none after it
+    const one = await t.call('check-one', { avatar: 'a.png' });
+    assert.deepEqual([one.ok, one.reason, one.closedUntil > Date.now()], [false, 'rate-limited', true]);
+    assert.equal((await t.call('search-chub', { query: 'x' })).reason, 'rate-limited');
+    assert.equal(t.asked.length, 5);
+
+    const again = await t.restart(); // the app was closed meanwhile
+    assert.equal(again.cards.filter(c => c.check?.ok).length, 4);
+    assert.equal(t.store.get('checkWanted'), true);
+    assert.ok((await t.call('check-state')).closedUntil > Date.now());
+
+    await t.pace({ closedUntil: Date.now() - 1, asked: [] }); // the day after
+    t.door.after = null;
+    const rest = await t.run();
+    assert.deepEqual([rest.done, rest.total, rest.finished], [6, 6, true]);
+    assert.equal(t.store.get('checkWanted'), false);
+    assert.equal((await t.run()).total, 0); // all looked at within a week
+}));
+
+test('not more than so many an hour, with a gap, the oldest answers first', () => {
+    const { createPace, dueCards } = require('../../addons/card-tracker/checks.cjs');
+    let at = 1e12; const store = {};
+    const pace = createPace({ get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = v; } }, { gapMs: 6000, perHour: 100, now: () => at });
+    const times = [];
+    while (times.length < 357) { const w = pace.wait(); if (w) { at += w; continue; } pace.used(); times.push(at); }
+    for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 6000);
+    for (let i = 100; i < times.length; i++) assert.ok(times[i] - times[i - 100] >= 3600000);
+    pace.close(5000); assert.equal(pace.wait(), 60000);
+
+    const now = Date.now(), day = 86400000, card = (avatar, more) => ({ avatar, source: { fullPath: `m/${avatar}` }, ...more });
+    const known = new Map([['old', { fullPath: 'm/old', ok: true, fetchedAt: now - 9 * day }], ['new', { fullPath: 'm/new', ok: true, fetchedAt: now - day }], ['moved', { fullPath: 'm/else', ok: true, fetchedAt: now }], ['gone', { fullPath: 'm/gone', ok: false, reason: 'not-found', fetchedAt: now - day }], ['fault', { fullPath: 'm/fault', ok: false, reason: 'server-error', fetchedAt: now }]]);
+    assert.deepEqual(dueCards([card('old'), card('new'), card('never'), card('moved'), card('gone'), card('fault'), card('ig', { ignored: true }), card('bad', { parseError: 'x' }), { avatar: 'un', source: null }], known, now).map(c => c.avatar), ['never', 'moved', 'fault', 'old']);
+});
+
+test('no internet: three tries, then a rest; answers from before stay', () => setup(async t => {
+    many(t, 3);
+    await t.run();
+    process.env.ST_CARD_TRACKER_MOCK_BASE = 'http://127.0.0.1:9';
+    const one = await t.call('check-one', { avatar: 'n1.png' });
+    assert.equal(one.ok, false);
+    assert.equal((await t.call('scan')).cards.filter(c => c.check?.ok).length, 4);
+    await t.call('link-card', { avatar: 'n2.png', input: 'maker/other' });
+    const state = await t.run();
+    assert.deepEqual([state.running, state.offline, state.done, state.againAt > Date.now()], [true, true, 0, true]);
+    assert.equal(t.store.get('checkWanted'), true);
+    process.env.ST_CARD_TRACKER_MOCK_BASE = t.base; // the internet is back: it goes on by itself
+    assert.ok(await t.until(async () => (await t.call('check-state')).state.finished));
+    assert.equal((await t.call('check-state')).state.done, 1);
+}));
+
+test('what only the user changed is no update; a lorebook Chub doesn\'t give neither', () => setup(async t => {
+    t.remote.node.lastActivityAt = '2025-06-01T00:00:00Z'; // the card came 2026-01-01
+    t.remote.node.definition.scenario = 'the creator\'s place';
+    const mine = await t.check();
+    assert.deepEqual([mine.check.hasUpdates, mine.check.mine, mine.diff.changedFields.map(f => [f.key, f.defaultSelected])], [false, true, [['scenario', false]]]);
+    t.remote.node.lastActivityAt = '2026-02-01T00:00:00Z';
+    assert.equal((await t.check()).check.hasUpdates, true);
+    t.remote.node.definition.scenario = 'place';
+    const card = t.read(); card.data.character_book = { entries: [entry(['a'], 'b')] }; t.write(card);
+    assert.deepEqual((await t.check()).diff.changedFields, []);
+}));
+
+test('a guard page is a closed door, not a private card; a Chub out of order is left alone after five', () => setup(async t => {
+    many(t, 9);
+    t.door.guard = true;
+    const shut = await t.run();
+    assert.deepEqual([shut.done, shut.running, shut.closedUntil > Date.now()], [0, true, true]);
+    await t.call('cancel-check'); await t.pace({}); t.door.guard = false; t.door.fault = true;
+    const fault = await t.run();
+    assert.deepEqual([fault.done, fault.offline, fault.running], [5, true, true]);
+}));
+
+test('a check during the first scan knows what was answered; one that was turned off meanwhile asks nothing', () => setup(async t => {
+    many(t, 20);
+    await t.run();
+    const n = t.asked.length;
+    t.begin(); void t.call('init');
+    const again = await t.call('check-all');
+    assert.deepEqual([again.state.total, again.cards.filter(c => c.check?.ok).length], [0, 21]);
+    t.kept(e => { e.fetchedAt = 0; });
+    t.begin(); const late = t.call('check-all'); t.off();
+    assert.equal((await late).ok, false);
+    await new Promise(r => setTimeout(r, 60));
+    assert.equal(t.asked.length, n);
+    t.begin();
+}));
+
+test('the picture\'s server has had enough: that closes the door too, and what was known stays', () => setup(async t => {
+    many(t, 3);
+    assert.equal((await t.run()).done, 4);
+    t.picture.etag = '"two"';
+    assert.deepEqual((await t.check()).diff.changedFields.map(f => f.key), ['avatar']);
+    t.pictures.closed = 86400;
+    assert.deepEqual((await t.check()).diff.changedFields.map(f => f.key), ['avatar']);
+    assert.ok((await t.call('check-state')).closedUntil > Date.now() + 80000000);
+    assert.equal((await t.call('apply-update', { avatar: 'a.png', selectedFields: ['avatar'] })).ok, false);
+}));
+
+test('an old answer is asked for again before it is written', () => setup(async t => {
+    t.remote.node.definition.scenario = 'version 2';
+    await t.check();
+    t.kept(e => { e.fetchedAt -= 200 * 86400000; });
+    await t.restart();
+    t.remote.node.definition.scenario = 'version 5';
+    const first = await t.apply(['scenario']);
+    assert.deepEqual([first.ok, first.card.diff.changedFields[0].key, t.read().data.scenario], [false, 'scenario', 'place']);
+    assert.match(first.error, /newer version/);
+    assert.equal((await t.apply(['scenario'])).ok, true);
+    assert.equal(t.read().data.scenario, 'version 5');
+}));
+
+test('a file nobody can write doesn\'t end a check; a fault ends it and says so', async () => {
+    const { createChecks, createPace, createPaceFile } = require('../../addons/card-tracker/checks.cjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-pace-')), pace = createPace(createPaceFile(dir), { gapMs: 0 }); // (a folder: every write fails)
+    const targets = [1, 2, 3].map(i => ({ avatar: `${i}`, fullPath: 'm/x' }));
+    let state, faults = [];
+    const good = createChecks({ pace, fetchOne: async () => ({ ok: true }), onResult() {}, onChange: s => { state = s; } });
+    await good.start(targets);
+    assert.deepEqual([state.done, state.finished], [3, true]);
+    const bad = createChecks({ pace, fetchOne: async () => { throw new Error('odd'); }, onResult() {}, onChange: s => { state = s; }, onError: e => faults.push(e.message) });
+    await bad.start(targets);
+    assert.deepEqual([state.running, state.broken, faults], [false, true, ['odd']]);
+    bad.shut(); await bad.start(targets); assert.equal(faults.length, 1);
+    fs.rmSync(dir, { recursive: true });
+});
+
+test('the dates of a card', () => {
+    const { cardDate } = require('../../addons/card-tracker/checks.cjs');
+    assert.equal(cardDate('2023-5-12 @21h 32m 29s 228ms'), new Date(2023, 4, 12, 21, 32, 29).getTime());
+    assert.equal(cardDate('2026-01-01T00:00:00Z'), Date.UTC(2026, 0, 1)); assert.ok(Number.isNaN(cardDate(undefined)));
+});
+
+test('a card that is gone from Chub', () => setup(async t => {
+    await t.call('link-card', { avatar: 'a.png', input: 'maker/gone' });
+    const state = await t.run();
+    assert.deepEqual([state.done, state.failed], [1, 1]);
+    const again = await t.restart();
+    assert.equal(again.cards[0].check.reason, 'not-found');
 }));
 
 test('a change far down in a long text is shown, with its line number', () => {

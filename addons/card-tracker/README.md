@@ -14,6 +14,10 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
   Check only the fields you want to update. Pin fields you customized locally (such as a rewritten `First Message`): they stay unchecked and no longer count as an update. Text that is only in your card, with nothing on Chub, is never chosen by itself. Updates go through SillyTavern's `POST /api/characters/merge-attributes` so existing chats remain intact.
 - **Embedded Lorebooks:**
   When a card's lorebook lives in World Info, that is the one your chats use. The update says its name, is never chosen by itself, and replaces that World Info too.
+- **Gentle with Chub:**
+  **Check Updates** asks about one card every few seconds, at most 100 an hour, in the background, the longest not looked at first. A card that was answered within a week isn't asked about again (**Check** on the card does it at once). Answers are kept, also when the app closes; a check that was going on goes on at the next start. When Chub says "too many", the add-on stops at once, says until when Chub is closed, and asks nothing before. Without internet it tries again after 1, 5 and then every 15 minutes.
+- **What is yours stays yours:**
+  When the creator hasn't touched a card since it came to you, the differences are most likely your own work: it says "Probably your changes" and is no update. (SillyTavern gives a card the date of its import: an older file you imported later looks the same. Open the card to see the differences.) A lorebook Chub doesn't give isn't one either.
 - **Optional Avatar Image Update:**
   A new picture on Chub is noticed by the date and the fingerprint its server gives (one small extra request per card, no download). Avatar updates are always unchecked by default. When opted in, the current PNG is backed up before calling `POST /api/characters/edit-avatar`.
 - **1-Click Undo Snapshots:**
@@ -24,8 +28,8 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
 ## Privacy & Security
 
 - **Zero AI & zero API keys.** Public Chub metadata works keyless (optional token supported in storage, never logged).
-- Outbound requests run **only** when you click **Check Updates**, **Check**, or **Search** — card names and metadata are never sent automatically.
-- `safeFetch` validates every redirect hop manually (max 5 hops), blocks private/loopback hosts, restricts hosts to Chub domains, strips sensitive headers on cross-host redirects, and rate-limits per host (`350 ms`).
+- Outbound requests run **only** after you click **Check Updates**, **Check**, or **Search**. A check you started goes on in the background, also after a restart, until it is done or you click **Stop**.
+- `safeFetch` validates every redirect hop manually (max 5 hops), blocks private/loopback hosts, restricts hosts to Chub domains, strips sensitive headers on cross-host redirects, and keeps a distance between requests.
 - PNG `zTXt`/`iTXt` inflation is capped at `16 MB`, and downloaded avatars are magic-byte checked and capped at `15 MB`.
 
 ## Files
@@ -39,6 +43,8 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
 | `png.cjs` | Bounds-checked PNG chunk reader (`tEXt`, `zTXt`, `iTXt`) and V1/V2/V3 field normalizer |
 | `scanner.cjs` | `parseChubPath`, `detectCardSource`, and `scanCharactersDir` |
 | `diff.cjs` | Exact Chub → Tavern V2 mapper, bounded line diff, `diffCard`, merge/undo payload builders |
-| `chub.cjs` | SSRF-guarded Chub.ai public API client, rate limiter, avatar fetcher, bounded batch checker |
+| `chub.cjs` | SSRF-guarded Chub.ai public API client, rate limiter, avatar fetcher |
+| `checks.cjs` | The pace, the queue of a long check, and which cards are due |
+| `remotes.cjs` | What Chub said about each card, kept in `user/chub/` |
 | `snapshots.cjs` | Atomic pre-update snapshot store with optional avatar PNG backup & auto-pruning |
 | `panel.html` / `panel.css` / `panel.js` | Side panel UI (**Updates / Tracked / Unlinked / History**), diff viewer, Link modal |

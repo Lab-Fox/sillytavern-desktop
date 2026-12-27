@@ -410,6 +410,7 @@ const PROVIDERS = {
         const results = [];
         const seenPaths = new Set();
         let lastError = null;
+        let originalHidden = false;
         const queriesUsed = [];
 
         // 1. Direct exact lookup via full_path
@@ -431,7 +432,7 @@ const PROVIDERS = {
             if (!node || (!node.avatar_url && !node.max_res_url)) continue;
             const fp = String(node.fullPath || src.id);
             const isNsfw = Boolean(node.nsfw || (Array.isArray(node.topics) && node.topics.some(t => /nsfw/i.test(String(t)))));
-            if (!allowNsfw && isNsfw) continue;
+            if (!allowNsfw && isNsfw) { originalHidden = true; continue; }
             seenPaths.add(fp.toLowerCase());
             results.push(makeItem({
                 source: 'chub',
@@ -488,9 +489,9 @@ const PROVIDERS = {
         }
 
         if (results.length === 0 && lastError) {
-            return { ok: false, results: [], error: lastError, queryUsed: queriesUsed.join(' | ') };
+            return { ok: false, results: [], error: lastError, queryUsed: queriesUsed.join(' | '), originalHidden };
         }
-        return { ok: true, results, queryUsed: queriesUsed.join(' | ') };
+        return { ok: true, results, queryUsed: queriesUsed.join(' | '), originalHidden };
     }),
 
     safebooru: makeProviderMeta('safebooru', 'Safebooru', 'booru', true, false, 350, async (plan, opts = {}) => {
@@ -934,6 +935,7 @@ async function searchAll(plan, opts = {}) {
                 ok: Boolean(res?.ok),
                 count: list.length,
                 error: res?.error || '',
+                originalHidden: Boolean(res?.originalHidden),
                 queryUsed: res?.queryUsed || '',
             };
             return { id, list };

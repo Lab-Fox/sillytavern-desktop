@@ -52,6 +52,26 @@ function makeCustomPng({ width, height, bitDepth = 8, colorType = 6, plte = null
     return Buffer.concat(chunks);
 }
 
+test('a picture of 8 random pixels over and over is found, drawn patterns are not', () => {
+    const noise = [[201, 14, 90], [3, 250, 77], [140, 60, 222], [9, 9, 130], [255, 180, 2], [66, 201, 199], [120, 0, 31], [30, 99, 240]];
+    const status = (w, h, fn) => scanner.classifyImageStatus(png.makeTestPng(w, h, fn)).reason;
+    for (const w of [400, 403, 512]) assert.equal(status(w, 600, (x, y) => [...noise[(y * w + x) % 8], 255]), 'pattern');
+    assert.equal(status(400, 600, (x, y) => (y > 300 ? [x & 255, y & 255, 3, 255] : [...noise[x % 8], 255])), 'ok');
+    assert.equal(status(400, 600, x => (x % 8 < 4 ? [0, 0, 0, 255] : [255, 255, 255, 255])), 'ok'); // stripes
+    assert.equal(status(400, 600, (x, y) => ((x >> 2) + (y >> 2)) % 2 ? [20, 20, 20, 255] : [240, 240, 240, 255]), 'ok');
+    assert.equal(status(400, 600, x => [100 + (x % 8), 100, 100, 255]), 'ok'); // a faint weave
+});
+
+test('results kept by an earlier version are looked at anew', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cif-rules-'));
+    fs.writeFileSync(path.join(dir, 'a.png'), png.makeTestPng(64, 64, (x, y) => [x * 4, y * 4, 9, 255]));
+    const first = scanner.scanDirectory(dir, { placeholders: [] });
+    assert.equal(scanner.scanDirectory(dir, { placeholders: [], cache: first.nextCache }).cacheHits, 1);
+    first.nextCache['a.png'].placeholderKey = '';
+    assert.equal(scanner.scanDirectory(dir, { placeholders: [], cache: first.nextCache }).cacheMisses, 1);
+    fs.rmSync(dir, { recursive: true });
+});
+
 function makeITXtData(keyword, text, compressed = false) {
     const textBuf = compressed ? zlib.deflateSync(Buffer.from(text, 'utf8')) : Buffer.from(text, 'utf8');
     return Buffer.concat([

@@ -132,7 +132,10 @@ button.pin.active { background: var(--warn-bg); border-color: var(--warn); color
 }
 .tab.active .badge { background: var(--accent-bg); color: var(--accent); }
 
+.filter-bar select { flex: none; width: auto; max-width: 45%; }
 .filter-bar {
+    display: flex;
+    gap: 6px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--border);
 }

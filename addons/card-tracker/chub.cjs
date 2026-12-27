@@ -246,6 +246,17 @@ function sniffImageContentType(buf) {
     return null;
 }
 
+// "Come back in ..." of a site that has had enough: seconds or a date.
+function retryAfterMs(response, now = Date.now()) {
+    const said = String(response.headers?.get?.('retry-after') || '').trim();
+    if (/^\d+$/.test(said)) return Number(said) * 1000;
+    const at = Date.parse(said);
+    return at > now ? at - now : 0;
+}
+
+// A "forbidden" that is a web page comes from Chub's guard (Cloudflare), not from Chub: it wants to be left alone.
+const reasonOf = response => (response.status === 403 && /html/i.test(response.headers?.get?.('content-type') || '') ? 'rate-limited' : classifyHttpStatus(response.status));
+
 async function fetchJson(url, opts = {}) {
     const res = await safeFetch(url, {
         ...opts,
@@ -258,11 +269,12 @@ async function fetchJson(url, opts = {}) {
 
     const { response } = res;
     if (!response.ok) {
-        const reason = classifyHttpStatus(response.status);
+        const reason = reasonOf(response);
         return {
             ok: false,
             reason,
             status: response.status,
+            ...(reason === 'rate-limited' ? { retryAfterMs: retryAfterMs(response) } : {}),
             error: `HTTP ${response.status} ${response.statusText || ''}`.trim(),
         };
     }
@@ -309,6 +321,7 @@ async function fetchCharacterByPath(fullPath, opts = {}) {
         fields: norm.fields,
         remoteMeta: norm.remoteMeta,
         fetchedAt: Date.now(),
+        ...(pic?.ok && reasonOf(pic.response) === 'rate-limited' ? { pictureClosedMs: retryAfterMs(pic.response) } : {}),
     };
 }
 
@@ -381,7 +394,8 @@ async function downloadAvatar(url, opts, signal) {
     if (!response.ok) {
         return {
             ok: false,
-            reason: classifyHttpStatus(response.status),
+            reason: reasonOf(response),
+            retryAfterMs: retryAfterMs(response),
             status: response.status,
             error: `HTTP ${response.status}`,
         };
@@ -428,57 +442,6 @@ async function downloadAvatar(url, opts, signal) {
     return { ok: true, buffer, contentType: sniffed, bytes: buffer.length, sha256 };
 }
 
-async function checkManyCharacters(entries, opts = {}) {
-    const list = Array.isArray(entries) ? entries : [];
-    const concurrency = Math.max(1, Math.min(4, Number(opts.concurrency) || 2));
-    const results = new Array(list.length);
-    const summary = { total: list.length, ok: 0, failed: 0, cancelled: 0 };
-    let nextIdx = 0;
-    let done = 0;
-
-    async function worker() {
-        while (true) {
-            if (opts.signal && opts.signal.aborted) {
-                return;
-            }
-            const idx = nextIdx++;
-            if (idx >= list.length) return;
-            const entry = list[idx];
-            const res = await fetchCharacterByPath(entry.fullPath, opts);
-            results[idx] = { avatar: entry.avatar, fullPath: entry.fullPath, ...res };
-            done++;
-            if (res.ok) summary.ok++;
-            else if (res.reason === 'cancelled') summary.cancelled++;
-            else summary.failed++;
-            if (typeof opts.onProgress === 'function') {
-                opts.onProgress({
-                    done,
-                    total: list.length,
-                    avatar: entry.avatar,
-                    fullPath: entry.fullPath,
-                    ok: Boolean(res.ok),
-                    reason: res.reason || null,
-                });
-            }
-        }
-    }
-
-    const workers = [];
-    for (let i = 0; i < Math.min(concurrency, list.length); i++) {
-        workers.push(worker());
-    }
-    await Promise.all(workers);
-
-    for (let i = 0; i < list.length; i++) {
-        if (!results[i]) {
-            results[i] = { avatar: list[i].avatar, fullPath: list[i].fullPath, ok: false, reason: 'cancelled', error: 'Cancelled.' };
-            summary.cancelled++;
-        }
-    }
-
-    return { results, summary };
-}
-
 module.exports = {
     DEFAULT_API_BASE,
     DEFAULT_SEARCH_BASE,
@@ -491,6 +454,6 @@ module.exports = {
     fetchCharacterByPath,
     searchChubCharacters,
     fetchAvatarBuffer,
-    checkManyCharacters,
+    retryAfterMs,
     sniffImageContentType,
 };

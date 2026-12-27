@@ -12,7 +12,7 @@
             <div class="hdr-actions">
                 <button id="btnScan" class="sm" type="button">Scan</button>
                 <button id="btnCheckAll" class="sm primary" type="button">Check Updates</button>
-                <button id="btnCancel" class="sm danger" type="button" hidden>Cancel</button>
+                <button id="btnCancel" class="sm danger" type="button" hidden>Stop</button>
             </div>
         </div>
         <div id="progressWrap" class="progress-wrap" hidden>
@@ -31,6 +31,12 @@
 
     <div class="filter-bar">
         <input id="filterInput" type="search" placeholder="Filter cards by name or creator/slug...">
+        <select id="statusSel" aria-label="Which cards">
+            <option value="">All</option>
+            <option value="failed">Not found or failed</option>
+            <option value="mine">Probably my changes</option>
+            <option value="never">Not checked yet</option>
+        </select>
     </div>
 
     <main id="content" class="content">

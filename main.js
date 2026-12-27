@@ -45,6 +45,8 @@ import * as pluswheel from './pluswheel.js';
 import * as pluschatfind from './pluschatfind.js';
 import * as deletedchats from './deletedchats.js';
 import * as recorder from './recorder.js';
+import { createRescue, PAGE_WORKS, pageSays } from './serverrescue.js';
+import { createLogFilter } from './logtext.js';
 import * as pluspromptmgr from './pluspromptmgr.js';
 import * as plusstudio from './plusstudio.js';
 import { DEFAULT_TUTORIAL_STATE, cleanTutorialState } from './shared/tutorialsteps.js';
@@ -223,6 +225,9 @@ if (!gotLock) {
 
 // ---------- server manager ----------
 // attached: we found a server we didn't spawn, so we can't stop it.
+const rescueRules = createRescue();
+let rescuing = false; // it ended by itself and starts again
+const forFile = createLogFilter();
 const serverState = { child: null, running: false, attached: false, startedAt: 0, logs: [], envKey: '', perfKey: '', applied: null };
 
 function broadcast(channel, ...args) {
@@ -236,7 +241,7 @@ function broadcast(channel, ...args) {
 // instead of one disk write and one message per line.
 const LOG_FLUSH_MS = 60;
 const LOG_MAX_BYTES = 2 * 1024 * 1024; // then the old log moves to desktop-debug.old.log
-let pendingLog = [];
+let pendingLog = [], pendingFile = [];
 let logStream = null;
 let logBytes = 0; // size of the current log file, counted while writing
 
@@ -262,8 +267,8 @@ function rotateLog() {
 function flushLog({ sync = false } = {}) {
     if (!pendingLog.length) return;
     const lines = pendingLog;
-    pendingLog = [];
-    const text = `${lines.join('\n')}\n`;
+    const text = `${pendingFile.join('\n')}\n`;
+    pendingLog = []; pendingFile = [];
     if (sync) { try { fs.appendFileSync(DEBUG_LOG, text); } catch { /* quitting anyway */ } } else {
         if (!logStream) openLog();
         logStream.write(text);
@@ -275,11 +280,12 @@ function flushLog({ sync = false } = {}) {
 
 function logLine(line) {
     // Strip ANSI color codes — the server colors its output for terminals.
-    const entry = `[${new Date().toLocaleTimeString()}] ${line.replace(/\x1b\[[0-9;]*m/g, '')}`;
+    const at = `[${new Date().toLocaleTimeString()}] `, text = line.replace(/\x1b\[[0-9;]*m/g, ''), entry = at + text;
     serverState.logs.push(entry);
     if (serverState.logs.length > 500) serverState.logs.shift();
     if (!pendingLog.length) setTimeout(flushLog, LOG_FLUSH_MS);
     pendingLog.push(entry);
+    pendingFile.push(at + forFile(text)); // (the file is what people send along: no chats in it)
 }
 pagekit.init({ logLine });
 if (recorder.init({ userData: USER_DATA, version: app.getVersion(), env: process.env, on: settings.recorder !== false, logLine })) { recorder.watchApp(); pagekit.setRecorder(recorder.isOn()); app.on('will-quit', () => recorder.flush(true)); }
@@ -531,6 +537,7 @@ async function startServerNow() {
     });
     const applied = perfmode.applyProcess(child.pid, profile);
     serverState.child = child;
+    child.url = mainUrl(); // (the settings may say something else by the time it ends)
     serverState.env = extraEnv;
     serverState.envKey = envKey(extraEnv); // to tell when a settings change needs a restart
     serverState.perfKey = perfKey(profile);
@@ -552,7 +559,7 @@ async function startServerNow() {
         onMainServerGone();
         broadcast('server-stopped');
     });
-    mx.onLines(child.stdout, l => { if (l.trim()) logLine(l.trim()); });
+    mx.onLines(child.stdout, l => { if (l.trim()) { if (!child.up && /is listening on/.test(l)) child.up = true; logLine(l.trim()); } });
     mx.onLines(child.stderr, l => { if (l.trim()) logLine(`[stderr] ${l.trim()}`); });
     child.on('exit', (code) => {
         if (serverState.child !== child) { // its 'error' already ran, or a newer server took over
@@ -563,11 +570,45 @@ async function startServerNow() {
         serverState.child = null;
         logLine(`Server exited with code ${code}.`);
         stopCompanions();
+        const wasKeptReady = keptReadyServer;
         onMainServerGone();
         // The link points at this server; a restart for new settings brings it back.
-        if (tunnel.running() && !restartingForSettings) tunnel.stop();
+        const next = child.stopping || isQuitting || busyStopsServer ? 'no' : rescueRules.next({ up: !!child.up });
+        rescuing = next === 'restart';
+        if (tunnel.running() && !restartingForSettings && !rescuing) tunnel.stop();
         broadcast('server-stopped');
+        if (rescuing) rescueServer(child.url, wasKeptReady).catch(e => logLine(`ERROR: starting again failed: ${e.message}`)).finally(() => { rescuing = false; });
+        else if (next === 'give-up') {
+            logLine('ERROR: The server keeps ending by itself, so it isn\'t started again. The lines above say why.');
+            sayInPages('error', t('SillyTavern\'s server keeps stopping by itself. The launcher\'s console says why; Start there tries again.'), true);
+        }
     });
+}
+
+// The server ended and nobody asked it to: start it again. The open pages keep what they show and what is typed in them.
+const mainPages = () => [...stWins].filter(w => !w.isDestroyed()).flatMap(w => w.tabs.filter(tab => tab.instance?.kind !== 'remote' && !tab.instance?.anyWeb && tab.instance?.url === mainInstance().url).map(tab => tab.view.webContents)).filter(wc => !wc.isDestroyed());
+function sayInPages(kind, text, stays) { for (const wc of mainPages()) wc.executeJavaScript(pageSays(kind, text, stays)).catch(() => {}); }
+async function rescueServer(oldUrl, wasKeptReady) {
+    logLine('The server ended by itself. Starting it again...');
+    sayInPages('warning', t('SillyTavern\'s server stopped by itself. It is starting again; what you typed stays.'));
+    await new Promise(r => setTimeout(r, 1000));
+    if (isQuitting || busyStopsServer) return; // (the task starts it when it is through: runTask)
+    const moved = mainUrl() !== oldUrl; // another port or HTTPS was chosen while it ran
+    if (moved && tunnel.running()) tunnel.stop();
+    await startServer();
+    if (busyStopsServer) return;
+    if (!serverState.running) { if (tunnel.running()) tunnel.stop(); return; }
+    waitForServerThenOpen({ openVisible: false, then: async () => {
+        logLine('The server is running again.');
+        if (wasKeptReady && !visibleStWindow() && !serverState.attached) keptReadyServer = true; // it stops with "kept ready", as before
+        if (moved) { sayInPages('warning', t('SillyTavern\'s server is running again, but at its new address from the settings. Copy what you typed, then open SillyTavern again.'), true); return; }
+        for (const wc of mainPages()) {
+            const works = await Promise.race([wc.executeJavaScript(PAGE_WORKS).catch(() => false), new Promise(r => setTimeout(r, 10000, false))]);
+            if (wc.isDestroyed()) continue;
+            if (works) wc.executeJavaScript(pageSays('success', t('SillyTavern\'s server is running again.'))).catch(() => {});
+            else wc.reload();
+        }
+    } });
 }
 let restartingForSettings = false;
 // The server runs with other variables, memory limit, priority or cores than
@@ -621,7 +662,7 @@ const onThisPc = inst => inst?.kind !== 'remote';
 
 // Poll the server until it answers, then open the ST window.
 let waitingForServer = false;
-function waitForServerThenOpen({ reload = false, openVisible = true } = {}) {
+function waitForServerThenOpen({ reload = false, openVisible = true, then = null } = {}) {
     // autoStart and the Open button can both land here; only one poller at a time.
     if (waitingForServer) return;
     waitingForServer = true;
@@ -633,6 +674,7 @@ function waitForServerThenOpen({ reload = false, openVisible = true } = {}) {
             if (res.statusCode && res.statusCode < 500) {
                 waitingForServer = false;
                 if (reload) stWins.forEach(w => w.reloadAll(onThisPc));
+                then?.();
                 if (openVisible) openSillyTavernWindow();
                 // A task restarted a server that only had a hidden kept-ready page.
                 else ensureKeptReady().catch(e => logLine(`ERROR: kept ready failed: ${e.message}`));
@@ -678,6 +720,10 @@ async function runTask(label, fn, { needsStopped = true } = {}) {
     try {
         // Extra servers on the same folder hold its files too; their tabs close.
         if (needsStopped) await instances.stopAll(stRoot());
+        if (needsStopped && rescuing && !serverState.running) { // it ended by itself a moment ago: it starts after the task
+            hadVisibleSt = visibleStWindow();
+            restart = true;
+        }
         if (needsStopped && serverState.running) {
             hadVisibleSt = [...stWins].some(w => !w.isDestroyed() && !w.hidden);
             restart = !serverState.attached;

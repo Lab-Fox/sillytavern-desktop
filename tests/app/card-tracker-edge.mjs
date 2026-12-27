@@ -13,7 +13,10 @@ const picture = { etag: '"1"', at: 'Wed, 01 Jan 2025 00:00:00 GMT' };
 const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
 const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'ascii'); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
 const red = (() => { const w = 64, h = 96, ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2; const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(w * 3, Buffer.from([200, 30, 30]))]); return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]); })();
+let asked = 0, closed = false;
 const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/api/')) asked++;
+    if (closed) { res.writeHead(429, { 'retry-after': '81489' }); res.end('error 1015'); return; }
     const m = /^\/api\/characters\/maker\/([\w-]+)/.exec(req.url);
     if (m && cards[m[1]]) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ node: { fullPath: `maker/${m[1]}`, topics: [], avatar_url: `${base}/${m[1]}.webp`, max_res_url: `${base}/${m[1]}.png`, definition: cards[m[1]] } })); return; }
     if (/\.(webp|png)$/.test(req.url)) { res.setHeader('etag', picture.etag); res.setHeader('last-modified', picture.at); res.setHeader('content-type', 'image/png'); res.end(req.method === 'HEAD' ? undefined : red); return; }
@@ -82,6 +85,17 @@ try {
     picture.etag = '"2"';
     res = await call('check-one', { avatar: a });
     check('a new picture on Chub is noticed', res.card.diff.changedFields.map(say).join() === 'avatar', JSON.stringify(res.card.diff.changedFields.map(say)));
+
+    // Chub closes its door
+    await call('link-card', { avatar: b, input: 'maker/two' }); closed = true; asked = 0;
+    await P.ev(`document.querySelector('#btnCheckAll').click(); 1`);
+    check('Chub has had enough: it is said until when, and that nothing is lost', await until(() => P.ev(`/answers again .+ is kept/.test(document.querySelector('#noticeBar').textContent)`), 8000), await P.ev(`document.querySelector('#noticeBar').textContent`));
+    if (process.argv[2]) fs.writeFileSync(process.argv[2], Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+    await call('check-one', { avatar: a }); await call('search-chub', { query: 'x' }); await sleep(1500);
+    check('and it is asked nothing more', asked === 1, String(asked));
+    check('what was found before is still there', (await call('scan')).cards.find(c => c.avatar === a)?.check?.ok === true);
+    check('Stop is there', await P.ev(`!document.querySelector('#btnCancel').hidden`)); await P.ev(`document.querySelector('#btnCancel').click(); 1`);
+    check('and ends it', await until(() => P.ev(`/^Stopped/.test(document.querySelector('#noticeBar').textContent) && !document.querySelector('#btnCheckAll').hidden`), 4000));
 } finally {
     await app.quit().catch(() => {});
     server.close();

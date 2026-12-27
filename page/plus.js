@@ -206,7 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
-    let notices = null, drafts = null, thinking = null, params = null, lore = null, translate = null; // page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js, page/translate.js
+    let notices = null, drafts = null, thinking = null, params = null, lore = null, translate = null, rename = null; // page/rename.js, page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js, page/translate.js
 
     // Subscriptions
     const docListeners = [];
@@ -1332,6 +1332,7 @@
         (params ??= kit.params?.() || null)?.enable();
         (lore ??= kit.lore?.() || null)?.enable();
         (translate ??= kit.translate?.() || null)?.enable();
+        (rename ??= kit.rename?.() || null)?.enable();
         page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), translate: () => translate, reset: () => { quiet?.reset(); lore?.reset(); translate?.reset(); } }) || null;
         setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
@@ -1352,6 +1353,7 @@
         params?.disable();
         lore?.disable();
         translate?.disable();
+        rename?.disable();
         page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         unmountFindHost();
