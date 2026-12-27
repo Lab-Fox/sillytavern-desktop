@@ -32,20 +32,24 @@
             font-family: var(--mainFontFamily, 'Noto Sans', 'Segoe UI', system-ui, sans-serif);
             font-size: 13px;
             line-height: 1.4;
-            color: #e6e9f0;
-            --bg: #14161a;
-            --panel: #191c22;
-            --card: #22262e;
-            --card-hi: #2a2f39;
-            --line: rgba(255, 255, 255, 0.11);
-            --soft: rgba(255, 255, 255, 0.06);
+            color: var(--fg);
+            --fg: var(--SmartThemeBodyColor, #e6e9f0);
+            --base: var(--SmartThemeBlurTintColor, #17191f);
+            --solid: color-mix(in srgb, var(--base) 97%, #000);
+            --bg: color-mix(in srgb, var(--fg) 2%, var(--solid));
+            --panel: color-mix(in srgb, var(--fg) 4%, var(--solid));
+            --card: color-mix(in srgb, var(--fg) 7%, var(--solid));
+            --card-hi: color-mix(in srgb, var(--fg) 12%, var(--solid));
+            --line: color-mix(in srgb, var(--fg) 14%, transparent);
+            --soft: color-mix(in srgb, var(--fg) 7%, transparent);
             --hi: var(--SmartThemeQuoteColor, #e18a24);
             --hi-soft: color-mix(in srgb, var(--hi) 18%, transparent);
             --ok: #38b29a;
             --err: #e05a6d;
             --err-soft: rgba(224, 90, 109, 0.16);
             --blue: #4f8fc9;
-            --muted: #98a1b3;
+            --muted: color-mix(in srgb, var(--fg) 78%, var(--solid));
+            --on-hi: #16120b;
         }
         [hidden] { display: none !important; }
         * { box-sizing: border-box; }
@@ -60,7 +64,7 @@
             display: flex;
             flex-direction: column;
             background: var(--bg);
-            color: #e6e9f0;
+            color: var(--fg);
             overflow: hidden;
         }
         .studio.inside { position: absolute; width: 100%; height: 100%; }
@@ -104,10 +108,10 @@
             align-items: center;
             gap: 5px;
         }
-        .tbtn:hover:not(:disabled), .tbtn:focus-visible:not(:disabled) { border-color: var(--hi); background: rgba(255,255,255,0.1); outline: none; }
-        .tbtn.on { border-color: var(--hi); background: var(--hi-soft); color: #fff; font-weight: 600; }
-        .tbtn.warn { border-color: color-mix(in srgb, var(--err) 70%, transparent); background: var(--err-soft); color: #ffbdc7; }
-        .tbtn.primary { border-color: var(--hi); background: var(--hi); color: #16120b; font-weight: 600; }
+        .tbtn:hover:not(:disabled), .tbtn:focus-visible:not(:disabled) { border-color: var(--hi); background: color-mix(in srgb, var(--fg) 10%, transparent); outline: none; }
+        .tbtn.on { border-color: var(--hi); background: var(--hi-soft); color: var(--fg); font-weight: 600; }
+        .tbtn.warn { border-color: color-mix(in srgb, var(--err) 70%, transparent); background: var(--err-soft); color: color-mix(in srgb, var(--err) 18%, var(--fg)); }
+        .tbtn.primary { border-color: var(--hi); background: var(--hi); color: var(--on-hi); font-weight: 600; }
 
         .cols {
             flex: 1 1 auto;
@@ -167,7 +171,7 @@
             margin: 2px 0 2px;
             font-size: 12px;
             font-weight: 700;
-            color: #eef1f6;
+            color: var(--fg);
             letter-spacing: 0.01em;
         }
         .col-h.mt { margin-top: 10px; }
@@ -185,19 +189,19 @@
             position: relative;
             z-index: 2;
         }
-        .src-card:hover, .var-card:hover { background: var(--card-hi); border-color: rgba(255,255,255,0.24); }
+        .src-card:hover, .var-card:hover { background: var(--card-hi); border-color: color-mix(in srgb, var(--fg) 24%, transparent); }
         .src-card.active, .var-card.active { border-color: var(--hi); background: var(--hi-soft); }
         .src-card.lit, .var-card.lit { border-color: color-mix(in srgb, var(--hi) 75%, transparent); }
         .var-card { border-left: 3px solid var(--ok); cursor: grab; }
         .var-card.err { border-left-color: var(--err); border-color: color-mix(in srgb, var(--err) 75%, transparent); background: var(--err-soft); }
-        .var-card.err small { color: #ffadb8; }
+        .var-card.err small { color: color-mix(in srgb, var(--err) 18%, var(--fg)); }
         .src-card b, .var-card b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .src-card small, .var-card small { font-size: 11.5px; color: var(--muted); }
 
         .stage {
             border: 1px solid var(--line);
             border-radius: 11px;
-            background: rgba(255,255,255,0.02);
+            background: color-mix(in srgb, var(--fg) 2%, transparent);
             padding: 10px 12px 12px;
             display: flex;
             flex-direction: column;
@@ -211,7 +215,7 @@
             padding: 0 2px 3px;
             font-size: 12.5px;
         }
-        .stage-hdr b { font-weight: 700; color: #f1f4f8; }
+        .stage-hdr b { font-weight: 700; color: var(--fg); }
         .stage-hdr span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
         .frame-box {
@@ -229,8 +233,8 @@
         }
         .frame-box.lost {
             border-style: dashed;
-            border-color: rgba(255,255,255,0.28);
-            background: rgba(255,255,255,0.03);
+            border-color: color-mix(in srgb, var(--fg) 28%, transparent);
+            background: color-mix(in srgb, var(--fg) 3%, transparent);
         }
         .frame-box.drop-over { outline: 2px dashed var(--hi); outline-offset: 2px; }
         .frame-hdr {
@@ -241,8 +245,8 @@
             cursor: grab;
             user-select: none;
         }
-        .frame-hdr b { font-size: 12.5px; font-weight: 700; color: #eef2f8; }
-        .frame-cnt { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(255,255,255,0.12); color: #dce2ec; }
+        .frame-hdr b { font-size: 12.5px; font-weight: 700; color: var(--fg); }
+        .frame-cnt { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
         .frame-tip { margin-left: auto; font-size: 11px; color: var(--muted); }
 
         .node {
@@ -260,7 +264,7 @@
             position: relative;
             z-index: 2;
         }
-        .node:hover { background: var(--card-hi); border-color: rgba(255,255,255,0.24); }
+        .node:hover { background: var(--card-hi); border-color: color-mix(in srgb, var(--fg) 24%, transparent); }
         .node.active { border-color: var(--hi); background: var(--hi-soft); }
         .node.lit { border-color: color-mix(in srgb, var(--hi) 75%, transparent); }
         .node.dim { opacity: 0.34; }
@@ -273,14 +277,20 @@
             font-size: 10.5px;
             padding: 2px 7px;
             border-radius: 99px;
-            background: rgba(255,255,255,0.08);
-            color: #c8d0de;
+            background: color-mix(in srgb, var(--fg) 8%, transparent);
+            color: var(--fg);
             white-space: nowrap;
         }
-        .badge.char { border: 1px solid color-mix(in srgb, var(--hi) 60%, transparent); background: var(--hi-soft); color: #ffd49c; }
-        .badge.persona { border: 1px solid color-mix(in srgb, var(--blue) 60%, transparent); background: rgba(79,143,201,0.16); color: #c4e1ff; }
-        .badge.rbw { border: 1px solid color-mix(in srgb, var(--err) 75%, transparent); background: var(--err-soft); color: #ffbdc7; }
+        .badge.char { border: 1px solid color-mix(in srgb, var(--hi) 60%, transparent); background: none; color: var(--fg); }
+        .badge.persona { border: 1px solid color-mix(in srgb, var(--blue) 60%, transparent); background: none; color: var(--fg); }
+        .badge.rbw { border: 1px solid color-mix(in srgb, var(--err) 75%, transparent); background: var(--err-soft); color: color-mix(in srgb, var(--err) 18%, var(--fg)); }
 
+        .add-menu { position: absolute; z-index: 30; display: grid; gap: 4px; width: 280px; max-height: 60%; overflow: auto; padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); background: var(--card); box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+        .add-menu[hidden] { display: none; }
+        .add-menu small { padding: 6px 4px 0; }
+        .sec-name { width: 200px; }
+        .badge.depth { opacity: 0.85; }
+        .node.drop-over.below { box-shadow: 0 2px 0 var(--hi); }
         .off-fold {
             width: 100%;
             min-height: 30px;
@@ -292,11 +302,11 @@
             font-size: 12px;
             text-align: left;
         }
-        .off-fold:hover { color: #e6e9f0; border-color: rgba(255,255,255,0.28); background: var(--soft); }
+        .off-fold:hover { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 28%, transparent); background: var(--soft); }
         .off-group { display: flex; flex-direction: column; gap: 5px; }
 
         /* Right column */
-        .sel-title { margin: 0; font-size: 15px; font-weight: 700; color: #f3f5f8; overflow-wrap: anywhere; }
+        .sel-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
         .sel-sub { font-size: 12px; color: var(--muted); margin-top: -6px; }
         .link-list { display: flex; flex-direction: column; gap: 6px; }
         .link-item {
@@ -325,14 +335,14 @@
         }
         .prob-card.error { border-color: color-mix(in srgb, var(--err) 75%, transparent); background: var(--err-soft); }
         .prob-card b { font-size: 12.5px; font-weight: 700; }
-        .prob-card p { margin: 0; font-size: 12px; color: #c7cedb; }
+        .prob-card p { margin: 0; font-size: 12px; color: var(--fg); }
         .prob-card .fix-btn {
             align-self: flex-start;
             height: 28px;
             padding: 0 12px;
             border-radius: 7px;
             background: var(--hi);
-            color: #16120b;
+            color: var(--on-hi);
             font-weight: 600;
             font-size: 12px;
         }
@@ -351,7 +361,7 @@
         }
         .ins-name:focus { border-color: var(--hi); }
         .ins-editor { flex: 1 1 240px; min-height: 200px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
-        .ins-fallback { width: 100%; min-height: 200px; border: 0; background: var(--bg); color: #e6e9f0; padding: 8px; font: 12.5px/1.45 Consolas, monospace; resize: vertical; outline: none; }
+        .ins-fallback { width: 100%; min-height: 200px; border: 0; background: var(--bg); color: var(--fg); padding: 8px; font: 12.5px/1.45 Consolas, monospace; resize: vertical; outline: none; }
 
         .dry-bg {
             position: absolute;
@@ -376,7 +386,7 @@
         .dry-hdr { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
         .dry-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
         .dry-step { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); font-size: 12px; }
-        .dry-step pre { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.4 Consolas, monospace; color: #cbd5e1; max-height: 110px; overflow: auto; }
+        .dry-step pre { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.4 Consolas, monospace; color: var(--fg); max-height: 110px; overflow: auto; }
 
         .toast {
             position: absolute;
@@ -384,7 +394,7 @@
             transform: translateX(-50%);
             padding: 6px 14px;
             border-radius: 8px;
-            background: #232732;
+            background: var(--card);
             border: 1px solid var(--line);
             box-shadow: 0 6px 20px rgba(0,0,0,0.5);
             font-size: 12.5px;
@@ -423,7 +433,6 @@
     let root = null;
     let ui = null;
     let inspectorIde = null;
-    let inspectorSaveNow = null;
     let inspectorTextTimer = null;
     let lastPm = null;
     let saveLayoutTimer = null;
@@ -496,6 +505,11 @@
         toastTimer = setTimeout(() => { if (ui?.toast) ui.toast.hidden = true; }, 2600);
     }
 
+    // Typing: the text is in the preset at once, SillyTavern is told when the keys rest.
+    let syncTimer = null;
+    function syncSoon() { dirty = true; updateToolbar(); clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 350); }
+    function syncNow() { if (!syncTimer) return; clearTimeout(syncTimer); syncTimer = null; if (lastPm) syncToSt(lastPm); }
+
     async function syncToSt(pm, { markDirty = true } = {}) {
         if (!pm) return;
         if (markDirty) dirty = true;
@@ -550,11 +564,16 @@
     async function snapshotForUndo() {
         const pm = await getPM();
         if (!pm) return;
-        undoStack.push({
-            prompts: JSON.parse(JSON.stringify(pm.serviceSettings?.prompts || [])),
-            order: JSON.parse(JSON.stringify(getOrderArr(pm))),
-            studioState: JSON.parse(JSON.stringify(studioState)),
-        });
+        takeTyped(); // (what was typed belongs to the state before)
+        pushStep(pm);
+    }
+    const stateNow = pm => ({
+        prompts: JSON.parse(JSON.stringify(pm.serviceSettings?.prompts || [])),
+        order: JSON.parse(JSON.stringify(getOrderArr(pm))),
+        studioState: JSON.parse(JSON.stringify(studioState)),
+    });
+    function pushStep(pm) {
+        undoStack.push(stateNow(pm));
         if (undoStack.length > MAX_UNDO) undoStack.shift();
         redoStack = [];
         updateToolbar();
@@ -575,14 +594,11 @@
     }
 
     async function doUndo() {
-        if (!undoStack.length) return false;
         const pm = await getPM();
         if (!pm) return false;
-        redoStack.push({
-            prompts: JSON.parse(JSON.stringify(pm.serviceSettings?.prompts || [])),
-            order: JSON.parse(JSON.stringify(getOrderArr(pm))),
-            studioState: JSON.parse(JSON.stringify(studioState)),
-        });
+        takeTyped();
+        if (!undoStack.length) return false;
+        redoStack.push(stateNow(pm));
         await applySnapshot(undoStack.pop());
         showToast('Undone');
         return true;
@@ -592,11 +608,9 @@
         if (!redoStack.length) return false;
         const pm = await getPM();
         if (!pm) return false;
-        undoStack.push({
-            prompts: JSON.parse(JSON.stringify(pm.serviceSettings?.prompts || [])),
-            order: JSON.parse(JSON.stringify(getOrderArr(pm))),
-            studioState: JSON.parse(JSON.stringify(studioState)),
-        });
+        takeTyped();
+        if (!redoStack.length) return false; // (typing made another way)
+        undoStack.push(stateNow(pm));
         await applySnapshot(redoStack.pop());
         showToast('Redone');
         return true;
@@ -609,16 +623,16 @@
         const order = getOrderArr(pm);
         const env = getLiveEnvVars();
         graph = PG.buildPromptGraph({ prompts: rawPrompts, order, chatVars: env.localVars, globalVars: env.globalVars });
-        calm = PG.buildCalmGraphModel(graph, studioState.frames || [], { chatCount: env.chatCount });
+        calm = PG.buildCalmGraphModel(graph, studioState.frames || [], { chatCount: env.chatCount, chatVars: env.localVars, globalVars: env.globalVars });
         problems = PG.analyzeGraphProblems(graph, calm);
         if (inspectedId && !graph.promptNodes.some(n => n.id === inspectedId)) inspectedId = null;
         if (ui && isOpen) {
-            if (keepInspectorEditor && inspectedId && inspectorIde) {
+            if (keepInspectorEditor && (!inspectedId || inspectorIde || ui.colRight.querySelector('.ins-editor'))) {
                 renderLeft();
                 renderCenter();
                 const node = graph.promptNodes.find(n => n.id === inspectedId);
                 const sub = ui.colRight.querySelector('.sel-sub');
-                if (node && sub) sub.textContent = `${node.role || 'system'} · ~${node.tokensEst} tokens · #${node.orderNum}`;
+                if (node && sub) sub.textContent = subText(node);
                 applyHighlightClasses();
                 scheduleRedrawLines();
             } else {
@@ -780,16 +794,21 @@
     }
 
     function clearDropMarks() {
-        for (const x of ui?.colCenter?.querySelectorAll('.drop-over') || []) x.classList.remove('drop-over');
+        for (const x of ui?.colCenter?.querySelectorAll('.drop-over') || []) x.classList.remove('drop-over', 'below');
     }
+    const inTheChat = node => node.depth !== null && node.depth !== undefined;
+    const lowerHalf = (row, e) => { const r = row.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+    const rowOf = id => [...(ui?.colCenter?.querySelectorAll('.node[data-node-id]') || [])].find(n => n.dataset.nodeId === id);
+    const offText = (n, shown) => `${shown ? '−' : '+'} ${n} prompt${n === 1 ? ' that is off' : 's that are off'}`;
 
     function renderPromptRow(node, badges = []) {
         const row = el('div', `node${node.enabled === false ? ' off' : ''}`);
         row.dataset.nodeId = node.id;
         row.dataset.id = node.id;
         row.dataset.search = `${node.name || ''} ${node.rawContent ?? ''} ${node.id}`.toLowerCase();
-        row.draggable = !readOnly;
+        row.draggable = !readOnly && !inTheChat(node); // (its place in the chat is its depth, not its place here)
         row.tabIndex = 0;
+        row.setAttribute('data-guide', 'ui-plus-studio-node');
 
         row.append(el('span', 'node-name', node.name || node.id));
         if (badges.length) {
@@ -805,6 +824,8 @@
         });
         row.addEventListener('keydown', e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+            else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !inTheChat(node)) { e.preventDefault(); e.stopPropagation(); nudgePromptOrder(node.id, e.key === 'ArrowUp' ? -1 : 1).then(() => rowOf(node.id)?.focus()); }
+            else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'm') { e.preventDefault(); toggleMuteNodes([node.id]).then(() => rowOf(node.id)?.focus()); }
         });
         row.addEventListener('pointerenter', () => { hoveredId = node.id; applyHighlightClasses(); });
         row.addEventListener('pointerleave', () => { if (hoveredId === node.id) { hoveredId = ''; applyHighlightClasses(); } });
@@ -816,10 +837,12 @@
         row.addEventListener('dragend', () => { dragPayload = null; clearDropMarks(); });
         row.addEventListener('dragover', e => {
             if (!dragPayload || readOnly) return;
-            if (dragPayload.kind === 'prompt' && dragPayload.ids[0] === node.id) return;
+            if (dragPayload.kind !== 'var' && (dragPayload.ids.includes(node.id) || inTheChat(node))) return;
+            if (dragPayload.kind === 'var' && node.marker) return;
             e.preventDefault();
             clearDropMarks();
             row.classList.add('drop-over');
+            row.classList.toggle('below', dragPayload.kind !== 'var' && lowerHalf(row, e));
         });
         row.addEventListener('drop', async e => {
             if (!dragPayload || readOnly) return;
@@ -830,7 +853,7 @@
             if (d.kind === 'var') {
                 await insertVarReference(node.id, d.varType, d.varName);
             } else if (d.kind === 'prompt' || d.kind === 'section') {
-                await moveIdsRelative(d.ids, node.id, 'before');
+                await moveIdsRelative(d.ids, node.id, lowerHalf(row, e) ? 'after' : 'before');
             }
         });
         return row;
@@ -845,7 +868,7 @@
             } else if (it.kind === 'folded-off') {
                 const hasMatch = q && it.nodes.some(n => `${n.name} ${n.rawContent ?? ''}`.toLowerCase().includes(q));
                 const isExp = expandedOff.has(it.id) || hasMatch;
-                const toggle = el('button', 'off-fold', isExp ? `− Hide ${it.count} prompt${it.count === 1 ? '' : 's'} that are off` : `+ ${it.count} prompt${it.count === 1 ? '' : 's'} that are off`);
+                const toggle = el('button', 'off-fold', offText(it.count, isExp));
                 toggle.type = 'button';
                 toggle.dataset.foldId = it.id;
                 toggle.addEventListener('click', () => {
@@ -879,6 +902,7 @@
                     const fb = el('div', 'frame-box lost');
                     fb.dataset.frameId = blk.frame.id;
                     const fh = el('div', 'frame-hdr');
+                    fh.setAttribute('data-guide', 'ui-plus-studio-frame');
                     fh.append(el('b', '', blk.title), el('span', 'frame-cnt', '0'));
                     const rm = el('button', 'tbtn frame-tidy', 'Remove this section');
                     rm.type = 'button';
@@ -897,18 +921,20 @@
                     const fb = el('div', `frame-box${blk.virtual ? ' inchat' : ''}`);
                     if (blk.frame?.id) fb.dataset.frameId = blk.frame.id;
                     const fh = el('div', 'frame-hdr');
-                    fh.draggable = !readOnly && blk.memberIds.length > 0;
-                    fh.append(el('b', '', blk.title));
+                    fh.setAttribute('data-guide', 'ui-plus-studio-frame');
+                    fh.draggable = !readOnly && !blk.virtual && naming !== blk.frame?.id;
+                    fh.append(blk.frame && naming === blk.frame.id ? nameField(blk.frame) : el('b', '', blk.title));
+                    if (blk.frame && !readOnly) fh.addEventListener('dblclick', () => { naming = blk.frame.id; renderCenter(); applyHighlightClasses(); });
                     if (blk.subtitle) fh.append(el('small', '', blk.subtitle));
                     else fh.append(el('span', 'frame-cnt', String(blk.activeCount)));
-                    fh.append(el('span', 'frame-tip', 'drag the title to move all'));
+                    fh.append(el('span', 'frame-tip', blk.virtual ? 'their place is their depth' : 'drag the title to move all'));
                     fh.addEventListener('dragstart', e => {
                         dragPayload = { kind: 'section', ids: blk.memberIds };
                         e.dataTransfer?.setData('text/plain', blk.title);
                     });
                     fh.addEventListener('dragend', () => { dragPayload = null; clearDropMarks(); });
                     fh.addEventListener('dragover', e => {
-                        if (!dragPayload || readOnly || dragPayload.kind === 'var') return;
+                        if (!dragPayload || readOnly || dragPayload.kind === 'var' || blk.virtual) return;
                         if (dragPayload.ids.some(id => blk.memberIds.includes(id))) return;
                         e.preventDefault();
                         clearDropMarks();
@@ -920,7 +946,7 @@
                         const d = dragPayload;
                         dragPayload = null;
                         clearDropMarks();
-                        await moveIdsRelative(d.ids, blk.memberIds[0], 'before');
+                        await moveIdsRelative(d.ids, blk.memberIds[0], 'before', d.kind === 'prompt' ? blk.frame?.id : ''); // (a prompt dropped on the title goes into the section)
                     });
                     fb.append(fh, ...renderCenterItems(blk.items));
                     box.append(fb);
@@ -933,10 +959,49 @@
         ui.colCenter.replaceChildren(frag);
     }
 
-    function closeInspectorEditor() {
+    // The title of a section, being written
+    function nameField(frame) {
+        const inp = el('input', 'ins-name sec-name');
+        inp.type = 'text'; inp.value = frame.name; inp.setAttribute('aria-label', 'Name of the section');
+        const done = async keep => {
+            if (naming !== frame.id) return;
+            naming = '';
+            const name = inp.value.trim();
+            if (keep && name && name !== frame.name) { await snapshotForUndo(); const f = studioState.frames.find(x => x.id === frame.id); if (f) f.name = name; scheduleSaveLayout(); syncFramesToPromptMgr(); await rebuildAndRender(); } else { renderCenter(); applyHighlightClasses(); }
+        };
+        inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+        inp.addEventListener('blur', () => setTimeout(() => { if (inp.isConnected) done(true); }, 0)); // (drawn anew: the new field goes on)
+        setTimeout(() => { if (inp.isConnected) { inp.focus(); inp.select(); } }, 0);
+        return inp;
+    }
+
+    // ---- The text of the chosen prompt ----
+    // editing: { id, preset, seen (what the editor held when we last looked), stepped }. Only what was typed is written, into the prompt it
+    // was typed for: the preset or the prompt may have been changed elsewhere meanwhile.
+    let editing = null, naming = '';
+    const livePrompt = id => lastPm?.serviceSettings?.prompts?.find(x => x.identifier === id) || null;
+    function typed(text) {
+        if (!editing || readOnly || text === editing.seen || editing.preset !== getActivePresetName(lastPm)) return false;
+        const p = livePrompt(editing.id);
+        if (!p || p.marker) return false;
+        editing.seen = text;
+        if (!editing.stepped) { editing.stepped = true; pushStep(lastPm); }
+        p.content = text;
+        syncSoon();
         clearTimeout(inspectorTextTimer);
-        if (inspectorSaveNow) { try { inspectorSaveNow(); } catch { /* ignore */ } inspectorSaveNow = null; }
+        inspectorTextTimer = setTimeout(() => { inspectorTextTimer = null; rebuildAndRender({ keepInspectorEditor: true }); }, 250);
+        return true;
+    }
+    // The last keys, when the editor hasn't told them yet
+    function takeTyped() { const val = inspectorIde?.getValue?.(); if (typeof val === 'string') typed(val); if (editing) editing.stepped = false; }
+    function closeInspectorEditor({ drop = false } = {}) {
+        if (!drop) takeTyped();
+        const pending = inspectorTextTimer;
+        clearTimeout(inspectorTextTimer); inspectorTextTimer = null;
         if (inspectorIde) { try { inspectorIde.destroy?.(); } catch { /* ignore */ } inspectorIde = null; }
+        editing = null;
+        if (!drop) syncNow(); else { clearTimeout(syncTimer); syncTimer = null; }
+        if (pending && isOpen && !drop) setTimeout(() => { if (isOpen && !inspectorTextTimer) rebuildAndRender({ keepInspectorEditor: true }); }, 0); // (tokens and lines of the one just left)
     }
 
     function renderProblemCards(list, into) {
@@ -954,6 +1019,8 @@
         }
     }
 
+    const subText = node => [{ system: 'System', user: 'You', assistant: 'AI' }[node.role] || node.role || 'System', `~${node.tokensEst} tokens`, inTheChat(node) ? `in the chat, depth ${node.depth}` : `number ${node.orderNum}`, node.triggers?.length ? `only for: ${node.triggers.join(', ')}` : ''].filter(Boolean).join(' · ');
+    const allowed = (what, id) => { const p = livePrompt(id); try { return !p || typeof lastPm?.[what] !== 'function' || lastPm[what](p) !== false; } catch { return true; } };
     function renderRight() {
         if (!ui) return;
         closeInspectorEditor();
@@ -976,12 +1043,13 @@
                 await syncToSt(pm);
                 await rebuildAndRender();
             });
-            frag.append(nameInp, el('div', 'sel-sub', `${node.role || 'system'} · ~${node.tokensEst} tokens · #${node.orderNum}`));
+            frag.append(nameInp, el('div', 'sel-sub', subText(node)));
 
             const row = el('div', 'ins-row');
             const sw = el('button', `tbtn${node.enabled ? ' on' : ''}`, node.enabled ? 'On' : 'Off');
             sw.type = 'button';
-            sw.disabled = readOnly;
+            sw.disabled = readOnly || !allowed('isPromptToggleAllowed', node.id);
+            if (!readOnly && sw.disabled) sw.title = 'SillyTavern needs this one: it is always on.';
             sw.addEventListener('click', () => toggleMuteNodes([node.id]));
             const dup = el('button', 'tbtn', 'Duplicate');
             dup.type = 'button';
@@ -990,55 +1058,54 @@
             const up = el('button', 'tbtn', '↑');
             up.type = 'button';
             up.title = 'Move up';
-            up.disabled = readOnly;
+            up.disabled = readOnly || inTheChat(node);
             up.addEventListener('click', () => nudgePromptOrder(node.id, -1));
             const dn = el('button', 'tbtn', '↓');
             dn.type = 'button';
             dn.title = 'Move down';
-            dn.disabled = readOnly;
+            dn.disabled = readOnly || inTheChat(node);
             dn.addEventListener('click', () => nudgePromptOrder(node.id, 1));
             row.append(sw, dup, up, dn);
-            if (!node.marker) {
-                const del = el('button', 'tbtn', 'Delete');
+            if (allowed('isPromptDeletionAllowed', node.id)) {
+                const del = el('button', 'tbtn', 'Take out');
                 del.type = 'button';
                 del.disabled = readOnly;
+                del.title = 'Out of the list. It stays in the preset: "+ Prompt" brings it back. Delete it for good in the list.';
                 del.addEventListener('click', () => deletePromptNode(node.id));
                 row.append(del);
             }
+            if (inside && kit.parts.prompteditor?.setView) {
+                const inList = el('button', 'tbtn', 'Open in the list');
+                inList.type = 'button';
+                inList.title = 'Role, place, versions and regexes of this prompt';
+                inList.addEventListener('click', () => kit.parts.prompteditor.setView('list'));
+                row.append(inList);
+            }
+            row.setAttribute('data-guide', 'ui-plus-studio-ins');
             frag.append(row);
 
             const edHost = el('div', 'ins-editor');
-            const applyBodyText = (pm, text) => {
-                const p = pm?.serviceSettings?.prompts?.find(x => x.identifier === node.id);
-                if (!p || p.content === text) return;
-                p.content = text;
-                syncToSt(pm);
-            };
-            const saveBody = async text => {
-                const pm = lastPm || await getPM();
-                applyBodyText(pm, text);
-                clearTimeout(inspectorTextTimer);
-                inspectorTextTimer = setTimeout(() => { rebuildAndRender({ keepInspectorEditor: true }); }, 250);
-            };
-            inspectorSaveNow = () => {
-                if (!inspectorIde || readOnly) return;
-                const val = inspectorIde.getValue?.();
-                if (typeof val === 'string' && lastPm) applyBodyText(lastPm, val);
-            };
+            const live = livePrompt(node.id), body = live ? readBody(live) : (node.rawContent ?? '');
+            const saveBody = text => typed(text);
+            editing = node.marker ? null : { id: node.id, preset: activePresetName, seen: body, stepped: false };
+            const mine = editing;
             const idePart = kit.parts?.ide;
             if (typeof idePart?.createEditor === 'function' && !node.marker) {
                 Promise.resolve(idePart.createEditor({
                     mountEl: edHost,
-                    initialText: node.rawContent ?? '',
+                    initialText: body,
                     title: node.name || node.id,
-                    onChange: nextText => { if (!readOnly) saveBody(nextText); },
+                    quiet: true, // (its tools come with Ctrl+F and the right-click menu; the column is narrow)
+                    onChange: nextText => { if (editing === mine) saveBody(nextText); },
                 })).then(inst => {
-                    if (inspectedId !== node.id || !edHost.isConnected) { try { inst?.destroy?.(); } catch {} return; }
+                    if (editing !== mine || !edHost.isConnected) { try { inst?.destroy?.(); } catch {} return; }
                     inspectorIde = inst;
+                    const v = inst.getValue?.();
+                    if (typeof v === 'string' && mine.seen === body) mine.seen = v; // (it writes line ends its own way: that is no typing)
                 }).catch(() => {
                     const ta = el('textarea', 'ins-fallback');
                     ta.setAttribute('aria-label', 'Prompt text');
-                    ta.value = node.rawContent ?? '';
+                    ta.value = body;
                     ta.disabled = readOnly;
                     ta.addEventListener('input', () => saveBody(ta.value));
                     edHost.replaceChildren(ta);
@@ -1046,7 +1113,7 @@
             } else {
                 const ta = el('textarea', 'ins-fallback');
                 ta.setAttribute('aria-label', 'Prompt text');
-                ta.value = node.marker ? '(Built-in SillyTavern marker — text comes from your card, persona, lorebook, or chat.)' : (node.rawContent ?? '');
+                ta.value = node.marker ? '(Built-in SillyTavern marker — text comes from your card, persona, lorebook, or chat.)' : body;
                 ta.disabled = readOnly || !!node.marker;
                 if (!node.marker) ta.addEventListener('input', () => saveBody(ta.value));
                 edHost.append(ta);
@@ -1133,20 +1200,32 @@
     }
 
     // ---- Actions ----
-    async function moveIdsRelative(dragIds, targetId, position = 'before') {
+    async function moveIdsRelative(dragIds, targetId, position = 'before', into = '') {
         if (readOnly || !PG) return false;
         const pm = await getPM();
         if (!pm) return false;
         const order = getOrderArr(pm);
         const next = PG.reorderBlocksOrder(order, dragIds, targetId, position);
-        if (JSON.stringify(next) === JSON.stringify(order)) return false;
+        const frames = framesAfterMove(next, dragIds, into);
+        if (JSON.stringify(next) === JSON.stringify(order) && !frames) return false;
         await snapshotForUndo();
         order.length = 0;
         for (const it of next) order.push(it);
+        if (frames) { studioState.frames = frames; scheduleSaveLayout(); syncFramesToPromptMgr(); }
         await syncToSt(pm);
         await rebuildAndRender();
         showToast(dragIds.length > 1 ? `Moved ${dragIds.length} prompts` : 'Updated order');
         return true;
+    }
+
+    // A prompt that is dragged out of a section leaves it, one dropped between two of a section is in it: the rule of the list.
+    function framesAfterMove(next, ids, into) {
+        const rule = window.__stDesktopPromptEditor?.sectionsAfterMove, frames = studioState.frames || [];
+        let secs = frames.map(f => ({ id: f.id, promptIds: [...(f.nodeIds || [])] }));
+        if (into) secs = secs.map(s => ({ ...s, promptIds: s.id === into ? next.map(o => o.identifier).filter(id => ids.includes(id) || s.promptIds.includes(id)) : s.promptIds.filter(id => !ids.includes(id)) }));
+        else if (rule) secs = rule(secs, next, ids);
+        const out = frames.map((f, i) => ({ ...f, nodeIds: secs[i].promptIds })).filter((f, i) => f.nodeIds.length || !(frames[i].nodeIds || []).length);
+        return JSON.stringify(out) === JSON.stringify(frames) ? null : out;
     }
 
     async function reorderSection(frameId, targetId, position = 'before') {
@@ -1171,6 +1250,8 @@
         await snapshotForUndo();
         const [item] = order.splice(idx, 1);
         order.splice(nextIdx, 0, item);
+        const frames = framesAfterMove(order, [nodeId], '');
+        if (frames) { studioState.frames = frames; scheduleSaveLayout(); syncFramesToPromptMgr(); }
         await syncToSt(pm);
         await rebuildAndRender();
         return true;
@@ -1186,7 +1267,6 @@
         p.content = `${readBody(p)}${readBody(p) ? '\n' : ''}${macro}`;
         await syncToSt(pm);
         await rebuildAndRender();
-        if (inspectedId === targetId) openInspector(targetId);
         showToast(`Inserted ${macro}`);
         return true;
     }
@@ -1196,7 +1276,7 @@
         const pm = await getPM();
         if (!pm) return false;
         const order = getOrderArr(pm);
-        const targets = order.filter(o => ids.includes(o.identifier));
+        const targets = order.filter(o => ids.includes(o.identifier) && allowed('isPromptToggleAllowed', o.identifier));
         if (!targets.length) return false;
         await snapshotForUndo();
         const anyOn = targets.some(o => o.enabled !== false);
@@ -1211,13 +1291,14 @@
         const pm = await getPM();
         if (!pm) return false;
         const order = getOrderArr(pm);
-        await snapshotForUndo();
         const entry = order.find(o => o.identifier === markerId);
+        if (!entry && !(enabled && pm.serviceSettings?.prompts?.some(p => p.identifier === markerId))) return false;
+        await snapshotForUndo();
         if (entry) entry.enabled = !!enabled;
-        else if (enabled && pm.serviceSettings?.prompts?.some(p => p.identifier === markerId)) {
-            order.push({ identifier: markerId, enabled: true });
-        } else {
-            return false;
+        else {
+            // What describes somebody stands before the chat; the chat before the last instructions.
+            const at = order.findIndex(o => o.identifier === (markerId === 'chatHistory' ? 'jailbreak' : 'chatHistory'));
+            order.splice(at < 0 ? order.length : at, 0, { identifier: markerId, enabled: true });
         }
         await syncToSt(pm);
         await rebuildAndRender();
@@ -1316,9 +1397,8 @@
         const pm = await getPM();
         if (!pm?.serviceSettings?.prompts) return false;
         const orig = pm.serviceSettings.prompts.find(x => x.identifier === id);
-        if (!orig || orig.marker) return false;
+        if (!orig || !allowed('isPromptDeletionAllowed', id)) { showToast('SillyTavern needs this one. It can be switched off.'); return false; }
         await snapshotForUndo();
-        pm.serviceSettings.prompts = pm.serviceSettings.prompts.filter(x => x.identifier !== id);
         const order = getOrderArr(pm);
         const idx = order.findIndex(o => o.identifier === id);
         if (idx >= 0) order.splice(idx, 1);
@@ -1329,17 +1409,20 @@
         await rebuildAndRender();
         scheduleSaveLayout();
         syncFramesToPromptMgr();
-        showToast(`Deleted "${orig.name || id}"`);
+        showToast(`"${orig.name || id}" is out of the list. "+ Prompt" brings it back.`);
         return true;
     }
 
     async function createFrameFromSelection(name) {
         if (readOnly) return null;
         const target = inspectedId || (selectedId && !selectedId.startsWith('__') && !selectedId.startsWith('var:') ? selectedId : '');
+        if (!target) { showToast('Choose the first prompt of the section, then click + Section.'); return null; }
         const label = String(name || 'New section').trim() || 'New section';
         await snapshotForUndo();
         const id = `sec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-        studioState.frames.push({ id, name: label, color: '#4f8fc9', collapsed: false, nodeIds: target ? [target] : [] });
+        studioState.frames = studioState.frames.map(f => ({ ...f, nodeIds: (f.nodeIds || []).filter(x => x !== target) })).filter(f => f.nodeIds.length);
+        studioState.frames.push({ id, name: label, color: '#4f8fc9', collapsed: false, nodeIds: [target] });
+        naming = id;
         scheduleSaveLayout();
         syncFramesToPromptMgr();
         await rebuildAndRender();
@@ -1364,21 +1447,38 @@
     function openDryRunPreview() {
         if (!ui || !graph || !PG) return;
         const env = getLiveEnvVars();
-        const compiled = PG.compileDryRunStack(graph, {
-            user: env.user,
-            char: env.char,
-            persona: env.persona,
-            chatVars: env.localVars,
-            globalVars: env.globalVars,
-        });
+        const compiled = PG.compileDryRunStack({ graph, env, previewFn: window.__stDesktopIdeLang?.safeDryRunPreview || null });
         ui.dryBody.textContent = '';
-        for (const step of compiled.steps || []) {
+        for (const step of (compiled.steps || []).filter(s => s.enabled)) {
             const box = el('div', 'dry-step');
             box.append(el('b', '', `#${step.orderNum} · ${step.name}`));
-            box.append(el('pre', '', String(step.rendered || '').slice(0, 600) || '(empty)'));
+            box.append(el('pre', '', String(step.resolvedText || '').slice(0, 4000) || (graph.promptNodes.find(n => n.id === step.id)?.marker ? '(comes from your card, persona, lorebook or chat)' : '(empty)')));
             ui.dryBody.append(box);
         }
         ui.dryBg.hidden = false;
+    }
+
+    // A new prompt, or one that is in the preset but not in the list
+    function openAddMenu(btn) {
+        if (!ui.addMenu.hidden) { ui.addMenu.hidden = true; return; }
+        const listed = new Set(getOrderArr(lastPm).map(o => o.identifier)), missing = (lastPm?.serviceSettings?.prompts || []).filter(p => p.identifier && !listed.has(p.identifier));
+        if (!missing.length) { addNewPromptNode('system'); return; }
+        const item = (text, run) => { const b = el('button', 'link-item plain', text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => { ui.addMenu.hidden = true; run(); }); return b; };
+        ui.addMenu.replaceChildren(item('New prompt', () => addNewPromptNode('system')), el('small', '', 'In the preset, but not in the list'), ...missing.map(p => item(p.name || p.identifier, () => bringBack(p.identifier))));
+        ui.addMenu.style.left = `${btn.offsetLeft}px`; ui.addMenu.style.top = `${btn.offsetTop + btn.offsetHeight + 4}px`;
+        ui.addMenu.hidden = false;
+        ui.addMenu.querySelector('button')?.focus();
+    }
+    async function bringBack(id) {
+        const pm = await getPM(), order = getOrderArr(pm);
+        if (readOnly || order.some(o => o.identifier === id)) return false;
+        await snapshotForUndo();
+        order.push({ identifier: id, enabled: true });
+        selectedId = inspectedId = id;
+        await syncToSt(pm);
+        await rebuildAndRender();
+        scrollCenterToPrompt(id);
+        return true;
     }
 
     function setShowAllLines(next) {
@@ -1410,9 +1510,10 @@
             renderCenter();
             applyHighlightClasses();
         });
+        topbar.setAttribute('data-guide', 'ui-plus-studio-tool');
         const addBtn = el('button', 'tbtn', '+ Prompt');
         addBtn.type = 'button';
-        addBtn.addEventListener('click', () => addNewPromptNode('system'));
+        addBtn.addEventListener('click', () => openAddMenu(addBtn));
         const secBtn = el('button', 'tbtn', '+ Section');
         secBtn.type = 'button';
         secBtn.addEventListener('click', () => createFrameFromSelection('New section'));
@@ -1454,12 +1555,15 @@
         const cols = el('div', 'cols');
         const workspace = el('div', 'workspace');
         const colLeft = el('div', 'col-left');
+        colLeft.setAttribute('data-guide', 'ui-plus-studio-source');
         const colCenter = el('div', 'col-center');
+        colCenter.setAttribute('data-guide', 'ui-plus-studio-node');
         const linesSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         linesSvg.setAttribute('class', 'lines-svg');
         linesSvg.setAttribute('aria-hidden', 'true');
         workspace.append(colLeft, colCenter, linesSvg);
         const colRight = el('div', 'col-right');
+        colRight.setAttribute('data-guide', 'ui-plus-studio-ins');
         cols.append(workspace, colRight);
 
         colLeft.addEventListener('scroll', scheduleRedrawLines, { passive: true });
@@ -1475,6 +1579,7 @@
         });
 
         const dryBg = el('div', 'dry-bg');
+        dryBg.setAttribute('data-guide', 'ui-plus-studio-tool');
         dryBg.hidden = true;
         dryBg.addEventListener('click', e => { if (e.target === dryBg) dryBg.hidden = true; });
         const dryCard = el('div', 'dry-card');
@@ -1491,7 +1596,10 @@
         const toast = el('div', 'toast');
         toast.hidden = true;
 
-        studio.append(topbar, cols, dryBg, toast);
+        const addMenu = el('div', 'add-menu');
+        addMenu.hidden = true;
+        addMenu.setAttribute('role', 'menu');
+        studio.append(topbar, cols, dryBg, addMenu, toast);
         root.append(style, studio);
         document.body.append(host);
 
@@ -1501,7 +1609,7 @@
         ui = {
             studio, topbar, search, addBtn, secBtn, dryBtn, probBtn, linesBtn, undoBtn, redoBtn, saveBtn,
             workspace, colLeft, colCenter, colRight, linesSvg,
-            dryBg, dryBody, toast,
+            dryBg, dryBody, addMenu, toast,
         };
     }
 
@@ -1509,6 +1617,7 @@
         kit.esc?.register('nodestudio', 80, () => {
             if (!isOpen) return false;
             if (!ui.dryBg.hidden) { ui.dryBg.hidden = true; return true; }
+            if (!ui.addMenu.hidden) { ui.addMenu.hidden = true; ui.addBtn.focus(); return true; }
             if (inside) return false; // prompteditor handles Escape
             close();
             return true;
@@ -1516,7 +1625,10 @@
         const onKey = e => {
             if (!isOpen) return;
             const t = e.composedPath()[0];
-            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !t?.matches?.('input, textarea, .cm-content')) {
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z' && !t?.matches?.('input, textarea, .cm-content')) {
+                e.preventDefault();
+                doRedo();
+            } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !t?.matches?.('input, textarea, .cm-content')) {
                 e.preventDefault();
                 doUndo();
             } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !t?.matches?.('input, textarea, .cm-content')) {
@@ -1525,10 +1637,39 @@
             }
         };
         window.addEventListener('keydown', onKey, true);
+        const onShortcut = e => { if (isOpen && e.detail?.action === 'search') { ui.search.focus(); ui.search.select(); } }; // Ctrl+F (page/shell.js)
+        window.addEventListener('stdesk:nodestudio-shortcut', onShortcut);
+        const away = e => { if (isOpen && !ui.addMenu.hidden && !e.composedPath().some(n => n === ui.addMenu || n === ui.addBtn)) ui.addMenu.hidden = true; };
+        window.addEventListener('pointerdown', away, true);
+        const ctx = getCtx(), es = ctx?.eventSource, et = ctx?.eventTypes || ctx?.event_types || {}, evs = [et.OAI_PRESET_CHANGED_AFTER, et.PRESET_CHANGED].filter(Boolean);
+        for (const ev of evs) es?.on?.(ev, onPresetChanged);
         keyOff = () => {
+            window.removeEventListener('stdesk:nodestudio-shortcut', onShortcut);
+            window.removeEventListener('pointerdown', away, true);
+            for (const ev of evs) es?.removeListener?.(ev, onPresetChanged);
             kit.esc?.unregister('nodestudio');
             window.removeEventListener('keydown', onKey, true);
         };
+    }
+
+    // Another preset (chosen elsewhere): nothing of the one before may get into it.
+    async function onPresetChanged() {
+        if (!isOpen) return;
+        closeInspectorEditor({ drop: true });
+        undoStack = []; redoStack = []; naming = ''; dirty = false;
+        const pm = await getPM(), at = inspectedId;
+        activePresetName = getActivePresetName(pm);
+        await loadState();
+        if (!isOpen) return;
+        await rebuildAndRender();
+        if (at && inspectedId !== at) { selectedId = ''; renderRight(); applyHighlightClasses(); }
+    }
+    async function loadState() {
+        const name = activePresetName, [stRes, pmRes] = await Promise.all([callStudioStore('loadStudio', name), callPromptMgrStore('loadGroups', name)]);
+        if (name !== activePresetName) return;
+        const loaded = stRes?.state || { positions: {}, collapsed: {}, frames: [], reroutes: [], viewport: { x: 0, y: 0, zoom: 1 }, layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false };
+        if (Array.isArray(pmRes?.state?.sections)) loaded.frames = framesFromSections(pmRes.state.sections, loaded.frames); // (none there: none here)
+        studioState = loaded;
     }
 
     async function open({ inside: target = null, find = '' } = {}) {
@@ -1557,19 +1698,14 @@
         hoveredId = '';
         inspectedId = null;
 
-        const [stRes, pmRes] = await Promise.all([
-            callStudioStore('loadStudio', activePresetName),
-            callPromptMgrStore('loadGroups', activePresetName),
-        ]);
-        const loaded = stRes?.state || { positions: {}, collapsed: {}, frames: [], reroutes: [], viewport: { x: 0, y: 0, zoom: 1 }, layers: { flow: true, vars: true, context: true }, hideUnusedSockets: false };
-        if (Array.isArray(pmRes?.state?.sections) && pmRes.state.sections.length) {
-            loaded.frames = framesFromSections(pmRes.state.sections, loaded.frames);
-        }
-        studioState = loaded;
+        naming = '';
+        await loadState();
+        if (keyOff) { keyOff(); keyOff = null; } // (opened again without being closed)
 
         isOpen = true;
         ui.studio.hidden = false;
         ui.dryBg.hidden = true;
+        ui.addMenu.hidden = true;
         document.body.classList.add(BODY_OPEN_CLASS);
         attachKeys();
 
@@ -1587,8 +1723,8 @@
 
     function close() {
         if (!isOpen) return;
-        isOpen = false;
         closeInspectorEditor();
+        isOpen = false;
         if (ui) {
             ui.studio.hidden = true;
             ui.dryBg.hidden = true;
@@ -1647,6 +1783,7 @@
         createFrameFromSelection,
         duplicatePromptNode,
         toggleMuteNodes,
+        deletePrompt: deletePromptNode,
         setMarkerEnabled,
         nudgePromptOrder,
         insertVarReference,

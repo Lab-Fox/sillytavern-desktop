@@ -156,6 +156,21 @@ function activate(api) {
     };
     let lastItem = null; // { charsDir, item }: a card chosen before any scan
     let isScanning = false;
+    const stopScan = new AbortController();
+    let alive = true;
+
+    // What was found out about each picture, for the next start of the app: { folder: { file: { mtimeMs, size, placeholderKey, status } } }
+    const KNOWN_FILE = path.join(__dirname, 'user', 'scan.json');
+    const readKnown = async charsDir => { try { return JSON.parse(await fs.promises.readFile(KNOWN_FILE, 'utf8'))[path.resolve(charsDir).toLowerCase()] || {}; } catch { return {}; } };
+    const writeKnown = async (charsDir, nextCache) => {
+        if (!process.versions.electron) return; // (a unit test)
+        try {
+            const mine = Object.fromEntries(Object.entries(nextCache).map(([f, c]) => [f, { mtimeMs: c.mtimeMs, size: c.size, placeholderKey: c.placeholderKey, status: c.item.status }]));
+            await fs.promises.mkdir(path.dirname(KNOWN_FILE), { recursive: true });
+            await fs.promises.writeFile(`${KNOWN_FILE}.tmp`, JSON.stringify({ [path.resolve(charsDir).toLowerCase()]: mine }));
+            await fs.promises.rename(`${KNOWN_FILE}.tmp`, KNOWN_FILE);
+        } catch { /* the next start looks at them again */ }
+    };
 
     const buildLinkList = scanResult => {
         const items = Array.isArray(scanResult?.items) ? scanResult.items : [];
@@ -283,6 +298,8 @@ function activate(api) {
                 {
                     stRoot: stFolder,
                     cache: force ? {} : (prev?.nextCache || {}),
+                    known: force || prev ? {} : await readKnown(charsDir),
+                    signal: stopScan.signal,
                     ignoreSet,
                 },
                 prog => {
@@ -290,6 +307,7 @@ function activate(api) {
                 },
             );
             scanCache.set(charsDir, { nextCache: result.nextCache, lastResult: result });
+            if (result.cacheMisses) writeKnown(charsDir, result.nextCache);
             syncBadge();
             const payload = buildPayloadFromScan(result, ignoreSet);
             return { ok: true, charsDir, cards: buildLinkList(result), ...payload };
@@ -943,6 +961,22 @@ function activate(api) {
         return opened;
     };
 
+    // One card anew, soon; the form asks again when something about it is different.
+    const looking = new Map(); // avatar -> timer
+    const lookAgain = (charsDir, stRoot, avatar) => {
+        clearTimeout(looking.get(avatar));
+        looking.set(avatar, setTimeout(async () => {
+            looking.delete(avatar);
+            const before = findItem(charsDir, avatar);
+            let item = null;
+            await scanner.scanInWorker(charsDir, [{ file: avatar }], { stRoot, signal: stopScan.signal }, x => { item = x; }).catch(() => {});
+            if (!alive || !item) return;
+            updateCachedItem(charsDir, item);
+            syncBadge();
+            const says = i => JSON.stringify([i?.status?.broken, (i?.imageUrls?.length || 0) > 0]);
+            if (says(before) !== says(item)) api.character?.changed?.();
+        }, 1200));
+    };
     const unsubCharBtn = api.character?.button?.({
         id: 'fix-image',
         icon: 'fa-solid fa-image',
@@ -954,17 +988,10 @@ function activate(api) {
             if (!charsDir) return null;
             const filePath = path.join(charsDir, avatar);
             if (!fs.existsSync(filePath)) return null;
-            let item = findItem(charsDir, avatar);
-            try {
-                const now = fs.statSync(filePath);
-                if (!item || item.mtimeMs !== now.mtimeMs || item.size !== now.size) {
-                    const placeholders = scanner.loadPlaceholders(stFolder);
-                    item = scanner.scanCardFile(filePath, placeholders);
-                    updateCachedItem(charsDir, item);
-                }
-            } catch {
-                return null;
-            }
+            // What is known already; a card that was changed (SillyTavern saves while one types) is looked at beside the app.
+            const item = findItem(charsDir, avatar);
+            try { if (item && item.mtimeMs !== fs.statSync(filePath).mtimeMs) lookAgain(charsDir, stFolder, avatar); else if (!item && !isScanning && scanCache.has(charsDir)) lookAgain(charsDir, stFolder, avatar); } catch { return null; }
+            if (!item) return null;
             const ignoreSet = new Set(getIgnoredList());
             if (item?.status?.broken && !ignoreSet.has(avatar)) {
                 return {
@@ -989,13 +1016,12 @@ function activate(api) {
         },
     });
 
-    let alive = true;
     const bootScanTimer = setTimeout(() => {
         if (!alive || isScanning) return;
         runScan(false).then(res => {
-            if (alive && res?.ok) api.sidepanel.send({ type: 'scan-complete', ...res });
+            if (alive && res?.ok) { api.sidepanel.send({ type: 'scan-complete', ...res }); api.character?.changed?.(); }
         }).catch(() => {});
-    }, 600);
+    }, 6000); // (the app and SillyTavern start first)
     bootScanTimer.unref?.();
 
     const unsubOpen = api.sidepanel?.onOpen?.(() => {
@@ -1027,6 +1053,8 @@ function activate(api) {
     activeCleanup = () => {
         alive = false;
         clearTimeout(bootScanTimer);
+        for (const t of looking.values()) clearTimeout(t);
+        stopScan.abort();
         unsubCharBtn?.remove?.();
         if (linkProbeAbort) { try { linkProbeAbort.abort(); } catch {} linkProbeAbort = null; }
         for (const job of pendingJobs.values()) {

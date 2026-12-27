@@ -257,6 +257,8 @@ const btn = api.character.button({
 // Call btn.remove() if you want to unregister it early.
 ```
 
+`state(avatar)` runs in the app's main process whenever a card is opened or saved: answer from what you know already. When something about a card is different later (a scan is through), call `api.character.changed()` and it is asked again. The buttons are only there for cards of the SillyTavern in use, not in tabs of another one.
+
 `state(avatar)` is optional and may return `false`/`null` to hide the button for that card, `true` to show it as registered, or an object with `{ show, highlight, icon, label, title, badge, notice, noticeAction }`.
 
 - `desktopPanel.invoke(channel, ...args)`: calls a handler registered with `api.sidepanel.handle`, returns a promise of its answer. Only your own extension's handlers answer (`No handler for <channel>` otherwise).

@@ -6,10 +6,11 @@ import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { skipWelcome } from '../copilot/clone-setup.mjs';
+import { skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+const keep = keepClone(CLONE); // (settings and chats as they were: other suites run on this copy)
 
 const NAME = 'capture44-app';
 const DATA = path.join(RUNS, NAME);
@@ -221,6 +222,7 @@ try {
     C.close();
 
     const savedOk = await until(() => notesOf().length === 1, 8000);
+    await sleep(1200); // ("Noted." stands there for a moment)
     const m1 = notesOf()[0];
     const p1Path = m1?.areas?.[0]?.picture ? path.join(PIC_DIR, m1.areas[0].picture) : '';
     const p1Url = p1Path && fs.existsSync(p1Path) ? `data:image/png;base64,${fs.readFileSync(p1Path).toString('base64')}` : '';
@@ -241,6 +243,7 @@ try {
     await C.ev(`setTimeout(() => document.querySelector('#btnNote')?.click(), 0); 'ok'`);
     C.close();
     check('Note above dialog saved', await until(() => notesOf().length === 2, 8000));
+    await sleep(1200);
     await P.ev(`document.querySelector('#b44-dlg')?.remove(); 'ok'`);
 
     // 3. F8 while focused in the side panel -> from === 'sidepanel' -> Esc cancels cleanly
@@ -291,4 +294,5 @@ try {
 } finally {
     if (a) await a.quit().catch(() => {});
 }
+keep();
 finish();

@@ -11,7 +11,7 @@ import { start } from '../copilot/fake-model.mjs';
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 const J = JSON.stringify, at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : '';
 
-skipWelcome(CLONE); const keep = keepClone(CLONE), plain = plainClone(CLONE), M = await start({ port: 20131 });
+skipWelcome(CLONE); const keep = keepClone(CLONE), plain = plainClone(CLONE), M = await start({ port: 20130 });
 const WORLD = path.join(CLONE, 'data', 'default-user', 'worlds', 'S41 lore.json'); let a, P, made = [];
 const C = 'SillyTavern.getContext()', K = 'window.__stDesktopPageKit', L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, E = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, PIC = `document.querySelector('[data-stdesk-part="setting-pics"]')?.shadowRoot`, PPP = `document.querySelector('#custom_prompt_post_processing')`;
 const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) if (await P.ev(e).catch(() => 0)) return true; return false; };

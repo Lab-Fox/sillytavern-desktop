@@ -28,18 +28,30 @@ function createSnapshotStore(baseDir, opts = {}) {
         fs.mkdirSync(avatarsDir, { recursive: true });
     }
 
+    let cached = null; // (nobody else writes it)
     function loadAll() {
+        if (cached) return cached;
         if (!fs.existsSync(indexPath)) return [];
+        const text = fs.readFileSync(indexPath, 'utf8'); // (held by another program: an error, not an empty history)
         try {
-            const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-            return Array.isArray(parsed) ? parsed : [];
+            const parsed = JSON.parse(text);
+            cached = Array.isArray(parsed) ? parsed : [];
         } catch {
-            return [];
+            try { fs.renameSync(indexPath, `${indexPath}.${Date.now()}.bad`); } catch { /* held */ }
+            cached = [];
         }
+        return cached;
     }
+
+    // The card's two versions as they were (large): a file of its own, so the list stays quick.
+    const versionFileFor = id => (isSafeId(id) ? path.join(root, 'versions', `${id}.json`) : null);
+    const putVersion = (id, record) => { const f = versionFileFor(id); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(record)); };
+    // undefined: the snapshot is from before there were two versions; null: the card had none then
+    const readVersion = id => { try { return JSON.parse(fs.readFileSync(versionFileFor(id), 'utf8')); } catch { return undefined; } };
 
     function saveAll(items) {
         ensureDirs();
+        cached = items;
         const tmp = `${indexPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(items, null, 2), 'utf8');
         fs.renameSync(tmp, indexPath);
@@ -51,6 +63,7 @@ function createSnapshotStore(baseDir, opts = {}) {
     }
 
     function removeAvatarFile(id) {
+        try { fs.rmSync(versionFileFor(id), { force: true }); } catch {}
         const p = avatarFileFor(id);
         if (p && fs.existsSync(p)) {
             try { fs.rmSync(p, { force: true }); } catch {}
@@ -79,9 +92,12 @@ function createSnapshotStore(baseDir, opts = {}) {
             localFields: input.localFields ? JSON.parse(JSON.stringify(input.localFields)) : {},
             hasAvatarBackup,
             world: input.world ? JSON.parse(JSON.stringify(input.world)) : null, // { name, data }: the World Info before
+            why: String(input.why || ''),
+            activeAfter: '', // the version that was in use when it was done: Undo belongs to that one
             after: null, // what the update left behind: anything else at Undo was written later
         };
 
+        if (input.prevVersion !== undefined) putVersion(id, input.prevVersion);
         items.unshift(entry);
         while (items.length > maxSnapshots) {
             const dropped = items.pop();
@@ -136,6 +152,7 @@ function createSnapshotStore(baseDir, opts = {}) {
     }
 
     return {
+        readVersion,
         saveSnapshot,
         updateSnapshot,
         listSnapshots,

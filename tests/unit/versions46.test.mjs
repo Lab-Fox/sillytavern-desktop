@@ -51,7 +51,7 @@ const baseFields = () => ({
     character_book: { entries: [{ keys: ['lantern'], content: 'Warm brass light.' }] },
 });
 
-test('version store saves, loads, isolates per folder, and prunes deleted avatars', async () => {
+test('version store saves, loads, isolates per folder, and gives back the records of cards that are gone', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-ver-'));
     try {
         const store = versions.createVersionStore(dir);
@@ -71,11 +71,14 @@ test('version store saves, loads, isolates per folder, and prunes deleted avatar
         assert.equal(store.get('F:\\InstallOne', 'a.png').sourcePath, 'maker/a');
         assert.equal(store.get('F:\\InstallTwo', 'a.png').sourcePath, 'other/a');
 
-        // Loading only ['a.png'] prunes 'b.png'
+        // 'b.png' is gone from the folder: its record is told, put aside, and never deleted
         const loaded = await store.load('F:\\InstallOne', ['a.png']);
         assert.equal(loaded.size, 1);
         assert.equal(loaded.get('a.png').sourcePath, 'maker/a');
+        assert.deepEqual((await store.orphans('F:\\InstallOne', ['a.png'])).map(r => r.avatar), ['b.png']);
+        store.setAside('F:\\InstallOne', 'b.png');
         assert.equal(store.get('F:\\InstallOne', 'b.png'), null);
+        assert.equal(fs.readdirSync(dir, { recursive: true }).filter(f => /kept.+json$/.test(f)).length, 1);
         assert.equal(store.get('F:\\InstallTwo', 'a.png').sourcePath, 'other/a');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -372,8 +375,7 @@ test('46.1 & 46.4 main.cjs: switch Yours <-> Original, Undo, and greeting cleanu
         log() {},
     };
     const call = (c, a) => panel.get(c)(a);
-    const verDir = path.join(path.dirname(require.resolve('../../addons/card-tracker/main.cjs')), 'user');
-    const hadUser = fs.existsSync(verDir);
+    const verDir = process.env.ST_CARD_TRACKER_USER = path.join(root, 'addon-user');
 
     main.activate(api);
     try {
@@ -390,7 +392,7 @@ test('46.1 & 46.4 main.cjs: switch Yours <-> Original, Undo, and greeting cleanu
         c.data.description = 'My custom harbour keeper.';
         c.data.first_mes = 'She raises a lantern. Welcome.';
         write(c);
-        const noted = page.get('note-user-edit')(HERE, {
+        const noted = await page.get('note-user-edit')(HERE, {
             avatar: 'mira.png',
             source: 'greetings-cleanup',
             fields: ['first_mes'],
@@ -433,7 +435,7 @@ test('46.1 & 46.4 main.cjs: switch Yours <-> Original, Undo, and greeting cleanu
         assert.equal(read().data.scenario, 'Stormy harbour at dawn.');
 
         // 7. Undo clears Batch 45 protection when undone
-        const un = page.get('note-user-edit')(HERE, {
+        const un = await page.get('note-user-edit')(HERE, {
             avatar: 'mira.png',
             source: 'greetings-cleanup',
             fields: ['first_mes'],
@@ -441,16 +443,19 @@ test('46.1 & 46.4 main.cjs: switch Yours <-> Original, Undo, and greeting cleanu
         });
         assert.deepEqual(un.ownEdits, []);
 
-        // 8. Undo snapshot restores card AND version state
+        // 8. Undo snapshot restores card AND version state: the update is there again
         const undone = await call('undo-snapshot', { snapshotId: applied.snapshotId, force: true });
         assert.equal(undone.ok, true);
         assert.equal(read().data.scenario, 'Misty pier at dusk.');
+        assert.equal(undone.card.check.hasUpdates, true);
+        assert.ok(undone.card.diff.changedFields.some(f => f.key === 'scenario' && f.status === 'only-creator'));
     } finally {
         main.deactivate();
         server.close();
         if (prevMock === undefined) delete process.env.ST_CARD_TRACKER_MOCK_BASE;
         else process.env.ST_CARD_TRACKER_MOCK_BASE = prevMock;
+        assert.ok(fs.existsSync(verDir));
         fs.rmSync(root, { recursive: true, force: true });
-        if (!hadUser) fs.rmSync(verDir, { recursive: true, force: true });
+        delete process.env.ST_CARD_TRACKER_USER;
     }
 });

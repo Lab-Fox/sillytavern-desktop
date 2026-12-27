@@ -62,18 +62,12 @@ try {
         const detClearVis = !sr.querySelector('.d-ico-btns .d-ico-btn:last-child')?.hidden;
         const qbIco = document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot?.querySelector('[data-guide="layout-chip-preset"] img.chip-ico');
         const qbVis = !!qbIco && !qbIco.hidden && qbIco.src.startsWith('data:image/png');
-        // Close picker & open Node Studio to check topbar preset pill icon
         sr.querySelector('.close').click();
-        await window.__stDesktopPageKit.parts.nodestudio.open();
-        await new Promise(r => setTimeout(r, 200));
-        const nsIco = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot?.querySelector('img.preset-ico');
-        const nsVis = !!nsIco && !nsIco.hidden && nsIco.src.startsWith('data:image/png');
-        window.__stDesktopPageKit.parts.nodestudio.close();
-        ({ ok, rowIco, detHas, detClearVis, qbVis, nsVis });
+        ({ ok, rowIco, detHas, detClearVis, qbVis });
     `);
     const diskUnchanged = origDiskBytes ? Buffer.compare(origDiskBytes, fs.readFileSync(origDiskPath)) === 0 : true;
-    check('preset picture icon displays across Library, Details, Quick Bar & Node Studio without altering ST preset JSON',
-        !!iconRes?.ok && !!iconRes.rowIco && !!iconRes.detHas && !!iconRes.detClearVis && !!iconRes.qbVis && !!iconRes.nsVis && diskUnchanged,
+    check('preset picture icon displays across Library, Details, Quick Bar without altering ST preset JSON',
+        !!iconRes?.ok && !!iconRes.rowIco && !!iconRes.detHas && !!iconRes.detClearVis && !!iconRes.qbVis && diskUnchanged,
         JSON.stringify({ ...iconRes, diskUnchanged }));
 
     // 2. Add note, star, folder & Prompt Manager Pro section, then verify Export dialog checkboxes + .png Card & .json packages

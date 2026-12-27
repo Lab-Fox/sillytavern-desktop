@@ -11,6 +11,7 @@ const { createPageJobs } = require('./jobs.cjs');
 const { createPaceFile, createPace, createChecks, dueCards, cardDate } = require('./checks.cjs');
 const { createRemoteStore } = require('./remotes.cjs');
 const versions = require('./versions.cjs');
+const { createTwoVersions } = require('./twoversions.cjs');
 
 let activeCleanup = null;
 
@@ -49,19 +50,34 @@ function activate(api) {
         activeCleanup = null;
     }
 
+    const CLOSED = 'Chub has had too many questions from this PC and doesn\'t answer for now.';
+    let closing = false;
+    // (Tests that run at the same time each have a folder of their own.)
+    const USER = (getMockOptions().allowLocalhost && process.env.ST_CARD_TRACKER_USER) || path.join(__dirname, 'user');
     const jobs = createPageJobs(api, '__stCardTracker');
     const fileCache = new Map(); // avatar -> what is in the file (scanner.cjs)
     let scanning = null;
     const remoteCache = new Map(); // avatar -> { fullPath, fields, remoteMeta, fetchedAt, error, reason }
-    const snapshotStore = snapshots.createSnapshotStore(path.join(__dirname, 'user', 'snapshots'), { maxSnapshots: 30 });
+    const snapshotStore = snapshots.createSnapshotStore(path.join(USER, 'snapshots'), { maxSnapshots: 30 });
     let lastScan = { cards: [], summary: { total: 0, linked: 0, unlinked: 0, ignored: 0, errors: 0 } };
     // (Tests with a Chub of their own on this PC set the pace themselves.)
     const testPace = getMockOptions().allowLocalhost ? JSON.parse(process.env.ST_CARD_TRACKER_PACE || '{"gapMs":0,"perHour":100000,"pauses":[200]}') : {};
-    const pace = createPace(createPaceFile(path.join(__dirname, 'user', 'pace.json')), testPace);
+    const pace = createPace(createPaceFile(path.join(USER, 'pace.json')), testPace);
     const want = on => { try { api.storage.set('checkWanted', on); } catch (err) { api.log(`Couldn't note that a check goes on: ${err.message}`); } };
-    const remotes = createRemoteStore(path.join(__dirname, 'user', 'chub'));
-    const versionStore = versions.createVersionStore(path.join(__dirname, 'user', 'versions'));
-    const versionCache = new Map(); // avatar -> two-version record (versions.cjs)
+    const remotes = createRemoteStore(path.join(USER, 'chub'));
+    // The creator's original and the user's own version of each card (twoversions.cjs)
+    const two = createTwoVersions({
+        store: versions.createVersionStore(path.join(USER, 'versions')),
+        noteFile: path.join(USER, 'before-removal.txt'),
+        jobs, snapshotStore,
+        cards: () => lastScan.cards,
+        filePath: avatar => path.join(getCharsDir(), avatar),
+        readCard: avatar => rescanSingle(avatar),
+        worldOf: card => worldOf(card),
+        merge: (payload, card) => merge(payload, card),
+        stateNow: (...a) => stateNow(...a),
+        log: text => api.log(text),
+    });
     let remotesLoaded = null; // the folder they were read for
     let loading = null;
 
@@ -136,14 +152,12 @@ function activate(api) {
 
     const getCharsDir = () => resolveCharsDir(api.sillytavern.folder() || '');
 
-    const computeCardView = (card, cached) => {
-        const rec = versionCache.get(card.avatar) || null;
-        const avatarChanged = cached?.ok ? pictureChanged(card, cached, getPictures()) : false;
+    const computeCardView = (card, cached, rec, world, pictures) => {
+        const avatarChanged = cached?.ok ? pictureChanged(card, cached, pictures) : false;
         const mine = cached?.ok ? Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields?.create_date) : false;
-        const world = cached?.ok && (cached.fields?.character_book || card.fields?.character_book) ? worldOf(card) : null;
         const mergePlan = cached?.ok && card.fields
             ? versions.planCardUpdate({
-                record: rec && (!card.source || !rec.sourcePath || rec.sourcePath === card.source.fullPath) ? rec : null,
+                record: rec,
                 localFields: card.fields,
                 remoteFields: cached.fields,
                 remoteMeta: cached.remoteMeta,
@@ -160,18 +174,19 @@ function activate(api) {
                 { pinnedFields: card.pinnedFields, avatarChanged, mine, world, mergePlan }
             )
             : null;
-        return { rec, mergePlan, diffResult };
+        return { mergePlan, diffResult };
     };
 
     const maybeAutoBaseline = (card, cached) => {
-        if (!card?.source?.fullPath || !cached?.ok || !cached.fields || !card.fields) return;
-        const existing = versionCache.get(card.avatar) || null;
+        if (!card?.source?.fullPath || !cached?.ok || !cached.fields || !card.fields || cached.fullPath !== card.source.fullPath) return;
+        const existing = two.recordFor(card);
+        if (existing?.original?.fields) return;
         const check = versions.canAutoEstablishBaseline({
             localFields: card.fields,
             remoteFields: cached.fields,
             remoteMeta: cached.remoteMeta,
             createDate: card.fields.create_date,
-            existingRecord: existing && existing.sourcePath === card.source.fullPath ? existing : null,
+            existingRecord: existing,
         });
         if (!check.establish) return;
         const rec = versions.makeInitialRecord({
@@ -182,22 +197,34 @@ function activate(api) {
             localFields: card.fields,
             source: check.source,
             fetchedAt: cached.fetchedAt || Date.now(),
+            ownEdits: existing?.ownEdits,
         });
-        versionCache.set(card.avatar, rec);
-        try { versionStore.save(remotesLoaded || api.sillytavern.folder() || '', card.avatar, rec); } catch (err) { api.log(`Couldn't save original card version: ${err.message}`); }
+        try { two.putSoon(card.avatar, rec); } catch (err) { api.log(`Couldn't save original card version: ${err.message}`); }
     };
 
-    const buildClientCard = (card, snapCounts) => {
+    // What is known about a card, worked out once until something about it changes: 484 cards are asked for one number.
+    const views = new Map();
+    const viewOf = (card, cached, pictures) => {
+        maybeAutoBaseline(card, cached);
+        const rec = two.recordFor(card), world = cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null;
+        const key = [JSON.stringify(card.pinnedFields || []), world ? `${world.name}|${world.sharedWith}` : '', JSON.stringify(pictures[card.avatar] || null)].join('\n');
+        const v = views.get(card.avatar);
+        if (v && v.fields === card.fields && v.cached === cached && v.rec === rec && v.key === key) return v;
+        const next = { fields: card.fields, cached, rec, key, ...computeCardView(card, cached, rec, world, pictures) };
+        views.set(card.avatar, next);
+        return next;
+    };
+
+    const buildClientCard = (card, snapCounts, pictures = getPictures()) => {
         const cached = remoteCache.get(card.avatar);
         const sameSource = cached && card.source && cached.fullPath === card.source.fullPath;
 
         let diffResult = null;
         let checkState = null;
         let mergePlan = null;
-        let rec = versionCache.get(card.avatar) || null;
+        let rec = two.recordFor(card);
         if (sameSource && cached.ok && card.fields) {
-            maybeAutoBaseline(card, cached);
-            ({ rec, mergePlan, diffResult } = computeCardView(card, cached));
+            ({ rec, mergePlan, diffResult } = viewOf(card, cached, pictures));
             checkState = {
                 ok: true,
                 fetchedAt: cached.fetchedAt,
@@ -218,7 +245,8 @@ function activate(api) {
 
         const versionInfo = {
             hasOriginal: Boolean(rec?.original?.fields),
-            active: rec?.active === 'original' ? 'original' : 'yours',
+            active: rec?.active === 'original' || rec?.switching ? 'original' : 'yours',
+            unfinished: Boolean(rec?.switching || rec?.worldPending || rec?.mixed), // a switch that was cut off: a click finishes it
             originalAt: rec?.original?.fetchedAt || 0,
             baseSource: rec?.base?.source || null,
             firstUnknownOriginal: Boolean(mergePlan?.firstUnknownOriginal),
@@ -264,35 +292,36 @@ function activate(api) {
         return p && p.until > Date.now() ? p.avatar : null;
     };
 
-    const hasCardUpdate = card => {
+    const hasCardUpdate = (card, pictures = getPictures()) => {
         if (!card || card.parseError || card.ignored || !card.source || !card.fields) return false;
         const cached = remoteCache.get(card.avatar);
         if (!cached?.ok || !cached.fields || cached.fullPath !== card.source.fullPath) return false;
-        maybeAutoBaseline(card, cached);
-        const { diffResult } = computeCardView(card, cached);
-        return Boolean(diffResult?.hasUpdates);
+        return Boolean(viewOf(card, cached, pictures).diffResult?.hasUpdates);
     };
 
+    // (several changes at once are one count)
+    let badgeTimer = null;
     const syncBadge = () => {
-        if (typeof api.sidepanel?.badge !== 'function') return;
-        let updates = 0;
-        for (const card of lastScan.cards) {
-            if (hasCardUpdate(card)) updates++;
-        }
-        api.sidepanel.badge(updates);
+        if (typeof api.sidepanel?.badge !== 'function' || badgeTimer || closing) return;
+        badgeTimer = setTimeout(() => {
+            badgeTimer = null;
+            if (closing) return;
+            const pictures = getPictures();
+            api.sidepanel.badge(lastScan.cards.filter(card => hasCardUpdate(card, pictures)).length);
+        }, 40);
     };
 
     const answerAll = () => {
-        const snapCounts = countSnapshotsByAvatar();
+        const snapCounts = countSnapshotsByAvatar(), pictures = getPictures();
         syncBadge();
         return {
             summary: lastScan.summary,
-            cards: lastScan.cards.map(c => buildClientCard(c, snapCounts)),
+            cards: lastScan.cards.map(c => buildClientCard(c, snapCounts, pictures)),
             snapshots: mySnapshots(),
         };
     };
 
-    const scanAll = async () => {
+    const scanOnly = async () => {
         scanning ||= scanner.scanCharactersDir(getCharsDir(), dressing(), fileCache).finally(() => { scanning = null; });
         lastScan = await scanning;
         const here = api.sillytavern.folder() || '';
@@ -300,20 +329,26 @@ function activate(api) {
             checks.stop(); // (another SillyTavern: other cards)
             remotesLoaded = here;
             remoteCache.clear();
-            versionCache.clear();
+            views.clear();
             const avatars = lastScan.cards.map(c => c.avatar);
             loading = Promise.all([
                 remotes.load(here, avatars),
-                versionStore.load(here, avatars),
-            ]).then(([allRemotes, allVersions]) => {
+                two.load(here, avatars),
+            ]).then(([allRemotes]) => {
                 if (remotesLoaded !== here) return;
                 for (const [avatar, e] of allRemotes) if (!remoteCache.has(avatar)) remoteCache.set(avatar, e);
-                for (const [avatar, r] of allVersions) if (!versionCache.has(avatar)) versionCache.set(avatar, r);
             });
         }
         await loading; // (also when another scan began it)
-        return answerAll();
+        await two.follow(lastScan.cards.map(c => c.avatar));
+        // Compared a few at a time, so the app stays quick; afterwards it is known (viewOf).
+        const pictures = getPictures(), cards = lastScan.cards;
+        for (let i = 0; i < cards.length && !closing; i++) { hasCardUpdate(cards[i], pictures); if (i % 10 === 9) await new Promise(r => setImmediate(r)); }
     };
+    const scanAll = async () => { await scanOnly(); return answerAll(); };
+    // The version records are read: before that nobody may write one.
+    let firstScan = null;
+    const ready = () => (loading && remotesLoaded === (api.sillytavern.folder() || '') ? loading : (firstScan ||= scanOnly().finally(() => { firstScan = null; })));
 
     // Links, ignored cards and pins are the add-on's own: no file has to be read.
     const dressAgain = () => {
@@ -372,8 +407,6 @@ function activate(api) {
         };
     });
 
-    const CLOSED = 'Chub has had too many questions from this PC and doesn\'t answer for now.';
-    let closing = false;
 
     // An answer of Chub, kept for the next start too. Without internet the old one stays.
     const remember = ({ avatar, fullPath }, res) => {
@@ -400,7 +433,7 @@ function activate(api) {
         rememberPictures(lastScan.cards.filter(c => c.avatar === avatar));
         syncBadge();
     };
-    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); versionCache.delete(avatar); versionStore.remove(remotesLoaded || '', avatar); syncBadge(); };
+    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); syncBadge(); }; // (the versions stay: a record only counts for the source it is from)
 
     const checks = createChecks({
         pace,
@@ -433,6 +466,10 @@ function activate(api) {
     api.sidepanel.handle('apply-update', async (opts = {}) => {
         const avatar = String(opts?.avatar || '');
         if (!isSafeAvatarFile(avatar)) return { ok: false, error: 'Invalid avatar filename.' };
+        await ready();
+        return two.alone(avatar, () => applyUpdate(avatar, opts));
+    });
+    const applyUpdate = async (avatar, opts) => {
         const choices = opts?.choices && typeof opts.choices === 'object' ? opts.choices : null;
         const selected = choices
             ? Object.entries(choices).filter(([, v]) => v === 'take').map(([k]) => String(k))
@@ -488,7 +525,15 @@ function activate(api) {
 
         // The lorebook the chats use is the World Info the card is tied to.
         const card = scanner.dress(scanner.readOne(charsDir, avatar), dressing());
-        const world = textKeys.includes('character_book') && cached.fields.character_book ? worldOf(card) : null;
+        if (card.source?.fullPath !== cached.fullPath) return { ok: false, error: 'This card comes from somewhere else now. Check it again first.' };
+        const known = two.recordFor(card);
+        if (known?.switching || known?.worldPending) return { ok: false, error: 'The last switch between the two versions wasn\'t finished. Click "Yours" first.' };
+        const isViewingOriginal = known?.active === 'original', tied = worldOf(card);
+        const hasNewBook = versions.hasLorebookEntries(cached.fields.character_book);
+        // While the original is in use, its World Info follows it (the user's own is kept in the record).
+        const world = isViewingOriginal
+            ? (tied && !tied.sharedWith && hasNewBook ? tied : null)
+            : (textKeys.includes('character_book') && cached.fields.character_book ? tied : null);
         let worldBefore = null;
         if (world) {
             const res = await jobs.run({ kind: 'read-world', name: world.name });
@@ -497,9 +542,11 @@ function activate(api) {
         }
 
         // Saved BEFORE anything is changed.
-        const prevVersion = versionCache.get(avatar) ? JSON.parse(JSON.stringify(versionCache.get(avatar))) : null;
+        const prevVersion = known ? JSON.parse(JSON.stringify(known)) : null;
+        // What was written into the original meanwhile comes along (twoversions.cjs).
+        const carriedOver = isViewingOriginal ? two.carryTexts(known, localFields, tied ? ['character_book'] : []) : null;
         const plan = versions.applyCardPlan({
-            record: prevVersion,
+            record: carriedOver ? { ...prevVersion, yours: { ...prevVersion.yours, fields: carriedOver.fields } } : prevVersion,
             localFields,
             remoteFields: cached.fields,
             remoteMeta: cached.remoteMeta,
@@ -509,9 +556,8 @@ function activate(api) {
             sourcePath: cached.fullPath,
             fetchedAt: cached.fetchedAt || Date.now(),
         });
-        const isViewingOriginal = prevVersion?.active === 'original';
-        const writeKeys = isViewingOriginal ? versions.CONTENT_KEYS : textKeys;
-        const writeSource = isViewingOriginal ? cached.fields : cached.fields;
+        const writeKeys = isViewingOriginal ? versions.CONTENT_KEYS.filter(k => k !== 'character_book' || !tied || world) : textKeys;
+        const writeSource = cached.fields;
 
         const savedLocalSubset = {};
         for (const k of writeKeys) savedLocalSubset[k] = localFields[k];
@@ -530,7 +576,7 @@ function activate(api) {
         const answer = (extra = {}) => {
             const updatedCard = rescanSingle(avatar);
             if (done.length || (extra.ok !== false && updateOriginal)) {
-                snapshotStore.updateSnapshot(snap.id, { appliedFields: done, after: stateNow(avatar, done, worldAfter) });
+                snapshotStore.updateSnapshot(snap.id, { appliedFields: done, activeAfter: isViewingOriginal ? 'original' : 'yours', after: stateNow(avatar, done, worldAfter) });
             } else {
                 snapshotStore.deleteSnapshot(snap.id);
             }
@@ -576,15 +622,19 @@ function activate(api) {
             }
         }
 
-        // Persist updated two-version record (original is always byte-for-byte what Chub gave).
-        versionCache.set(avatar, plan.nextRecord);
-        try {
-            versionStore.save(remotesLoaded || api.sillytavern.folder() || '', avatar, plan.nextRecord);
-        } catch (err) {
-            api.log(`Couldn't save card versions: ${err.message}`);
+        // The original is always what Chub gave.
+        const next = plan.nextRecord;
+        if (isViewingOriginal) {
+            next.originalWorld = known.originalWorld;
+            if (world) {
+                if (!next.yours.world) next.yours.world = worldBefore;
+                next.originalWorld = worldAfter;
+                if (textKeys.includes('character_book')) next.yours.world = { name: world.name, data: worldAfter || worldBefore.data };
+            }
         }
-        return answer();
-    });
+        try { two.put(avatar, next); } catch (err) { return answer({ ok: false, error: `The card is updated, but which version is which couldn't be noted: ${err.message}` }); }
+        return answer(carriedOver?.left.length ? { left: carriedOver.left.map(diff.labelOf) } : {});
+    };
 
     // SillyTavern turns "character_book: null" and a book into an empty object: the
     // null (cards from Chub without a lorebook have it) goes first.
@@ -610,127 +660,68 @@ function activate(api) {
         return out;
     };
 
-    // 46.1: Switch active version between "Yours" and "Creator's original".
+    // 46.1: "Yours" or "Creator's original" in the card that the chats use.
     api.sidepanel.handle('switch-version', async (opts = {}) => {
         const avatar = String(opts?.avatar || '');
-        const target = opts?.target === 'original' ? 'original' : (opts?.target === 'yours' ? 'yours' : '');
+        const target = ['original', 'yours'].includes(opts?.target) ? opts.target : '';
         if (!isSafeAvatarFile(avatar) || !target) return { ok: false, error: 'Invalid version switch target.' };
-
-        const rec = versionCache.get(avatar);
-        if (!rec?.original?.fields) return { ok: false, error: 'No creator original is saved for this card yet.' };
-        const current = rec.active === 'original' ? 'original' : 'yours';
-        if (current === target) {
-            const card = rescanSingle(avatar);
-            return { ok: true, active: target, card: card ? buildClientCard(card, countSnapshotsByAvatar()) : null };
-        }
-
-        const charsDir = getCharsDir();
-        const filePath = path.join(charsDir, avatar);
-        if (!fs.existsSync(filePath)) return { ok: false, error: 'Character PNG not found on disk.' };
-        const parsed = png.readCardFromPngFile(filePath);
-        if (!parsed.ok) return { ok: false, error: parsed.error };
-        const localFields = png.extractCardFields(parsed.card);
-        const cardMeta = scanner.dress(scanner.readOne(charsDir, avatar), dressing());
-        const world = worldOf(cardMeta);
-
-        const nextRec = JSON.parse(JSON.stringify(rec));
-        let targetFields = null;
-        let worldToSave = null;
-
-        if (target === 'original') {
-            let worldBefore = null;
-            if (world) {
-                const wr = await jobs.run({ kind: 'read-world', name: world.name });
-                if (wr.ok && wr.data) worldBefore = { name: world.name, data: wr.data };
-            }
-            // Save live "Yours" state before swapping in the creator's original.
-            nextRec.yours = {
-                fields: versions.cloneFields(localFields),
-                world: worldBefore,
-                savedAt: Date.now(),
-            };
-            targetFields = nextRec.original.fields;
-            if (world && nextRec.original.fields.character_book && versions.hasLorebookEntries(nextRec.original.fields.character_book)) {
-                worldToSave = { name: world.name, book: nextRec.original.fields.character_book };
-            }
-        } else {
-            if (!nextRec.yours?.fields) return { ok: false, error: 'No saved user version exists for this card.' };
-            targetFields = nextRec.yours.fields;
-            if (nextRec.yours.world?.name && nextRec.yours.world?.data) {
-                worldToSave = { name: nextRec.yours.world.name, data: nextRec.yours.world.data };
-            }
-        }
-
-        const payload = diff.buildMergePayload(avatar, targetFields, versions.CONTENT_KEYS, localFields);
-        const mergeRes = await merge(payload, parsed.card);
-        if (!mergeRes.ok) return { ok: false, error: mergeRes.error || 'SillyTavern rejected the version switch.' };
-
-        if (worldToSave) {
-            const wr = await jobs.run({ kind: 'save-world', ...worldToSave }, 30000);
-            if (!wr.ok) return { ok: false, error: `Switched card text, but could not update lorebook "${worldToSave.name}": ${wr.error}` };
-        }
-
-        nextRec.active = target;
-        versionCache.set(avatar, nextRec);
-        try {
-            versionStore.save(remotesLoaded || api.sillytavern.folder() || '', avatar, nextRec);
-        } catch (err) {
-            api.log(`Couldn't save switched version: ${err.message}`);
-        }
-        const updatedCard = rescanSingle(avatar);
-        return {
-            ok: true,
-            active: target,
-            card: updatedCard ? buildClientCard(updatedCard, countSnapshotsByAvatar()) : null,
-            summary: lastScan.summary,
-        };
+        await ready();
+        const res = await two.alone(avatar, () => two.switchTo(avatar, target)).catch(err => {
+            if (!(err instanceof two.Refused)) api.log(`Switching the version of a card failed: ${err.stack || err}`);
+            return { ok: false, error: err.message };
+        });
+        const card = rescanSingle(avatar);
+        return { ...res, card: card ? buildClientCard(card, countSnapshotsByAvatar()) : null, summary: lastScan.summary, snapshots: mySnapshots() };
+    });
+    // The three texts of one part, for Compare
+    api.sidepanel.handle('compare', async (opts = {}) => {
+        await ready();
+        const card = lastScan.cards.find(c => c.avatar === String(opts?.avatar || '')), cached = card && remoteCache.get(card.avatar);
+        const p = card?.fields && cached?.ok ? viewOf(card, cached, getPictures()).mergePlan?.byKey?.[String(opts?.field || '')] : null;
+        return p ? { ok: true, base: p.baseValue, yours: p.yoursValue, theirs: p.theirsValue } : { ok: false, error: 'Check the card again first.' };
     });
 
     // 46.4: Track user edits from SillyTavern+ tools (e.g. Batch 45 greeting cleanup).
-    api.pages.handle('note-user-edit', (_page, detail = {}) => {
+    api.pages.handle('note-user-edit', async (_page, detail = {}) => {
         const avatar = String(detail?.avatar || '');
         const source = String(detail?.source || 'user-edit').slice(0, 48);
         const fields = Array.isArray(detail?.fields) ? detail.fields.map(String).filter(k => versions.CONTENT_KEYS.includes(k)) : [];
         if (!isSafeAvatarFile(avatar) || !fields.length) return { ok: false };
-        const here = remotesLoaded || api.sillytavern.folder() || '';
-        const existing = versionCache.get(avatar);
-        const card = lastScan.cards.find(c => c.avatar === avatar);
-        const rec = existing ? JSON.parse(JSON.stringify(existing)) : {
-            version: 1,
-            avatar,
-            sourcePath: card?.source?.fullPath || '',
-            active: 'yours',
-            original: null,
-            yours: null,
-            base: null,
-            ownEdits: {},
-        };
-        if (!rec.ownEdits || typeof rec.ownEdits !== 'object') rec.ownEdits = {};
-        if (detail?.undo) {
-            for (const k of fields) {
-                if (rec.ownEdits[k]?.by === source) delete rec.ownEdits[k];
-            }
-        } else {
+        await ready(); // (a page asks as soon as it is loaded, the records take a moment)
+        return two.alone(avatar, () => {
+            const card = lastScan.cards.find(c => c.avatar === avatar) || rescanSingle(avatar);
+            if (!card || card.parseError) return { ok: false };
+            const existing = two.recordFor(card);
+            if (existing?.active === 'original' || existing?.switching) return { ok: true, ownEdits: Object.keys(existing.ownEdits || {}) }; // written into the original: the switch back takes care of it
+            const rec = existing ? JSON.parse(JSON.stringify(existing)) : { version: 1, avatar, sourcePath: card.source?.fullPath || '', active: 'yours', original: null, yours: null, base: null, ownEdits: {} };
+            rec.ownEdits = rec.ownEdits && typeof rec.ownEdits === 'object' ? rec.ownEdits : {};
             const before = detail?.before && typeof detail.before === 'object' ? detail.before : {};
             for (const k of fields) {
-                rec.ownEdits[k] = {
-                    at: Date.now(),
-                    by: source,
-                    ...(Object.hasOwn(before, k) && !rec.ownEdits[k]?.beforeValue ? { beforeValue: versions.cloneValue(before[k]) } : {}),
-                };
+                if (detail?.undo) { if (rec.ownEdits[k]?.by === source) delete rec.ownEdits[k]; continue; }
+                const beforeValue = rec.ownEdits[k]?.beforeValue ?? (Object.hasOwn(before, k) ? versions.cloneValue(before[k]) : undefined);
+                rec.ownEdits[k] = { at: Date.now(), by: source, ...(beforeValue !== undefined ? { beforeValue } : {}) };
             }
-        }
-        versionCache.set(avatar, rec);
-        try { versionStore.save(here, avatar, rec); } catch (err) { api.log(`Couldn't note user edit: ${err.message}`); }
-        syncBadge();
-        return { ok: true, ownEdits: Object.keys(rec.ownEdits) };
+            try { two.put(avatar, rec); } catch (err) { api.log(`Couldn't note user edit: ${err.message}`); return { ok: false }; }
+            syncBadge();
+            return { ok: true, ownEdits: Object.keys(rec.ownEdits) };
+        });
     });
 
     api.sidepanel.handle('undo-snapshot', async (opts = {}) => {
         const id = String(opts?.snapshotId || '');
+        await ready();
         const snap = mySnapshots().some(s => s.id === id) ? snapshotStore.getSnapshot(id) : null;
         if (!snap) return { ok: false, error: 'Snapshot not found.' };
         if (!isSafeAvatarFile(snap.avatar)) return { ok: false, error: 'Invalid avatar in snapshot.' };
+        return two.alone(snap.avatar, () => undoSnapshot(id, snap, opts));
+    });
+    const undoSnapshot = async (id, snap, opts) => {
+        // Undo belongs to the version that was in use then, and the last change goes first.
+        const card = rescanSingle(snap.avatar), rec = card && two.recordFor(card), prevVersion = snapshotStore.readVersion(id);
+        if (rec?.switching || rec?.worldPending) return { ok: false, error: 'The last switch between the two versions wasn\'t finished. Click "Yours" first.' };
+        const activeNow = rec?.active === 'original' ? 'original' : 'yours';
+        if (snap.activeAfter ? snap.activeAfter !== activeNow : activeNow === 'original') return { ok: false, error: `This was done while ${activeNow === 'original' ? 'your version' : 'the creator\'s original'} was in use. Switch to ${activeNow === 'original' ? '"Yours"' : '"Creator\'s original"'} first, then undo.` };
+        if (prevVersion !== undefined && mySnapshots().find(s => s.avatar === snap.avatar)?.id !== id) return { ok: false, error: 'Undo the newer change of this card first.' };
         const parsed = png.readCardFromPngFile(path.join(getCharsDir(), snap.avatar));
         if (!parsed.ok) return { ok: false, error: `This card can't be read any more: ${parsed.error}` };
         const local = png.extractCardFields(parsed.card);
@@ -772,16 +763,9 @@ function activate(api) {
             if (pictures[snap.avatar]) api.storage.set('pictures', { ...pictures, [snap.avatar]: { ...pictures[snap.avatar], stamp: 'before the update' } });
         }
 
-        // Restore previous two-version record (Batch 46) if snapshot recorded it.
-        if (Object.hasOwn(snap, 'prevVersion')) {
-            const here = remotesLoaded || api.sillytavern.folder() || '';
-            if (snap.prevVersion) {
-                versionCache.set(snap.avatar, JSON.parse(JSON.stringify(snap.prevVersion)));
-                try { versionStore.save(here, snap.avatar, snap.prevVersion); } catch (err) { api.log(`Couldn't restore card versions: ${err.message}`); }
-            } else {
-                versionCache.delete(snap.avatar);
-                versionStore.remove(here, snap.avatar);
-            }
+        // The two versions as they were, with what was noted about the user's own edits since.
+        if (prevVersion) {
+            try { two.put(snap.avatar, prevVersion); } catch (err) { return { ok: false, error: `The card is back as it was, but which version is which couldn't be noted: ${err.message}` }; }
         }
 
         snapshotStore.deleteSnapshot(snap.id);
@@ -793,13 +777,17 @@ function activate(api) {
             summary: lastScan.summary,
             snapshots: mySnapshots(),
         };
-    });
+    };
 
+    // While the original is in use, the user's own texts belong to this link.
+    const onOriginal = avatar => { const rec = two.recordFor(lastScan.cards.find(c => c.avatar === avatar)); return Boolean(rec && (rec.active === 'original' || rec.switching || rec.worldPending)); };
+    const BACK_FIRST = 'This card is on "Creator\'s original". Switch it to "Yours" first, then change the link.';
     api.sidepanel.handle('link-card', (opts = {}) => {
         const avatar = String(opts?.avatar || '');
         if (!isSafeAvatarFile(avatar)) return { ok: false, error: 'Invalid avatar filename.' };
         const parsed = scanner.parseChubPath(String(opts?.input || ''));
         if (!parsed) return { ok: false, error: 'Enter a valid Chub URL or creator/slug.' };
+        if (onOriginal(avatar)) return { ok: false, error: BACK_FIRST };
 
         const links = getManualLinks();
         links[avatar] = { fullPath: parsed, linkedAt: Date.now() };
@@ -810,6 +798,7 @@ function activate(api) {
 
     api.sidepanel.handle('unlink-card', (opts = {}) => {
         const avatar = String(opts?.avatar || '');
+        if (onOriginal(avatar)) return { ok: false, error: BACK_FIRST };
         const links = getManualLinks();
         delete links[avatar];
         api.storage.set('manualLinks', links);
@@ -892,8 +881,8 @@ function activate(api) {
                 card = rescanSingle(avatar);
             }
             if (!card || card.parseError || card.ignored || !card.source) return null;
-            const rec = versionCache.get(avatar);
-            const isOriginal = rec?.active === 'original';
+            const rec = two.recordFor(card);
+            const isOriginal = rec?.active === 'original' || Boolean(rec?.switching);
             const hasUpdates = hasCardUpdate(card);
             return {
                 show: true,
@@ -921,7 +910,7 @@ function activate(api) {
     let alive = true;
     const bootScanTimer = setTimeout(() => {
         if (!alive) return;
-        scanAll().catch(() => {});
+        scanOnly().then(syncBadge, () => {});
     }, 500);
     bootScanTimer.unref?.();
 
@@ -935,6 +924,8 @@ function activate(api) {
         unsubCharBtn?.remove?.();
         unsubOpen?.();
         closing = true;
+        clearTimeout(badgeTimer);
+        two.flush();
         checks.shut();
         jobs.stop();
     };

@@ -7,10 +7,11 @@ import path from 'path';
 import zlib from 'zlib';
 import { createRequire } from 'module';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { skipWelcome } from '../copilot/clone-setup.mjs';
+import { skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+const keep = keepClone(CLONE); // (settings and chats as they were: other suites run on this copy)
 
 const require = createRequire(import.meta.url);
 const pngReader = require('../../addons/card-tracker/png.cjs');
@@ -355,4 +356,5 @@ try {
     }
     try { fs.rmSync(DATA, { recursive: true, force: true }); } catch {}
 }
+keep();
 finish();

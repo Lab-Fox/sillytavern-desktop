@@ -409,7 +409,7 @@ function diffCard(localFields, remoteFields, opts = {}) {
 
     const mergePlan = opts.mergePlan && typeof opts.mergePlan === 'object' ? opts.mergePlan : null;
     if (mergePlan && mergePlan.byKey) {
-        // Attach 3-way merge classification and comparison values onto changedFields.
+        // Attach 3-way merge classification onto changedFields (the texts to compare are asked for: main.cjs, 'compare').
         const present = new Set(changedFields.map(f => f.key));
         for (const f of changedFields) {
             const p = mergePlan.byKey[f.key];
@@ -418,9 +418,6 @@ function diffCard(localFields, remoteFields, opts = {}) {
             f.defaultSelected = p.defaultSelected;
             f.defaultChoice = p.defaultChoice;
             f.ownEditBy = p.ownEditBy || null;
-            if (p.baseValue !== undefined) f.baseValue = p.baseValue;
-            if (p.yoursValue !== undefined) f.yoursValue = p.yoursValue;
-            if (p.theirsValue !== undefined) f.theirsValue = p.theirsValue;
         }
         // Include any 'only-yours' or 'conflict' fields where local matched remote after a switch.
         for (const [k, p] of Object.entries(mergePlan.byKey)) {
@@ -438,9 +435,6 @@ function diffCard(localFields, remoteFields, opts = {}) {
                 defaultChoice: p.defaultChoice,
                 ownEditBy: p.ownEditBy || null,
             };
-            if (p.baseValue !== undefined) entry.baseValue = p.baseValue;
-            if (p.yoursValue !== undefined) entry.yoursValue = p.yoursValue;
-            if (p.theirsValue !== undefined) entry.theirsValue = p.theirsValue;
             if (meta.kind === 'text') {
                 const d = computeLineDiff(normText(p.yoursValue), normText(p.theirsValue), opts);
                 entry.added = d.added;
@@ -561,6 +555,7 @@ module.exports = {
     diffCard,
     sameValue,
     labelOf,
+    stableStringify,
     buildMergePayload,
     buildUndoPayload,
 };

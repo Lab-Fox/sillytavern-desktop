@@ -267,7 +267,7 @@ try {
     const panelBtn = await rectIn(bar, `document.querySelector('#btnPanel')`);
     await move(bar, panelBtn.x, panelBtn.y);
     await sleep(140);
-    ok('hovering the side panel button announces "Side panel"', (await barGuide()).live?.text === 'Side panel');
+    ok('hovering the side panel button announces "Add-ons"', (await barGuide()).live?.text === 'Add-ons', JSON.stringify((await barGuide()).live));
     await click(bar, panelBtn.x, panelBtn.y);
     await sleep(600);
     g = await pageGuide();

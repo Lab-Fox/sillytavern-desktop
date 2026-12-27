@@ -231,6 +231,9 @@ try {
     const hasFirstMes = await P.ev(`Boolean(document.querySelector('.card-row[data-avatar="${HERO_FILE}"] input[data-field="first_mes"]'))`);
     check('Diff shows first_mes change', Boolean(hasFirstMes));
 
+    // The original isn't known: nothing is chosen by itself, "Take all of theirs" is one click
+    check('nothing of the user is chosen away by itself', await P.ev(`!document.querySelector('.card-row[data-avatar="${HERO_FILE}"] input[data-field]:checked')`));
+    await P.ev(`document.querySelector('.card-row[data-avatar="${HERO_FILE}"] .btn-take-all').click(); 'ok'`);
     // Pin first_mes -> should uncheck it while leaving description, creator_notes, tags checked
     await P.ev(`(() => {
         const cb = document.querySelector('.card-row[data-avatar="${HERO_FILE}"] input[data-field="first_mes"]');

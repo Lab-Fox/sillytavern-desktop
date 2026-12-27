@@ -16,6 +16,8 @@ const diff = require('../../addons/card-tracker/diff.cjs');
 const chub = require('../../addons/card-tracker/chub.cjs');
 
 const HERE = { url: 'http://localhost:8000/' };
+const snaps = process.env.ST_CARD_TRACKER_USER = fs.mkdtempSync(path.join(process.env.ST_TEST_DATA || os.tmpdir(), 'ct-user-'));
+process.on('exit', () => fs.rmSync(snaps, { recursive: true, force: true }));
 const clone = v => JSON.parse(JSON.stringify(v));
 const chunk = (type, data) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, 'ascii'); data.copy(b, 8); return b; };
 const cardPng = (card, color = 1) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])), chunk('IDAT', zlib.deflateSync(Buffer.from([0, color, color, color, 255]))), chunk('tEXt', Buffer.from(`chara\0${Buffer.from(JSON.stringify(card)).toString('base64')}`, 'latin1')), chunk('IEND', Buffer.alloc(0))]);
@@ -82,8 +84,6 @@ async function setup(fn, { world = null, created = '2026-01-01T00:00:00Z' } = {}
     };
     main.activate(api);
     const call = (c, a) => panel.get(c)(a);
-    const snaps = path.join(path.dirname(require.resolve('../../addons/card-tracker/main.cjs')), 'user');
-    const had = fs.existsSync(snaps);
     try {
         await call('init');
         const run = async () => { await call('check-all'); for (let i = 0; i < 400 && (await call('check-state')).state.running && !(await call('check-state')).state.closedUntil && !(await call('check-state')).state.offline; i++) await new Promise(r => setTimeout(r, 5)); return (await call('check-state')).state; };
@@ -97,7 +97,7 @@ async function setup(fn, { world = null, created = '2026-01-01T00:00:00Z' } = {}
         server.close();
         delete process.env.ST_CARD_TRACKER_MOCK_BASE;
         fs.rmSync(root, { recursive: true, force: true });
-        if (!had) fs.rmSync(snaps, { recursive: true, force: true });
+        fs.rmSync(snaps, { recursive: true, force: true });
     }
 }
 
@@ -278,7 +278,9 @@ test('what only the user changed is no update; a lorebook Chub doesn\'t give nei
     t.remote.node.definition.scenario = 'the creator\'s place';
     const mine = await t.check();
     assert.deepEqual([mine.check.hasUpdates, mine.check.mine, mine.diff.changedFields.map(f => [f.key, f.defaultSelected])], [false, true, [['scenario', false]]]);
-    t.remote.node.lastActivityAt = '2026-02-01T00:00:00Z';
+    t.remote.node.lastActivityAt = '2026-02-01T00:00:00Z'; // only the date: nothing of the text is new
+    assert.equal((await t.check()).check.hasUpdates, false);
+    t.remote.node.definition.scenario = 'the creator\'s new place';
     assert.equal((await t.check()).check.hasUpdates, true);
     t.remote.node.definition.scenario = 'place';
     const card = t.read(); card.data.character_book = { entries: [entry(['a'], 'b')] }; t.write(card);

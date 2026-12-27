@@ -41,7 +41,7 @@ try {
 
     // ---- The graph ----
     await P.ev(`await ${K}.prompteditor.open({ id: 'p4-5' }); await ${K}.prompteditor.setView('graph'); 'ok'`); await sleep(1500);
-    const g = await P.ev(`(s => { const z = parseInt(s.querySelector('.studio').textContent.match(/(\\d+)%/)?.[1]), n = s.querySelector('[data-id="p4-5"], [data-node-id="p4-5"]')?.getBoundingClientRect(); return { zoom: z, seen: !!n && n.left > 0 && n.right < innerWidth && n.top > 0 && n.bottom < innerHeight }; })(document.querySelector('[data-stdesk-part="nodestudio"]').shadowRoot)`); check('the graph of a large preset can be read, at the prompt one came from', g.zoom >= 60 && g.seen, J(g)); await shot('2-graph');
+    const g = await P.ev(`(s => { const n = s.querySelector('[data-id="p4-5"], [data-node-id="p4-5"]')?.getBoundingClientRect(); return { px: n ? parseFloat(getComputedStyle(s.querySelector('[data-node-id="p4-5"] .node-name')).fontSize) : 0, seen: !!n && n.left > 0 && n.right < innerWidth && n.top > 0 && n.bottom < innerHeight }; })(document.querySelector('[data-stdesk-part="nodestudio"]').shadowRoot)`); check('the graph of a large preset can be read, at the prompt one came from', g.px >= 12 && g.seen, J(g)); await shot('2-graph');
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(400);
 
     // ---- + ----

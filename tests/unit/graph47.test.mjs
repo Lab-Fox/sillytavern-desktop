@@ -80,7 +80,7 @@ test('buildCalmGraphModel creates 3 fixed stages, folds disabled prompts, preser
     const inChat = chat.blocks.find(b => b.kind === 'section' && b.virtual);
     assert.ok(inChat);
     assert.equal(inChat.title, 'Put into the chat');
-    assert.equal(inChat.subtitle, 'before your last message');
+    assert.equal(inChat.items[0].badges[0].text, 'before your last message'); // (each says its own depth)
 
     assert.ok(after.blocks.some(b => b.kind === 'prompt' && b.node.id === 'stay'));
 

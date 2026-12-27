@@ -54,48 +54,90 @@ function hasLorebookEntries(book) {
 }
 
 // One JSON file per (folder, avatar), atomic write (.tmp + renameSync), same pattern as remotes.cjs.
+// It may hold the only copy of the user's text: nothing in here is ever deleted because a card is gone, it goes to "kept".
 function createVersionStore(dir) {
     const home = folder => path.join(dir, hash(path.resolve(folder || '.').toLowerCase()));
     const fileOf = (folder, avatar) => path.join(home(folder), `${hash(avatar)}.json`);
+    const keptOf = folder => path.join(home(folder), 'kept');
+    const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
+    const soon = new Map(); // file -> { text, onError }: written a few at a time
+    let flushing = false;
+
+    const write = (file, text) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(`${file}.tmp`, text);
+        fs.renameSync(`${file}.tmp`, file);
+    };
+    const textOf = (avatar, record) => JSON.stringify({ ...record, version: 1, avatar });
+    const read = (file, avatar) => {
+        let text;
+        try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+        try { const rec = JSON.parse(text); return rec && (!avatar || rec.avatar === avatar) ? rec : null; } catch {
+            // Damaged, but a person may still find the text in it.
+            try { fs.renameSync(file, `${file}.${Date.now()}.bad`); } catch { /* held: next time */ }
+            return null;
+        }
+    };
+    async function flushSoon() {
+        if (flushing) return;
+        flushing = true;
+        while (soon.size) {
+            const [file, { text, onError }] = soon.entries().next().value;
+            soon.delete(file);
+            try { write(file, text); } catch (err) { onError?.(err); }
+            await new Promise(r => setTimeout(r, 2));
+        }
+        flushing = false;
+    }
+
     return {
         save(folder, avatar, record) {
             const file = fileOf(folder, avatar);
-            const tmp = `${file}.tmp`;
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(tmp, JSON.stringify({ ...record, version: 1, avatar }));
-            fs.renameSync(tmp, file);
+            write(file, textOf(avatar, record));
+            soon.delete(file);
         },
-        get(folder, avatar) {
-            try {
-                const rec = JSON.parse(fs.readFileSync(fileOf(folder, avatar), 'utf8'));
-                return rec && rec.avatar === avatar ? rec : null;
-            } catch {
-                return null;
-            }
-        },
+        saveSoon(folder, avatar, record, onError) { soon.set(fileOf(folder, avatar), { text: textOf(avatar, record), onError }); setTimeout(flushSoon, 20); },
+        flush() { for (const [file, { text, onError }] of soon) { try { write(file, text); } catch (err) { onError?.(err); } } soon.clear(); },
+        get: (folder, avatar) => read(fileOf(folder, avatar), avatar),
         async load(folder, avatars) {
             const out = new Map();
-            const list = Array.isArray(avatars) ? avatars : [];
-            await Promise.all(list.map(async avatar => {
-                try {
-                    const rec = JSON.parse(await fs.promises.readFile(fileOf(folder, avatar), 'utf8'));
-                    if (rec && rec.avatar === avatar) out.set(avatar, rec);
-                } catch { /* no record yet */ }
-            }));
-            // Prune records for cards that were deleted.
-            if (list.length) {
-                const wanted = new Set(list.map(a => `${hash(a)}.json`));
-                for (const f of await fs.promises.readdir(home(folder)).catch(() => [])) {
-                    if (/^[0-9a-f]{20}\.json$/.test(f) && !wanted.has(f)) {
-                        await fs.promises.rm(path.join(home(folder), f), { force: true }).catch(() => {});
-                    }
-                }
+            let n = 0;
+            for (const avatar of Array.isArray(avatars) ? avatars : []) {
+                const rec = read(fileOf(folder, avatar), avatar);
+                if (rec) out.set(avatar, rec);
+                if (++n % 25 === 0) await new Promise(r => setImmediate(r));
             }
             return out;
         },
-        remove(folder, avatar) {
-            try { fs.rmSync(fileOf(folder, avatar), { force: true }); } catch { /* ignore */ }
+        // Records whose card isn't there any more (renamed, deleted)
+        async orphans(folder, avatars) {
+            const wanted = new Set((avatars || []).map(a => `${hash(a)}.json`)), out = [];
+            if (!wanted.size) return out; // (no cards at all: the folder isn't there for now)
+            for (const f of await fs.promises.readdir(home(folder)).catch(() => [])) {
+                if (!/^[0-9a-f]{20}\.json$/.test(f) || wanted.has(f)) continue;
+                const rec = read(path.join(home(folder), f));
+                if (rec?.avatar) out.push(rec);
+            }
+            return out;
         },
+        // Out of the way, not away. What isn't the only copy of a text goes after three months.
+        setAside(folder, avatar) {
+            const file = fileOf(folder, avatar), queued = soon.get(file);
+            if (queued) { soon.delete(file); try { write(file, queued.text); } catch { /* nothing of the user's is in it */ } }
+            try {
+                fs.mkdirSync(keptOf(folder), { recursive: true });
+                fs.renameSync(file, path.join(keptOf(folder), `${hash(avatar)}-${Date.now()}.json`));
+            } catch (err) { if (err.code !== 'ENOENT') throw err; }
+            try {
+                for (const f of fs.readdirSync(keptOf(folder))) {
+                    const p = path.join(keptOf(folder), f);
+                    if (Date.now() - fs.statSync(p).mtimeMs < KEEP_MS) continue;
+                    if (JSON.parse(fs.readFileSync(p, 'utf8')).active !== 'original') fs.rmSync(p);
+                }
+            } catch { /* next time */ }
+        },
+        // (its content is in another file by now)
+        drop(folder, avatar) { soon.delete(fileOf(folder, avatar)); try { fs.rmSync(fileOf(folder, avatar), { force: true }); } catch { /* found again at the next start, then it has no card */ } },
     };
 }
 
@@ -119,7 +161,7 @@ function canAutoEstablishBaseline({ localFields, remoteFields, remoteMeta, creat
     return { establish: false, source: null };
 }
 
-function makeInitialRecord({ avatar, sourcePath, remoteFields, remoteMeta, localFields, source, fetchedAt = Date.now() }) {
+function makeInitialRecord({ avatar, sourcePath, remoteFields, remoteMeta, localFields, source, fetchedAt = Date.now(), ownEdits = {} }) {
     return {
         version: 1,
         avatar,
@@ -137,7 +179,7 @@ function makeInitialRecord({ avatar, sourcePath, remoteFields, remoteMeta, local
             establishedAt: fetchedAt,
             source,
         },
-        ownEdits: {},
+        ownEdits: cloneValue(ownEdits) || {},
     };
 }
 
@@ -151,19 +193,7 @@ function planCardUpdate({ record, localFields, remoteFields, remoteMeta, pinnedF
         : (localFields || {});
     const ownEdits = record?.ownEdits && typeof record.ownEdits === 'object' ? record.ownEdits : {};
 
-    let hasBase = Boolean(record?.base?.fields);
-    let baseFields = hasBase ? record.base.fields : null;
-
-    // Compatibility: if baseline was only inferred from an older timestamp and Chub's timestamp
-    // later became newer without changing any field content, don't hide unconfirmed differences.
-    if (hasBase && record.base.source === 'inferred-date' && !mine && record.original?.fields) {
-        const remoteSameAsOrig = CONTENT_KEYS.every(k => diff.sameValue(k, record.original.fields[k], remoteFields?.[k]));
-        const stampMoved = String(remoteMeta?.lastActivityAt || '') !== String(record.original.lastActivityAt || '');
-        if (remoteSameAsOrig && stampMoved) {
-            hasBase = false;
-            baseFields = null;
-        }
-    }
+    const hasBase = Boolean(record?.base?.fields), baseFields = hasBase ? record.base.fields : null;
 
     const byKey = {};
     const keptYours = [];
@@ -239,7 +269,8 @@ function planCardUpdate({ record, localFields, remoteFields, remoteMeta, pinnedF
                 firstUnknownOriginal = true;
                 const blank = isRemoteBlank(k, remoteFields?.[k]);
                 const skipWorld = k === 'character_book' && Boolean(world);
-                defaultSelected = !pinned && !blank && !skipWorld;
+                // Nobody knows whose text it is: what is there stays, unless the user takes the other one.
+                defaultSelected = !pinned && !blank && !skipWorld && isRemoteBlank(k, yoursFields[k]);
                 defaultChoice = defaultSelected ? 'take' : 'keep';
             }
         }
@@ -257,9 +288,10 @@ function planCardUpdate({ record, localFields, remoteFields, remoteMeta, pinnedF
             defaultSelected,
             defaultChoice,
             ownEditBy: ownEdit?.by || null,
-            baseValue: hasBase && k !== 'avatar' ? cloneValue(baseFields[k]) : (ownEdit?.beforeValue !== undefined ? cloneValue(ownEdit.beforeValue) : undefined),
-            yoursValue: k !== 'avatar' ? cloneValue(yoursFields[k]) : undefined,
-            theirsValue: k !== 'avatar' ? cloneValue(remoteFields?.[k]) : undefined,
+            // (not copies: 484 cards are compared for one number)
+            baseValue: hasBase && k !== 'avatar' ? baseFields[k] : ownEdit?.beforeValue,
+            yoursValue: k !== 'avatar' ? yoursFields[k] : undefined,
+            theirsValue: k !== 'avatar' ? remoteFields?.[k] : undefined,
         };
     }
 

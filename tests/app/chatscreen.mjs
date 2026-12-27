@@ -45,7 +45,7 @@ try {
     const seen = `getComputedStyle(document.querySelector('[data-stdesk-part="chat-connect"]')).visibility === 'visible'`;
     for (let i = 0, ok = 0; i < 100 && ok < 5; i++) { ok = await P.ev(seen) ? ok + 1 : 0; await sleep(100); }
     await click(await mid(`document.querySelector('[data-stdesk-part="chat-connect"]').shadowRoot.querySelector('button')`)); await sleep(700);
-    const tab = () => P.ev(`(() => { const t = ${L}.querySelector('.ptitle.left'); return t.hidden ? '' : t.querySelector('.ptab.active')?.textContent; })()`);
+    const tab = () => P.ev(`(() => { const t = ${L}.querySelector('.ptitle.left'); return t.hidden ? '' : t.querySelector('.ptab.active, .ptitle-name')?.textContent; })()`);
     for (let i = 0; i < 40 && await tab() !== 'Connection'; i++) await sleep(100);
     check('that button opens Connection', await tab() === 'Connection', await tab());
 
@@ -226,7 +226,7 @@ try {
 
     // Names, narrow
     await P.ev(`window.__stDesktopPageKit.parts.layout.setPrefs({ names: true }); 'ok'`); await sleep(300);
-    const strip = () => P.ev(`[Math.round(${L}.querySelector('.rail').getBoundingClientRect().width), Math.round(document.querySelector('#sheld').getBoundingClientRect().left), [...${L}.querySelectorAll('.row-btn')].length]`);
+    const strip = () => P.ev(`[Math.round(${L}.querySelector('.rail').getBoundingClientRect().width), Math.round(document.querySelector('#sheld').getBoundingClientRect().left), [...${L}.querySelectorAll('.row-btn')].filter(b => !b.hidden).length]`);
     const n1 = await strip();
     await P.ev(`window.__stDesktopPageKit.parts.layout.setPrefs({ names: false }); 'ok'`); await sleep(300);
     const n2 = await strip();

@@ -132,6 +132,9 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         try { localStorage.setItem(G.STORAGE_KEY, JSON.stringify(G.cleanOpts(opts))); } catch { /* ignore */ }
     }
 
+    let scriptJs = null; // SillyTavern's own module, once it was asked for
+    function setCreateAlternates(alts) { const kept = scriptJs?.create_save?.alternate_greetings; if (Array.isArray(kept)) kept.splice(0, kept.length, ...alts); }
+
     function getMenuState() {
         const panel = document.querySelector('#right-nav-panel');
         const menuType = panel?.dataset?.menuType || '';
@@ -149,8 +152,10 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         const firstMes = firstTa ? String(firstTa.value ?? '') : (!isCreate && ctx?.characters?.[chid] ? String(ctx.characters[chid].first_mes ?? '') : '');
         let alternates = [];
         if (isCreate) {
-            const list = document.querySelectorAll('.alternate_greeting .alternate_greeting_text');
-            if (list.length) alternates = [...list].map(t => String(t.value ?? ''));
+            // (SillyTavern keeps them here until the card is made; its list needn't be open)
+            const kept = scriptJs?.create_save?.alternate_greetings;
+            if (Array.isArray(kept)) alternates = kept.map(x => String(x ?? ''));
+            else alternates = [...document.querySelectorAll('.alternate_greeting .alternate_greeting_text')].filter(t => !t.closest('.template_element, #alternate_greeting_form_template')).map(t => String(t.value ?? ''));
         } else if (ctx?.characters?.[chid]) {
             const arr = ctx.characters[chid].data?.alternate_greetings;
             alternates = Array.isArray(arr) ? arr.map(x => String(x ?? '')) : [];
@@ -187,7 +192,8 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         let targetIndex = -1; // -1 = first message, 0..N-1 = alt
         let viewIndex = -1; // selected greeting in preview when scope === 'all'
         let rxScope = 'scoped'; // 'scoped' | 'global'
-        let undoSnap = null;
+        let createUndo = null; // of a card that is being made: { items }
+        const chatUndo = new Map(); // avatar -> { chatId, before, after }: the open chat, as long as the page lives
         let rxUndo = null;
         let host = null;
         let root = null;
@@ -197,7 +203,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         let rxMod = null;
 
         async function loadSt() {
-            if (!stMod) try { stMod = await import('/script.js'); } catch { stMod = null; }
+            if (!stMod) try { stMod = scriptJs = await import('/script.js'); } catch { stMod = null; }
             return stMod;
         }
         async function loadRx() {
@@ -450,12 +456,12 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 renderDialog();
             });
             const spacer = el('span', 'spacer');
-            const undoBtn = el('button', 'btn', 'Undo');
+            const undoBtn = el('button', 'btn', 'Undo last cleanup');
             undoBtn.type = 'button';
             undoBtn.hidden = true;
             undoBtn.addEventListener('click', () => {
                 if (mode === 'regex' && rxUndo) undoRegex();
-                else undo();
+                else { const s = readCardGreetings(); undo(s.isCreate ? '' : avatarOf(s)); }
             });
             const cancelBtn = el('button', 'btn', 'Close');
             cancelBtn.type = 'button';
@@ -479,7 +485,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             toastUndo.type = 'button';
             toastUndo.addEventListener('click', () => {
                 hideToast();
-                undo();
+                undo(toastFor);
             });
             toast.append(toastMsg, toastUndo);
 
@@ -491,7 +497,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 segThis, segAll, picker, chatNotice, summary, summaryText,
                 diff, beforeBody, afterBody, rxBody,
                 rxLink, undoBtn, cancelBtn, applyBtn,
-                toast, toastMsg,
+                toast, toastMsg, toastUndo,
             };
         }
 
@@ -520,8 +526,12 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             host.classList.toggle('light', !!kit.isLightTheme?.());
         }
 
-        function showToast(msg) {
+        // forWhom: the card its Undo is for ('' = the one being made); without it there is no Undo
+        let toastFor = null;
+        function showToast(msg, forWhom = null) {
             ensureHost();
+            toastFor = forWhom;
+            ui.toastUndo.hidden = forWhom === null;
             clearTimeout(toastTimer);
             ui.toastMsg.textContent = msg;
             ui.toast.hidden = false;
@@ -561,7 +571,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             rxBody.textContent = '';
             const scripts = G.buildAiRegexes(opts, () => `stdesk-greet-${Math.random().toString(36).slice(2, 10)}`);
 
-            const note = el('div', 'rx-note', 'Creates SillyTavern Regex script(s) for future AI replies using your current cleanup choices. Existing messages are unchanged.');
+            const note = el('div', 'rx-note', 'Creates SillyTavern Regex script(s) for future AI replies using your current cleanup choices. They change how all messages of the AI are shown, old ones too; the saved text stays as it is.');
             rxBody.append(note);
 
             const scopeRow = el('div', 'rx-scope');
@@ -653,14 +663,16 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 ui.sub.textContent = '';
                 ui.rxLink.textContent = '\u2190 Back to cleanup';
                 ui.applyBtn.textContent = 'Add regex';
-                ui.undoBtn.hidden = !rxUndo;
+                ui.undoBtn.hidden = !rxUndo || (rxUndo.avatar && rxUndo.avatar !== avatarOf(state));
+                ui.undoBtn.textContent = 'Undo';
                 renderRegexView(state);
                 return;
             }
 
             ui.titleTxt.textContent = 'Clean up greetings';
             ui.rxLink.textContent = 'For new AI replies \u2192 Make a regex';
-            ui.undoBtn.hidden = !undoSnap;
+            ui.undoBtn.hidden = state.isCreate ? !createUndo : !lastOf(avatarOf(state));
+            ui.undoBtn.textContent = 'Undo last cleanup';
 
             const activeLabel = targetIndex === -1 ? 'First message' : `Alt #${targetIndex + 1}`;
             ui.sub.textContent = scope === 'all' ? `All ${total} greetings` : activeLabel;
@@ -747,151 +759,162 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             showPopoverIfNeeded();
         }
 
-        async function writeGreetingsToSt({ isCreate, chid, ctx, nextFirst, nextAlts, chatUpdate, targetIdx, scopeMode, runOpts }) {
-            const firstTa = document.querySelector('#firstmessage_textarea');
-            if (firstTa && firstTa.value !== nextFirst) {
-                firstTa.value = nextFirst;
-                firstTa.dispatchEvent(new Event('input', { bubbles: true }));
-            }
+        // ---- Saving: into the card it belongs to, whatever is open by then ----
+        const avatarOf = state => (state.isCreate ? '' : state.ctx?.characters?.[state.chid]?.avatar || '');
+        const openIs = avatar => { const c = ctxOf(); return !!avatar && !c?.groupId && c?.characterId != null && c.characters?.[c.characterId]?.avatar === avatar; };
+        const formIs = avatar => { const s = readCardGreetings(); return !s.isCreate && avatarOf(s) === avatar; };
 
-            if (!isCreate && ctx?.characters?.[chid]) {
-                const ch = ctx.characters[chid];
-                ch.first_mes = nextFirst;
-                if (ch.data && typeof ch.data === 'object') {
-                    ch.data.first_mes = nextFirst;
-                    ch.data.alternate_greetings = [...nextAlts];
-                }
-            }
+        // The last cleanups, kept on this PC: { avatar, at, items: [{ index (-1: the first message), before, after }] }
+        const UNDO_KEY = 'stdesk-greetings.undo', UNDO_MAX = 8, UNDO_CHARS = 400000;
+        const readUndo = () => { try { const v = JSON.parse(localStorage.getItem(UNDO_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x?.avatar && Array.isArray(x.items)) : []; } catch { return []; } };
+        function writeUndo(list) {
+            let keep = list.slice(-UNDO_MAX);
+            while (keep.length > 1 && JSON.stringify(keep).length > UNDO_CHARS) keep = keep.slice(1);
+            try { if (keep.length) localStorage.setItem(UNDO_KEY, JSON.stringify(keep)); else localStorage.removeItem(UNDO_KEY); } catch { /* full: this one can't be undone after a restart */ }
+        }
+        const lastOf = avatar => (avatar ? readUndo().filter(x => x.avatar === avatar).at(-1) || null : null);
 
-            // Update any open alternate greeting textareas inside SillyTavern's popup
+        async function readCard(avatar) {
+            const r = await fetch('/api/characters/get', { method: 'POST', headers: ctxOf().getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const c = await r.json();
+            return { first: String(c.data?.first_mes ?? c.first_mes ?? ''), alts: Array.isArray(c.data?.alternate_greetings) ? c.data.alternate_greetings.map(String) : [] };
+        }
+        // What the page shows of this card: its form, the open list of alternates (they save themselves with what stands in them)
+        function show(first, alts, create) {
+            const ta = document.querySelector('#firstmessage_textarea');
+            if (ta && ta.value !== first) { ta.value = first; if (create) ta.dispatchEvent(new Event('input', { bubbles: true })); } // (for a saved card the event would save it a second time and take the chat back to the first greeting)
             for (const block of document.querySelectorAll('.alternate_greeting')) {
                 if (block.closest('.template_element, #alternate_greeting_form_template')) continue;
-                const idx = Number(block.dataset.index);
-                const ta = block.querySelector('.alternate_greeting_text');
-                if (Number.isInteger(idx) && idx >= 0 && idx < nextAlts.length && ta && ta.value !== nextAlts[idx]) {
-                    ta.value = nextAlts[idx];
-                    ta.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-            }
-
-            const st = await loadSt();
-            if (!isCreate && typeof st?.createOrEditCharacter === 'function') {
-                await st.createOrEditCharacter();
-            }
-
-            if (chatUpdate && ctx && !ctx.groupId && ctx.characterId != null && String(ctx.characterId) === String(chid) && G.isGreetingOnlyChat(ctx.chat)) {
-                const next = typeof chatUpdate === 'function' ? chatUpdate(ctx.chat[0]) : G.applyToGreetingChat(ctx.chat[0], { scope: scopeMode, targetIndex: targetIdx, opts: runOpts });
-                ctx.chat[0].mes = next.mes;
-                if (next.swipes !== undefined) ctx.chat[0].swipes = next.swipes;
-                if (next.swipe_id !== undefined) ctx.chat[0].swipe_id = next.swipe_id;
-                if (typeof st?.updateMessageBlock === 'function') {
-                    try { st.updateMessageBlock(0, ctx.chat[0], { rerenderMessage: true }); } catch { /* ignore */ }
-                }
-                if (typeof st?.saveChat === 'function') {
-                    try { await st.saveChat({ force: true }); } catch { /* ignore */ }
-                } else if (typeof ctx.saveChat === 'function') {
-                    try { await ctx.saveChat(); } catch { /* ignore */ }
-                }
+                const idx = Number(block.dataset.index), t = block.querySelector('.alternate_greeting_text');
+                if (Number.isInteger(idx) && idx >= 0 && idx < alts.length && t && t.value !== alts[idx]) { t.value = alts[idx]; t.dispatchEvent(new Event('input', { bubbles: true })); }
             }
         }
+        async function saveCard(avatar, first, alts) {
+            const c = ctxOf(), ch = c?.characters?.find(x => x.avatar === avatar);
+            if (!ch) throw new Error('The character isn\'t there any more.');
+            ch.first_mes = first;
+            if (ch.data && typeof ch.data === 'object') { ch.data.first_mes = first; ch.data.alternate_greetings = [...alts]; }
+            if (formIs(avatar)) show(first, alts, false);
+            const r = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ avatar, first_mes: first, data: { first_mes: first, alternate_greetings: alts } }) });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const st = await loadSt();
+            try { await st?.getOneCharacter?.(avatar); } catch { /* the list shows it at the next load */ }
+            const now = ctxOf(), id = now?.characters?.findIndex(x => x.avatar === avatar), type = (now?.eventTypes || now?.event_types)?.CHARACTER_EDITED;
+            if (id >= 0 && type) try { await now.eventSource?.emit?.(type, { detail: { id, character: now.characters[id] } }); } catch { /* a listener's fault */ }
+        }
+        const greetingChat = avatar => { const c = ctxOf(); return openIs(avatar) && G.isGreetingOnlyChat(c.chat) ? { id: String(c.getCurrentChatId?.() ?? c.chatId ?? ''), m: c.chat[0] } : null; };
+        const pictureOf = m => ({ mes: String(m.mes ?? ''), swipes: Array.isArray(m.swipes) ? [...m.swipes] : undefined, swipe_id: m.swipe_id });
+        const samePicture = (a, b) => JSON.stringify([a.mes, a.swipes, a.swipe_id ?? 0]) === JSON.stringify([b.mes, b.swipes, b.swipe_id ?? 0]);
+        // The open chat, when it is still the one it was and holds only the greeting. next: what it becomes.
+        async function writeChat(avatar, chatId, was, next) {
+            const at = greetingChat(avatar);
+            if (!at || at.id !== chatId || !samePicture(pictureOf(at.m), was)) return false;
+            at.m.mes = next.mes;
+            if (next.swipes !== undefined) at.m.swipes = [...next.swipes];
+            const st = await loadSt();
+            try { st?.updateMessageBlock?.(0, at.m, { rerenderMessage: true }); } catch { /* drawn at the next load */ }
+            try { await ctxOf().saveChat?.(); } catch { /* SillyTavern says it */ }
+            return true;
+        }
+        // The Card Tracker is told, so an update doesn't undo a cleanup. Nobody there: the parts are noted until it is turned on.
+        const EDITS_KEY = 'stdesk-greetings.edits';
+        const readEdits = () => { try { const v = JSON.parse(localStorage.getItem(EDITS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+        const writeEdits = v => { try { if (v.length) localStorage.setItem(EDITS_KEY, JSON.stringify(v.slice(-400))); else localStorage.removeItem(EDITS_KEY); } catch { /* full */ } };
+        function tellTracker(avatar, fields, undone) {
+            const detail = { avatar, source: 'greetings-cleanup', fields }, e = new CustomEvent(undone ? 'stdesk:card-edit-undone' : 'stdesk:card-edited', { detail, cancelable: true });
+            let heard = false;
+            try { heard = !window.dispatchEvent(e); } catch { /* a listener's fault */ }
+            const rest = readEdits().map(x => (x.avatar === avatar ? { ...x, fields: (x.fields || []).filter(f => !fields.includes(f)) } : x)).filter(x => x.fields?.length);
+            writeEdits(heard || undone ? rest : [...rest, detail]);
+        }
+        const fieldsOf = items => [...new Set(items.map(x => (x.index < 0 ? 'first_mes' : 'alternate_greetings')))];
 
         async function executeApply(runOpts, scopeMode, idx) {
-            const state = readCardGreetings();
-            const cleanRunOpts = G.cleanOpts(runOpts);
+            const state = readCardGreetings(), cleanRunOpts = G.cleanOpts(runOpts), avatar = avatarOf(state);
             saveOpts(cleanRunOpts);
             refreshInlineButtons();
-
-            let nextFirst = state.firstMes;
-            const nextAlts = [...state.alternates];
-            let firstChanged = false;
-            let altsChanged = false;
-            let changed = 0;
-
-            if (scopeMode === 'all') {
-                const nf = G.cleanGreeting(nextFirst, cleanRunOpts);
-                if (nf !== nextFirst) { nextFirst = nf; firstChanged = true; changed++; }
-                for (let i = 0; i < nextAlts.length; i++) {
-                    const na = G.cleanGreeting(nextAlts[i], cleanRunOpts);
-                    if (na !== nextAlts[i]) { nextAlts[i] = na; altsChanged = true; changed++; }
-                }
-            } else if (idx === -1) {
-                const nf = G.cleanGreeting(nextFirst, cleanRunOpts);
-                if (nf !== nextFirst) { nextFirst = nf; firstChanged = true; changed++; }
-            } else if (idx >= 0 && idx < nextAlts.length) {
-                const na = G.cleanGreeting(nextAlts[idx], cleanRunOpts);
-                if (na !== nextAlts[idx]) { nextAlts[idx] = na; altsChanged = true; changed++; }
+            let first = state.firstMes;
+            const alts = [...state.alternates], items = [];
+            for (let i = -1; i < alts.length; i++) {
+                if (scopeMode !== 'all' && i !== idx) continue;
+                const before = i < 0 ? first : alts[i], after = G.cleanGreeting(before, cleanRunOpts);
+                if (after === before) continue;
+                items.push({ index: i, before, after });
+                if (i < 0) first = after; else alts[i] = after;
             }
-
-            if (changed === 0) return 0;
-
-            const editedFields = [
-                ...(firstChanged ? ['first_mes'] : []),
-                ...(altsChanged ? ['alternate_greetings'] : []),
-            ];
-            const editedAvatar = !state.isCreate ? (state.ctx?.characters?.[state.chid]?.avatar || '') : '';
-
-            const hasChat0 = !state.isCreate && !state.ctx?.groupId && state.ctx?.characterId != null && String(state.ctx.characterId) === String(state.chid) && G.isGreetingOnlyChat(state.ctx.chat);
-            const prevChat0 = hasChat0 ? {
-                mes: String(state.ctx.chat[0].mes ?? ''),
-                swipes: Array.isArray(state.ctx.chat[0].swipes) ? [...state.ctx.chat[0].swipes] : undefined,
-                swipe_id: state.ctx.chat[0].swipe_id,
-            } : null;
-
-            undoSnap = {
-                isCreate: state.isCreate,
-                chid: state.chid,
-                avatar: editedAvatar,
-                editedFields,
-                firstMes: state.firstMes,
-                alternates: [...state.alternates],
-                chat0: prevChat0,
-            };
-
-            // Precompute chat0 result against the original chat[0] before createOrEditCharacter may regenerate it.
-            const computedChat0 = prevChat0 ? (() => {
-                const res = G.applyToGreetingChat(prevChat0, { scope: scopeMode, targetIndex: idx, opts: cleanRunOpts });
-                return { mes: res.mes, swipes: res.swipes, swipe_id: prevChat0.swipe_id };
-            })() : null;
-
-            await writeGreetingsToSt({
-                isCreate: state.isCreate,
-                chid: state.chid,
-                ctx: state.ctx,
-                nextFirst,
-                nextAlts,
-                chatUpdate: computedChat0 ? () => computedChat0 : null,
-                targetIdx: idx,
-                scopeMode,
-                runOpts: cleanRunOpts,
-            });
-            // 46.4: Notify Card Tracker (and queue in localStorage) so future updates never undo cleaned greetings.
-            if (editedAvatar && editedFields.length) {
-                const detail = {
-                    avatar: editedAvatar,
-                    source: 'greetings-cleanup',
-                    fields: editedFields,
-                    before: {
-                        ...(firstChanged ? { first_mes: state.firstMes } : {}),
-                        ...(altsChanged ? { alternate_greetings: [...state.alternates] } : {}),
-                    },
-                };
-                try { window.dispatchEvent(new CustomEvent('stdesk:card-edited', { detail })); } catch { /* ignore */ }
-                try {
-                    const key = 'stdesk-greetings.edits';
-                    const q = JSON.parse(localStorage.getItem(key) || '[]');
-                    const nextQ = Array.isArray(q) ? [...q.slice(-49), detail] : [detail];
-                    localStorage.setItem(key, JSON.stringify(nextQ));
-                } catch { /* ignore */ }
+            if (!items.length) return 0;
+            if (state.isCreate) {
+                setCreateAlternates(alts);
+                show(first, alts, true);
+                createUndo = { items };
+                return items.length;
             }
-            return changed;
+            if (!avatar) throw new Error('no card');
+            const at = greetingChat(avatar), was = at && pictureOf(at.m);
+            await saveCard(avatar, first, alts);
+            const past = readUndo();
+            writeUndo([...past, { avatar, at: Math.max(Date.now(), ...past.map(x => (Number(x.at) || 0) + 1)), items }]); // (each its own)
+            if (at) {
+                const res = G.applyToGreetingChat(was, { scope: scopeMode, targetIndex: idx, opts: cleanRunOpts, noFirst: !state.firstMes }), next = { ...was, mes: res.mes, swipes: res.swipes };
+                if (await writeChat(avatar, at.id, was, next)) chatUndo.set(avatar, { chatId: at.id, before: was, after: next }); else chatUndo.delete(avatar);
+            } else chatUndo.delete(avatar);
+            tellTracker(avatar, fieldsOf(items), false);
+            return items.length;
+        }
+
+        // Only what the cleanup changed, and only where nothing was written since
+        function takeBack(items, first, alts) {
+            let left = 0;
+            for (const x of [...items].reverse()) {
+                if (x.index < 0) { if (first === x.after) first = x.before; else left++; continue; }
+                const i = alts[x.index] === x.after ? x.index : alts.indexOf(x.after);
+                if (i >= 0) alts[i] = x.before; else left++;
+            }
+            return { first, alts, left };
+        }
+        async function undo(avatar) {
+            if (avatar === undefined || avatar === null) { const s = readCardGreetings(); avatar = s.isCreate ? '' : avatarOf(s); }
+            const said = left => `Undid the cleanup.${left ? ` ${left} greeting${left === 1 ? ' was' : 's were'} changed since and stay${left === 1 ? 's' : ''}.` : ''}`;
+            if (!avatar) {
+                const s = readCardGreetings();
+                if (!createUndo || !s.isCreate) { createUndo = null; return false; }
+                const r = takeBack(createUndo.items, s.firstMes, [...s.alternates]);
+                createUndo = null;
+                setCreateAlternates(r.alts);
+                show(r.first, r.alts, true);
+                if (dialogOpen) renderDialog();
+                showToast(said(r.left));
+                return true;
+            }
+            const entry = lastOf(avatar);
+            if (!entry) return false;
+            try {
+                // (typed a moment ago and not saved yet: the form knows better than the disk)
+                const s = formIs(avatar) ? readCardGreetings() : null, now = s ? { first: s.firstMes, alts: [...s.alternates] } : await readCard(avatar), r = takeBack(entry.items, now.first, now.alts);
+                if (r.left < entry.items.length) await saveCard(avatar, r.first, r.alts);
+                writeUndo(readUndo().filter(x => !(x.avatar === entry.avatar && x.at === entry.at)));
+                const chat = chatUndo.get(avatar);
+                chatUndo.delete(avatar);
+                if (chat) await writeChat(avatar, chat.chatId, chat.after, chat.before);
+                const still = readUndo().filter(x => x.avatar === avatar).flatMap(x => fieldsOf(x.items)), free = fieldsOf(entry.items).filter(f => !still.includes(f)); // (cleaned another time too: still the user's)
+                if (free.length) tellTracker(avatar, free, true);
+                if (dialogOpen) renderDialog();
+                showToast(said(r.left));
+                return true;
+            } catch (e) {
+                console.warn('[stdesk-greetings] undo failed:', e);
+                showToast('Could not undo: the card can\'t be saved.');
+                return false;
+            }
         }
 
         async function applyFromDialog() {
             ui.applyBtn.disabled = true;
             try {
-                const count = await executeApply(opts, scope, targetIndex);
+                const s = readCardGreetings(), whose = s.isCreate ? '' : avatarOf(s), count = await executeApply(opts, scope, targetIndex);
                 renderDialog();
-                if (count > 0) showToast(count === 1 ? 'Greeting cleaned up.' : `${count} greetings cleaned up.`);
+                if (count > 0) showToast(count === 1 ? 'Greeting cleaned up.' : `${count} greetings cleaned up.`, whose);
             } catch (e) {
                 console.warn('[stdesk-greetings] apply failed:', e);
                 showToast('Could not save greeting.');
@@ -902,8 +925,8 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             if (!hasSavedStyle()) return open(idx);
             const saved = loadOpts();
             try {
-                const count = await executeApply(saved, 'this', idx);
-                if (count > 0) showToast('Applied My style.');
+                const s = readCardGreetings(), whose = s.isCreate ? '' : avatarOf(s), count = await executeApply(saved, 'this', idx);
+                if (count > 0) showToast('Applied My style.', whose);
                 else showToast('Already matches My style.');
                 if (dialogOpen) renderDialog();
                 return count;
@@ -912,35 +935,6 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 showToast('Could not save greeting.');
                 return 0;
             }
-        }
-
-        async function undo() {
-            if (!undoSnap) return false;
-            const snap = undoSnap;
-            undoSnap = null;
-            const ctx = ctxOf();
-            await writeGreetingsToSt({
-                isCreate: snap.isCreate,
-                chid: snap.chid,
-                ctx,
-                nextFirst: snap.firstMes,
-                nextAlts: snap.alternates,
-                chatUpdate: snap.chat0 ? () => ({
-                    mes: snap.chat0.mes,
-                    swipes: snap.chat0.swipes ? [...snap.chat0.swipes] : undefined,
-                    swipe_id: snap.chat0.swipe_id,
-                }) : null,
-            });
-            if (snap.avatar && snap.editedFields?.length) {
-                try {
-                    window.dispatchEvent(new CustomEvent('stdesk:card-edit-undone', {
-                        detail: { avatar: snap.avatar, source: 'greetings-cleanup', fields: snap.editedFields },
-                    }));
-                } catch { /* ignore */ }
-            }
-            if (dialogOpen) renderDialog();
-            showToast('Undid greeting cleanup.');
-            return true;
         }
 
         async function addRegexes() {
@@ -954,7 +948,10 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const newScripts = G.buildAiRegexes(opts, () => (crypto.randomUUID ? crypto.randomUUID() : `stdesk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`));
             if (!newScripts.length) return;
             const existing = [...(engine.getScriptsByType(type) || [])];
-            rxUndo = { type, prev: existing, addedIds: newScripts.map(s => s.id) };
+            // (SillyTavern's regexes of a character are those of the open one)
+            const scoped = type === engine.SCRIPT_TYPES.SCOPED;
+            if (scoped && (!openIs(avatarOf(state)))) { showToast('Open this character first, then add the regex for it.'); return; }
+            rxUndo = { type, avatar: scoped ? avatarOf(state) : '', addedIds: newScripts.map(s => s.id) };
             await engine.saveScriptsByType([...existing, ...newScripts], type);
             if (type === engine.SCRIPT_TYPES.SCOPED && state.ctx?.characters?.[state.chid]) {
                 engine.allowScopedScripts(state.ctx.characters[state.chid]);
@@ -968,6 +965,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const engine = await loadRx();
             if (!engine) return false;
             const snap = rxUndo;
+            if (snap.avatar && !openIs(snap.avatar)) { showToast('That regex belongs to another character. Open it, then undo.'); return false; }
             rxUndo = null;
             const cur = engine.getScriptsByType(snap.type) || [];
             const idSet = new Set(snap.addedIds);
@@ -982,6 +980,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 if (on) return;
                 on = true;
                 opts = loadOpts();
+                loadSt();
                 refreshInlineButtons();
                 obs = new MutationObserver(scheduleRefresh);
                 obs.observe(document.body, { childList: true, subtree: true });
@@ -999,7 +998,8 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 host = null;
                 root = null;
                 ui = null;
-                undoSnap = null;
+                createUndo = null;
+                chatUndo.clear();
                 rxUndo = null;
             },
             open,
@@ -1016,7 +1016,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 targetIndex,
                 viewIndex,
                 hasSavedStyle: hasSavedStyle(),
-                hasUndo: !!undoSnap,
+                hasUndo: (s => (s.isCreate ? !!createUndo : !!lastOf(avatarOf(s))))(readCardGreetings()),
                 hasRegexUndo: !!rxUndo,
             }),
         };

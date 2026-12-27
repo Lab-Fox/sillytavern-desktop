@@ -72,6 +72,7 @@ try {
     check('Note it saves the moment, words, picture, panel and last clicks', await wrote(() => notes('mark').length === 1) && /^[\d-]+\.png$/.test(notes('mark')[0].picture || '') && notes('mark')[0].areas?.length === 1, JSON.stringify(notes('mark')[0])?.slice(0, 400));
     const m = notes('mark')[0]; check('the moment: the words, the panel and the last clicks', m?.word === 'The list jumped' && m.open.length > 0 && m.before.length >= 2 && m.before.some(b => b.at === 'layout-open-settings' || b.ms > 0) && m.before.some(b => b.by === 'key'));
     check('the overlay is gone, what was typed is still there', await until(`true`) && (await P.ev(`document.querySelector('#send_textarea').value.includes('periwinkle')`)));
+    await sleep(1200); // ("Noted." stands there for a moment)
     await press('F8', 'F8', 119);
     C = await capPage();
     check('F8 opens again and Escape cancels without saving', !!C);

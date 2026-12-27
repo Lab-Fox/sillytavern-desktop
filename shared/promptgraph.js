@@ -79,7 +79,8 @@ export function extractPromptSnippet(text, maxLines = 2, maxChars = 110) {
 
 // Parses a single prompt body and extracts all macro producers (outputs) and consumers (inputs).
 export function analyzePromptMacros(text) {
-    const src = String(text || '');
+    // (what stands in a comment is never sent)
+    const src = String(text || '').replace(/\{\{\s*\/\/(?:[^{}]|\{\{[^{}]*\}\}|[{}](?![{}]))*\}\}/g, '');
     const outputs = []; // { kind: 'local'|'global'|'outlet', name, op }
     const inputs = [];  // { kind: 'local'|'global'|'outlet'|'context', name, op, sourceId?, socket?, label? }
     const seenOut = new Set();
@@ -216,7 +217,8 @@ export function computeContextCoverage(promptNodes = [], allPrompts = []) {
         // Enabled non-marker prompts that explicitly reference this slot via macro ({{persona}}, {{description}}, etc.)
         const macroConsumers = [];
         for (const n of promptNodes) {
-            if (!n.enabled || n.id === slot.markerId) continue;
+            // (a prompt with triggers is only sent for some kinds of answers: it replaces nothing)
+            if (!n.enabled || n.id === slot.markerId || n.triggers?.length) continue;
             const usesMacro = n.inputs.some(inp =>
                 inp.type === 'context' && inp.sourceId === slot.sourceId && inp.socket === slot.socket && inp.op !== 'marker'
             );
@@ -1072,6 +1074,7 @@ const SOCKET_SHORT = Object.freeze({
     time: 'time',
 });
 
+const varOf = id => String(id).split(':')[1];
 const depthText = depth => {
     const d = Number(depth);
     if (!Number.isFinite(d) || d <= 0) return 'at end of chat';
@@ -1192,11 +1195,15 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
         }
     }
 
+    // A variable that has a value already (from the last turn) isn't empty when it is read first.
+    const known = { local: new Set(Object.keys(opts.chatVars || {})), global: new Set(Object.keys(opts.globalVars || {})) };
+    for (const c of connections) if (c.kind === 'rbw' && known[varOf(c.fromId)]?.has(c.fromId.split(':').slice(2).join(':'))) { c.kind = 'var'; c.warning = false; }
+    for (const list of badgesByPrompt.values()) for (const b of list) if (b.kind === 'rbw' && known[varOf(b.refId)]?.has(b.refId.split(':').slice(2).join(':'))) b.kind = 'var';
     // Check read-before-write & undefined across variables
     const variables = [...varMap.values()].map(v => {
         const hasWriters = v.writers.length > 0;
         const hasReaders = v.readers.length > 0;
-        const rbw = hasWriters && hasReaders && v.firstReadIndex < v.firstWriteIndex;
+        const rbw = hasWriters && hasReaders && v.firstReadIndex < v.firstWriteIndex && !known[v.kind]?.has(v.name);
         // Also check if already populated in live chat/global vars
         const isExt = (v.kind === 'local' && g.edges?.some(e => e.id.startsWith('ext:') && e.varName === v.name && e.type === 'local'))
             || (v.kind === 'global' && g.edges?.some(e => e.id.startsWith('ext:') && e.varName === v.name && e.type === 'global'));
@@ -1288,7 +1295,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                 offRun.push(n);
             } else {
                 flushOff();
-                items.push({ kind: 'prompt', node: n, badges: badgesByPrompt.get(n.id) || [] });
+                items.push({ kind: 'prompt', node: n, badges: [...(n.depth === null || n.depth === undefined ? [] : [{ text: depthText(n.depth), kind: 'depth', refId: '' }]), ...(badgesByPrompt.get(n.id) || [])] });
             }
         }
         flushOff();
@@ -1301,13 +1308,6 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
         for (const n of nodes) if (n.enabled !== false) tokensEst += Number(n.tokensEst) || 0;
 
         const usedSectionIds = new Set();
-        const sectionMembers = new Map();
-        for (const n of nodes) {
-            const f = frameByPrompt.get(n.id);
-            if (!f) continue;
-            if (!sectionMembers.has(f.id)) sectionMembers.set(f.id, []);
-            sectionMembers.get(f.id).push(n);
-        }
 
         let plainRun = [];
         const flushPlain = () => {
@@ -1316,13 +1316,16 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
             plainRun = [];
         };
 
-        for (const n of nodes) {
+        // The box holds those of a section that stand together, as in the list; one that stands apart is shown where it is sent.
+        for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
             const f = frameByPrompt.get(n.id);
-            if (f) {
-                if (!usedSectionIds.has(f.id)) {
+            if (f && !usedSectionIds.has(f.id)) {
+                {
                     flushPlain();
                     usedSectionIds.add(f.id);
-                    const members = sectionMembers.get(f.id) || [];
+                    const members = [n];
+                    while (i + 1 < nodes.length && frameByPrompt.get(nodes[i + 1].id) === f) members.push(nodes[++i]);
                     const active = members.filter(m => m.enabled !== false);
                     const off = members.filter(m => m.enabled === false);
                     blocks.push({
@@ -1358,7 +1361,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                     }
                     keptBlocks.push(b);
                 }
-                const firstDepth = inChat.find(n => n.enabled !== false)?.depth ?? inChat[0]?.depth;
+                inChat.sort((a, b) => b.depth - a.depth || (a.injectionOrder ?? 100) - (b.injectionOrder ?? 100)); // (the deepest is sent first)
                 const activeCount = inChat.filter(n => n.enabled !== false).length;
                 keptBlocks.push({
                     kind: 'section',
@@ -1366,7 +1369,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                     frame: null,
                     virtual: true,
                     title: 'Put into the chat',
-                    subtitle: depthText(firstDepth),
+                    subtitle: '',
                     memberIds: inChat.map(n => n.id),
                     activeCount,
                     offCount: inChat.length - activeCount,
@@ -1412,7 +1415,7 @@ export function analyzeGraphProblems(graph, calmModel) {
             kind: 'read-before-write',
             severity: 'error',
             title: `"${v.name}" is read before it is set`,
-            detail: `"${firstReader.name}" reads it before "${firstWriter.name}" sets it.`,
+            detail: `"${firstReader.name}" reads it before "${firstWriter.name}" sets it: in this chat it is empty there.`,
             targetIds: [v.id, firstReader.id, firstWriter.id],
             repairLabel: 'Move setter above',
             repair: { action: 'move-before', moveId: firstWriter.id, beforeId: firstReader.id },
@@ -1449,6 +1452,7 @@ export function analyzeGraphProblems(graph, calmModel) {
         const markerNode = cov.markerId ? byId.get(cov.markerId) : null;
         if (!markerNode || !consumers.length) continue;
         const keep = byId.get(consumers[0].id) || consumers[0];
+        if (markerNode.triggers?.length) continue;
         problems.push({
             id: `dup-slot:${cov.socket}`,
             kind: 'duplicate-slot',
@@ -1465,8 +1469,9 @@ export function analyzeGraphProblems(graph, calmModel) {
     const seenBody = new Map();
     for (const n of promptNodes) {
         if (!n.enabled || n.marker) continue;
-        const body = String(n.rawContent ?? n.content ?? '').trim();
-        if (body.length < 20) continue;
+        const text = String(n.rawContent ?? n.content ?? '').trim();
+        if (text.length < 20) continue;
+        const body = JSON.stringify([text, [...(n.triggers || [])].sort()]); // (the same for "continue" and for "swipe" is sent once each)
         if (seenBody.has(body)) {
             const first = seenBody.get(body);
             problems.push({

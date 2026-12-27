@@ -14,3 +14,7 @@ settings.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# What an add-on saves for itself (tests and a developer copy can leave it here)
+addons/*/user/
+addons/*/data.json

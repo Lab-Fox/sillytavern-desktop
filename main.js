@@ -1761,7 +1761,7 @@ function setLayer(mode) {
 
 let pendingNavigate = null;
 function showLauncher(page) {
-    if (page) pendingNavigate = String(page);
+    if (typeof page === 'string' && page) pendingNavigate = page; // (as a click's handler it gets the event)
     if (!launcherWin) return createLauncherWindow();
     if (launcherWin.isMinimized()) launcherWin.restore();
     launcherWin.show();
@@ -2780,7 +2780,10 @@ ipcMain.handle('addon-install', async (_e, id) => {
 ipcMain.handle('ext:remove', async (_e, id) => {
     if (!ext.isValidId(id)) return false;
     const e = ext.list().find(x => x.id === id);
-    if (!(await confirm(t('Remove "{name}"?', { name: e.name }), t('Its folder is deleted, including the settings and files it saved. You can install it again later.'), t('Remove')))) return false;
+    // What an add-on says would be lost for good (user/before-removal.txt, a line or two)
+    let loses = '';
+    try { loses = `${fs.readFileSync(path.join(ext.extensionsDir(), id, 'user', 'before-removal.txt'), 'utf8').trim().slice(0, 400)}\n\n`; } catch { /* nothing */ }
+    if (!(await confirm(t('Remove "{name}"?', { name: e.name }), loses + t('Its folder is deleted, including the settings and files it saved. You can install it again later.'), t('Remove')))) return false;
     await ext.deactivate(id);
     delete settings.desktopExtensions[id];
     saveSettings(settings);
@@ -3062,6 +3065,8 @@ ipcMain.handle('plus:addons', async (e, op, arg) => {
         showLauncher('extensions:desktop');
         return { ok: true };
     }
+    // (add-ons look a card up in the SillyTavern in use: a card of another one can have the same file name)
+    if ((kind === 'charButtons' || kind === 'charClick') && !(['main', 'readonly'].includes(inst.kind) && inst.url === mainInstance().url)) return kind === 'charButtons' ? { ok: true, buttons: [] } : { ok: false, error: 'not the SillyTavern in use' };
     if (kind === 'charButtons') {
         return { ok: true, buttons: ext.characterButtons(String(arg?.avatar || '')) };
     }

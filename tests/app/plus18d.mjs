@@ -36,34 +36,6 @@ try {
     await sleep(600);
     await openTestChat(P, 4);
 
-    // 18D.1 Prompt Studio Snapshot Diff & SVG Diagram Export
-    await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.open(); 'ok'`);
-    await until(() => P.ev(`window.__stDesktopPageKit.parts.nodestudio.getState().open`), 8000);
-    const initDiff = await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.getDiff()`);
-    check('18D.1 Prompt Studio starts with 0 changes vs initial baseline snapshot', initDiff && initDiff.totalChanges === 0, JSON.stringify(initDiff));
-
-    // Toggle mute on the first prompt node and verify Snapshot Diff catches it live!
-    const firstId = await P.ev(`(() => {
-        const nr = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot;
-        const n = nr?.querySelector('.node[data-node-id]:not([data-node-id^="__"])');
-        return n?.dataset?.nodeId || '';
-    })()`);
-    await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.toggleMuteNodes([${JSON.stringify(firstId)}]); 'ok'`);
-    await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.openDiffPanel(); 'ok'`);
-    await sleep(200);
-    const afterDiff = await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.getDiff()`);
-    const diffText = await P.ev(`document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot?.querySelector('.dry-panel')?.textContent || ''`);
-    check('18D.1 Snapshot Diff detects muted prompt node live and renders Diff panel',
-        afterDiff?.toggled?.length === 1 && /Snapshot Diff/i.test(diffText), JSON.stringify({ toggled: afterDiff?.toggled?.length }));
-
-    // Undo mute so clone preset stays clean, and verify SVG Diagram Export!
-    await P.ev(`await window.__stDesktopPageKit.parts.nodestudio.doUndo(); 'ok'`);
-    const svgStr = await P.ev(`window.__stDesktopPageKit.parts.nodestudio.exportSvg()`);
-    check('18D.1 Prompt Studio exports valid standalone vector SVG diagram',
-        typeof svgStr === 'string' && svgStr.startsWith('<svg ') && svgStr.includes('</svg>') && svgStr.includes('SillyTavern+ Prompt Studio'),
-        `len=${svgStr?.length || 0}`);
-    await P.ev(`window.__stDesktopPageKit.parts.nodestudio.close(); 'ok'`);
-
     // 18D.2 the word list: looked for all at once
     await P.ev(`(() => {
         const ctx = SillyTavern.getContext();

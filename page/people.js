@@ -1055,6 +1055,7 @@
         },
         refresh, show, reveal, openPerson, bar,
         mode: () => mode,
+        shown: () => (view === 'own' || view === 'list' ? view : mode), // (the header's "All characters and chats" shows the list without choosing it)
         setMode,
         state: () => ({ on, mode, view, query, only, people: people.length, rows: rows.length, drawn: drawn.size, where: host?.parentElement === start && start ? 'start' : 'panel' }),
     };

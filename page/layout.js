@@ -1191,7 +1191,7 @@
             if (!g) { bar.dataset.now = ''; continue; }
             const tabs = side === 'right' ? [key] : g.tabs.filter(k => k !== pinnedKey);
             const isPeople = key === 'characters' && !!kit.people?.setMode;
-            const pMode = isPeople ? (kit.people.mode?.() || 'own') : '';
+            const pMode = isPeople ? (kit.people.shown?.() || 'own') : '';
             const page = key === 'settings' && !!kit.parts.plus?.isPageOpen?.(), now = `${key}|${tabs}|${page}|${pMode}`;
             if (bar.dataset.now === now) continue;
             bar.dataset.now = now;

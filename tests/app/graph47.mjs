@@ -3,10 +3,11 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { openTestChat, skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
+const keep = keepClone(CLONE); // (settings and chats as they were: other suites run on this copy)
 
 const at = process.argv.indexOf('--shots');
 const SHOTS = at > 0 ? process.argv[at + 1] : '';
@@ -151,6 +152,8 @@ try {
     check('Dragging section moves all member prompts together', JSON.stringify(afterSecOrder) === JSON.stringify(['who', 'examples', 'persona', 'worldInfoBefore', 'main']), JSON.stringify(afterSecOrder));
     await P.ev(`await ${NS}.doUndo(); 'ok'`);
 
+    // (SillyTavern sets the variables when it counts: "read before it is set" is only true in a chat that hasn't got them)
+    await P.ev(`SillyTavern.getContext().chatMetadata.variables = {}; window.__stDesktopPageKit.parts.prompteditor.close(); await new Promise(r => setTimeout(r, 300)); SillyTavern.getContext().chatMetadata.variables = {}; await window.__stDesktopPageKit.parts.prompteditor.open({ view: 'graph' }); 'ok'`); await sleep(300);
     // 6. Problems & 1-click repairs (read-before-write, missing scenario, duplicate slot)
     const probBefore = await P.ev(`${NS}.getState().problemCount`);
     check('Detects read-before-write, missing Scenario, and duplicate slot', probBefore >= 3, String(probBefore));
@@ -174,6 +177,27 @@ try {
     const dryOpen = await P.ev(`${NS}.getState().dryRunOpen`);
     const varsAfter = await P.ev(`JSON.stringify(SillyTavern.getContext().chatMetadata?.variables || {})`);
     check('Dry run opens read-only preview with 0 chat var mutation', dryOpen && varsBefore === varsAfter);
+    const dryText = await P.ev(`${SR}.querySelector('.dry-body').textContent`); check('and has the texts, with names filled in', /Write 2-3 paragraphs/.test(dryText) && !/\{\{char\}\}/.test(dryText), dryText.slice(0, 200)); await shot('graph-dry');
+    await P.ev(`${SR}.querySelector('.dry-hdr .tbtn').click(); 'ok'`);
+
+    // 7b. By hand: typing, another prompt at once, Ctrl+F, dragging, a section
+    const PMX = `(await import('/scripts/openai.js')).promptManager`, textOf = id => P.ev(`await (async () => ${PMX}.serviceSettings.prompts.find(p => p.identifier === '${id}').content)()`), orderNow = () => P.ev(`await (async () => { const m = ${PMX}; return m.getPromptOrderForCharacter(m.activeCharacter).map(o => o.identifier).join(' '); })()`);
+    const mid = (sel, low = 0.5) => P.ev(`(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + 60, r.top + r.height * ${low}]; })(${SR}.querySelector(${JSON.stringify(sel)}))`), node = id => `.node[data-node-id="${id}"]`;
+    const mouse = (type, x, y, more = {}) => P.send('Input.dispatchMouseEvent', { type, x, y, ...more }), click = async (sel, n = 1) => { const [x, y] = await mid(sel); await sleep(80); const q = await mid(sel); for (let i = 1; i <= n; i++) for (const t of ['mousePressed', 'mouseReleased']) await mouse(t, ...q, { button: 'left', clickCount: i }); };
+    await click(node('stay')); await until(() => P.ev(`!!${SR}.querySelector('.ins-editor .cm-content, .ins-editor textarea') || !!${SR}.querySelector('.ins-editor')?.firstElementChild?.shadowRoot`), 8000); await sleep(400);
+    await P.ev(`(function f(r) { const e = r.querySelector('.cm-content, textarea.ins-fallback'); if (e) { e.focus(); return true; } return [...r.querySelectorAll('*')].some(x => x.shadowRoot && f(x.shadowRoot)); })(${SR}.querySelector('.ins-editor')); 'ok'`);
+    await P.send('Input.insertText', { text: 'TYPED ' }); await sleep(30); await click(node('len')); await sleep(500); const typed = await textOf('stay'); await click(node('stay')); await sleep(400); await click(node('len')); await sleep(300);
+    check('typed, and another prompt at once: it is in the preset, and stays there', typed.includes('TYPED ') && (await textOf('stay')) === typed, JSON.stringify([typed, await textOf('stay')]));
+    await P.ev(`${SR}.querySelector('.col-center').click(); 'ok'`); await P.ev(`window.__stDesktopPageKit.editorFind(); 'ok'`); await sleep(200); // (what the window calls for Ctrl+F) check('Ctrl+F goes to the search of the graph', await P.ev(`${SR}.activeElement === ${SR}.querySelector('.search')`));
+    const was = await orderNow(), drag = async (from, to, low) => { const q = await mid(from); await mouse('mouseMoved', ...q); await mouse('mousePressed', ...q, { button: 'left', buttons: 1, clickCount: 1 }); for (const d of [4, 9]) await mouse('mouseMoved', q[0] + d, q[1] + d, { button: 'left', buttons: 1 }); const r = await P.ev(`(e => { const r = e.getBoundingClientRect(); return [r.left + 60, r.top + r.height * ${low}]; })(${SR}.querySelector(${JSON.stringify(to)}))`); for (let i = 0; i < 3; i++) { await mouse('mouseMoved', r[0] + i, r[1], { button: 'left', buttons: 1 }); await sleep(60); } await mouse('mouseReleased', r[0], r[1], { button: 'left', clickCount: 1 }); await sleep(400); };
+    await P.send('Input.setInterceptDrags', { enabled: false }).catch(() => {}); await drag(node('len'), node('stay'), 0.2); const moved = await orderNow(); check('dragged with the mouse: before the other one', moved.indexOf('len') < moved.indexOf('stay') && moved !== was, moved);
+    await P.ev(`await ${NS}.doUndo(); 'ok'`); check('and back', await orderNow() === was);
+    await click(node('len')); await sleep(300); await P.ev(`[...${SR}.querySelectorAll('.tbtn')].find(b => b.textContent === '+ Section').click(); 'ok'`); await sleep(400); await P.send('Input.insertText', { text: 'The end' }); for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await sleep(500);
+    check('a new section asks for its name', await P.ev(`[...${SR}.querySelectorAll('.frame-hdr b')].some(b => b.textContent === 'The end')`)); await shot('graph-section');
+
+    // 7c. The colours of the theme
+    const light = await P.ev(`(() => { const s = document.documentElement.style, w = ['--SmartThemeBodyColor', '--SmartThemeBlurTintColor'].map(k => [k, s.getPropertyValue(k), s.getPropertyPriority(k)]); s.setProperty('--SmartThemeBodyColor', 'rgb(40, 40, 40)', 'important'); s.setProperty('--SmartThemeBlurTintColor', 'rgb(240, 240, 240)', 'important'); window.__w = w; const c = getComputedStyle(${SR}.querySelector('.node')); return c.color; })()`); await sleep(300); await shot('graph-light'); check('a light theme makes it light', light === 'rgb(40, 40, 40)', light);
+    await P.ev(`for (const [k, v, p] of window.__w) document.documentElement.style.setProperty(k, v, p); 'ok'`);
 
     // 8. Legacy prompt-studio.json fields preserved (47.5)
     await P.ev(`window.__stDesktopPageKit.parts.prompteditor.close(); 'ok'`);
@@ -228,4 +252,5 @@ try {
 } finally {
     await a?.quit().catch(() => {});
 }
+keep();
 finish();

@@ -142,11 +142,12 @@
     const EDITS_KEY = 'stdesk-greetings.edits';
     const noteEdit = detail => {
         const app = window.SillyTavernDesktop;
-        if (!app?.invoke || !detail?.avatar) return;
-        app.invoke('card-tracker', 'note-user-edit', detail).catch(() => {});
+        if (!app?.invoke || !detail?.avatar) return Promise.resolve(false);
+        return app.invoke('card-tracker', 'note-user-edit', detail).then(r => r?.ok === true, () => false);
     };
-    const onCardEdited = e => noteEdit(e?.detail);
-    const onCardEditUndone = e => noteEdit({ ...(e?.detail || {}), undo: true });
+    // (whoever sends it is told that somebody listens: then it needn't be kept)
+    const onCardEdited = e => { e?.preventDefault?.(); noteEdit(e?.detail); };
+    const onCardEditUndone = e => { e?.preventDefault?.(); noteEdit({ ...(e?.detail || {}), undo: true }); };
     window.addEventListener('stdesk:card-edited', onCardEdited);
     window.addEventListener('stdesk:card-edit-undone', onCardEditUndone);
     (async () => {
@@ -154,8 +155,12 @@
         let queued = [];
         try { queued = JSON.parse(localStorage.getItem(EDITS_KEY) || '[]'); } catch { queued = []; }
         if (Array.isArray(queued) && queued.length) {
-            for (const item of queued) noteEdit(item);
-            try { localStorage.removeItem(EDITS_KEY); } catch { /* ignore */ }
+            // One card, one note; what couldn't be noted waits for the next time
+            const byCard = new Map();
+            for (const q of queued) if (q?.avatar) byCard.set(q.avatar, { avatar: q.avatar, source: q.source, fields: [...new Set([...(byCard.get(q.avatar)?.fields || []), ...(q.fields || [])])] });
+            const left = [];
+            for (const item of byCard.values()) if (!await noteEdit(item)) left.push(item);
+            try { if (left.length) localStorage.setItem(EDITS_KEY, JSON.stringify(left)); else localStorage.removeItem(EDITS_KEY); } catch { /* ignore */ }
         }
     })();
 

@@ -338,7 +338,7 @@ try {
         for (const f of many) await post('/api/chats/save', { avatar_url: ch.avatar, ch_name: ch.name, file_name: f, force: true, chat: [{ user_name: 'User', character_name: ch.name, create_date: new Date().toISOString(), chat_metadata: {} }, { name: ch.name, is_user: false, is_system: false, send_date: new Date().toISOString(), mes: 'x', extra: {} }] });
         document.querySelector('#top-settings-holder').insertAdjacentHTML('beforeend', '<div id="cov-extra" class="drawer"><div class="drawer-toggle"><div class="drawer-icon fa-solid fa-gem" title="Coverage"></div></div></div>');
         await ctx.eventSource.emit(ctx.eventTypes.CHAT_CREATED, 'x');
-        people.show('list'); await wait(900);
+        people.setMode('list'); people.show('list'); await wait(900); // (our list; SillyTavern's own is the default)
         const pRoot = document.querySelector('[data-stdesk-part="people"]').shadowRoot;
         scan(pRoot); scan(lay.querySelector('.rail'));
         for (const id of ['people-add', 'people-filter']) { pRoot.querySelector('[data-guide="' + id + '"]').click(); await wait(150); scan(csRoot); cs.close(); }
@@ -352,6 +352,7 @@ try {
         { const s = document.querySelector('#char-management-dropdown'); s.value = [...s.options].find(o => o.id === 'renameCharButton').value; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(900); // (page/rename.js: under SillyTavern's question)
           const d = [...document.querySelectorAll('dialog[open]')].at(-1), i = d?.querySelector('.popup-input'), r = d?.querySelector('[data-stdesk-part="rename"]')?.shadowRoot; if (i && r) { i.value = '*** Coverage ***'; i.dispatchEvent(new Event('input', { bubbles: true })); scan(r); } d?.querySelector('.popup-button-cancel')?.click(); await wait(400); window.toastr?.remove(); }
         people.show('card'); await wait(300); scan(pRoot);
+        { const g = window.__stDesktopPageKit.parts.plus.greetings?.(); if (g) { localStorage.setItem('stdesk-greetings.style', '{"stars":"strip"}'); g.disable(); g.enable(); await wait(200); scan(document.querySelector('#first_message_div')); g.open(-1); await wait(300); scan(document.querySelector('[data-stdesk-part="greetings-dialog"]')?.shadowRoot); g.close(); localStorage.removeItem('stdesk-greetings.style'); } }
         document.querySelector('#cov-extra').remove();
         for (const f of many) await post('/api/chats/delete', { avatar_url: ch.avatar, chatfile: f + '.jsonl' });
         lay.querySelector('.ptitle.left .close').click(); await wait(400);
@@ -584,7 +585,7 @@ try {
         if (nsPart && typeof nsPart.open === 'function') {
             await nsPart.open();
             await wait(220);
-            const firstPromptId = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot?.querySelector('.node.kind-system, .node.kind-marker')?.dataset?.nodeId;
+            const firstPromptId = document.querySelector('[data-stdesk-part="nodestudio"]')?.shadowRoot?.querySelector('.node[data-node-id]')?.dataset?.nodeId;
             if (firstPromptId) {
                 await nsPart.openInspector?.(firstPromptId);
                 await wait(160);
@@ -610,12 +611,11 @@ try {
             }
             scanRec(nsRoot);
             note();
-            nsPart.openContextHealth?.();
+            nsPart.openDryRunPreview?.();
             await wait(100);
             scanRec(nsRoot);
             note();
-            const rmFrm = nsRoot?.querySelector('.frame-hdr .frame-btn[title*="Ungroup"]');
-            if (rmFrm) { rmFrm.click(); await wait(60); }
+            await nsPart.doUndo?.(); await wait(60);
             nsPart.close?.();
             await wait(80);
         }
@@ -736,7 +736,7 @@ try {
     const seenIds = new Set(await evA(`[...window.__seen]`));
     // ("from": a control that came with that version of SillyTavern)
     const older = v => { const [a, b] = String(v).split('.').map(Number), [x, y] = String(version?.version || version || '').split('.').map(Number); return x < a || (x === a && y < b); };
-    const stale = MAP.page.filter(e => !seenIds.has(e.id) && e.id !== 'ui-plus-recorder' /* only in the Developer app: recorder.mjs */ && !(e.from && older(e.from))).map(e => e.id);
+    const stale = MAP.page.filter(e => !seenIds.has(e.id) && !['ui-plus-recorder' /* only in the Developer app: recorder.mjs */, 'layout-addons-item', 'layout-addons-manage', 'char-addon-btn', 'char-addon-notice' /* only with an add-on on: addons43.mjs */].includes(e.id) && !(e.from && older(e.from))).map(e => e.id);
     const out = {
         version,
         seen: seenIds.size, total: MAP.page.length,

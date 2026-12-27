@@ -4,6 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import { execSync } from 'child_process';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { keepClone } from '../copilot/clone-setup.mjs';
+
+const keep = keepClone(CLONE), CARD = path.join(CLONE, 'data', 'default-user', 'characters', 'default_Seraphina.png'), card = fs.readFileSync(CARD); // (the card holds the name of its open chat)
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 
@@ -155,6 +158,8 @@ try {
     await sleep(600);
     try { if (fs.existsSync(CHAT_PATH)) fs.rmSync(CHAT_PATH, { force: true }); } catch {}
     try { if (fs.existsSync(EXPORT_DIR)) fs.rmSync(EXPORT_DIR, { recursive: true, force: true }); } catch {}
+    fs.writeFileSync(CARD, card);
+    keep(); // (the chat too, when SillyTavern wrote it again)
 }
 
 finish();

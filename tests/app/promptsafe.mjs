@@ -5,14 +5,14 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { keepClone, openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
 const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : '';
 const DIR = path.join(CLONE, 'data', 'default-user', 'OpenAI Settings'), NAME = 'PS test', OTHER = 'PS other';
 const clean = () => { try { for (const f of fs.readdirSync(DIR)) if (/^PS (test|other)/.test(f)) fs.rmSync(path.join(DIR, f), { force: true }); } catch { /* none */ } };
-clean();
+clean(); const keep = keepClone(CLONE);
 
 let a, P;
 const K = 'window.__stDesktopPageKit.parts', E = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, T = `${E}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`;
@@ -142,5 +142,5 @@ try {
     await P.ev(`[...document.querySelectorAll('.mes_edit_cancel')].find(e => e.getBoundingClientRect().height)?.click(); 'ok'`); await sleep(400); if (await P.ev(`!!${undoB}`)) await on(undoB);
     check('and works after that', await until(`${ctx}.chat.length === 8`, 5000), JSON.stringify(await P.ev(`[${ctx}.chat.length, !!document.querySelector('#curEditTextarea'), ${S}.querySelector('.undo')?.textContent || '', document.body.dataset.generating || '']`)));
     P.close();
-} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); clean(); }
+} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); clean(); keep(); }
 finish();

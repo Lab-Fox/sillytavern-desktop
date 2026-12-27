@@ -44,7 +44,7 @@
         status: '', // which of the tracked cards
         run: null, // the check that is going on (checks.cjs)
         expanded: new Set(),
-        comparing: new Set(), // `${avatar}:${fieldKey}` open 3-way compare panes
+        comparing: new Map(), // `${avatar}:${fieldKey}` open 3-way compare panes
         switching: new Set(), // avatars currently switching Yours <-> Creator's original
         selectedFieldsByAvatar: new Map(), // avatar -> Set(fieldKey)
         linkTargetAvatar: null,
@@ -202,9 +202,13 @@
                 if (!res?.ok) {
                     showNotice(res?.error || 'Could not switch version.', 'bad');
                 } else {
-                    showNotice(target === 'original'
-                        ? `"${card.name}" is now using Creator's original. Your edits are saved safely.`
-                        : `"${card.name}" is back on Yours.`, 'good');
+                    if (Array.isArray(res.snapshots)) state.snapshots = res.snapshots;
+                    const list = a => a.join(', '), said = target === 'original'
+                        ? [`"${card.name}" is now using Creator's original. Your version is saved.`, res.warn || '']
+                        : [`"${card.name}" is back on Yours.`,
+                            res.carried?.length || res.loreAdded ? `Came along from the original, because you wrote it there: ${list([...(res.carried || []), ...(res.loreAdded ? [`${res.loreAdded} lorebook entr${res.loreAdded === 1 ? 'y' : 'ies'}`] : [])])}.` : '',
+                            res.left?.length ? `${list(res.left)}: yours stays; what you wrote into the original is in History.` : ''];
+                    showNotice(said.filter(Boolean).join(' '), 'good');
                 }
                 render();
             });
@@ -340,9 +344,12 @@
                 const isCmp = state.comparing.has(cmpKey);
                 const btnCmp = makeEl('button', 'sm' + (isCmp ? ' primary' : ''), isCmp ? 'Hide Compare' : 'Compare');
                 btnCmp.type = 'button';
-                btnCmp.addEventListener('click', () => {
-                    if (state.comparing.has(cmpKey)) state.comparing.delete(cmpKey);
-                    else state.comparing.add(cmpKey);
+                btnCmp.addEventListener('click', async () => {
+                    if (state.comparing.has(cmpKey)) { state.comparing.delete(cmpKey); render(); return; }
+                    btnCmp.disabled = true;
+                    const texts = await call('compare', { avatar: card.avatar, field: f.key });
+                    if (!texts?.ok) { btnCmp.disabled = false; showNotice(texts?.error || 'Could not compare.', 'bad'); return; }
+                    state.comparing.set(cmpKey, texts);
                     render();
                 });
                 bar.appendChild(btnCmp);
@@ -352,6 +359,7 @@
                 box.appendChild(bar);
 
                 if (isCmp) {
+                    const texts = state.comparing.get(cmpKey);
                     const cmp = makeEl('div', 'cmp-grid');
                     const makeCol = (title, text) => {
                         const col = makeEl('div', 'cmp-col');
@@ -359,11 +367,11 @@
                         col.appendChild(makeEl('pre', 'cmp-body', text));
                         return col;
                     };
-                    if (f.baseValue !== undefined) {
-                        cmp.appendChild(makeCol('Original before', formatCompareValue(f.kind, f.baseValue)));
+                    if (texts.base !== undefined) {
+                        cmp.appendChild(makeCol('Original before', formatCompareValue(f.kind, texts.base)));
                     }
-                    cmp.appendChild(makeCol('Yours', formatCompareValue(f.kind, f.yoursValue)));
-                    cmp.appendChild(makeCol("Creator's new", formatCompareValue(f.kind, f.theirsValue)));
+                    cmp.appendChild(makeCol('Yours', formatCompareValue(f.kind, texts.yours)));
+                    cmp.appendChild(makeCol("Creator's new", formatCompareValue(f.kind, texts.theirs)));
                     box.appendChild(cmp);
                 }
             }
@@ -396,6 +404,15 @@
         btnSelUnpinned.type = 'button';
         btnSelUnpinned.addEventListener('click', () => {
             resetSelectedToUnpinned(card);
+            render();
+        });
+
+        // The first time nobody knows whose text is whose: nothing is chosen by itself, and all of it is one click.
+        const btnAll = makeEl('button', 'sm btn-take-all', 'Take all of theirs');
+        btnAll.type = 'button';
+        btnAll.hidden = !card.versions?.firstUnknownOriginal;
+        btnAll.addEventListener('click', () => {
+            state.selectedFieldsByAvatar.set(card.avatar, new Set(changed.filter(f => !f.pinned && f.kind !== 'avatar' && f.newCount !== 0).map(f => f.key)));
             render();
         });
 
@@ -443,6 +460,7 @@
         });
 
         foot.appendChild(btnSelUnpinned);
+        foot.appendChild(btnAll);
         if (latestSnap) foot.appendChild(btnUndo);
         foot.appendChild(btnApply);
         panel.appendChild(foot);
@@ -516,6 +534,7 @@
         if (card.versions?.active === 'original') {
             pills.appendChild(makeEl('span', 'pill accent', 'Using original'));
         }
+        if (card.versions?.unfinished) pills.appendChild(makeEl('span', 'pill warn', 'Switch not finished'));
         titleRow.appendChild(pills);
         head.appendChild(titleRow);
 

@@ -69,6 +69,7 @@ try {
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box[0], y: box[1] });
     await count('message', { only: '#chat .last_mes', message: true });
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 5 });
+    await P.ev(`${K.replace('.parts', '')}.people.setMode('list'); 'ok'`); // (our list; without a choice it is SillyTavern's own)
     await count('characters', drawer('characters'));
     await count('presets', { open: `${K}.layout.openDrawer('#left-nav-panel')`, close: drawer('ai').close });
     await count('ai panel', { open: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, close: `${L}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: '[data-stdesk-part="layout"] >> .menu' });

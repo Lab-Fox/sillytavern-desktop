@@ -5,14 +5,14 @@
 import fs from 'fs';
 import path from 'path';
 import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
-import { openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
+import { keepClone, openTestChat, skipWelcome } from '../copilot/clone-setup.mjs';
 
 if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
 skipWelcome(CLONE);
 const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1] : '';
 const DIR = path.join(CLONE, 'data', 'default-user', 'OpenAI Settings'), NAME = 'PE test', OTHER = 'PE other';
 const clean = () => { try { for (const f of fs.readdirSync(DIR)) if (/^PE /.test(f)) fs.rmSync(path.join(DIR, f), { force: true }); } catch { /* none */ } };
-clean();
+clean(); const keep = keepClone(CLONE);
 
 let a, P;
 const K = 'window.__stDesktopPageKit.parts', E = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, T = `${E}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`;
@@ -200,5 +200,5 @@ try {
     check('switched off: gone, SillyTavern\'s own pencil and ⛶ again', await until(`!document.querySelector('[data-stdesk-part="prompteditor"]') && !document.querySelector('[data-stdesk-part="nodestudio"]')`, 8000));
     await P.ev(`${pencil}.click(); 'ok'`); check('(its form opens)', await until(`document.querySelector('#completion_prompt_manager_popup').classList.contains('openDrawer')`, 4000));
     P.close();
-} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); clean(); }
+} catch (e) { check('ran to the end', false, e?.stack || String(e)); } finally { if (a) await a.quit().catch(() => {}); clean(); keep(); }
 finish();

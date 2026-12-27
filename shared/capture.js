@@ -145,12 +145,14 @@ export function translateStroke(item, dx, dy, sx = 1, sy = 1) {
     return item;
 }
 
-export function renderAreaToCanvas(baseCanvas, area, scaleX, scaleY, createCanvas) {
+// hides: what is covered in the whole window (window coordinates). It is covered in every area, whichever it was drawn in.
+export function renderAreaToCanvas(baseCanvas, area, scaleX, scaleY, createCanvas, hides = []) {
     const src = scaleRect(area.rect, scaleX, scaleY, baseCanvas.width, baseCanvas.height);
     const out = createCanvas(src.width, src.height);
     const ctx = out.getContext('2d');
     ctx.drawImage(baseCanvas, src.x, src.y, src.width, src.height, 0, 0, src.width, src.height);
     const avgScale = (scaleX + scaleY) / 2;
+    for (const item of hides) drawAnnotation(ctx, translateStroke(item, area.rect.x, area.rect.y, scaleX, scaleY), avgScale);
     for (const item of area.strokes || []) {
         drawAnnotation(ctx, translateStroke(item, area.rect.x, area.rect.y, scaleX, scaleY), avgScale);
     }

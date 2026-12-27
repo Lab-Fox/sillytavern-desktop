@@ -469,7 +469,7 @@ function scanCardFile(filePath, placeholders = [], opts = {}) {
     }
 
     const parsed = buf.length > 0 ? png.parseChunks(buf) : null;
-    const status = classifyImageStatus(buf, placeholders, opts);
+    const status = opts.knownStatus || classifyImageStatus(buf, placeholders, opts); // (known: only the texts are read)
     const cardRes = parsed && parsed.ok ? png.extractCardJson(parsed) : { ok: false };
     const card = cardRes.ok ? summarizeCard(cardRes) : null;
     const imageUrls = card ? extractImageUrls(card) : [];
@@ -586,6 +586,21 @@ function scanDirectory(charsDir, opts = {}) {
     };
 }
 
+// The files that have to be looked at, in a thread of their own. known: file -> { mtimeMs, size, key, status } of an earlier start.
+function scanInWorker(charsDir, files, opts, onItem) {
+    const { Worker } = require('worker_threads');
+    return new Promise((resolve, reject) => {
+        const w = new Worker(path.join(__dirname, 'scan-worker.cjs'), { workerData: { charsDir, files, placeholders: opts.placeholders || loadPlaceholders(opts.stRoot) } });
+        let done = false;
+        const stop = () => { done = true; w.terminate(); };
+        opts.signal?.addEventListener('abort', () => { if (!done) { stop(); reject(new Error('Stopped.')); } }, { once: true });
+        w.on('message', m => { if (m.done) { stop(); resolve(); } else onItem(m.item); });
+        w.on('error', err => { if (!done) { done = true; reject(err); } });
+        w.on('exit', code => { if (!done) { done = true; reject(new Error(`The scan ended early (${code}).`)); } });
+        w.unref();
+    });
+}
+
 async function scanDirectoryAsync(charsDir, opts = {}, onProgress) {
     const startMs = Date.now();
     const placeholders = opts.placeholders || loadPlaceholders(opts.stRoot);
@@ -619,30 +634,42 @@ async function scanDirectoryAsync(charsDir, opts = {}, onProgress) {
     let cacheMisses = 0;
     let missesSinceYield = 0;
 
+    // What is new or changed is looked at first, elsewhere.
+    const fresh = new Map(), stats = new Map(), todo = [];
+    for (let i = 0; i < totalEntries; i += 32) await Promise.all(entries.slice(i, i + 32).map(async f => { const st = await fs.promises.stat(path.join(charsDir, f)).catch(() => null); if (st) stats.set(f, st); }));
+    const isSame = (c, st) => Boolean(c && c.mtimeMs === st.mtimeMs && c.size === st.size && c.placeholderKey === placeholderKey);
+    for (const file of entries) {
+        const st = stats.get(file), known = opts.known?.[file];
+        if (st && !isSame(cache[file], st)) todo.push({ file, status: isSame(known, st) ? known.status : null });
+    }
+    if (todo.length && opts.worker !== false) {
+        let bad = 0;
+        try {
+            await scanInWorker(charsDir, todo, { ...opts, placeholders }, item => {
+                fresh.set(item.file, item);
+                if (item.status.broken) bad++;
+                if (typeof onProgress === 'function' && fresh.size % 8 === 0) onProgress({ done: totalEntries - todo.length + fresh.size, total: totalEntries, broken: bad });
+            });
+        } catch (err) {
+            if (opts.signal?.aborted) throw err; // (no thread to be had: the slow way, here)
+        }
+    }
+
     for (let idx = 0; idx < totalEntries; idx++) {
         const file = entries[idx];
         const filePath = path.join(charsDir, file);
-        let stat;
-        try {
-            stat = fs.statSync(filePath);
-        } catch {
-            continue;
-        }
+        const stat = stats.get(file);
+        if (!stat) continue;
 
         const cached = cache[file];
         let item;
-        if (
-            cached
-            && cached.mtimeMs === stat.mtimeMs
-            && cached.size === stat.size
-            && cached.placeholderKey === placeholderKey
-        ) {
+        if (isSame(cached, stat)) {
             item = cached.item;
             cacheHits++;
         } else {
-            item = scanCardFile(filePath, placeholders, opts);
+            item = fresh.get(file);
             cacheMisses++;
-            missesSinceYield++;
+            if (!item) { item = scanCardFile(filePath, placeholders, opts); missesSinceYield++; }
         }
 
         nextCache[file] = {
@@ -710,4 +737,5 @@ module.exports = {
     scanCardFile,
     scanDirectory,
     scanDirectoryAsync,
+    scanInWorker,
 };

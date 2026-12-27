@@ -277,6 +277,8 @@ function makeApi(id, entry) {
         }),
         // Buttons and notices in SillyTavern's character edit form.
         character: Object.freeze({
+            // Something about a card is different now: the form asks each button's state() again.
+            changed: () => { host.changed?.(); },
             button(spec) {
                 if (!spec || typeof spec !== 'object') throw new Error('character.button expects an object.');
                 const btnId = String(spec.id || '').trim();

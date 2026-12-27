@@ -306,7 +306,7 @@
     flex: 0 0 auto;
   }
   .area-thumb.active { border-color: var(--amber); }
-  .area-thumb img {
+  .area-thumb canvas {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -484,6 +484,8 @@
     canNote: false,
     baseCanvas: document.createElement('canvas'),
     areas: [], // [{ rect: { x, y, width, height }, strokes: [] }]
+    hides: [], // covered for good, in every area (window coordinates)
+    order: [], // what Undo takes away: 'hide' or the area it was drawn in
     activeIdx: 0,
     addingArea: false,
     tool: 'pen',
@@ -587,7 +589,7 @@
     $('editPhase').hidden = false;
     renderEditor();
     renderThumbs();
-    $('noteText').focus({ preventScroll: true });
+    if (state.canNote) $('noteText').focus({ preventScroll: true }); else document.querySelector('[data-tool].active')?.focus({ preventScroll: true });
   }
 
   function renderEditor() {
@@ -600,6 +602,7 @@
       state.scaleX,
       state.scaleY,
       (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+      state.hides,
     );
     c.width = phys.width;
     c.height = phys.height;
@@ -623,7 +626,7 @@
       else if (p.tool === 'box' || p.tool === 'hide') t = { ...p, x: (p.x - dx) * state.scaleX, y: (p.y - dy) * state.scaleY, width: p.width * state.scaleX, height: p.height * state.scaleY };
       drawAnnotation(ctx, t, avg);
     }
-    $('btnUndo').disabled = area.strokes.length === 0;
+    $('btnUndo').disabled = state.order.length === 0;
   }
 
   function renderThumbs() {
@@ -633,17 +636,13 @@
       btn.type = 'button';
       btn.className = 'area-thumb' + (idx === state.activeIdx ? ' active' : '');
       btn.setAttribute('aria-label', `Area ${idx + 1}`);
-      const c = renderAreaToCanvas(
-        state.baseCanvas,
-        area,
-        state.scaleX,
-        state.scaleY,
-        (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
-      );
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = c.toDataURL('image/png');
-      btn.append(img);
+      // (small, and drawn small: a whole window as a PNG for each stroke took its time)
+      const k = Math.min(1, 116 / area.rect.width / state.scaleX, 88 / area.rect.height / state.scaleY);
+      const full = renderAreaToCanvas(state.baseCanvas, area, state.scaleX, state.scaleY, (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; }, state.hides);
+      const small = document.createElement('canvas');
+      small.width = Math.max(1, Math.round(full.width * k)); small.height = Math.max(1, Math.round(full.height * k));
+      small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
+      btn.append(small);
       btn.addEventListener('click', () => {
         commitInlineText();
         state.activeIdx = idx;
@@ -658,7 +657,9 @@
         del.setAttribute('aria-label', `Remove area ${idx + 1}`);
         del.addEventListener('click', e => {
           e.stopPropagation();
+          const gone = state.areas[idx];
           state.areas.splice(idx, 1);
+          state.order = state.order.filter(x => x !== gone); // (what was covered stays covered)
           state.activeIdx = Math.min(state.activeIdx, state.areas.length - 1);
           renderEditor();
           renderThumbs();
@@ -707,6 +708,7 @@
     state.pendingText = null;
     if (text && currentArea()) {
       currentArea().strokes.push({ tool: 'text', color: state.color, x, y, text });
+      state.order.push(currentArea());
       renderEditor();
       renderThumbs();
     }
@@ -719,6 +721,7 @@
       state.scaleX,
       state.scaleY,
       (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
+      state.hides,
     ));
   }
 
@@ -826,7 +829,7 @@
         ? Math.hypot(item.x1 - item.x0, item.y1 - item.y0) >= 4
         : (item.width >= 3 && item.height >= 3);
     if (valid) {
-      currentArea().strokes.push(item);
+      if (item.tool === 'hide') { state.hides.push(item); state.order.push('hide'); } else { currentArea().strokes.push(item); state.order.push(currentArea()); }
       renderThumbs();
     }
     renderEditor();
@@ -845,9 +848,9 @@
   }
   const undo = () => {
     commitInlineText();
-    const area = currentArea();
-    if (!area || !area.strokes.length) return;
-    area.strokes.pop();
+    const last = state.order.pop();
+    if (!last) return;
+    if (last === 'hide') state.hides.pop(); else { last.strokes.pop(); state.activeIdx = Math.max(0, state.areas.indexOf(last)); }
     renderEditor();
     renderThumbs();
   };
@@ -859,7 +862,13 @@
     renderEditor();
     renderThumbs();
   });
-  $('btnClose').addEventListener('click', () => api.close());
+  // Drawn or written something: the first Esc only asks.
+  let sure = 0;
+  const leave = () => {
+    if ((state.order.length || $('noteText').value.trim()) && Date.now() - sure > 4000) { sure = Date.now(); showStatus('Nothing is kept yet. Esc once more closes it.', true); return; }
+    api.close();
+  };
+  $('btnClose').addEventListener('click', leave);
 
   $('btnCopy').addEventListener('click', async () => {
     const dataUrl = exportCompositeBase64();
@@ -883,10 +892,9 @@
     }));
     $('btnNote').disabled = true;
     const res = await api.note({ word: $('noteText').value, areas });
-    if (!res?.ok) {
-      $('btnNote').disabled = false;
-      showStatus(res?.error || 'Could not note it.', true);
-    }
+    if (res?.ok) { showStatus('Noted.'); return; }
+    $('btnNote').disabled = false;
+    showStatus(res?.error || 'Could not note it.', true);
   });
 
   addEventListener('keydown', e => {
@@ -905,7 +913,7 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       if (!$('colorPop').hidden) { $('colorPop').hidden = true; $('btnColor').setAttribute('aria-expanded', 'false'); return; }
-      api.close();
+      leave();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target === $('noteText')) {
@@ -929,7 +937,7 @@
     phase: !$('selectPhase').hidden ? 'select' : 'edit',
     areas: state.areas.length,
     activeIdx: state.activeIdx,
-    strokes: currentArea()?.strokes?.length || 0,
+    strokes: (currentArea()?.strokes?.length || 0) + state.hides.length,
     tool: state.tool,
     canNote: state.canNote,
     size: [state.cw, state.ch],
@@ -944,7 +952,9 @@
     state.ch = ch;
     state.scaleFactor = data.scaleFactor || 1;
     state.canNote = Boolean(data.canNote);
-    $('btnNote').hidden = !state.canNote;
+    // Without the recorder (every released version) there is nobody to write to: it is a screenshot.
+    $('btnNote').hidden = $('noteText').hidden = !state.canNote;
+    if (!state.canNote) { document.querySelector('.side-head h1').textContent = 'Screenshot'; document.querySelector('.side-sub').textContent = 'Draw on it, cover what is private, then copy or save it.'; document.querySelector('.areas-hint').textContent = 'Several areas become one picture'; }
 
     const base = state.baseCanvas;
     base.width = Math.max(1, Math.round(cw * state.scaleFactor));

@@ -62,26 +62,62 @@ function makeSentinel(text) {
     return base;
 }
 
-function splitCodeBlocks(text) {
-    const re = /(^[ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```[^\n]*|$))/gm;
-    const chunks = [];
-    let last = 0;
-    let m;
-    while ((m = re.exec(text)) !== null) {
-        if (m.index > last) chunks.push({ code: false, text: text.slice(last, m.index) });
-        chunks.push({ code: true, text: m[0] });
-        last = m.index + m[0].length;
-    }
-    if (last < text.length) chunks.push({ code: false, text: text.slice(last) });
-    return chunks;
+// ---- What isn't prose is taken out before anything is cleaned, and put back at the end, letter for letter ----
+// Three kinds of stand-ins: \uE010n\uE011 is part of a sentence (a macro, a link), \uE012n\uE013 stands around one (a tag, a picture, a code
+// block), \uE014n\uE015 is finished prose (something said, or already in stars): the narration ends there.
+const INLINE = ['\uE010', '\uE011'], AROUND = ['\uE012', '\uE013'], DONE = ['\uE014', '\uE015'];
+const EDGE = '(?:\\s|\uE012\\d+\uE013)', ANY = /[\uE010\uE012\uE014](\d+)[\uE011\uE013\uE015]/g;
+
+function keeper() {
+    const kept = [];
+    return {
+        put: ([a, b], text) => `${a}${kept.push(text) - 1}${b}`,
+        one: m => kept[Number(/\d+/.exec(m)[0])],
+        back(text) { let out = text; for (let i = 0; i < 6 && /[\uE010\uE012\uE014]/.test(out); i++) out = out.replace(ANY, (m, n) => kept[n] ?? m); return out; },
+    };
 }
+// {{macros}} with others inside them
+function takeMacros(text, put) {
+    let out = '', from = 0;
+    for (let i = 0; i < text.length - 1; i++) {
+        if (text[i] !== '{' || text[i + 1] !== '{') continue;
+        let depth = 1, j = i + 2;
+        while (j < text.length && depth) { if (text.startsWith('{{', j)) { depth++; j += 2; } else if (text.startsWith('}}', j)) { depth--; j += 2; } else j++; }
+        if (depth) break;
+        out += text.slice(from, i) + put(INLINE, text.slice(i, j));
+        from = j; i = j - 1;
+    }
+    return out + text.slice(from);
+}
+function takeOut(text, keep, extra) {
+    const around = m => keep.put(AROUND, m), inside = m => keep.put(INLINE, m);
+    let s = text
+        .replace(/^[ \t]*(```|~~~)[^\n]*(?:\n(?![ \t]*\1)[^\n]*)*(?:\n[ \t]*\1[^\n]*)?/gm, around)
+        .replace(/<!--[\s\S]*?-->/g, around)
+        .replace(/<(style|script|svg|pre|code)\b[\s\S]*?<\/\1\s*>/gi, around);
+    s = takeMacros(s, keep.put);
+    if (!extra.includes('`')) s = s.replace(/(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g, inside);
+    return s
+        .replace(/!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, around)
+        .replace(/(?<=\[[^\]\n]{1,300})\]\((?:[^()\n]|\([^()\n]*\))*\)/g, inside)
+        .replace(/<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>/gi, around)
+        .replace(/<\/?[a-z][^<>\n]*>/gi, around)
+        .replace(/\bhttps?:\/\/[^\s<>"“”\uE010-\uE015]+/gi, m => { const end = /[*_~.,;:!?)\]]*$/.exec(m)[0]; return inside(m.slice(0, m.length - end.length)) + end; });
+}
+// *...* over the lines of one paragraph, with **bold** in it
+const EMPHASIS = /(?<![*\\A-Za-z0-9])\*(?=[^\s*]|\*\*[^\s*])((?:\*\*[^*]+\*\*|[^*]){1,4000}?)(?<=\S)\*(?![*A-Za-z0-9])/g;
+const listInside = m => /\n[ \t]*[-+*][ \t]/.test(m);
+const UNDERLINED = /(?<![\w_])_(?=[^\s_])[^_\n]+(?<=\S)_(?![\w_])/g;
+const paragraphs = (text, fn) => text.split(/(\r?\n[ \t]*\r?\n)/).map((p, i) => (i % 2 ? p : fn(p))).join('');
+// What SillyTavern shows as speech, and the other quotes people write
+const QUOTES = [['"', '"'], ['\u201C', '\u201D'], ['\u201E', '\u201C'], ['\u201E', '\u201D'], ['\u00AB', '\u00BB'], ['\uFF02', '\uFF02'], ['\u300C', '\u300D'], ['\u300E', '\u300F']];
 
 function isHorizontalRule(line) {
     return /^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line);
 }
 
 function isHeadingOrHtml(line) {
-    return /^[ \t]*#{1,6}[ \t]+/.test(line) || /^[ \t]*<[^>]+>[ \t]*$/.test(line);
+    return /^[ \t]*#{1,6}[ \t]+/.test(line) || /^[ \t]*\|/.test(line); // (a row of a table)
 }
 
 function isNumberedList(line) {
@@ -173,11 +209,11 @@ function singleStarPositions(line) {
 }
 
 function isDialogueOpen(ch) {
-    return ch === '"' || ch === '\u201C' || ch === '\u300C' || ch === '\u300E';
+    return '"\u201C\u201E\u00AB\uFF02\u300C\u300E'.includes(ch || ' ');
 }
 
 function isDialogueClose(ch) {
-    return ch === '"' || ch === '\u201D' || ch === '\u300D' || ch === '\u300F';
+    return '"\u201D\u00BB\uFF02\u300D\u300F'.includes(ch || ' ');
 }
 
 // Finds whether a line has a bullet list prefix (* item).
@@ -233,7 +269,8 @@ function protectMathStars(line, protect) {
     for (const p of pos) {
         const prev = line[p - 1] ?? '';
         const next = line[p + 1] ?? '';
-        if (prev && next && /\s/.test(prev) && /\s/.test(next)) {
+        // (2 * 3, 2*3, a*b: signs, not emphasis)
+        if (prev && next && ((/\s/.test(prev) && /\s/.test(next)) || (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)))) {
             toProtect.add(p);
         }
     }
@@ -342,7 +379,10 @@ function stripSingleStarPairs(line) {
 }
 
 // Wraps plain non-dialogue narration segments in *...*, leaving dialogue and existing *...* alone.
-function wrapPlainNarration(line, sentinelPrefix) {
+function wrapPlainNarration(line, sentinelPrefix, repaired) {
+    // Stars that don't pair up, f***, b*d, a quote that never ends: nobody knows what they mean (there is "Repair broken stars").
+    const single = singleStarPositions(line).length;
+    if ((repaired ? single % 2 : single) || /\*\*/.test(line) || (line.match(/"/g) || []).length % 2) return line;
     if (!line.trim() || isHorizontalRule(line) || isHeadingOrHtml(line) || isNumberedList(line) || isOtherBullet(line)) {
         return line;
     }
@@ -353,7 +393,7 @@ function wrapPlainNarration(line, sentinelPrefix) {
     if (!body.trim()) return line;
 
     // Split into dialogue vs non-dialogue segments.
-    const dlgRe = /("[^"\n]*"|\u201C[^\u201D\n]*\u201D|\u300C[^\u300D\n]*\u300D|\u300E[^\u300F\n]*\u300F)/g;
+    const dlgRe = /(\uE014\d+\uE015|"[^"\n]*"|\u201C[^\u201D\n]*\u201D|\u201E[^\u201C\u201D\n]*[\u201C\u201D]|\u00AB[^\u00BB\n]*\u00BB|\uFF02[^\uFF02\n]*\uFF02|\u300C[^\u300D\n]*\u300D|\u300E[^\u300F\n]*\u300F)/g;
     const parts = [];
     let last = 0;
     let m;
@@ -372,8 +412,9 @@ function wrapPlainNarration(line, sentinelPrefix) {
         let sm;
         const wrapRun = run => {
             if (!run) return '';
-            const lead = run.slice(0, run.length - run.trimStart().length);
-            const trail = run.slice(run.trimEnd().length);
+            // (tags and pictures at the ends stay outside the stars)
+            const lead = new RegExp(`^(?:[,.;:!?…]+(?=\\s))?${EDGE}*`).exec(run)[0];
+            const trail = new RegExp(`${EDGE}*$`).exec(run.slice(lead.length))[0];
             const core = run.slice(lead.length, run.length - trail.length);
             if (!core) return run;
             // Remove sentinels temporarily when checking for letters
@@ -395,33 +436,25 @@ function wrapPlainNarration(line, sentinelPrefix) {
     return prefix + parts.map(p => (p.dlg ? p.text : wrapSegment(p.text))).join('');
 }
 
-// Strips paired straight "..." and curly “...” quotes (leaves apostrophes and unpaired inch marks alone).
+// Takes the quotes of paired "..." away (apostrophes and inch marks stay).
 function stripQuotes(line) {
-    // Straight quotes: pair consecutive unescaped '"'
-    const straight = [];
-    for (let i = 0; i < line.length; i++) {
-        if (line[i] === '"' && line[i - 1] !== '\\') straight.push(i);
-    }
     const drop = new Set();
-    for (let k = 0; k + 1 < straight.length; k += 2) {
-        drop.add(straight[k]);
-        drop.add(straight[k + 1]);
-    }
-    // Curly quotes: stack-match “ with ”
-    const curlyStack = [];
-    for (let i = 0; i < line.length; i++) {
-        if (line[i] === '\u201C') curlyStack.push(i);
-        else if (line[i] === '\u201D' && curlyStack.length) {
-            drop.add(curlyStack.pop());
-            drop.add(i);
+    let straight = [];
+    for (let i = 0; i < line.length; i++) if (line[i] === '"' && line[i - 1] !== '\\') straight.push(i);
+    if (straight.length % 2) straight = straight.filter(i => !/\d/.test(line[i - 1] || '')); // 5'11" tall
+    if (straight.length % 2 === 0) for (const i of straight) drop.add(i);
+    for (const [a, b] of QUOTES.slice(1)) {
+        let open = -1;
+        for (let i = 0; i < line.length; i++) {
+            if (open < 0 ? line[i] === a && !drop.has(i) : false) open = i;
+            else if (open >= 0 && line[i] === b && !drop.has(i)) {
+                drop.add(open); drop.add(i);
+                if (a === '\u00AB') { if (/\s/.test(line[open + 1])) drop.add(open + 1); if (/\s/.test(line[i - 1])) drop.add(i - 1); } // « so »
+                open = -1;
+            }
         }
     }
-    if (!drop.size) return line;
-    let out = '';
-    for (let i = 0; i < line.length; i++) {
-        if (!drop.has(i)) out += line[i];
-    }
-    return out;
+    return drop.size ? line.split('').filter((_, i) => !drop.has(i)).join('') : line;
 }
 
 function cleanLine(line, opts, extraSigns, sentinelPrefix) {
@@ -479,7 +512,7 @@ function cleanLine(line, opts, extraSigns, sentinelPrefix) {
     if (opts.stars === 'strip') {
         s = stripSingleStarPairs(s);
     } else if (opts.stars === 'wrap' && !bulletPrefix) {
-        s = wrapPlainNarration(s, sentinelPrefix);
+        if (!/[A-Za-z0-9]\*[A-Za-z0-9]/.test(line)) s = wrapPlainNarration(s, sentinelPrefix, opts.repair);
     }
 
     // 7. Restore protected **bold**, math *, and escaped \*
@@ -512,12 +545,31 @@ export function cleanGreeting(text, rawOpts) {
     const opts = cleanOpts(rawOpts);
     const extraSigns = parseExtraSigns(opts.extra);
     if (!hasAnyOption(opts)) return src;
-    const sentinelPrefix = makeSentinel(src);
-    return splitCodeBlocks(src).map(chunk => {
-        if (chunk.code) return chunk.text;
-        return chunk.text.split(/(\r?\n)/).map((part, idx) => (idx % 2 === 1 ? part : cleanLine(part, opts, extraSigns, sentinelPrefix))).join('');
-    }).join('');
+    if (/[\uE010-\uE015]/.test(src)) return src; // (a text with our own stand-ins in it: nobody writes these)
+    const sentinelPrefix = makeSentinel(src), keep = keeper();
+    let s = takeOut(src, keep, extraSigns);
+    const lines = (text, o, more = []) => text.split(/(\r?\n)/).map((part, idx) => (idx % 2 === 1 ? part : cleanLine(part, o, more, sentinelPrefix))).join('');
+    if (opts.stars === 'strip') {
+        // Emphasis that is right, also over several lines and in one another; the odd stars are the next step's
+        s = paragraphs(s, p => { for (let i = 0, was; i < 3 && was !== p; i++) { was = p; p = p.replace(EMPHASIS, (m, inner) => (listInside(m) ? m : inner)); } return p; });
+    } else if (opts.stars === 'off' && opts.repair) {
+        s = paragraphs(s, p => p.replace(EMPHASIS, m => (listInside(m) ? m : keep.put(DONE, m)))); // (what is right needs no repair)
+        if (opts.bold || opts.quotes || extraSigns.length) { s = lines(s, { ...opts, bold: false, quotes: false }); s = keepOnly(s, keep); return keep.back(lines(s, { ...opts, repair: false }, extraSigns)); }
+    } else if (opts.stars === 'wrap') {
+        if (opts.bold) s = lines(s, { ...opts, stars: 'off', quotes: false, repair: false });
+        // Finished already: what stands in stars, and what is said, also over several lines
+        s = paragraphs(s, p => {
+            let done = p.replace(EMPHASIS, m => (listInside(m) ? m : keep.put(DONE, m))).replace(UNDERLINED, m => keep.put(DONE, m));
+            if ((done.match(/"/g) || []).length % 2) done = done.replace(/(?<=\d)"/g, m => keep.put(INLINE, m)); // (5'11" tall)
+            const even = (done.match(/"/g) || []).length % 2 === 0;
+            return done.replace(/"[^"]*\n[^"]*"/g, m => (even ? keep.put(DONE, m) : m)).replace(/\u201C[^\u201D]*\n[^\u201D]*\u201D|\u00AB[^\u00BB]*\n[^\u00BB]*\u00BB|\u201E[^\u201C\u201D]*\n[^\u201C\u201D]*[\u201C\u201D]/g, m => keep.put(DONE, m));
+        });
+        if (opts.quotes || extraSigns.length) { s = lines(s, { ...opts, quotes: false, bold: false }); s = keepOnly(s, keep); return keep.back(lines(s, { ...opts, stars: 'off', bold: false, repair: false }, extraSigns)); }
+    }
+    return keep.back(lines(s, opts, extraSigns));
 }
+// What was set aside as finished prose is prose again (quotes and own signs are taken out of it too).
+function keepOnly(text, keep) { return text.replace(/\uE014\d+\uE015/g, m => keep.one(m)); }
 
 // ---- Side-by-side diff ----
 function tokenizeDiff(text) {
@@ -677,7 +729,7 @@ export function isGreetingOnlyChat(chat) {
 }
 
 // targetIndex: -1 for First message, 0..N-1 for alternate greetings.
-export function applyToGreetingChat(chat0, { scope = 'this', targetIndex = -1, opts } = {}) {
+export function applyToGreetingChat(chat0, { scope = 'this', targetIndex = -1, opts, noFirst = false } = {}) {
     if (!chat0 || typeof chat0 !== 'object') return { mes: '', swipes: undefined, changed: false };
     const cleanOptsObj = cleanOpts(opts);
     const hasSwipes = Array.isArray(chat0.swipes);
@@ -698,7 +750,7 @@ export function applyToGreetingChat(chat0, { scope = 'this', targetIndex = -1, o
         return { mes, swipes, changed };
     }
 
-    const swipeIdx = targetIndex + 1;
+    const swipeIdx = targetIndex + (noFirst ? 0 : 1); // (a card without a first message: SillyTavern leaves it out)
     const activeSwipe = Number.isFinite(Number(chat0.swipe_id)) ? Number(chat0.swipe_id) : 0;
     if (swipes && swipeIdx >= 0 && swipeIdx < swipes.length) {
         const prev = String(swipes[swipeIdx] ?? '');
@@ -741,10 +793,10 @@ export function buildAiRegexes(rawOpts, newId = () => `stdesk-${Math.random().to
     if (opts.stars === 'strip') {
         out.push(make('Clean up: *narration* to plain', '/(?<!\\*)\\*(?!\\s|\\*)([^\\n*]+?(?<!\\s))\\*(?!\\*)/g', '$1'));
     } else if (opts.stars === 'wrap') {
-        out.push(make('Clean up: plain narration to *narration*', '/^([^*"\u201C\\n#>\\-*\\d][^*"\u201C\\n]*[\\p{L}][^*"\u201C\\n]*)$/gmu', '*$1*'));
+        out.push(make('Clean up: plain narration to *narration*', '/^(?![ \\t<|!`>#\\-*\\d])(?=[^*\\n]*\\p{L})([^*"\u201C\u201D\u201E\u00AB\u00BB\\n<>`|{}]+)$/gmu', '*$1*'));
     }
     if (opts.quotes) {
-        out.push(make('Clean up: remove "quotes"', '/["\u201C]([^"\u201D\\n]+)["\u201D]/g', '$1'));
+        out.push(make('Clean up: remove "quotes"', '/(?<!=)"([^"\\n<>]+)"(?![^<>\\n]*>)|[\u201C\u201E\u00AB]([^\u201C\u201D\u201E\u00AB\u00BB\\n]+)[\u201C\u201D\u00BB]/g', '$1$2'));
     }
     const extra = parseExtraSigns(opts.extra);
     if (extra.length) {

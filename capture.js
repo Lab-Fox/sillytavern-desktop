@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MAX_PNG_BYTES = 25 * 1024 * 1024;
+const MAX_PNG_BYTES = 40 * 1024 * 1024; // (the same in recorder.js)
 const MAX_AREAS = 8;
 
 let host = null;
@@ -73,7 +73,7 @@ function wireIpc() {
             filters: [{ name: 'PNG Image', extensions: ['png'] }],
         });
         if (res.canceled || !res.filePath) return { ok: true, canceled: true };
-        fs.writeFileSync(res.filePath, buf);
+        try { fs.writeFileSync(res.filePath, buf); } catch (err) { host?.logLine?.(`Saving a screenshot failed: ${err.message}`); return { ok: false, error: 'It couldn\'t be saved there. Try another folder.' }; }
         return { ok: true, canceled: false, filePath: res.filePath };
     });
 
@@ -85,7 +85,7 @@ function wireIpc() {
         const pictures = [];
         for (const a of rawAreas) {
             const buf = decodePngBase64(a?.pngBase64);
-            if (!buf) continue;
+            if (!buf) return { ok: false, error: 'The picture is too large to keep. Mark a smaller area, or use Save as.' };
             const rect = Array.isArray(a?.rect) && a.rect.length === 4
                 ? a.rect.map(v => (Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0))
                 : undefined;
@@ -98,8 +98,10 @@ function wireIpc() {
             word,
             pictures,
         }, null);
-        close(s.win);
-        return r?.ok ? { ok: true, count: pictures.length } : { ok: false, error: r?.error || 'Could not save note.' };
+        if (!r?.ok) return { ok: false, error: 'The note couldn\'t be written.' };
+        if (pictures.length && r.areas !== pictures.length) return { ok: false, error: 'The words are kept, but the picture couldn\'t be written. Save as still works.' };
+        setTimeout(() => close(s.win), 700); // (it says "Noted." for a moment)
+        return { ok: true, count: pictures.length };
     });
 
     ipcMain.on('capture:close', e => {

@@ -1734,7 +1734,7 @@
     if (page === 'settings') showSetPane(pane || recall('setPane') || 'look');
     if (page === 'extensions' && pane) document.querySelector(`[data-ext-tab="${CSS.escape(pane)}"]`)?.click();
   }
-  D.onNavigate?.(p => { if (p) go(p); });
+  D.onNavigate?.(p => { if (TITLES[String(p).split(':')[0]]) go(p); });
   document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.page));
   document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => go(b.dataset.goto));
   document.querySelectorAll('[data-link]').forEach(b => b.onclick = () => D.openLink(b.dataset.link));
