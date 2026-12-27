@@ -15,7 +15,7 @@ export const PLACEHOLDER = '[Start a new chat]';
 export const KINDS = [
     ['', '', 'None', 'Everything goes out as it is.'],
     ['merge', 'merge_tools', 'Merge', 'Neighbours with the same speaker become one message.'],
-    ['semi', 'semi_tools', 'Semi-strict', 'Only the beginning stays System. Later System texts go out as if you had said them.'],
+    ['semi', 'semi_tools', 'Semi-strict', 'Only the beginning stays System. Later System texts go out as User.'],
     ['strict', 'strict_tools', 'Strict', 'Like Semi-strict, and after System you always speak first.'],
     ['single', 'single', 'Single message', 'Everything becomes one message from you.'],
 ];
@@ -166,6 +166,14 @@ export function process(messages, type, names = {}) {
 // Both steps, for the settings as they are or as somebody only looks at them
 export const finish = (messages, { squashed = false, type = '', names = {} } = {}) => process(squashed ? squash(messages) : messages, type, names);
 // A piece that goes out as somebody else's words
+// The names SillyTavern's server changes on the way (convertGooglePrompt, convertClaudeMessages); every other service gets them as they are.
+// roles: of the messages in order. '' when nothing changes.
+export function renamed(source, useSystem, roles) {
+    const google = source === 'makersuite' || source === 'vertexai';
+    if (!google && source !== 'claude') return '';
+    const first = roles.findIndex(r => r !== 'system'), late = roles.some((r, i) => r === 'system' && (!useSystem || (first >= 0 && i > first)));
+    return [google && roles.includes('assistant') && 'Gemini calls the Assistant "model".', late && `${google ? 'Gemini' : 'Claude'} gets System messages ${useSystem ? 'after the first ones ' : ''}as User.`].filter(Boolean).join(' ');
+}
 export const turned = (message, p) => p.was !== message.role && !(p.was === 'tool');
 
 // ---- What an extension changed at the very end ----

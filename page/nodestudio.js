@@ -1019,7 +1019,7 @@
         }
     }
 
-    const subText = node => [{ system: 'System', user: 'You', assistant: 'AI' }[node.role] || node.role || 'System', `~${node.tokensEst} tokens`, inTheChat(node) ? `in the chat, depth ${node.depth}` : `number ${node.orderNum}`, node.triggers?.length ? `only for: ${node.triggers.join(', ')}` : ''].filter(Boolean).join(' · ');
+    const subText = node => [{ system: 'System', user: 'User', assistant: 'Assistant' }[node.role] || node.role || 'System', `~${node.tokensEst} tokens`, inTheChat(node) ? `in the chat, depth ${node.depth}` : `number ${node.orderNum}`, node.triggers?.length ? `only for: ${node.triggers.join(', ')}` : ''].filter(Boolean).join(' · ');
     const allowed = (what, id) => { const p = livePrompt(id); try { return !p || typeof lastPm?.[what] !== 'function' || lastPm[what](p) !== false; } catch { return true; } };
     function renderRight() {
         if (!ui) return;

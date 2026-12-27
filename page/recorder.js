@@ -114,6 +114,15 @@
         }
         return what;
     }
+    // ---- The wheel turned and the chat stood still (page/chatwheel.js moved it): what was there, for finding the cause ----
+    let replyAt = 0, changedAt = 0;
+    async function stuck(d) {
+        const chat = document.querySelector('#chat'), path = d.path.filter(e => e.nodeType === 1), mes = path.find(e => e.matches('.mes')), all = [...document.querySelectorAll('#chat > .mes')], ago = t => (t ? Date.now() - t : undefined);
+        const boxes = path.slice(0, Math.max(0, path.indexOf(chat))).map(e => [e, getComputedStyle(e)]).filter(([, s]) => /auto|scroll|hidden/.test(s.overflowY) || s.overscrollBehaviorY !== 'auto').map(([e, s]) => ({ tokens: tokens(up(e)), room: e.scrollHeight - e.clientHeight, holds: s.overscrollBehaviorY !== 'auto' }));
+        const x = { k: 'stuck', tokens: tokens(path), way: d.down ? 'down' : 'up', top: d.top, max: d.max, view: d.view, turns: d.turns, bounced: d.bounced, helped: d.helped, last: mes ? all.length - 1 - all.indexOf(mes) : undefined, under: chat?.lastElementChild?.getBoundingClientRect().height,
+            code: path.some(e => e.matches('pre, code')), thoughts: document.querySelectorAll('#chat .mes_reasoning_details[open]').length, inThoughts: path.some(e => e.matches('.mes_reasoning')), boxes, reply: ago(replyAt), changed: ago(changedAt), counts: counts() };
+        const t = performance.now(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); note({ ...x, frame: (performance.now() - t) / 2 });
+    }
     const idle = fn => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 500));
 
     // ---- F8: something's wrong here ----
@@ -161,6 +170,9 @@
             add(window, 'pointerdown', pressed); add(document, 'change', changed);
             add(window, 'error', e => { if (e.error || e.message) failed(e.error, e.message); }); add(window, 'unhandledrejection', e => failed(e.reason instanceof Object ? e.reason : null, String(e.reason)));
             add(window, 'stdesk:notice', e => note({ k: 'notice', type: e.detail?.type, id: e.detail?.id })); add(window, 'pagehide', () => { settle(); summary(); });
+            add(window, 'stdesk:wheel-stuck', e => stuck(e.detail));
+            const chat = document.querySelector('#chat'), writes = new MutationObserver(() => { if (document.body.dataset.generating !== 'true') replyAt = Date.now(); }), alters = new MutationObserver(() => { changedAt = Date.now(); });
+            writes.observe(document.body, { attributes: true, attributeFilter: ['data-generating'] }); if (chat) alters.observe(chat, { childList: true, subtree: true }); offs.push(() => { writes.disconnect(); alters.disconnect(); });
             const every = setInterval(summary, 180000); offs.push(() => clearInterval(every));
             const holder = document.querySelector('#top-settings-holder'), opened = new MutationObserver(l => { for (const p of new Set(l.map(m => m.target))) if (p.matches('.drawer-content.openDrawer')) setTimeout(() => idle(() => lookAt(p)), 900); });
             if (holder) { opened.observe(holder, { attributes: true, attributeFilter: ['class'], subtree: true }); offs.push(() => opened.disconnect()); }

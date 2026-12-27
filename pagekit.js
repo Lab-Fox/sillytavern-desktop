@@ -394,10 +394,10 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
-// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
+// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the wheel over it: page/chatwheel.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -671,7 +671,7 @@ let sentBundle = null;
 function sentCode() {
     if (sentBundle === null) try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'sent.js'), 'utf8');
-        sentBundle = `window.__stDesktopSent = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KINDS, kindOf, textOf, take, squash, process, finish, turned, asReal, GROUPS, groupOf, meter, round, sample, example };\n})();`;
+        sentBundle = `window.__stDesktopSent = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KINDS, kindOf, textOf, take, squash, process, finish, turned, renamed, asReal, GROUPS, groupOf, meter, round, sample, example };\n})();`;
     } catch { sentBundle = ''; }
     const pe = readPromptEditorBundle();
     return sentBundle ? `${pe ? `if (!window.__stDesktopPromptEditor) { ${pe} }\n    ` : ''}if (!window.__stDesktopSent) { ${sentBundle} }\n    ` : '';

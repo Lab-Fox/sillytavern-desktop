@@ -7,7 +7,7 @@ import { ST_DEFAULTS } from '../../shared/stdefaults.js';
 import { KNOWN } from '../../shared/notices.js';
 
 const MAP = JSON.parse(fs.readFileSync(new URL('../../guide/map.json', import.meta.url), 'utf8')), VOC = { ...vocabulary(MAP, ST_DEFAULTS), notices: new Set(Object.keys(KNOWN)) };
-const KINDS = ['start', 'click', 'block', 'sum', 'error', 'console', 'notice', 'gone', 'cut', 'crash', 'mark'];
+const KINDS = ['start', 'click', 'block', 'sum', 'error', 'console', 'notice', 'gone', 'cut', 'stuck', 'crash', 'mark'];
 
 test('places: our own names and SillyTavern\'s ids, the innermost that is known; nothing else', () => {
     assert.equal(place(['g:layout-open-ai'], VOC), 'layout-open-ai'); assert.equal(place(['#openai_function_calling', '#left-nav-panel'], VOC), VOC.by.get('#openai_function_calling'));
@@ -62,6 +62,10 @@ import * as recorder from '../../recorder.js';
 import { read, sumUp } from '../../tools/recorder-report.mjs';
 const DAY = 864e5, NOW = new Date(2026, 11, 25, 12).getTime();
 const make = (opts = {}) => { const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-')); let t = NOW; recorder.init({ userData, version: '1.10.0-dev.202612251200', clock: () => t, ...opts }); return { dir: path.join(userData, 'recorder'), userData, later: ms => { t += ms; }, done: () => fs.rmSync(userData, { recursive: true, force: true }) }; };
+test('a chat that stood still: numbers and places, no words', () => {
+    const n = clean({ k: 'stuck', tokens: ['.Ilse', '#chat'], way: 'sideways', top: 700.4, max: 900, view: 983, turns: 3, bounced: 'yes', helped: true, last: 2, code: true, thoughts: 1, boxes: [{ tokens: ['#Ilse'], room: 0, holds: true, says: 'Ilse' }], reply: 1000, frame: 16.7, says: 'Ilse' }, VOC);
+    assert.deepEqual(n, { k: 'stuck', at: VOC.by.get('#chat'), way: 'down', top: 700, max: 900, view: 983, turns: 3, helped: true, last: 2, code: true, thoughts: 1, boxes: [{ at: 'unknown', room: 0, holds: true }], reply: 1000, frame: 17, counts: n.counts });
+});
 test('only a version with "-dev" has it, and only when it is on', () => {
     for (const [version, env, there] of [['1.10.0', {}, false], ['1.10.0-preview.1', {}, false], ['1.10.0-dev.5', {}, true], ['1.9.1', { ST_DESKTOP_RECORDER: '1' }, true]]) { const r = make({ version, env }); assert.equal(recorder.available(), there, version); assert.equal(!!recorder.note({ k: 'crash', why: 'hang' }), there); recorder.flush(true); assert.equal(fs.existsSync(r.dir), there); r.done(); }
     const r = make({ on: false }); assert.equal(recorder.note({ k: 'crash', why: 'hang' }), null); recorder.setOn(true); assert.ok(recorder.note({ k: 'crash', why: 'hang' })); recorder.setOn(false); assert.equal(read(r.dir).notes.length, 1); r.done();

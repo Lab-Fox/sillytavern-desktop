@@ -10,7 +10,7 @@ const when = t => new Date(t).toLocaleString('sv-SE').slice(0, 16);
 
 // notes: the parsed lines, in order. → plain data, so a test can look at it
 export function sumUp(notes) {
-    const slow = new Map(), work = new Map(), errors = new Map(), cons = new Map(), notices = new Map(), gone = new Map(), cut = new Map(), all = new Map(), crashes = [], marks = [], starts = [], blocks = [];
+    const slow = new Map(), work = new Map(), errors = new Map(), cons = new Map(), notices = new Map(), gone = new Map(), cut = new Map(), all = new Map(), stuck = [], crashes = [], marks = [], starts = [], blocks = [];
     for (const n of notes) {
         if (n.k === 'click') { plus(slow, n.at, n); for (const s of n.scripts || []) work.set(code(s), (work.get(code(s)) || 0) + (s.ms || 0)); }
         if (n.k === 'error') { const k = `${n.name}: ${n.says || ''}  ${(n.stack || []).slice(0, 2).map(code).join(' < ')}`; errors.set(k, Math.max((errors.get(k) || 0) + 1, n.times || 1)); }
@@ -19,11 +19,12 @@ export function sumUp(notes) {
         if (n.k === 'gone') gone.set(n.at, (gone.get(n.at) || 0) + 1);
         if (n.k === 'cut') for (const w of n.what || []) { const k = `${n.in}: ${w.at} ${w.how}${w.px ? ` ${w.px} px` : ''}`; cut.set(k, (cut.get(k) || 0) + 1); }
         if (n.k === 'sum') for (const [at, [c, m, w]] of Object.entries(n.clicks || {})) { const h = all.get(at) || { n: 0, mids: [], worst: 0 }; h.n += c; h.mids.push(m); h.worst = Math.max(h.worst, w); all.set(at, h); }
+        if (n.k === 'stuck') stuck.push(n);
         if (n.k === 'crash') crashes.push(n); if (n.k === 'mark') marks.push(n); if (n.k === 'start') starts.push(n); if (n.k === 'block') { blocks.push(n); for (const s of n.scripts || []) work.set(code(s), (work.get(code(s)) || 0) + (s.ms || 0)); }
     }
     const down = m => [...m].sort((x, y) => y[1] - x[1]);
     return {
-        starts, crashes, marks, blocks: { n: blocks.length, worst: Math.max(0, ...blocks.map(b => b.ms || 0)) }, errors: down(errors), console: down(cons), notices: down(notices), gone: down(gone), cut: down(cut), work: down(work).slice(0, 15),
+        starts, stuck, crashes, marks, blocks: { n: blocks.length, worst: Math.max(0, ...blocks.map(b => b.ms || 0)) }, errors: down(errors), console: down(cons), notices: down(notices), gone: down(gone), cut: down(cut), work: down(work).slice(0, 15),
         slow: [...slow].map(([at, l]) => ({ at, n: l.length, ms: mid(l.map(x => x.ms || 0)), late: mid(l.map(x => x.late || 0)), worst: Math.max(...l.map(x => Math.max(x.ms || 0, x.late || 0))), style: mid(l.map(x => x.style || 0)) })).sort((x, y) => y.n * (y.ms + y.late) - x.n * (x.ms + x.late)),
         clicks: [...all].map(([at, h]) => ({ at, n: h.n, ms: mid(h.mids), worst: h.worst })).sort((x, y) => y.n - x.n),
     };
@@ -54,6 +55,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     list('Started', r.starts.slice(-6), s => `${when(s.t)}  app ${s.app}, SillyTavern ${s.st}, ${s.size?.join('x')}, ${JSON.stringify(s.counts)}`);
     list('Something\'s wrong here (F8)', r.marks, formatMark);
     list('Crashes and hangs', r.crashes, c => `${when(c.t)}  ${c.why}`);
+    list('The wheel turned and the chat stood still (the app moved it)', r.stuck, n => `${when(n.t)}  ${n.way} at ${n.top} of ${n.max}, the chat shows ${n.view}; ${n.turns} turns${n.bounced ? ', it moved and came back' : ''}; ${n.helped ? 'moved by us' : 'NOT moved by us either'}\n      mouse on ${n.at}, message ${n.last ?? '?'} from the end${n.code ? ', in code' : ''}${n.inThoughts ? ', in the thoughts' : ''}; ${n.thoughts || 0} thoughts open; reply ended ${n.reply === undefined ? 'before the start' : `${Math.round(n.reply / 1000)} s ago`}, chat changed ${n.changed === undefined ? '-' : `${Math.round(n.changed / 1000)} s ago`}; a frame took ${n.frame} ms; boxes: ${(n.boxes || []).map(b => `${b.at} (room ${b.room ?? 0}${b.holds ? ', keeps the wheel' : ''})`).join(', ') || 'none'}`);
     list('Slow clicks (middle: until the picture, after it)', r.slow.slice(0, 20), s => `${String(s.n).padStart(4)} x ${s.at.padEnd(34)} ${s.ms} + ${s.late} ms, worst ${s.worst}, style ${s.style}`);
     list('Work behind slow moments, ms', r.work, w => `${String(Math.round(w[1])).padStart(6)}  ${w[0]}`);
     if (r.blocks.n) console.log(`\nBlocked without a click: ${r.blocks.n} times, worst ${r.blocks.worst} ms`);

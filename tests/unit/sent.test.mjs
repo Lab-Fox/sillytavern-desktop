@@ -1,7 +1,7 @@
 // What the AI really gets (shared/sent.js, Batch 40). tests/app/sent40.mjs compares it with SillyTavern's own code and with a stand-in service.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, kindOf, namedKey, textOf, inChat, take, squash, process as processed, finish, turned, asReal, meter, round, sample, example, groupOf } from '../../shared/sent.js';
+import { KINDS, kindOf, namedKey, textOf, inChat, take, squash, process as processed, finish, turned, asReal, meter, round, sample, example, groupOf, renamed } from '../../shared/sent.js';
 
 const m = (role, text, more = {}) => ({ role, name: '', id: '', tokens: text.length, tools: false, parts: [{ piece: { id: text, kind: 'prompt', name: text, tokens: text.length }, text, pre: '', sep: '', was: role }], ...more });
 const line = l => l.map(x => `${x.role[0]}:${textOf(x).replace(/\n+/g, '+')}`).join(' ');
@@ -60,6 +60,11 @@ test('the meter: what fills it, what is cut off, how much still fits', () => {
     const chat = Array.from({ length: 12 }, (_, i) => ({ is_system: i === 3 })), say = i => m(i % 2 ? 'user' : 'assistant', 'x'.repeat(100), { parts: [{ piece: { kind: 'chat', mes: i, tokens: 100 }, text: 'x', pre: '', sep: '', was: 'user' }] });
     const r = meter([m('system', 'x'.repeat(300)), ...[5, 6, 7, 8, 9, 10, 11].map(say)], { max: 2000, reply: 200, chat }); assert.deepEqual([r.used, r.pct, r.first, r.last, r.count, r.cut, r.hidden, r.free, r.more], [1000, 60, 5, 11, 7, 4, 1, 800, 8]); assert.equal(r.sums.chat, 700); assert.equal(r.biggest[0].tokens, 300);
     assert.equal(meter([], {}).pct, 0); assert.equal(meter([m('system', 'x'.repeat(5000))], { max: 100 }).pct, 100); assert.deepEqual([999, 1500, 12345].map(round), ['999', '1.5k', '12k']); assert.equal(groupOf({ kind: 'persona' }), 'card');
+});
+test('the names a service gets instead of SillyTavern\'s', () => {
+    const roles = ['system', 'user', 'system', 'assistant'];
+    assert.equal(renamed('nanogpt', true, roles), ''); assert.equal(renamed('makersuite', true, roles), 'Gemini calls the Assistant "model". Gemini gets System messages after the first ones as User.');
+    assert.equal(renamed('claude', false, ['system', 'user']), 'Claude gets System messages as User.'); assert.equal(renamed('claude', true, ['system', 'user', 'assistant']), '');
 });
 test('a small picture of it: beginning, what was put into the chat, the end', () => {
     const chat = i => m(i % 2 ? 'user' : 'assistant', `c${i}`, { parts: [{ piece: { kind: 'chat', mes: i }, text: `c${i}`, pre: '', sep: '', was: '' }] }), l = [m('system', 'A'), m('system', 'B'), m('system', 'C'), ...Array.from({ length: 30 }, (_, i) => chat(i)), m('system', 'Late'), chat(31)], s = sample(l);

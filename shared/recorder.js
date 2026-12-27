@@ -88,6 +88,12 @@ const NOTE = {
     notice: (n, voc) => ({ type: NOTICES.has(n.type) ? n.type : undefined, id: voc.notices?.has(n.id) ? n.id : 'other' }),
     gone: (n, voc) => press(n, voc),
     cut: (n, voc) => ({ in: place(n.tokens, voc) || 'unknown', size: size(n.size), what: (Array.isArray(n.what) ? n.what : []).slice(0, 12).map(w => some({ at: place(w?.tokens, voc) || 'unknown', how: Object.hasOwn(KINDS, String(w?.how)) ? w.how : undefined, px: num(w?.px, 20000) })) }),
+    // The wheel turned over the chat and it didn't move (page/chatwheel.js): where the mouse was, where the chat stood, what lies in between
+    stuck: (n, voc) => ({
+        at: place(n.tokens, voc) || 'unknown', way: n.way === 'up' ? 'up' : 'down', top: num(n.top), max: num(n.max), view: num(n.view), turns: num(n.turns), bounced: n.bounced === true || undefined, helped: n.helped === true,
+        last: num(n.last), under: num(n.under), code: n.code === true || undefined, thoughts: num(n.thoughts), inThoughts: n.inThoughts === true || undefined, boxes: (Array.isArray(n.boxes) ? n.boxes : []).slice(0, 6).map(b => some({ at: place(b?.tokens, voc) || 'unknown', room: num(b?.room), holds: b?.holds === true || undefined })),
+        reply: num(n.reply), changed: num(n.changed), frame: num(n.frame), counts: counts(n.counts),
+    }),
     crash: n => ({ why: /^(clean-exit|abnormal-exit|killed|crashed|oom|launch-failed|integrity-failure|memory-eviction|hang)$/.test(n.why) ? n.why : 'other' }),
     mark: (n, voc) => ({
         word: String(n.word ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),

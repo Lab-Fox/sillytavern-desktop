@@ -8,7 +8,7 @@
     const kit = window.__stDesktopPageKit, S = window.__stDesktopSent;
     if (!kit || kit.settingPics || !S) return;
 
-    const PPP = '#custom_prompt_post_processing', WHO = { system: 'System', user: 'You', assistant: 'AI', tool: 'Tool' }, WAIT = 280;
+    const PPP = '#custom_prompt_post_processing', WHO = { system: 'System', user: 'User', assistant: 'Assistant', tool: 'Tool' }, WAIT = 280;
     const CSS = `
         :host { all: initial; position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 2147481000; pointer-events: none; color: var(--SmartThemeBodyColor, #e8ebf0); font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13.5px; line-height: 1.4; }
         :host { --fg: var(--SmartThemeBodyColor, #e8ebf0); --hi: var(--SmartThemeQuoteColor, #e18a24); --card: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); --line: color-mix(in srgb, var(--fg) 18%, transparent); }
@@ -65,7 +65,7 @@
     }
     const plain = (role, text, cls = '') => { const n = el('div', `m ${role} ${cls}`); n.append(el('b', '', WHO[role]), el('div', 'p', text)); return n; };
     const continuing = () => twoColumns('Continue prefill', 'What "Continue" sends, when a reply stopped in the middle.', [plain('assistant', '"The tide is early to'), plain('system', 'Continue your last message.')], [plain('assistant', '"The tide is early to')], 'On: the AI goes on right behind its own words. Some models don\'t take a message of the AI at the end. Off: it is asked to.');
-    const sysprompt = () => twoColumns('Use system prompt', 'For Claude and Gemini: System texts at the beginning.', [plain('system', 'Main prompt'), plain('system', 'Character'), plain('user', 'Hello')], [plain('system', 'Main prompt + Character', 'here'), plain('user', 'Hello')], 'On: they go into the field made for them. Off: they go out as if you had said them.');
+    const sysprompt = () => twoColumns('Use system prompt', 'For Claude and Gemini: System texts at the beginning.', [plain('system', 'Main prompt'), plain('system', 'Character'), plain('user', 'Hello')], [plain('system', 'Main prompt + Character', 'here'), plain('user', 'Hello')], 'On: they go into the field made for them. Off: they go out as User.');
 
     // ---- Where a text stands ----
     const STAND = ['Main prompt', 'Lorebooks, before', 'Character', 'Lorebooks, after', 'Example chats', '… the chat'];

@@ -794,7 +794,7 @@
         if (howOpen && can.edit(p)) drawWhere(p);
         if (p.marker) drawFilled(p); else showText(p);
     }
-    const WHO = { system: 'System', user: 'You', assistant: 'AI' };
+    const WHO = { system: 'System', user: 'User', assistant: 'Assistant' };
     const inChat = p => Number(p.injection_position) === 1, triggers = p => (Array.isArray(p.injection_trigger) ? p.injection_trigger : []);
     const kindsOf = () => [...document.querySelectorAll('#completion_prompt_manager_popup_entry_form_injection_trigger option')].map(o => [o.value, o.textContent.trim()]);
     // (the prompt of now: Undo puts new ones in place)
@@ -942,7 +942,7 @@
         n.append(h, ...rows); return n;
     }
     function drawSent() {
-        const S = SN(), w = sentNow(), mark = w ? JSON.stringify([w.at, w.type, w.squashed, sentLast, !!kit.sent.real(), w.final.length]) + presetName : 'none';
+        const S = SN(), w = sentNow(), mark = w ? JSON.stringify([w.at, w.type, w.squashed, sentLast, !!kit.sent.real(), w.final.length, kit.sent.settings?.()?.chat_completion_source, kit.sent.settings?.()?.use_sysprompt]) + presetName : 'none';
         if (sentMark === mark) return;
         const fresh = w?.at !== sentAt; sentMark = mark; sentAt = w?.at || 0; sm?.before();
         const top = ui.sent.scrollTop, out = [];
@@ -953,6 +953,7 @@
             out.push(head);
             if (w.changed || w.gone > 0) out.push(el('div', 'snt-note', 'Extensions changed this at the last moment.'));
             else if (!sentLast && w.meter.cut) out.push(el('div', 'snt-note', `No room for the ${w.meter.cut} oldest messages of the chat.`));
+            const own = kit.sent.settings?.() || {}, other = S.renamed?.(own.chat_completion_source, !!own.use_sysprompt, w.final.map(m => m.role)); if (other) out.push(el('div', 'snt-note', other));
             sm?.begin(w); const plain = m => m.parts.every(p => p.piece.kind === 'chat'), notes = sm?.notes() || new Map(), end = w.final.at(-1);
             for (let i = 0; i < w.final.length;) {
                 let k = i; while (k < w.final.length && plain(w.final[k])) k++;
