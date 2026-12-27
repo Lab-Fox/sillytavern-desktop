@@ -459,6 +459,16 @@ An assistant in a side panel of the SillyTavern window that helps with presets, 
 
 Press **F8** anywhere in the app (SillyTavern, side panels, dialogs, or the launcher) to freeze the window and drag over one or more areas (**Enter** picks the whole window, **Esc** cancels). You can draw with **Pen**, **Arrow**, **Box**, and **Text**, pick a colour, **Undo** (`Ctrl+Z`), and permanently cover private text with **Hide** (opaque fill so the covered pixels are gone from the saved image). Add more areas with **+ area**, then use **Copy picture**, **Save as…**, or **Note it** (in Developer builds with the recorder on). Nothing leaves your PC.
 
+### Clean up greetings (SillyTavern+)
+
+Click **Clean up** beside **First message** (or beside any alternate greeting inside the **Alternate Greetings** popup) to tidy formatting without touching `2 * 3` math, bullet lists, fenced code blocks, or `**bold**` (unless you ask for it):
+
+- Toggle `*narration* → plain` or the reverse `plain → *narration*` (leaves quoted dialogue unstarred), **Remove "quotes"** (paired straight and curly quotes only), **Remove \*\*bold\*\***, **Repair broken stars**, and a **Remove also:** field for your own signs (for example `` ~ ` ``).
+- Preview **Before** and **After** side by side with changes highlighted. Apply to **This one** or **All greetings of this card**, and use **Undo** at any time to restore the exact original text.
+- Your last choices are remembered; a one-click **My style** button appears beside **Clean up** once you have used it.
+- If the open chat only has the greeting (no user replies yet), it updates there too.
+- Click **For new AI replies → Make a regex** to preview and add matching SillyTavern Regex script(s) for future AI replies (for this character or globally), with Undo.
+
 - **It knows SillyTavern and your setup:** how cards, lorebooks, personas and presets work, what is open, and the names of what you have. Just say what you want, in your own language.
 - **It knows how to do the common jobs well:** short guides (📖 **Playbooks**) for making and reviewing cards, first messages, lorebooks, presets, personas and chats are added by themselves when they fit. Type `/` to pick one, and write your own for the way you like things done.
 - **It makes regexes for the preset you use:** "Put the status block in a box", "Hide the thoughts", "Why does this regex do nothing?". It tries the regex on your last replies first, and the card shows one before and after. A regex that finds nothing, takes too long or loads something from the internet never gets to you. Deleting and sorting regexes stays with you.

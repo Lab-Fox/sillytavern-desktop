@@ -206,7 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
-    let notices = null, drafts = null, thinking = null, params = null, lore = null, translate = null, rename = null; // page/rename.js, page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js, page/translate.js
+    let notices = null, drafts = null, thinking = null, params = null, lore = null, translate = null, rename = null, greetings = null; // page/rename.js, page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js, page/translate.js, page/greetings.js
 
     // Subscriptions
     const docListeners = [];
@@ -1333,6 +1333,7 @@
         (lore ??= kit.lore?.() || null)?.enable();
         (translate ??= kit.translate?.() || null)?.enable();
         (rename ??= kit.rename?.() || null)?.enable();
+        (greetings ??= kit.greetings?.() || null)?.enable();
         page ??= kit.plusPage?.({ parts: () => cfg, keys: () => openKeys(), translate: () => translate, reset: () => { quiet?.reset(); lore?.reset(); translate?.reset(); } }) || null;
         setTimeout(() => { if (on) page?.draw(); }, 0); // (the wheel's part comes after this one)
         if (findOpen) {
@@ -1354,6 +1355,7 @@
         lore?.disable();
         translate?.disable();
         rename?.disable();
+        greetings?.disable();
         page?.remove();
         if (ctxTimer) { clearTimeout(ctxTimer); ctxTimer = 0; }
         unmountFindHost();
@@ -1402,6 +1404,7 @@
         panels: () => quiet,
         lore: () => lore, // (page/lore.js, for the tests)
         translate: () => translate, // (page/translate.js, for the right-click menu)
+        greetings: () => greetings, // (page/greetings.js, clean up greetings)
         think: () => thinking, // (page/thinkformat.js, for the prompt editor)
         layoutChanged,
         // what is typed and not sent: for the list of characters and chats
