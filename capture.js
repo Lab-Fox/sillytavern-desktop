@@ -5,11 +5,15 @@ import { WebContentsView, ipcMain, clipboard, nativeImage, dialog, screen } from
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { boxesAt } from './shared/capture.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_PNG_BYTES = 40 * 1024 * 1024; // (the same in recorder.js)
 const MAX_AREAS = 8;
+
+const WORLD = 7441; // (a world of its own in the page: SillyTavern's scripts and extensions don't see it)
+const AT = `(${boxesAt})`;
 
 let host = null;
 let ipcWired = false;
@@ -48,8 +52,26 @@ function wireIpc() {
             canNote: Boolean(host?.isRecorderOn?.()),
             from: s.from,
             hasMoment: Boolean(s.moment),
+            before: host?.lastMark?.() || null, notes: host?.isRecorderOn?.() ? host.marks().length : 0,
         };
     });
+
+    // What stands at this point of the window (the page below is still there)
+    ipcMain.handle('capture:at', async (e, x, y) => {
+        const s = getSession(e);
+        if (!s || !Number.isFinite(x) || !Number.isFinite(y)) return [];
+        return below(s, x, y);
+    });
+
+    // The user's own notes
+    const own = e => (getSession(e) && host?.isRecorderOn?.() ? host : null);
+    ipcMain.handle('capture:notes', e => (own(e)?.marks() || []).slice(0, 200).map(n => ({ t: n.t, word: n.word || '', kind: n.kind || '', follows: n.follows || 0, pictures: (n.areas?.length ? n.areas.map(a => a.picture) : [n.picture]).filter(Boolean) })));
+    ipcMain.handle('capture:picture', (e, name, small) => {
+        const file = own(e)?.pictureFile(name); if (!file) return '';
+        try { const img = nativeImage.createFromPath(file), z = img.getSize(); if (img.isEmpty()) return ''; return (small ? img.resize(z.width > z.height ? { width: Math.min(z.width, 150) } : { height: Math.min(z.height, 110) }) : img).toDataURL(); } catch { return ''; }
+    });
+    ipcMain.handle('capture:change', async (e, t, word) => (await own(e)?.changeMark(Number(t), word === null ? null : String(word ?? ''))) || { error: 'off' });
+    ipcMain.on('capture:folder', e => own(e)?.openFolder?.());
 
     ipcMain.handle('capture:copy', (e, pngBase64) => {
         const s = getSession(e);
@@ -89,18 +111,23 @@ function wireIpc() {
             const rect = Array.isArray(a?.rect) && a.rect.length === 4
                 ? a.rect.map(v => (Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0))
                 : undefined;
-            pictures.push({ png: buf, rect });
+            // (what is under a mark: the one who reads the note knows which button the arrow means)
+            const marks = [];
+            for (const m of Array.isArray(a?.marks) ? a.marks.slice(0, 40) : []) marks.push({ tool: m?.tool, n: m?.n, text: m?.text, tokens: Number.isFinite(m?.x) && Number.isFinite(m?.y) ? (await below(s, m.x, m.y))[0]?.tokens : undefined });
+            const mid = Array.isArray(a?.tokens) ? a.tokens : rect && (await below(s, rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)).find(b => b.rect[2] >= rect[2] * 0.8 && b.rect[3] >= rect[3] * 0.8)?.tokens;
+            pictures.push({ png: buf, rect, marks, tokens: mid || undefined });
         }
-        const word = String(payload?.word ?? '').slice(0, 500);
+        const word = String(payload?.word ?? '');
         const r = await host.mark({
             ...(s.moment || { open: [], before: [], size: s.contentSize }),
             from: s.from,
-            word,
+            word, kind: payload?.kind, follows: Number(payload?.follows) || undefined,
             pictures,
         }, null);
         if (!r?.ok) return { ok: false, error: 'The note couldn\'t be written.' };
         if (pictures.length && r.areas !== pictures.length) return { ok: false, error: 'The words are kept, but the picture couldn\'t be written. Save as still works.' };
-        setTimeout(() => close(s.win), 700); // (it says "Noted." for a moment)
+        s.done = true;
+        setTimeout(() => { if (active.get(s.win) === s) close(s.win); }, 700); // (it says "Noted." for a moment)
         return { ok: true, count: pictures.length };
     });
 
@@ -110,7 +137,18 @@ function wireIpc() {
     });
 }
 
-// host: { isRecorderOn(), mark(raw, wc), logLine, getMoment(stWin) }
+async function below(s, x, y) {
+    for (const v of [...s.targets].reverse()) { // (the last one lies on top)
+        const wc = v.webContents; if (!wc || wc.isDestroyed()) continue;
+        const b = v.getBounds(); if (x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height) continue;
+        const z = wc.getZoomFactor() || 1;
+        const got = await Promise.race([wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `${AT}(${(x - b.x) / z}, ${(y - b.y) / z})` }]).catch(() => []), new Promise(r => setTimeout(r, 250, []))]);
+        return (Array.isArray(got) ? got : []).map(o => ({ rect: [b.x + o.rect[0] * z, b.y + o.rect[1] * z, o.rect[2] * z, o.rect[3] * z].map(Math.round), tokens: o.tokens, name: host?.nameOf?.(o.tokens) || '' }));
+    }
+    return [];
+}
+
+// host: { isRecorderOn(), mark(raw, wc), logLine, getMoment(stWin), nameOf(tokens), marks(), lastMark(), changeMark(t, word), pictureFile(name), openFolder() }
 export function initCapture(h) {
     host = h;
     wireIpc();
@@ -144,8 +182,9 @@ export function close(win) {
 export async function start({ win, stWin = null, from = 'st', panelId = '' } = {}) {
     if (!win || win.isDestroyed() || starting.has(win)) return false;
     if (active.has(win)) {
+        const again = active.get(win).done; // ("Noted." still stands there: the next one)
         close(win);
-        return false;
+        if (!again) return false;
     }
     starting.add(win);
     try {
@@ -220,7 +259,7 @@ export async function start({ win, stWin = null, from = 'st', panelId = '' } = {
             wcId: wc.id,
             contentSize: [cw, ch],
             scaleFactor,
-            views,
+            views, targets, done: false,
             from: from === 'sidepanel' || from === 'launcher' ? from : 'st',
             panelId: String(panelId || ''),
             moment,

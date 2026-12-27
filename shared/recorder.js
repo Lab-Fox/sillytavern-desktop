@@ -78,6 +78,9 @@ const version = v => (/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[\w.]{1,40})?$/.test(String
 const folder = v => (/^[\w .()+-]{1,70}$/.test(String(v)) ? String(v) : 'other');
 const press = (p, voc) => some({ at: place(p?.tokens, voc) || 'unknown', by: p?.by === 'key' ? 'key' : undefined, ms: num(p?.ms), late: num(p?.late), ago: num(p?.ago) });
 
+export const WORDS = 4000; // letters of a note
+export const wordOf = w => String(w ?? '').replace(/\r/g, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, WORDS);
+const MARKS = new Set(['pen', 'arrow', 'box', 'text', 'hide', 'number']), timeOf = v => (Number.isFinite(v) && v > 1.6e12 && v < 4e12 ? Math.round(v) : undefined);
 const NOTE = {
     start: (n, voc) => ({ app: version(n.app), st: version(n.st), plus: n.plus === true, motion: n.motion === true, size: size(n.size), zoom: Number.isFinite(n.zoom) ? Math.round(n.zoom * 100) / 100 : undefined, extensions: Array.isArray(n.extensions) ? n.extensions.slice(0, 80).map(folder) : undefined, counts: counts(n.counts) }),
     click: (n, voc) => ({ ...press(n, voc), style: num(n.style), scripts: scripts(n.scripts), counts: counts(n.counts) }),
@@ -96,13 +99,15 @@ const NOTE = {
     }),
     crash: n => ({ why: /^(clean-exit|abnormal-exit|killed|crashed|oom|launch-failed|integrity-failure|memory-eviction|hang)$/.test(n.why) ? n.why : 'other' }),
     mark: (n, voc) => ({
-        word: String(n.word ?? '').replace(/\s+/g, ' ').trim().slice(0, 500),
+        word: wordOf(n.word), kind: n.kind === 'fault' || n.kind === 'wish' ? n.kind : undefined, follows: timeOf(n.follows),
         from: n.from === 'st' || n.from === 'sidepanel' || n.from === 'launcher' ? n.from : undefined,
         picture: /^[\d-]{1,40}\.png$/.test(String(n.picture)) ? n.picture : undefined,
         areas: Array.isArray(n.areas)
             ? n.areas.slice(0, 8).map(a => some({
                 picture: /^[\d-]{1,40}\.png$/.test(String(a?.picture)) ? a.picture : undefined,
                 rect: Array.isArray(a?.rect) && a.rect.length === 4 ? a.rect.map(v => num(v, 20000)) : undefined,
+                at: place(a?.tokens, voc) || undefined,
+                marks: (Array.isArray(a?.marks) ? a.marks : []).slice(0, 40).map(m => some({ tool: MARKS.has(m?.tool) ? m.tool : undefined, n: num(m?.n, 99), at: place(m?.tokens, voc) || undefined, text: String(m?.text ?? '').trim().slice(0, 200) || undefined })).filter(m => m.tool),
             })).filter(a => a.picture || a.rect)
             : undefined,
         open: (Array.isArray(n.open) ? n.open : []).slice(0, 6).map(t => place(t, voc)).filter(Boolean),

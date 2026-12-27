@@ -98,6 +98,7 @@
       "sidepanel-preload.cjs",
       "capture.js",
       "capture.html",
+      "capture-page.js",
       "capture-preload.cjs",
       "stclient.js",
       "stpage.js",

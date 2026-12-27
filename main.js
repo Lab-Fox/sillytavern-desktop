@@ -293,6 +293,10 @@ if (recorder.init({ userData: USER_DATA, version: app.getVersion(), env: process
 capture.initCapture({
     isRecorderOn: () => recorder.isOn(),
     mark: (raw, wc) => recorder.mark(raw, wc),
+    marks: () => recorder.marks(), changeMark: (t, word) => recorder.changeMark(t, word), pictureFile: name => recorder.pictureFile(name),
+    lastMark: () => { const n = recorder.isOn() && recorder.marks()[0]; return n && Date.now() - n.t < 45 * 60000 ? { t: n.t, word: String(n.word || '').slice(0, 90) } : null; },
+    openFolder: () => { fs.mkdirSync(recorder.folder(), { recursive: true }); shell.openPath(recorder.folder()); },
+    nameOf: tokens => { const id = recorder.placeOf(tokens); return id ? recorder.wordsOf(id) : ''; },
     logLine,
     getMoment: async stWin => {
         const wc = stWin?.active?.view?.webContents;

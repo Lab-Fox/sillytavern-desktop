@@ -51,7 +51,7 @@ test('nothing private comes out, wherever it is put in', () => {
     const all = Object.fromEntries(FIELDS.filter(f => f !== 'extensions').map((f, i) => [f, shapes(SECRET[i % SECRET.length])[i % 7]])); for (const k of KINDS) assert.ok(!/ilse|hunter2|storm/i.test(JSON.stringify(clean({ k, ...all }, VOC))), k);
 });
 test('the one text that stays is what the user writes themselves; an extension with odd signs in its name is "other"', () => {
-    assert.equal(clean({ k: 'mark', word: ' the list\n jumped ' }, VOC).word, 'the list jumped'); assert.equal(clean({ k: 'mark', word: 'x'.repeat(900) }, VOC).word.length, 500);
+    assert.equal(clean({ k: 'mark', word: ' the  list\n jumped ' }, VOC).word, 'the list\njumped'); assert.equal(clean({ k: 'mark', word: 'x'.repeat(5000) }, VOC).word.length, 4000);
     assert.deepEqual(clean({ k: 'start', extensions: ['ST-Copilot', 'C:\\Users\\Ilse', 'a/b'] }, VOC).extensions, ['ST-Copilot', 'other', 'other']);
 });
 

@@ -458,7 +458,16 @@ An assistant in a side panel of the SillyTavern window that helps with presets, 
 
 ### Screen capture & notes (F8)
 
-Press **F8** anywhere in the app (SillyTavern, side panels, dialogs, or the launcher) to freeze the window and drag over one or more areas (**Enter** picks the whole window, **Esc** cancels). You can draw with **Pen**, **Arrow**, **Box**, and **Text**, pick a colour, **Undo** (`Ctrl+Z`), and permanently cover private text with **Hide** (opaque fill so the covered pixels are gone from the saved image). What you cover is covered in every area of the picture. **Esc** asks once before it throws away what you drew. Add more areas with **+ area**, then use **Copy picture**, **Save as…**, or **Note it** (in Developer builds with the recorder on). Nothing leaves your PC.
+Press **F8** anywhere in the app (SillyTavern, side panels, dialogs, or the launcher). The window freezes.
+
+- **Choose:** move the mouse over a part and click to take exactly that (the wheel takes what is around it), or drag over an area. **Enter** takes the whole window, **Esc** cancels. **+ area** adds more areas to the same picture or note.
+- **Draw:** **Pen**, **Arrow**, **Box**, **Number**, **Text** and **Hide**, in five colours. With **Move** you take something you drew: move it, pull its corners, change its colour, or press `Delete`. A double-click changes a text. `Shift` makes arrows straight and boxes square. **Undo** is `Ctrl+Z`, **Redo** `Ctrl+Y`.
+- **Hide** covers private text for good, in every area: the covered pixels are not in the saved picture.
+- **Keep it:** **Copy picture** (`Ctrl+C`) or **Save as…** (`Ctrl+S`). **Esc** asks once before it throws away what you drew.
+- **Keys:** once you clicked on the picture, `P A B N T H V` choose the tool (the underlined letters) and `1` to `5` the colour.
+- **Notes** (only in Developer builds with the recorder on): write what you mean and click **Note it** (`Ctrl+Enter`). A **Number** gets its own line in the note. **Fault** or **Wish** says what it is, and a note can go with the one before. Closed by mistake? Your words are there again at the next F8, until you close the app. **My notes** shows them all, to read, change or delete. The notes also say which button an area, arrow or number stands on.
+
+Nothing leaves your PC.
 
 ### Clean up greetings (SillyTavern+)
 

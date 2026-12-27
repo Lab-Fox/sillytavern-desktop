@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { clean, vocabulary } from './shared/recorder.js';
+import { clean, place, vocabulary, wordOf } from './shared/recorder.js';
 import { ST_DEFAULTS } from './shared/stdefaults.js';
 import { KNOWN } from './shared/notices.js';
 
@@ -28,20 +28,22 @@ export const isOn = () => on;
 export const folder = () => dir;
 export function setOn(yes) { on = there && !!yes; if (on) prune(); else flush(true); return on; }
 
+const titles = new Map();
 function vocab() {
     if (voc) return voc;
     let map = null; try { map = JSON.parse(fs.readFileSync(path.join(HERE, 'guide', 'map.json'), 'utf8')); } catch { /* only SillyTavern's own names then */ }
+    for (const e of [...(map?.page || []), ...(map?.bar || [])]) if (e.name) titles.set(e.id, e.name);
     voc = { ...vocabulary(map, ST_DEFAULTS), notices: new Set(Object.keys(KNOWN)) };
     return voc;
 }
 
 // → what was written, or null
-export function note(raw) {
+export function note(raw, t = clock()) {
     if (!on) return null;
     let n = null;
     try { n = clean(raw?.k === 'start' ? { ...raw, app: version } : raw, vocab()); } catch { /* nothing is better than something unknown */ }
     if (!n) return null;
-    waiting.push(JSON.stringify({ t: clock(), ...n }));
+    waiting.push(JSON.stringify({ t, ...n }));
     if (waiting.length > 400) flush(); else timer ||= setTimeout(flush, FLUSH_MS);
     timer?.unref?.();
     return n;
@@ -54,8 +56,35 @@ export function flush(sync = false) {
         if (written.day !== day) { fs.mkdirSync(dir, { recursive: true }); let bytes = 0; try { bytes = fs.statSync(file).size; } catch { /* the first of the day */ } written = { day, bytes, full: false }; }
         if (written.bytes + text.length > MAX_DAY) { if (!written.full) { written.full = true; logLine('Recorder: enough notes for today.'); } return; }
         written.bytes += Buffer.byteLength(text);
-        if (sync === true) fs.appendFileSync(file, text); else fs.appendFile(file, text, e => { if (e) logLine(`Recorder: ${e.code || 'not written'}`); });
+        if (sync === true) fs.appendFileSync(file, text); else { const job = new Promise(done => fs.appendFile(file, text, e => { if (e) logLine(`Recorder: ${e.code || 'not written'}`); jobs.delete(job); done(); })); jobs.add(job); }
     } catch (e) { logLine(`Recorder: ${e.code || 'not written'}`); }
+}
+const jobs = new Set(); // lines on their way into the file
+
+// ---- The user's own notes (F8), to look at them again (Batch 50) ----
+export const placeOf = tokens => { try { return place(tokens, vocab()); } catch { return ''; } };
+// (what the guide calls it, for the user: "Prompts" instead of an id)
+export const wordsOf = id => { vocab(); return titles.get(id) || ''; };
+const DAY_FILE = /^\d{4}-\d\d-\d\d\.jsonl$/, linesOf = file => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { return []; } }, read = l => { try { return JSON.parse(l); } catch { return null; } };
+const isMark = l => l.includes('"k":"mark"');
+export function marks() {
+    flush(true); let days = []; try { days = fs.readdirSync(dir).filter(f => DAY_FILE.test(f)).sort(); } catch { return []; }
+    return days.flatMap(f => linesOf(path.join(dir, f)).filter(isMark).map(read)).filter(n => n?.k === 'mark').sort((a, b) => b.t - a.t);
+}
+export const pictureFile = name => (/^\d{4}-\d\d-\d\d-[\d-]{1,30}\.png$/.test(String(name)) ? path.join(dir, 'pictures', name) : '');
+// word: a new text, null: the note and its pictures go. Only this one line of the file changes.
+export async function changeMark(t, word) {
+    if (!on || !Number.isFinite(t)) return { error: 'off' };
+    flush(true); while (jobs.size) await Promise.all([...jobs]);
+    let days = []; try { days = fs.readdirSync(dir).filter(f => DAY_FILE.test(f)); } catch { /* none */ }
+    for (const f of days) {
+        const file = path.join(dir, f), all = linesOf(file), i = all.findIndex(l => isMark(l) && read(l)?.t === t); if (i < 0) continue;
+        const n = read(all[i]); if (word === null) all.splice(i, 1); else all[i] = JSON.stringify({ ...n, word: wordOf(word) });
+        try { fs.writeFileSync(`${file}.new`, all.length ? `${all.join('\n')}\n` : ''); fs.renameSync(`${file}.new`, file); } catch (e) { logLine(`Recorder: ${e.code || 'not written'}`); return { error: 'not written' }; }
+        if (word === null) for (const p of new Set([n.picture, ...(n.areas || []).map(a => a.picture)])) { const x = p && pictureFile(p); if (x) try { fs.rmSync(x, { force: true }); } catch { /* goes after two weeks */ } }
+        return { ok: true };
+    }
+    return { error: 'gone' };
 }
 // Notes and pictures of more than two weeks ago go.
 function prune() {
@@ -86,7 +115,7 @@ export async function mark(raw, wc) {
             for (let i = 0; i < valid.length; i++) {
                 const name = valid.length === 1 ? `${stamp}.png` : `${stamp}-${i + 1}.png`;
                 fs.writeFileSync(path.join(picsDir, name), valid[i].png);
-                savedAreas.push({ picture: name, ...(Array.isArray(valid[i].rect) && valid[i].rect.length === 4 ? { rect: valid[i].rect } : {}) });
+                savedAreas.push({ picture: name, tokens: valid[i].tokens, marks: valid[i].marks, ...(Array.isArray(valid[i].rect) && valid[i].rect.length === 4 ? { rect: valid[i].rect } : {}) });
             }
             if (savedAreas.length) {
                 areas = savedAreas;
@@ -99,8 +128,8 @@ export async function mark(raw, wc) {
             fs.mkdirSync(picsDir, { recursive: true }); fs.writeFileSync(path.join(picsDir, name), img.toPNG()); picture = name;
         } catch { /* the words are kept without it */ }
     }
-    const n = note({ ...raw, k: 'mark', picture, areas }); flush(true);
-    return n ? { ok: true, picture: !!picture, areas: areas?.length || 0 } : { error: 'not written' };
+    const n = note({ ...raw, k: 'mark', picture, areas }, +at); flush(true);
+    return n ? { ok: true, picture: !!picture, areas: areas?.length || 0, t: +at } : { error: 'not written' };
 }
 
 // ---- What the page can't see itself ----

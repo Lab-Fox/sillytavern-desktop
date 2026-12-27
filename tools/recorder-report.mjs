@@ -42,10 +42,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const areaText = Array.isArray(m.areas) && m.areas.length
             ? m.areas.map(a => `${a.picture || 'area'}${Array.isArray(a.rect) ? ` [${a.rect[0]},${a.rect[1]} ${a.rect[2]}x${a.rect[3]}]` : ''}`).join(', ')
             : (m.picture || '');
+        const under = (m.areas || []).flatMap((a, i) => [a.at && `area ${i + 1}: ${a.at}`, ...(a.marks || []).filter(x => x.at || x.text).map(x => `${x.tool}${x.n ? ` ${x.n}` : ''}${x.text ? ` "${x.text}"` : ''}${x.at ? ` on ${x.at}` : ''}`)]).filter(Boolean).join('; ');
         const fromText = m.from ? `  from: ${m.from}` : '';
         const openText = (m.open || []).join(', ') || 'nothing';
         const beforeText = (m.before || []).slice(-10).map(b => `${b.at}${b.by === 'key' ? ' (key)' : ''} ${b.ms || 0}${b.late ? `+${b.late}` : ''} ms, ${Math.round((b.ago || 0) / 1000)} s ago`).join('; ');
-        return `${when(m.t)}  "${m.word || ''}"${fromText}${areaText ? `  picture: ${areaText}` : ''}  open: ${openText}\n      before: ${beforeText}`;
+        return `${when(m.t)}  ${m.kind ? `[${m.kind}] ` : ''}${m.follows ? `(goes with ${when(m.follows)}) ` : ''}"${m.word || ''}"${fromText}${areaText ? `  picture: ${areaText}` : ''}  open: ${openText}${under ? `\n      marked: ${under}` : ''}\n      before: ${beforeText}`;
     };
     console.log(`${notes.length} notes, ${files[0] || 'none'} to ${files.at(-1) || 'none'}`);
     if (marksOnly) {

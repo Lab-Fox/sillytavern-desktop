@@ -19,7 +19,7 @@ test('covered in one area is covered in all of them, at 100 and 150 %', () => {
         assert.ok(areas.every(a => secret(a, []) > 0)); assert.deepEqual(areas.map(a => secret(a, hides)), [0, 0]);
     }
 });
-test('every place in the F8 page that draws an area covers it', () => {
-    const html = fs.readFileSync(new URL('../../capture.html', import.meta.url), 'utf8'), calls = html.split('renderAreaToCanvas(').slice(1).map(x => x.slice(0, 420));
-    assert.equal(calls.length, 3); for (const c of calls) assert.match(c, /state\.hides/);
+test('the one place in the F8 page that draws an area covers it', () => {
+    const js = fs.readFileSync(new URL('../../capture-page.js', import.meta.url), 'utf8'), calls = js.split('renderAreaToCanvas(').slice(1).map(x => x.slice(0, 420));
+    assert.equal(calls.length, 1); assert.match(calls[0], /state\.hides/);
 });

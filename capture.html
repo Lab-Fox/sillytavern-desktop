@@ -16,6 +16,7 @@
     --amber-ink: #1a1204;
     --danger: #e85449;
   }
+  :root { color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100vw;
@@ -59,6 +60,7 @@
     box-shadow: 0 0 0 9999px rgba(8, 10, 14, 0.56);
     pointer-events: none;
   }
+  .select-box.found { border-style: dashed; }
   .select-size {
     position: absolute;
     padding: 2px 7px;
@@ -190,39 +192,9 @@
     font-weight: 600;
   }
   .tool-btn:disabled { opacity: 0.45; cursor: default; }
-  .color-wrap { position: relative; display: inline-flex; }
-  .color-btn {
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--panel-2);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .color-dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    display: block;
-  }
-  .color-pop {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    gap: 6px;
-    padding: 7px 9px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--panel);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-    z-index: 20;
-  }
+  .tool-btn u { text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+  .sep { width: 1px; height: 20px; background: var(--border); }
+  .colors { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; }
   .swatch {
     width: 22px;
     height: 22px;
@@ -231,6 +203,9 @@
     padding: 0;
   }
   .swatch.active { border-color: var(--amber); transform: scale(1.08); }
+
+  #editCanvas.tool-take { cursor: default; }
+  #editCanvas.over { cursor: move; }
 
   /* ---- Right Sidebar ---- */
   .sidebar {
@@ -277,7 +252,8 @@
   #noteText {
     width: 100%;
     min-height: 86px;
-    max-height: 220px;
+    max-height: 46vh;
+    field-sizing: content; /* (it grows with the words) */
     resize: vertical;
     padding: 10px 12px;
     border-radius: 10px;
@@ -286,7 +262,30 @@
     color: var(--text);
     line-height: 1.45;
   }
-  #noteText::placeholder { color: #6f7688; }
+  #noteText::placeholder { color: #858da0; }
+  .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; }
+  .chip { height: 27px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); font-size: 12.5px; }
+  .chip:hover { background: #2c313d; }
+  .chip[aria-pressed="true"] { border-color: var(--amber); background: rgba(240, 169, 58, 0.18); color: var(--amber); font-weight: 600; }
+  .left { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .follow { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: 12.5px; line-height: 1.4; }
+  .follow input { margin-top: 2px; accent-color: var(--amber); }
+  .follow span span { color: var(--muted); overflow-wrap: anywhere; }
+  .link { border: 0; background: none; padding: 3px 0; color: var(--text); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+  .link:hover { color: var(--amber); }
+
+  /* ---- The user's own notes ---- */
+  .notes { display: flex; flex-direction: column; gap: 10px; }
+  .note { display: flex; flex-direction: column; gap: 7px; padding: 10px 11px; border-radius: 10px; border: 1px solid var(--border); background: #12141a; }
+  .note-top { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
+  .note-word { max-height: 190px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 13px; }
+  .note textarea { width: 100%; min-height: 110px; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0d0f14; }
+  .pics { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pics button { padding: 0; border: 1px solid var(--border); border-radius: 6px; background: #0d0f14; line-height: 0; overflow: hidden; }
+  .pics button:hover { border-color: var(--amber); }
+  .pics img { max-width: 84px; max-height: 56px; }
+  .big { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px; background: #0b0d12; z-index: 8; }
+  .big img { max-width: 100%; max-height: 100%; border-radius: 4px; border: 1px solid var(--border); }
 
   .areas-row {
     display: flex;
@@ -413,7 +412,7 @@
     <div id="selectBox" class="select-box" hidden></div>
     <div id="selectSize" class="select-size" hidden></div>
     <div class="select-hint">
-      <span>Drag over an area</span>
+      <span>Click a part, or drag over an area</span>
       <span class="kbd">Enter</span><span>whole window</span>
       <span class="kbd">Esc</span><span>cancel</span>
       <button type="button" id="btnSelectWhole">Whole window</button>
@@ -428,556 +427,47 @@
         <input type="text" id="inlineText" class="inline-text" placeholder="Type text…" aria-label="Text annotation" hidden>
       </div>
       <div class="toolbar" role="toolbar" aria-label="Annotation tools">
-        <button type="button" class="tool-btn active" data-tool="pen">Pen</button>
-        <button type="button" class="tool-btn" data-tool="arrow">Arrow</button>
-        <button type="button" class="tool-btn" data-tool="box">Box</button>
-        <button type="button" class="tool-btn" data-tool="text">Text</button>
-        <button type="button" class="tool-btn" data-tool="hide">Hide</button>
-        <div class="color-wrap">
-          <button type="button" class="color-btn" id="btnColor" title="Colour" aria-label="Annotation colour" aria-expanded="false">
-            <span class="color-dot" id="colorDot"></span>
-          </button>
-          <div class="color-pop" id="colorPop" hidden></div>
-        </div>
+        <button type="button" class="tool-btn" data-tool="take" title="Take something you drew: move it, pull its corners, Delete removes it (V)">Mo<u>v</u>e</button>
+        <button type="button" class="tool-btn active" data-tool="pen" title="Pen (P)"><u>P</u>en</button>
+        <button type="button" class="tool-btn" data-tool="arrow" title="Arrow (A). Shift: straight"><u>A</u>rrow</button>
+        <button type="button" class="tool-btn" data-tool="box" title="Box (B). Shift: a square"><u>B</u>ox</button>
+        <button type="button" class="tool-btn" data-tool="number" title="Number (N): click where it belongs, then write in the note what is there"><u>N</u>umber</button>
+        <button type="button" class="tool-btn" data-tool="text" title="Text (T)"><u>T</u>ext</button>
+        <button type="button" class="tool-btn" data-tool="hide" title="Hide (H): covers private things for good"><u>H</u>ide</button>
+        <span class="sep"></span>
+        <div class="colors" id="colors" role="group" aria-label="Colour"></div>
+        <span class="sep"></span>
         <button type="button" class="tool-btn" id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+        <button type="button" class="tool-btn" id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
         <button type="button" class="tool-btn" id="btnWholeArea" title="Use the whole window">Whole window</button>
       </div>
+      <div class="big" id="big" hidden></div>
     </div>
-    <aside class="sidebar">
+    <aside class="sidebar" id="notesView" hidden>
+      <div class="side-head"><h1>My notes</h1><button type="button" class="act-btn" id="btnBack">Back</button></div>
+      <div class="notes" id="notesList"></div>
+      <div class="side-foot"><button type="button" class="link" id="btnFolder">Open the folder</button></div>
+    </aside>
+    <aside class="sidebar" id="writeView">
       <div class="side-head">
         <h1>Something to tell?</h1>
         <button type="button" class="close-btn" id="btnClose" title="Close (Esc)" aria-label="Close">×</button>
       </div>
-      <p class="side-sub">F8, then drag over what you mean. It works everywhere in the app, also in add-ons.</p>
-      <textarea id="noteText" placeholder="What happened here? (optional)" aria-label="Note"></textarea>
+      <p class="side-sub" id="sideSub" hidden></p>
+      <textarea id="noteText" placeholder="What do you mean?" aria-label="Note"></textarea>
+      <div class="row" id="kindRow"><button type="button" class="chip" data-kind="fault" aria-pressed="false">Fault</button><button type="button" class="chip" data-kind="wish" aria-pressed="false">Wish</button><span class="left" id="letters"></span></div>
+      <label class="follow" id="followRow" hidden><input type="checkbox" id="follow"><span>Goes with the note before: <span id="followText"></span></span></label>
       <div class="areas-row" id="areasRow"></div>
-      <div class="areas-hint">Several areas in one note</div>
       <div class="actions">
         <button type="button" class="act-btn" id="btnCopy">Copy picture</button>
         <button type="button" class="act-btn" id="btnSave">Save as…</button>
         <button type="button" class="act-btn primary" id="btnNote" hidden>Note it</button>
       </div>
       <div class="status" id="status" role="status"></div>
-      <div class="side-foot">Stays on this PC. "Hide" covers private text for good.</div>
+      <div class="side-foot"><button type="button" class="link" id="btnNotes" hidden></button><div>Everything stays on this PC.</div></div>
     </aside>
   </div>
 
-<script type="module">
-  import {
-    COLORS,
-    MAX_AREAS,
-    normalizeRect,
-    drawAnnotation,
-    renderAreaToCanvas,
-    compositeAreaCanvases,
-  } from './shared/capture.js';
-
-  const $ = id => document.getElementById(id);
-  const api = window.desktopCapture;
-
-  const state = {
-    cw: 1,
-    ch: 1,
-    scaleFactor: 1,
-    scaleX: 1,
-    scaleY: 1,
-    canNote: false,
-    baseCanvas: document.createElement('canvas'),
-    areas: [], // [{ rect: { x, y, width, height }, strokes: [] }]
-    hides: [], // covered for good, in every area (window coordinates)
-    order: [], // what Undo takes away: 'hide' or the area it was drawn in
-    activeIdx: 0,
-    addingArea: false,
-    tool: 'pen',
-    color: COLORS[0],
-    drag: null,
-    selectDrag: null,
-    pendingText: null,
-    statusTimer: 0,
-  };
-
-  function showStatus(text, bad = false) {
-    clearTimeout(state.statusTimer);
-    const el = $('status');
-    el.textContent = text;
-    el.classList.toggle('bad', bad);
-    if (text) state.statusTimer = setTimeout(() => { el.textContent = ''; }, 2400);
-  }
-
-  function loadImage(dataUrl) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = dataUrl;
-    });
-  }
-
-  function currentArea() {
-    return state.areas[state.activeIdx] || null;
-  }
-
-  function setTool(tool) {
-    commitInlineText();
-    state.tool = tool;
-    for (const b of document.querySelectorAll('[data-tool]')) {
-      b.classList.toggle('active', b.dataset.tool === tool);
-    }
-    $('editCanvas').classList.toggle('tool-text', tool === 'text');
-  }
-
-  function initColors() {
-    $('colorDot').style.background = state.color;
-    const pop = $('colorPop');
-    pop.replaceChildren(...COLORS.map(c => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'swatch' + (c === state.color ? ' active' : '');
-      b.style.background = c;
-      b.setAttribute('aria-label', `Colour ${c}`);
-      b.addEventListener('click', () => {
-        state.color = c;
-        $('colorDot').style.background = c;
-        for (const s of pop.querySelectorAll('.swatch')) s.classList.toggle('active', s === b);
-        pop.hidden = true;
-        $('btnColor').setAttribute('aria-expanded', 'false');
-      });
-      return b;
-    }));
-    $('btnColor').addEventListener('click', () => {
-      const open = pop.hidden;
-      pop.hidden = !open;
-      $('btnColor').setAttribute('aria-expanded', String(open));
-    });
-    document.addEventListener('pointerdown', e => {
-      if (!pop.hidden && !pop.contains(e.target) && !e.target.closest?.('#btnColor')) {
-        pop.hidden = true;
-        $('btnColor').setAttribute('aria-expanded', 'false');
-      }
-    });
-  }
-
-  function enterSelect(adding = false) {
-    commitInlineText();
-    state.addingArea = adding;
-    $('editPhase').hidden = true;
-    $('selectPhase').hidden = false;
-    $('selectBox').hidden = true;
-    $('selectSize').hidden = true;
-    $('selectScrim').hidden = false;
-    const sc = $('selectCanvas');
-    sc.width = state.baseCanvas.width;
-    sc.height = state.baseCanvas.height;
-    sc.getContext('2d').drawImage(state.baseCanvas, 0, 0);
-  }
-
-  function acceptArea(rect) {
-    if (!rect) return;
-    if (state.addingArea && state.areas.length < MAX_AREAS) {
-      state.areas.push({ rect, strokes: [] });
-      state.activeIdx = state.areas.length - 1;
-    } else {
-      state.areas = [{ rect, strokes: [] }];
-      state.activeIdx = 0;
-    }
-    state.addingArea = false;
-    enterEdit();
-  }
-
-  function enterEdit() {
-    $('selectPhase').hidden = true;
-    $('editPhase').hidden = false;
-    renderEditor();
-    renderThumbs();
-    if (state.canNote) $('noteText').focus({ preventScroll: true }); else document.querySelector('[data-tool].active')?.focus({ preventScroll: true });
-  }
-
-  function renderEditor() {
-    const area = currentArea();
-    if (!area) return;
-    const c = $('editCanvas');
-    const phys = renderAreaToCanvas(
-      state.baseCanvas,
-      area,
-      state.scaleX,
-      state.scaleY,
-      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
-      state.hides,
-    );
-    c.width = phys.width;
-    c.height = phys.height;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(phys, 0, 0);
-    // Display size in CSS px capped to stage max bounds while keeping exact aspect ratio.
-    const stageRect = $('stage').getBoundingClientRect();
-    const maxW = Math.max(120, (stageRect.width || innerWidth - 360) - 36);
-    const maxH = Math.max(120, (stageRect.height || innerHeight) - 100);
-    const dispScale = Math.min(1, maxW / area.rect.width, maxH / area.rect.height);
-    c.style.width = `${Math.round(area.rect.width * dispScale)}px`;
-    c.style.height = `${Math.round(area.rect.height * dispScale)}px`;
-    // Draw live preview stroke if currently dragging.
-    if (state.drag?.preview) {
-      const avg = (state.scaleX + state.scaleY) / 2;
-      const dx = area.rect.x, dy = area.rect.y;
-      const p = state.drag.preview;
-      let t = p;
-      if (p.tool === 'pen') t = { ...p, points: p.points.map(pt => ({ x: (pt.x - dx) * state.scaleX, y: (pt.y - dy) * state.scaleY })) };
-      else if (p.tool === 'arrow') t = { ...p, x0: (p.x0 - dx) * state.scaleX, y0: (p.y0 - dy) * state.scaleY, x1: (p.x1 - dx) * state.scaleX, y1: (p.y1 - dy) * state.scaleY };
-      else if (p.tool === 'box' || p.tool === 'hide') t = { ...p, x: (p.x - dx) * state.scaleX, y: (p.y - dy) * state.scaleY, width: p.width * state.scaleX, height: p.height * state.scaleY };
-      drawAnnotation(ctx, t, avg);
-    }
-    $('btnUndo').disabled = state.order.length === 0;
-  }
-
-  function renderThumbs() {
-    const row = $('areasRow');
-    const nodes = state.areas.map((area, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'area-thumb' + (idx === state.activeIdx ? ' active' : '');
-      btn.setAttribute('aria-label', `Area ${idx + 1}`);
-      // (small, and drawn small: a whole window as a PNG for each stroke took its time)
-      const k = Math.min(1, 116 / area.rect.width / state.scaleX, 88 / area.rect.height / state.scaleY);
-      const full = renderAreaToCanvas(state.baseCanvas, area, state.scaleX, state.scaleY, (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; }, state.hides);
-      const small = document.createElement('canvas');
-      small.width = Math.max(1, Math.round(full.width * k)); small.height = Math.max(1, Math.round(full.height * k));
-      small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
-      btn.append(small);
-      btn.addEventListener('click', () => {
-        commitInlineText();
-        state.activeIdx = idx;
-        renderEditor();
-        renderThumbs();
-      });
-      if (state.areas.length > 1) {
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'area-del';
-        del.textContent = '×';
-        del.setAttribute('aria-label', `Remove area ${idx + 1}`);
-        del.addEventListener('click', e => {
-          e.stopPropagation();
-          const gone = state.areas[idx];
-          state.areas.splice(idx, 1);
-          state.order = state.order.filter(x => x !== gone); // (what was covered stays covered)
-          state.activeIdx = Math.min(state.activeIdx, state.areas.length - 1);
-          renderEditor();
-          renderThumbs();
-        });
-        btn.append(del);
-      }
-      return btn;
-    });
-    if (state.areas.length < MAX_AREAS) {
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'add-area-btn';
-      add.id = 'btnAddArea';
-      add.textContent = '+ area';
-      add.addEventListener('click', () => enterSelect(true));
-      nodes.push(add);
-    }
-    row.replaceChildren(...nodes);
-  }
-
-  function pointerToAreaDip(e) {
-    const area = currentArea();
-    const c = $('editCanvas');
-    const r = c.getBoundingClientRect();
-    const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-    const fy = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
-    return {
-      x: area.rect.x + fx * area.rect.width,
-      y: area.rect.y + fy * area.rect.height,
-      localX: fx * r.width,
-      localY: fy * r.height,
-    };
-  }
-
-  function commitInlineText() {
-    const input = $('inlineText');
-    if (!state.pendingText || input.hidden) {
-      input.hidden = true;
-      state.pendingText = null;
-      return;
-    }
-    const text = input.value.trim();
-    const { x, y } = state.pendingText;
-    input.value = '';
-    input.hidden = true;
-    state.pendingText = null;
-    if (text && currentArea()) {
-      currentArea().strokes.push({ tool: 'text', color: state.color, x, y, text });
-      state.order.push(currentArea());
-      renderEditor();
-      renderThumbs();
-    }
-  }
-
-  function exportAllCanvases() {
-    return state.areas.map(area => renderAreaToCanvas(
-      state.baseCanvas,
-      area,
-      state.scaleX,
-      state.scaleY,
-      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
-      state.hides,
-    ));
-  }
-
-  function exportCompositeBase64() {
-    commitInlineText();
-    const canvases = exportAllCanvases();
-    const out = compositeAreaCanvases(
-      canvases,
-      (w, h) => { const x = document.createElement('canvas'); x.width = w; x.height = h; return x; },
-    );
-    return out ? out.toDataURL('image/png') : '';
-  }
-
-  // ---- Wire Phase 1 drag ----
-  const selPhase = $('selectPhase');
-  selPhase.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest?.('button')) return;
-    state.selectDrag = { x0: e.clientX, y0: e.clientY };
-    selPhase.setPointerCapture(e.pointerId);
-  });
-  selPhase.addEventListener('pointermove', e => {
-    if (!state.selectDrag) return;
-    const { x0, y0 } = state.selectDrag;
-    const rect = normalizeRect(x0, y0, e.clientX, e.clientY, state.cw, state.ch);
-    if (!rect) {
-      $('selectBox').hidden = true;
-      $('selectSize').hidden = true;
-      $('selectScrim').hidden = false;
-      return;
-    }
-    $('selectScrim').hidden = true;
-    const box = $('selectBox');
-    box.hidden = false;
-    Object.assign(box.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-    const size = $('selectSize');
-    size.hidden = false;
-    size.textContent = `${rect.width} × ${rect.height}`;
-    const sy = rect.y > 26 ? rect.y - 24 : rect.y + rect.height + 6;
-    Object.assign(size.style, { left: `${Math.min(innerWidth - 90, rect.x)}px`, top: `${Math.min(innerHeight - 24, sy)}px` });
-  });
-  selPhase.addEventListener('pointerup', e => {
-    if (!state.selectDrag) return;
-    const { x0, y0 } = state.selectDrag;
-    state.selectDrag = null;
-    const rect = normalizeRect(x0, y0, e.clientX, e.clientY, state.cw, state.ch);
-    if (rect) acceptArea(rect);
-  });
-  $('btnSelectWhole').addEventListener('click', () => acceptArea({ x: 0, y: 0, width: state.cw, height: state.ch }));
-
-  // ---- Wire Phase 2 drawing ----
-  const editCanvas = $('editCanvas');
-  editCanvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !currentArea()) return;
-    const pt = pointerToAreaDip(e);
-    if (state.tool === 'text') {
-      e.preventDefault();
-      commitInlineText();
-      state.pendingText = { x: pt.x, y: pt.y };
-      const inp = $('inlineText');
-      inp.value = '';
-      inp.style.left = `${Math.max(4, Math.min($('canvasFrame').clientWidth - 120, pt.localX))}px`;
-      inp.style.top = `${Math.max(4, Math.min($('canvasFrame').clientHeight - 32, pt.localY))}px`;
-      inp.style.color = state.color;
-      inp.hidden = false;
-      inp.focus();
-      requestAnimationFrame(() => { if (!inp.hidden) inp.focus(); });
-      return;
-    }
-    commitInlineText();
-    editCanvas.setPointerCapture(e.pointerId);
-    if (state.tool === 'pen') {
-      state.drag = { tool: 'pen', preview: { tool: 'pen', color: state.color, points: [{ x: pt.x, y: pt.y }] } };
-    } else if (state.tool === 'arrow') {
-      state.drag = { tool: 'arrow', x0: pt.x, y0: pt.y, preview: { tool: 'arrow', color: state.color, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y } };
-    } else if (state.tool === 'box' || state.tool === 'hide') {
-      state.drag = { tool: state.tool, x0: pt.x, y0: pt.y, preview: { tool: state.tool, color: state.color, x: pt.x, y: pt.y, width: 0, height: 0 } };
-    }
-    renderEditor();
-  });
-  editCanvas.addEventListener('pointermove', e => {
-    if (!state.drag || !currentArea()) return;
-    const pt = pointerToAreaDip(e);
-    if (state.drag.tool === 'pen') {
-      state.drag.preview.points.push({ x: pt.x, y: pt.y });
-    } else if (state.drag.tool === 'arrow') {
-      state.drag.preview.x1 = pt.x;
-      state.drag.preview.y1 = pt.y;
-    } else if (state.drag.tool === 'box' || state.drag.tool === 'hide') {
-      const left = Math.min(state.drag.x0, pt.x);
-      const top = Math.min(state.drag.y0, pt.y);
-      state.drag.preview.x = left;
-      state.drag.preview.y = top;
-      state.drag.preview.width = Math.abs(pt.x - state.drag.x0);
-      state.drag.preview.height = Math.abs(pt.y - state.drag.y0);
-    }
-    renderEditor();
-  });
-  const endDraw = () => {
-    if (!state.drag || !currentArea()) return;
-    const item = state.drag.preview;
-    state.drag = null;
-    const valid = item.tool === 'pen'
-      ? item.points.length >= 1
-      : item.tool === 'arrow'
-        ? Math.hypot(item.x1 - item.x0, item.y1 - item.y0) >= 4
-        : (item.width >= 3 && item.height >= 3);
-    if (valid) {
-      if (item.tool === 'hide') { state.hides.push(item); state.order.push('hide'); } else { currentArea().strokes.push(item); state.order.push(currentArea()); }
-      renderThumbs();
-    }
-    renderEditor();
-  };
-  editCanvas.addEventListener('pointerup', endDraw);
-  editCanvas.addEventListener('pointercancel', endDraw);
-
-  $('inlineText').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitInlineText(); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('inlineText').hidden = true; state.pendingText = null; }
-  });
-  $('inlineText').addEventListener('blur', () => commitInlineText());
-
-  for (const b of document.querySelectorAll('[data-tool]')) {
-    b.addEventListener('click', () => setTool(b.dataset.tool));
-  }
-  const undo = () => {
-    commitInlineText();
-    const last = state.order.pop();
-    if (!last) return;
-    if (last === 'hide') state.hides.pop(); else { last.strokes.pop(); state.activeIdx = Math.max(0, state.areas.indexOf(last)); }
-    renderEditor();
-    renderThumbs();
-  };
-  $('btnUndo').addEventListener('click', undo);
-  $('btnWholeArea').addEventListener('click', () => {
-    const area = currentArea();
-    if (!area) return;
-    area.rect = { x: 0, y: 0, width: state.cw, height: state.ch };
-    renderEditor();
-    renderThumbs();
-  });
-  // Drawn or written something: the first Esc only asks.
-  let sure = 0;
-  const leave = () => {
-    if ((state.order.length || $('noteText').value.trim()) && Date.now() - sure > 4000) { sure = Date.now(); showStatus('Nothing is kept yet. Esc once more closes it.', true); return; }
-    api.close();
-  };
-  $('btnClose').addEventListener('click', leave);
-
-  $('btnCopy').addEventListener('click', async () => {
-    const dataUrl = exportCompositeBase64();
-    if (!dataUrl) return;
-    const res = await api.copy(dataUrl);
-    showStatus(res?.ok ? 'Copied.' : (res?.error || 'Could not copy.'), !res?.ok);
-  });
-  $('btnSave').addEventListener('click', async () => {
-    const dataUrl = exportCompositeBase64();
-    if (!dataUrl) return;
-    const res = await api.saveAs(dataUrl);
-    if (res?.canceled) return;
-    showStatus(res?.ok ? 'Saved.' : (res?.error || 'Could not save.'), !res?.ok);
-  });
-  $('btnNote').addEventListener('click', async () => {
-    commitInlineText();
-    const canvases = exportAllCanvases();
-    const areas = state.areas.map((a, i) => ({
-      pngBase64: canvases[i].toDataURL('image/png'),
-      rect: [a.rect.x, a.rect.y, a.rect.width, a.rect.height],
-    }));
-    $('btnNote').disabled = true;
-    const res = await api.note({ word: $('noteText').value, areas });
-    if (res?.ok) { showStatus('Noted.'); return; }
-    $('btnNote').disabled = false;
-    showStatus(res?.error || 'Could not note it.', true);
-  });
-
-  addEventListener('keydown', e => {
-    if (!$('selectPhase').hidden) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (state.addingArea && state.areas.length > 0) { state.addingArea = false; enterEdit(); }
-        else api.close();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        acceptArea({ x: 0, y: 0, width: state.cw, height: state.ch });
-      }
-      return;
-    }
-    const inText = e.target === $('noteText') || e.target === $('inlineText');
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (!$('colorPop').hidden) { $('colorPop').hidden = true; $('btnColor').setAttribute('aria-expanded', 'false'); return; }
-      leave();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && e.target === $('noteText')) {
-      e.preventDefault();
-      if (!$('btnNote').hidden) $('btnNote').click();
-      else $('btnCopy').click();
-      return;
-    }
-    if (!inText && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      undo();
-    }
-  });
-
-  addEventListener('resize', () => {
-    if (!$('editPhase').hidden) renderEditor();
-  });
-
-  // Expose minimal read-only state hook for automated app tests.
-  window.__stCaptureState = () => ({
-    phase: !$('selectPhase').hidden ? 'select' : 'edit',
-    areas: state.areas.length,
-    activeIdx: state.activeIdx,
-    strokes: (currentArea()?.strokes?.length || 0) + state.hides.length,
-    tool: state.tool,
-    canNote: state.canNote,
-    size: [state.cw, state.ch],
-    scale: [state.scaleX, state.scaleY],
-  });
-
-  (async () => {
-    initColors();
-    const data = await api.init();
-    const [cw, ch] = data.contentSize || [1280, 720];
-    state.cw = cw;
-    state.ch = ch;
-    state.scaleFactor = data.scaleFactor || 1;
-    state.canNote = Boolean(data.canNote);
-    // Without the recorder (every released version) there is nobody to write to: it is a screenshot.
-    $('btnNote').hidden = $('noteText').hidden = !state.canNote;
-    if (!state.canNote) { document.querySelector('.side-head h1').textContent = 'Screenshot'; document.querySelector('.side-sub').textContent = 'Draw on it, cover what is private, then copy or save it.'; document.querySelector('.areas-hint').textContent = 'Several areas become one picture'; }
-
-    const base = state.baseCanvas;
-    base.width = Math.max(1, Math.round(cw * state.scaleFactor));
-    base.height = Math.max(1, Math.round(ch * state.scaleFactor));
-    state.scaleX = base.width / Math.max(1, cw);
-    state.scaleY = base.height / Math.max(1, ch);
-    const ctx = base.getContext('2d');
-    ctx.fillStyle = '#0f1116';
-    ctx.fillRect(0, 0, base.width, base.height);
-    for (const v of data.views || []) {
-      try {
-        const img = await loadImage(v.dataUrl);
-        ctx.drawImage(
-          img,
-          Math.round(v.bounds.x * state.scaleX),
-          Math.round(v.bounds.y * state.scaleY),
-          Math.round(v.bounds.width * state.scaleX),
-          Math.round(v.bounds.height * state.scaleY),
-        );
-      } catch { /* skip broken view */ }
-    }
-    enterSelect(false);
-  })();
-</script>
+<script type="module" src="./capture-page.js"></script>
 </body>
 </html>

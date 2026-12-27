@@ -7,6 +7,61 @@ export const COLORS = ['#e85449', '#f0a93a', '#4ec98b', '#58a6ff', '#f4f5f7'];
 export const HIDE_BG = '#181a20';
 export const HIDE_TILE = '#2a2d36';
 
+export const NUMBER_R = 13;
+const luma = hex => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex); return m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0; };
+
+// ---- What was drawn can be taken again (Batch 50) ----
+// width: how wide a text is at its size (the page measures it)
+export function boundsOf(item, width = t => t.length * 8.4) {
+    if (item.tool === 'pen') { const xs = item.points.map(p => p.x), ys = item.points.map(p => p.y), x = Math.min(...xs), y = Math.min(...ys); return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }; }
+    if (item.tool === 'arrow') return { x: Math.min(item.x0, item.x1), y: Math.min(item.y0, item.y1), width: Math.abs(item.x1 - item.x0), height: Math.abs(item.y1 - item.y0) };
+    if (item.tool === 'number') return { x: item.x - NUMBER_R, y: item.y - NUMBER_R, width: NUMBER_R * 2, height: NUMBER_R * 2 };
+    if (item.tool === 'text') return { x: item.x, y: item.y, width: width(String(item.text || '')), height: 20 };
+    return { x: item.x, y: item.y, width: item.width, height: item.height };
+}
+const toLine = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
+export function hits(item, p, near = 7, width) {
+    if (item.tool === 'pen') return item.points.some((q, i) => toLine(p, item.points[Math.max(0, i - 1)], q) <= near);
+    if (item.tool === 'arrow') return toLine(p, { x: item.x0, y: item.y0 }, { x: item.x1, y: item.y1 }) <= near;
+    const b = boundsOf(item, width), inside = g => p.x >= b.x - g && p.x <= b.x + b.width + g && p.y >= b.y - g && p.y <= b.y + b.height + g;
+    if (item.tool !== 'box') return inside(2);
+    return inside(near) && !(p.x > b.x + near && p.x < b.x + b.width - near && p.y > b.y + near && p.y < b.y + b.height - near); // (its frame: what stands inside can be taken too)
+}
+export function handlesOf(item) {
+    if (item.tool === 'arrow') return [['start', item.x0, item.y0], ['end', item.x1, item.y1]];
+    if (item.tool !== 'box' && item.tool !== 'hide') return [];
+    const { x, y, width: w, height: h } = item; return [['nw', x, y], ['ne', x + w, y], ['sw', x, y + h], ['se', x + w, y + h]];
+}
+export const movedBy = (item, dx, dy) => translateStroke(item, -dx, -dy);
+export function pulled(item, handle, p) {
+    if (item.tool === 'arrow') return handle === 'start' ? { ...item, x0: p.x, y0: p.y } : { ...item, x1: p.x, y1: p.y };
+    const across = { nw: [item.x + item.width, item.y + item.height], ne: [item.x, item.y + item.height], sw: [item.x + item.width, item.y], se: [item.x, item.y] }[handle];
+    return across ? { ...item, x: Math.min(p.x, across[0]), y: Math.min(p.y, across[1]), width: Math.abs(p.x - across[0]), height: Math.abs(p.y - across[1]) } : item;
+}
+// With Shift: a line in steps of 45 degrees, a box as a square
+export function straight(tool, a, p) {
+    const dx = p.x - a.x, dy = p.y - a.y;
+    if (tool !== 'arrow') { const n = Math.max(Math.abs(dx), Math.abs(dy)); return { x: a.x + Math.sign(dx || 1) * n, y: a.y + Math.sign(dy || 1) * n }; }
+    const l = Math.hypot(dx, dy), w = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + Math.cos(w) * l, y: a.y + Math.sin(w) * l };
+}
+
+// Runs in the page that is looked at (capture.js): what stands at this point, from the inside out, each with its place and its names
+export function boxesAt(x, y) {
+    let e = document.elementFromPoint(x, y);
+    for (let i = 0; i < 12 && e?.shadowRoot; i++) { const inner = e.shadowRoot.elementFromPoint(x, y); if (!inner || inner === e) break; e = inner; }
+    const chain = []; for (let n = e; n && n !== document.body && n !== document.documentElement && chain.length < 80; n = n.parentElement || n.getRootNode()?.host || null) chain.push(n);
+    // (the button, not the icon in it)
+    const control = chain.slice(0, 6).findIndex(n => n.matches('button, a, input, select, textarea, label, summary, [role="button"], .menu_button, .mes_button')); if (control > 0) chain.splice(0, control);
+    const names = n => [n.dataset?.guide && `g:${n.dataset.guide}`, n.id && `#${n.id}`, ...[...(n.classList || [])].map(c => `.${c}`)].filter(Boolean), out = [];
+    for (const [i, n] of chain.entries()) {
+        const r = n.getBoundingClientRect(), left = Math.max(0, r.left), top = Math.max(0, r.top), w = Math.min(innerWidth, r.right) - left, h = Math.min(innerHeight, r.bottom) - top, last = out.at(-1)?.rect;
+        if (w < 20 || h < 14 || (last && Math.abs(last[0] - left) < 3 && Math.abs(last[1] - top) < 3 && Math.abs(last[2] - w) < 4 && Math.abs(last[3] - h) < 4)) continue;
+        out.push({ rect: [left, top, w, h], tokens: chain.slice(i).flatMap(names).slice(0, 60) });
+        if (out.length === 14) break;
+    }
+    return out;
+}
+
 export function normalizeRect(x0, y0, x1, y1, maxW, maxH) {
     const W = Number.isFinite(maxW) ? Math.max(0, Math.round(maxW)) : 0;
     const H = Number.isFinite(maxH) ? Math.max(0, Math.round(maxH)) : 0;
@@ -114,6 +169,12 @@ export function drawAnnotation(ctx, item, scale = 1) {
     } else if (item.tool === 'box') {
         ctx.lineWidth = Math.max(2, 2.5 * s);
         ctx.strokeRect(item.x, item.y, item.width, item.height);
+    } else if (item.tool === 'number') {
+        const r = NUMBER_R * s, light = luma(color) > 0.55;
+        ctx.beginPath(); ctx.arc(item.x, item.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = Math.max(1.5, 2 * s); ctx.strokeStyle = 'rgba(15, 17, 22, 0.88)'; ctx.stroke();
+        ctx.fillStyle = light ? '#14161c' : '#ffffff'; ctx.font = `700 ${Math.round(15 * s)}px "Segoe UI", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(item.n), item.x, item.y + s * 0.5);
     } else if (item.tool === 'text') {
         const text = String(item.text || '');
         if (text) {
@@ -139,7 +200,7 @@ export function translateStroke(item, dx, dy, sx = 1, sy = 1) {
     if (item.tool === 'box' || item.tool === 'hide') {
         return { ...item, x: (item.x - dx) * sx, y: (item.y - dy) * sy, width: item.width * sx, height: item.height * sy };
     }
-    if (item.tool === 'text') {
+    if (item.tool === 'text' || item.tool === 'number') {
         return { ...item, x: (item.x - dx) * sx, y: (item.y - dy) * sy };
     }
     return item;
