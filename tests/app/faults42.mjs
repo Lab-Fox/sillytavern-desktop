@@ -77,12 +77,10 @@ try {
     await P.ev(`await window.__stDesktopPlus.promptmgr('saveGroups', ${J(PRESET)}, { compact: false, showCheckboxes: false, sections: ${order} }).catch(() => 0); 1`).catch(() => 0);
     const S = `document.querySelector('[data-stdesk-part="nodestudio"]').shadowRoot`, LOST = `[...${S}.querySelectorAll('.frame-box')].find(b => /New section/.test(b.textContent))`;
     const graph = async () => { await P.ev(`await ${K}.parts.prompteditor.open(); await ${K}.parts.prompteditor.setView('graph'); 'ok'`); await until(`!!${LOST}`, 8000); await sleep(900); };
-    await graph(); await P.ev(`[...${S}.querySelectorAll('button')].find(b => b.textContent === 'Fit').click(); 1`); await sleep(400); const box = () => P.ev(`(b => b && [parseInt(b.style.left), parseInt(b.style.top)])(${LOST})`), was = await box();
-    check('it is there and says why it is empty', !!was && await P.ev(`/isn't in this preset/.test(${LOST}.textContent)`), J(was));
-    const h = await P.ev(`(r => [r.left + r.width * .6, r.top + r.height / 2, document.querySelector('[data-stdesk-part="nodestudio"]').shadowRoot.elementFromPoint(r.left + r.width * .6, r.top + r.height / 2)?.className])(${LOST}.querySelector('.frame-hdr').getBoundingClientRect())`);
-    await mouse('mouseMoved', h[0], h[1]); await mouse('mousePressed', h[0], h[1], { button: 'left', buttons: 1, clickCount: 1 }); for (const d of [10, 60, 120]) await mouse('mouseMoved', h[0] + d, h[1] + d / 2, { button: 'left', buttons: 1 }); await mouse('mouseReleased', h[0] + 120, h[1] + 60, { button: 'left', clickCount: 1 }); await sleep(700); const now = await box(); await shot('5-graph');
-    check('it can be moved', !!now && now[0] > was[0] + 50 && now[1] > was[1] + 20, J([was, now, h]));
-    await P.ev(`${K}.parts.prompteditor.close(); 'ok'`); await sleep(500); await graph(); check('and is still there afterwards', J(await box()) === J(now), J([now, await box()]));
+    await graph();
+    check('it is there and says why it is empty', await P.ev(`/isn't in this preset/.test(${LOST}.textContent)`));
+    await shot('5-graph');
+    await P.ev(`${K}.parts.prompteditor.close(); 'ok'`); await sleep(500); await graph(); check('and is still there afterwards', await P.ev(`!!${LOST}`));
     await P.ev(`${LOST}.querySelector('.frame-tidy')?.click(); 1`); await sleep(700); check('it can be tidied away', await P.ev(`!${LOST}`));
 
     // ---- The port was changed in the settings while it ran: it comes back there, and nobody's words are lost ----

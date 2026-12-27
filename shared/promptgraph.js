@@ -1044,3 +1044,445 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
     parts.push(`</svg>`);
     return parts.join('\n');
 }
+
+// ============================================================================
+// Batch 47 — Calm 3-column graph model, problem/repair analyzer & block reorder
+// ============================================================================
+
+const SOURCE_LABELS = Object.freeze({
+    __src_char: { name: 'Character', short: 'Character' },
+    __src_persona: { name: 'You (persona)', short: 'persona' },
+    __src_lore: { name: 'Lorebooks', short: 'lorebook' },
+    __src_chat: { name: 'Chat', short: 'chat' },
+});
+
+const SOCKET_SHORT = Object.freeze({
+    char: 'Character: name',
+    description: 'Character: description',
+    personality: 'Character: personality',
+    scenario: 'Character: scenario',
+    examples: 'Character: examples',
+    charPrompt: 'Character: prompt',
+    user: 'you',
+    persona: 'persona',
+    wiBefore: 'lorebook',
+    wiAfter: 'lorebook',
+    chatHistory: 'chat',
+    lastMessage: 'last msg',
+    time: 'time',
+});
+
+const depthText = depth => {
+    const d = Number(depth);
+    if (!Number.isFinite(d) || d <= 0) return 'at end of chat';
+    if (d === 1) return 'before your last message';
+    return `at depth ${d}`;
+};
+
+// Reorders one prompt ID or a whole section's member IDs before/after targetId in prompt_order.
+// Preserves internal order of moved items and never drops or duplicates any entry.
+export function reorderBlocksOrder(order, dragIds, targetId, position = 'before') {
+    const srcOrder = Array.isArray(order) ? order : [];
+    const moveSet = new Set((Array.isArray(dragIds) ? dragIds : [dragIds]).map(String).filter(Boolean));
+    const target = String(targetId || '');
+    if (!moveSet.size || !target || moveSet.has(target)) return srcOrder.map(x => ({ ...x }));
+
+    const moving = [];
+    const staying = [];
+    for (const item of srcOrder) {
+        const id = String(item?.identifier || '');
+        if (moveSet.has(id)) moving.push({ ...item });
+        else staying.push({ ...item });
+    }
+    if (!moving.length) return srcOrder.map(x => ({ ...x }));
+    const tIdx = staying.findIndex(x => String(x?.identifier || '') === target);
+    if (tIdx < 0) return srcOrder.map(x => ({ ...x }));
+    const insertAt = position === 'after' ? tIdx + 1 : tIdx;
+    staying.splice(insertAt, 0, ...moving);
+    return staying;
+}
+
+// Builds the deterministic 3-column calm graph model (Left: sources & variables, Center: 3 sending stages).
+export function buildCalmGraphModel(graph, frames = [], opts = {}) {
+    const g = graph || { promptNodes: [], edges: [], contextCoverage: [], unattachedPrompts: [] };
+    const promptNodes = Array.isArray(g.promptNodes) ? g.promptNodes : [];
+    const byId = new Map(promptNodes.map(n => [n.id, n]));
+    const frameList = Array.isArray(frames) ? frames : [];
+
+    // 1. Source cards (Left column: "Comes from")
+    const srcMap = new Map([
+        ['__src_char', new Set()],
+        ['__src_persona', new Set()],
+        ['__src_lore', new Set()],
+        ['__src_chat', new Set()],
+    ]);
+    const badgesByPrompt = new Map();
+    const addBadge = (promptId, text, kind, refId = '') => {
+        if (!badgesByPrompt.has(promptId)) badgesByPrompt.set(promptId, []);
+        const list = badgesByPrompt.get(promptId);
+        if (!list.some(b => b.text === text && b.kind === kind)) {
+            list.push({ text, kind, refId });
+        }
+    };
+
+    const connections = [];
+    const seenConn = new Set();
+    const addConn = (fromId, toId, kind, label = '', warning = false) => {
+        const k = `${fromId}->${toId}:${kind}:${label}`;
+        if (seenConn.has(k)) return;
+        seenConn.add(k);
+        connections.push({ id: k, fromId, toId, kind, label, warning });
+    };
+
+    // Track variables across enabled prompts (and show disabled-only vars cleanly if referenced)
+    const varMap = new Map(); // `${type}:${name}` -> record
+    const ensureVar = (type, name) => {
+        const k = `${type}:${name}`;
+        let v = varMap.get(k);
+        if (!v) {
+            v = {
+                id: `var:${k}`,
+                kind: type,
+                name,
+                writers: [],
+                readers: [],
+                writerSet: new Set(),
+                readerSet: new Set(),
+                readBeforeWrite: false,
+                undefinedVar: false,
+                firstWriteIndex: Infinity,
+                firstReadIndex: Infinity,
+                summary: '',
+            };
+            varMap.set(k, v);
+        }
+        return v;
+    };
+
+    for (const n of promptNodes) {
+        if (!n.enabled) continue;
+        for (const inp of n.inputs || []) {
+            if (inp.type === 'context' && inp.sourceId && srcMap.has(inp.sourceId)) {
+                srcMap.get(inp.sourceId).add(n.id);
+                const lbl = SOCKET_SHORT[inp.socket] || inp.label || inp.socket;
+                const bKind = inp.sourceId === '__src_char' ? 'char' : (inp.sourceId === '__src_persona' ? 'persona' : 'ctx');
+                addBadge(n.id, lbl, bKind, inp.sourceId);
+                addConn(inp.sourceId, n.id, 'source', lbl, false);
+            } else if (inp.type === 'local' || inp.type === 'global') {
+                const v = ensureVar(inp.type, inp.name);
+                if (!v.readerSet.has(n.id)) {
+                    v.readerSet.add(n.id);
+                    v.readers.push(n.id);
+                }
+                if (n.orderIndex < v.firstReadIndex) v.firstReadIndex = n.orderIndex;
+                addBadge(n.id, `reads ${inp.name}`, inp.readBeforeWrite ? 'rbw' : 'var', v.id);
+                addConn(v.id, n.id, inp.readBeforeWrite ? 'rbw' : 'var', `reads ${inp.name}`, Boolean(inp.readBeforeWrite));
+            }
+        }
+        for (const out of n.outputs || []) {
+            if (out.type === 'local' || out.type === 'global') {
+                const v = ensureVar(out.type, out.name);
+                if (!v.writerSet.has(n.id)) {
+                    v.writerSet.add(n.id);
+                    v.writers.push(n.id);
+                }
+                if (n.orderIndex < v.firstWriteIndex) v.firstWriteIndex = n.orderIndex;
+                addConn(v.id, n.id, 'var', `sets ${out.name}`, false);
+            }
+        }
+    }
+
+    // Check read-before-write & undefined across variables
+    const variables = [...varMap.values()].map(v => {
+        const hasWriters = v.writers.length > 0;
+        const hasReaders = v.readers.length > 0;
+        const rbw = hasWriters && hasReaders && v.firstReadIndex < v.firstWriteIndex;
+        // Also check if already populated in live chat/global vars
+        const isExt = (v.kind === 'local' && g.edges?.some(e => e.id.startsWith('ext:') && e.varName === v.name && e.type === 'local'))
+            || (v.kind === 'global' && g.edges?.some(e => e.id.startsWith('ext:') && e.varName === v.name && e.type === 'global'));
+        const undef = !hasWriters && hasReaders && !isExt;
+        const summary = rbw
+            ? 'read before it is set'
+            : (undef ? 'never set' : `set in ${v.writers.length}, read in ${v.readers.length}`);
+        return {
+            id: v.id,
+            kind: v.kind,
+            name: v.name,
+            writers: v.writers,
+            readers: v.readers,
+            readBeforeWrite: rbw,
+            undefinedVar: undef,
+            firstWriteIndex: v.firstWriteIndex,
+            firstReadIndex: v.firstReadIndex,
+            summary,
+        };
+    }).sort((a, b) => (b.readBeforeWrite - a.readBeforeWrite) || (b.undefinedVar - a.undefinedVar) || a.name.localeCompare(b.name));
+
+    const chatMsgCount = Number.isFinite(Number(opts.chatCount)) ? Number(opts.chatCount) : 0;
+    const sources = ['__src_char', '__src_persona', '__src_lore', '__src_chat'].map(id => {
+        const promptIds = [...srcMap.get(id)];
+        let subtitle = '';
+        if (id === '__src_chat') {
+            subtitle = chatMsgCount > 0 ? `${chatMsgCount} message${chatMsgCount === 1 ? '' : 's'}` : (promptIds.length ? `used in ${promptIds.length} prompt${promptIds.length === 1 ? '' : 's'}` : 'chat history');
+        } else if (id === '__src_lore') {
+            subtitle = `${promptIds.length} place${promptIds.length === 1 ? '' : 's'} active`;
+        } else {
+            subtitle = promptIds.length ? `used in ${promptIds.length} prompt${promptIds.length === 1 ? '' : 's'}` : 'not used yet';
+        }
+        return {
+            id,
+            name: SOURCE_LABELS[id].name,
+            short: SOURCE_LABELS[id].short,
+            promptIds,
+            count: promptIds.length,
+            subtitle,
+        };
+    });
+
+    // Map prompt -> owning frame (first matching frame wins)
+    const frameByPrompt = new Map();
+    const orphanFrames = [];
+    for (const f of frameList) {
+        const ids = Array.isArray(f?.nodeIds) ? f.nodeIds.map(String) : [];
+        const live = ids.filter(id => byId.has(id));
+        if (ids.length && !live.length) {
+            orphanFrames.push({ kind: 'orphan-section', frame: f, title: f.name || 'Section' });
+            continue;
+        }
+        for (const id of live) {
+            if (!frameByPrompt.has(id)) frameByPrompt.set(id, f);
+        }
+    }
+
+    // Partition prompts into the 3 fixed sending stages
+    const chatHistoryIdx = promptNodes.findIndex(n => n.id === 'chatHistory');
+    const stageBuckets = { before: [], chat: [], after: [] };
+    for (let i = 0; i < promptNodes.length; i++) {
+        const n = promptNodes[i];
+        const isInChat = n.depth !== null && n.depth !== undefined;
+        if (isInChat || n.id === 'chatHistory') {
+            stageBuckets.chat.push(n);
+        } else if (chatHistoryIdx >= 0 && i > chatHistoryIdx) {
+            stageBuckets.after.push(n);
+        } else {
+            stageBuckets.before.push(n);
+        }
+    }
+
+    const foldRuns = (nodes, prefix) => {
+        const items = [];
+        let offRun = [];
+        let foldSeq = 0;
+        const flushOff = () => {
+            if (!offRun.length) return;
+            items.push({
+                kind: 'folded-off',
+                id: `${prefix}-off-${++foldSeq}`,
+                nodes: offRun,
+                count: offRun.length,
+            });
+            offRun = [];
+        };
+        for (const n of nodes) {
+            if (n.enabled === false) {
+                offRun.push(n);
+            } else {
+                flushOff();
+                items.push({ kind: 'prompt', node: n, badges: badgesByPrompt.get(n.id) || [] });
+            }
+        }
+        flushOff();
+        return items;
+    };
+
+    const buildStageBlocks = (nodes, stageId) => {
+        const blocks = [];
+        let tokensEst = 0;
+        for (const n of nodes) if (n.enabled !== false) tokensEst += Number(n.tokensEst) || 0;
+
+        const usedSectionIds = new Set();
+        const sectionMembers = new Map();
+        for (const n of nodes) {
+            const f = frameByPrompt.get(n.id);
+            if (!f) continue;
+            if (!sectionMembers.has(f.id)) sectionMembers.set(f.id, []);
+            sectionMembers.get(f.id).push(n);
+        }
+
+        let plainRun = [];
+        const flushPlain = () => {
+            if (!plainRun.length) return;
+            blocks.push(...foldRuns(plainRun, stageId));
+            plainRun = [];
+        };
+
+        for (const n of nodes) {
+            const f = frameByPrompt.get(n.id);
+            if (f) {
+                if (!usedSectionIds.has(f.id)) {
+                    flushPlain();
+                    usedSectionIds.add(f.id);
+                    const members = sectionMembers.get(f.id) || [];
+                    const active = members.filter(m => m.enabled !== false);
+                    const off = members.filter(m => m.enabled === false);
+                    blocks.push({
+                        kind: 'section',
+                        id: `sec-${f.id}`,
+                        frame: f,
+                        title: f.name || 'Section',
+                        subtitle: '',
+                        memberIds: members.map(m => m.id),
+                        activeCount: active.length,
+                        offCount: off.length,
+                        items: foldRuns(members, `sec-${f.id}`),
+                    });
+                }
+            } else {
+                plainRun.push(n);
+            }
+        }
+        flushPlain();
+
+        // For "2 · The chat", group unsectioned in-chat depth prompts into a calm "Put into the chat" box
+        if (stageId === 'chat') {
+            const inChat = nodes.filter(n => n.depth !== null && n.depth !== undefined && !frameByPrompt.has(n.id));
+            if (inChat.length) {
+                const inChatIds = new Set(inChat.map(n => n.id));
+                const keptBlocks = [];
+                for (const b of blocks) {
+                    if (b.kind === 'prompt' && inChatIds.has(b.node.id)) continue;
+                    if (b.kind === 'folded-off') {
+                        const rest = b.nodes.filter(n => !inChatIds.has(n.id));
+                        if (rest.length) keptBlocks.push({ ...b, nodes: rest, count: rest.length });
+                        continue;
+                    }
+                    keptBlocks.push(b);
+                }
+                const firstDepth = inChat.find(n => n.enabled !== false)?.depth ?? inChat[0]?.depth;
+                const activeCount = inChat.filter(n => n.enabled !== false).length;
+                keptBlocks.push({
+                    kind: 'section',
+                    id: 'sec-in-chat',
+                    frame: null,
+                    virtual: true,
+                    title: 'Put into the chat',
+                    subtitle: depthText(firstDepth),
+                    memberIds: inChat.map(n => n.id),
+                    activeCount,
+                    offCount: inChat.length - activeCount,
+                    items: foldRuns(inChat, 'in-chat'),
+                });
+                return { tokensEst, blocks: keptBlocks };
+            }
+        }
+
+        return { tokensEst, blocks };
+    };
+
+    const sBefore = buildStageBlocks(stageBuckets.before, 'before');
+    const sChat = buildStageBlocks(stageBuckets.chat, 'chat');
+    const sAfter = buildStageBlocks(stageBuckets.after, 'after');
+
+    const stages = [
+        { id: 'before', title: '1 · Before the chat', tokensEst: sBefore.tokensEst, blocks: [...sBefore.blocks, ...orphanFrames] },
+        { id: 'chat', title: '2 · The chat', tokensEst: sChat.tokensEst, blocks: sChat.blocks },
+        { id: 'after', title: '3 · After the chat', tokensEst: sAfter.tokensEst, blocks: sAfter.blocks },
+    ];
+
+    const foldedOffCount = promptNodes.filter(n => n.enabled === false).length;
+    return { sources, variables, stages, connections, badgesByPrompt, foldedOffCount };
+}
+
+// Detects actionable problems & 1-click repairs (Batch 47.4).
+export function analyzeGraphProblems(graph, calmModel) {
+    const g = graph || { promptNodes: [], contextCoverage: [] };
+    const model = calmModel || buildCalmGraphModel(g, []);
+    const promptNodes = Array.isArray(g.promptNodes) ? g.promptNodes : [];
+    const byId = new Map(promptNodes.map(n => [n.id, n]));
+    const problems = [];
+
+    // 1. Variable read before it is set
+    for (const v of model.variables || []) {
+        if (!v.readBeforeWrite) continue;
+        const firstReader = v.readers.map(id => byId.get(id)).filter(Boolean).sort((a, b) => a.orderIndex - b.orderIndex)[0];
+        const firstWriter = v.writers.map(id => byId.get(id)).filter(Boolean).sort((a, b) => a.orderIndex - b.orderIndex)[0];
+        if (!firstReader || !firstWriter) continue;
+        problems.push({
+            id: `rbw:${v.kind}:${v.name}`,
+            kind: 'read-before-write',
+            severity: 'error',
+            title: `"${v.name}" is read before it is set`,
+            detail: `"${firstReader.name}" reads it before "${firstWriter.name}" sets it.`,
+            targetIds: [v.id, firstReader.id, firstWriter.id],
+            repairLabel: 'Move setter above',
+            repair: { action: 'move-before', moveId: firstWriter.id, beforeId: firstReader.id },
+        });
+    }
+
+    // 2. Missing core context slots (scenario, description, persona, chatHistory)
+    const CORE_MISSING = new Map([
+        ['scenario', { title: "Scenario isn't used anywhere", detail: 'The AI never reads the scenario of your characters with this preset.' }],
+        ['description', { title: "Character description isn't used", detail: 'The AI never reads the character description with this preset.' }],
+        ['persona', { title: "Persona isn't used anywhere", detail: 'The AI never reads your persona description with this preset.' }],
+        ['chatHistory', { title: "Chat history isn't sent", detail: 'The AI never sees the conversation history with this preset.' }],
+    ]);
+    for (const cov of g.contextCoverage || []) {
+        if (cov.status !== 'missing') continue;
+        const copy = CORE_MISSING.get(cov.socket);
+        if (!copy) continue;
+        problems.push({
+            id: `missing:${cov.socket}`,
+            kind: 'missing-slot',
+            severity: 'warn',
+            title: copy.title,
+            detail: copy.detail,
+            targetIds: [cov.sourceId, cov.markerId].filter(Boolean),
+            repairLabel: 'Add it',
+            repair: { action: 'enable-or-add-slot', slot: cov.socket, markerId: cov.markerId },
+        });
+    }
+
+    // 3. Context slot sent twice
+    for (const cov of g.contextCoverage || []) {
+        if (cov.status !== 'duplicate') continue;
+        const consumers = Array.isArray(cov.macroConsumers) ? cov.macroConsumers : [];
+        const markerNode = cov.markerId ? byId.get(cov.markerId) : null;
+        if (!markerNode || !consumers.length) continue;
+        const keep = byId.get(consumers[0].id) || consumers[0];
+        problems.push({
+            id: `dup-slot:${cov.socket}`,
+            kind: 'duplicate-slot',
+            severity: 'warn',
+            title: `${cov.label} is sent twice`,
+            detail: `Sent by "${keep.name}" and "${markerNode.name}".`,
+            targetIds: [markerNode.id, ...consumers.map(c => c.id)],
+            repairLabel: 'Turn off extra',
+            repair: { action: 'mute-prompt', promptId: markerNode.id },
+        });
+    }
+
+    // 4. Duplicate identical prompt body (non-marker, enabled, >= 20 chars)
+    const seenBody = new Map();
+    for (const n of promptNodes) {
+        if (!n.enabled || n.marker) continue;
+        const body = String(n.rawContent ?? n.content ?? '').trim();
+        if (body.length < 20) continue;
+        if (seenBody.has(body)) {
+            const first = seenBody.get(body);
+            problems.push({
+                id: `dup-body:${n.id}`,
+                kind: 'duplicate-prompt',
+                severity: 'warn',
+                title: `"${n.name}" repeats "${first.name}"`,
+                detail: 'Both prompts send the exact same text.',
+                targetIds: [first.id, n.id],
+                repairLabel: 'Turn off copy',
+                repair: { action: 'mute-prompt', promptId: n.id },
+            });
+        } else {
+            seenBody.set(body, n);
+        }
+    }
+
+    return problems;
+}
