@@ -102,6 +102,13 @@
   #btnAsk { position: relative; }
   #btnAsk .ask-q { position: absolute; right: 3px; bottom: 2px; font: 600 11px/1 "Pixelify Sans", "Segoe UI", sans-serif; color: var(--accent); pointer-events: none; }
   #btnAsk.on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
+  #btnPanel { position: relative; }
+  .panel-badge {
+    min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 999px; background: #f0a93a; color: #1a1204;
+    font: 700 10px/16px "Segoe UI", system-ui, sans-serif;
+    text-align: center; display: inline-block;
+  }
   /* Chrome extension buttons (their element draws them in its shadow DOM). */
   #crx { flex-shrink: 0; display: flex; align-items: center; -webkit-app-region: no-drag; }
   #crx browser-action-list { --browser-action-hover-bg: var(--tint); }
@@ -120,7 +127,7 @@
     <div class="tabs" id="tabs" data-part="tab-strip"><button id="btnNewTab" title="New tab (Ctrl+T)" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="btnNewMenu" title="New SillyTavern: another tab, a read-only copy, another port or another install"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button></div>
     <div class="info" id="info" data-part="tab-info"></div>
     <div id="crx"></div>
-    <button id="btnPanel" title="Side panel" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg></button>
+    <button id="btnPanel" title="Add-ons" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg><span class="panel-badge" id="panelBadge" hidden></span></button>
     <button id="btnSearch" title="Search (Ctrl+F)" aria-label="Search" data-guide="bar-search" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button>
     <button id="btnAsk" title="Ask mode (Shift+F1)" aria-label="Ask mode" aria-pressed="false" data-guide="bar-ask"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span class="ask-q" aria-hidden="true">?</span></button>
     <button id="btnReload" title="Reload (F5)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
@@ -311,9 +318,12 @@
     $('layerText').textContent = LAYER_TEXT[s.layer] || '';
     $('btnFull').classList.toggle('on', s.fullScreen);
     const panels = s.panels || [];
+    const totalBadge = panels.reduce((sum, p) => sum + (Number(p.badge) || 0), 0);
     $('btnPanel').hidden = !panels.length;
     $('btnPanel').classList.toggle('on', !!s.panelOpen);
-    $('btnPanel').title = panels.length === 1 ? panels[0].name : t('Side panel');
+    $('btnPanel').title = panels.length === 1 ? panels[0].name : t('Add-ons');
+    $('panelBadge').hidden = totalBadge <= 0;
+    $('panelBadge').textContent = totalBadge > 99 ? '99+' : String(totalBadge);
     $('btnSearch').hidden = !s.chatSearch;
     $('btnAsk').classList.toggle('on', !!s.ask);
     $('btnAsk').setAttribute('aria-pressed', s.ask ? 'true' : 'false');

@@ -254,4 +254,5 @@ contextBridge.exposeInMainWorld('desktop', {
     onChromeExt: on('chrome-ext'),
     onRuntimeProgress: on('runtime-progress'),
     onImportFiles: on('import-files'),
+    onNavigate: on('navigate'),
 });

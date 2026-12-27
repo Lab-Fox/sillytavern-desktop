@@ -672,10 +672,28 @@
         }
     });
 
+    function selectCard(avatar) {
+        if (!avatar) return;
+        const card = state.cards.find(c => c.avatar === avatar);
+        if (!card) return;
+        state.filter = '';
+        if (el.filterInput) el.filterInput.value = '';
+        if (card.ignored) state.tab = 'tracked';
+        else if (!card.source) state.tab = 'unlinked';
+        else if (card.check?.ok && card.check.hasUpdates) state.tab = 'updates';
+        else state.tab = 'tracked';
+        state.expanded.add(avatar);
+        render();
+        const row = el.cardList.querySelector(`.card-row[data-avatar="${CSS.escape(avatar)}"]`)
+            || [...el.cardList.querySelectorAll('[data-avatar]')].find(n => n.dataset.avatar === avatar);
+        row?.scrollIntoView({ block: 'nearest' });
+    }
+
     if (window.desktopPanel && typeof window.desktopPanel.onMessage === 'function') {
         window.desktopPanel.onMessage(msg => {
             if (msg?.type === 'check-state') showRun(msg.state);
             else if (msg?.type === 'card-checked') { updateCardInState(msg.card); renderSoon(); }
+            else if (msg?.type === 'select-card') selectCard(msg.avatar);
         });
     }
 
@@ -684,8 +702,12 @@
         if (res?.ok) {
             state.cards = res.cards || [];
             state.snapshots = res.snapshots || [];
-            if (getCounts().updates === 0 && getCounts().tracked > 0) state.tab = 'tracked';
-            render();
+            if (res.selectAvatar) {
+                selectCard(res.selectAvatar);
+            } else {
+                if (getCounts().updates === 0 && getCounts().tracked > 0) state.tab = 'tracked';
+                render();
+            }
             call('check-state').then(r => { if (r?.state?.running) showRun(r.state); else if (r?.closedUntil) showNotice(closedText(r.closedUntil), 'bad'); });
         } else {
             showNotice(res?.error || 'Failed to load Card Tracker.', 'bad');

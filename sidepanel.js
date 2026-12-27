@@ -7,6 +7,7 @@ import { WebContentsView, ipcMain, session } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { guardFileRequests } from './themeroute.js';
+import { t } from './i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WIDTH = 380;
@@ -22,7 +23,7 @@ const guarded = new Set(); // partitions already locked down
 //         invoke(id, channel, args), opened(id) }
 export function initSidePanels(h) { host = h; }
 
-export const available = () => (host ? host.panels().map(({ id, name }) => ({ id, name })) : []);
+export const available = () => (host ? host.panels().map(({ id, name, icon, badge }) => ({ id, name, icon: icon || 'fa-solid fa-puzzle-piece', badge: Number(badge) || 0 })) : []);
 export const isOpen = stWin => open.get(stWin)?.id || null;
 export const viewsOf = id => [...open.values()].filter(p => p.id === id && !p.view.webContents.isDestroyed()).map(p => p.view.webContents);
 
@@ -37,11 +38,21 @@ export function clampWidth(stWin, width) {
 export function toggle(stWin, id, at) {
     const cur = open.get(stWin);
     const list = host.panels();
-    if (!id && cur) { close(stWin); return; }
     if (!id && list.length > 1) {
-        stWin.popupMenu(list.map(p => ({ label: p.name.replace(/&/g, '&&'), click: () => toggle(stWin, p.id) })), at);
+        const items = list.map(p => ({
+            label: (p.badge > 0 ? `${p.name} (${p.badge})` : p.name).replace(/&/g, '&&'),
+            type: 'checkbox',
+            checked: cur?.id === p.id,
+            click: () => (cur?.id === p.id ? close(stWin) : toggle(stWin, p.id)),
+        }));
+        if (typeof host.openAddons === 'function') {
+            items.push({ type: 'separator' });
+            items.push({ label: t('Turn add-ons on or off…'), click: () => host.openAddons() });
+        }
+        stWin.popupMenu(items, at);
         return;
     }
+    if (!id && cur) { close(stWin); return; }
     const p = id ? list.find(x => x.id === id) : list[0];
     if (!p) return;
     if (cur?.id === p.id) { close(stWin); return; }
@@ -87,6 +98,7 @@ function show(stWin, p) {
     wc.on('did-finish-load', () => host.opened(p.id));
     wc.once('destroyed', () => owner.delete(wc.id));
     stWin.setSidePanel(view, clampWidth(stWin, host.width()), p.id);
+    host.panelChanged?.();
     wc.loadFile(p.file).catch(() => {});
 }
 
@@ -95,6 +107,7 @@ export function close(stWin) {
     if (!cur) return;
     open.delete(stWin);
     if (!stWin.isDestroyed()) stWin.setSidePanel(null, 0, null);
+    host.panelChanged?.();
     if (!cur.view.webContents.isDestroyed()) cur.view.webContents.close();
 }
 

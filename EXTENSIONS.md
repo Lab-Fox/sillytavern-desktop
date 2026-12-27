@@ -221,9 +221,43 @@ The panel only appears while the extension is on.
 
 ## The side panel
 
-If the manifest has `sidepanel`, the SillyTavern window's top bar gets a panel button while your extension is on (with several extensions, the button shows a menu). The page opens docked on the right of the window, beside every tab: it stays when tabs switch or SillyTavern reloads, and its width (300 px up to half the window, dragged at its left edge) is remembered. One panel shows per window at a time.
+If the manifest has `sidepanel`, the SillyTavern window's top bar and left bar (when SillyTavern+ is on) show an Add-ons button while your extension is on. With one add-on on, clicking opens its panel directly; with several, it opens a menu showing each add-on's icon, name, optional amber count badge, and **Turn add-ons on or off…**. The page opens docked on the right of the window, beside every tab: it stays when tabs switch or SillyTavern reloads, and its width (300 px up to half the window, dragged at its left edge) is remembered. One panel shows per window at a time.
+
+You can set an optional Font Awesome icon class in `manifest.json`, for example `"icon": "fa-solid fa-image"` (`fa-solid`, `fa-regular`, or `fa-brands` plus one `fa-*` class; defaults to `fa-solid fa-puzzle-piece`).
 
 The page is your own HTML, loaded from your folder, without Node access and with its own memory-only browser session. It reaches your main module through `window.desktopPanel`:
+
+- `desktopPanel.invoke(channel, ...args)`: calls a handler registered with `api.sidepanel.handle`, returns a promise of its answer. Only your own extension's handlers answer (`No handler for <channel>` otherwise).
+- `desktopPanel.onMessage(fn)`: `fn(message)` for every `api.sidepanel.send`. Messages sent before the page listens wait for its first listener.
+- `desktopPanel.tab()`: the SillyTavern tab beside the panel, `{ kind, url, folder }`. `kind` is `'main'`, `'readonly'`, `'port'` (a second server, same folder), `'other'` (another install), `'remote'` or `'web'`; `folder` is null for the last two.
+- `desktopPanel.onTab(fn)`: `fn()` when the window shows another tab; call `tab()` again.
+
+In your main module, `api.sidepanel.badge(count)` shows an amber count (0–9999; 0 hides it) on the top-bar and left-bar Add-ons buttons and in the menu.
+
+## Character form buttons
+
+An add-on can add an action button (and an optional notice banner below the buttons with a `!` badge on the avatar) to SillyTavern's character edit form using `api.character.button(...)`. Everything it adds is removed automatically when the add-on turns off:
+
+```js
+const btn = api.character.button({
+    id: 'fix-image',
+    icon: 'fa-solid fa-image',
+    label: 'Card Image Fixer',
+    state: avatar => ({
+        show: true,
+        highlight: true,
+        title: 'Fix damaged picture',
+        notice: 'This picture is damaged.',
+        noticeAction: 'Find a new one',
+    }),
+    click: ({ avatar, page }) => {
+        api.sidepanel.open();
+    },
+});
+// Call btn.remove() if you want to unregister it early.
+```
+
+`state(avatar)` is optional and may return `false`/`null` to hide the button for that card, `true` to show it as registered, or an object with `{ show, highlight, icon, label, title, badge, notice, noticeAction }`.
 
 - `desktopPanel.invoke(channel, ...args)`: calls a handler registered with `api.sidepanel.handle`, returns a promise of its answer. Only your own extension's handlers answer (`No handler for <channel>` otherwise).
 - `desktopPanel.onMessage(fn)`: `fn(message)` for every `api.sidepanel.send`. Messages sent before the page listens wait for its first listener.

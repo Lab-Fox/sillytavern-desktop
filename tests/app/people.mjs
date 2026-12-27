@@ -57,9 +57,14 @@ try {
     const emile = r0.find(r => r.name === 'PT Émile Zola');
     check('somebody without a chat stands there without a time', !!emile && !emile.when && !emile.words, JSON.stringify(emile));
 
-    // One click: the last chat
+    // One click: SillyTavern's list is the default, switch to With chats in the panel title
     await openChars();
-    check('with the panel open, the list is there and not twice', (await P.ev(`${K}.state().where`)) === 'panel' && await P.ev(`document.querySelectorAll('[data-stdesk-part="people"]').length`) === 1);
+    const defView = await P.ev(`({ ...${K}.state(), pressedOwn: ${L}.querySelector('[data-guide="people-mode-own"]')?.getAttribute('aria-pressed'), backHidden: ${R}.querySelector('.back').hidden })`);
+    check('Characters opens in SillyTavern\'s list by default', defView.mode === 'own' && defView.view === 'own' && defView.pressedOwn === 'true' && defView.backHidden === true, JSON.stringify(defView));
+    await on(`${L}.querySelector('[data-guide="people-mode-list"]')`);
+    await sleep(300);
+    await until(`!!${person('PT Ilse')}?.querySelector('.words') && !!${person('PT Marten')}?.querySelector('.words')`);
+    check('with the panel open, the list is there and not twice', (await P.ev(`${K}.state().where`)) === 'panel' && (await P.ev(`${K}.state().view`)) === 'list' && await P.ev(`document.querySelectorAll('[data-stdesk-part="people"]').length`) === 1);
     await on(person('PT Ilse'));
     await until(`${R}.querySelectorAll('.chat').length === 3`);
     const o1 = await open(), r1 = await rows();
@@ -152,11 +157,11 @@ try {
     await on(`${R}.querySelector('.back')`); await sleep(400);
     check('"New character" shows the empty form, Back leaves it', cr.view === 'card' && cr.name && cr.back === 'New character' && await P.ev(`${K}.state().view`) === 'list' && await P.ev(`document.querySelector('#right-nav-panel').dataset.menuType`) === 'characters', JSON.stringify(cr));
 
-    // SillyTavern's own list
-    await on(`${R}.querySelector('[data-guide="people-filter"]')`); await on(item('SillyTavern\\\'s list')); await sleep(600);
-    const own = await P.ev(`({ view: ${K}.state().view, sort: document.querySelector('#character_sort_order').getBoundingClientRect().height > 4, n: document.querySelectorAll('#rm_print_characters_block .character_select').length })`);
-    await on(`${R}.querySelector('.back')`); await sleep(400);
-    check('SillyTavern\'s own list is still there', own.view === 'own' && own.sort && own.n >= 3 && await P.ev(`${K}.state().view`) === 'list', JSON.stringify(own));
+    // SillyTavern's own list via the title bar switch
+    await on(`${L}.querySelector('[data-guide="people-mode-own"]')`); await sleep(600);
+    const own = await P.ev(`({ view: ${K}.state().view, mode: ${K}.state().mode, sort: document.querySelector('#character_sort_order').getBoundingClientRect().height > 4, n: document.querySelectorAll('#rm_print_characters_block .character_select').length, backHidden: ${R}.querySelector('.back').hidden })`);
+    await on(`${L}.querySelector('[data-guide="people-mode-list"]')`); await sleep(400);
+    check('SillyTavern\'s own list switch works both ways', own.view === 'own' && own.mode === 'own' && own.sort && own.n >= 3 && own.backHidden && await P.ev(`${K}.state().view`) === 'list', JSON.stringify(own));
 
     // A group
     const gid = await P.ev(`await (async () => { const c = SillyTavern.getContext(), id = 'pt' + Date.now(), r = await fetch('/api/groups/create', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ name: 'PT Harbor', members: ['${made[0]}', '${made[1]}'], avatar_url: '', allow_self_responses: false, activation_strategy: 0, generation_mode: 0, disabled_members: [], chat_metadata: {}, fav: false, chat_id: id, chats: [id], auto_mode_delay: 5 }) }); const g = await r.json(); await c.getCharacters(); return g.id; })()`);

@@ -1,0 +1,67 @@
+/* Character form add-on buttons and damaged-picture notice (Batch 43.2 & 43.3). */
+.stdesk-char-addon-btn.stdesk-amber {
+    border-color: #d98c1f !important;
+    background: rgba(240, 169, 58, 0.22) !important;
+    color: var(--SmartThemeBodyColor) !important;
+}
+.stdesk-char-addon-btn.stdesk-amber > i {
+    color: #f0a93a;
+}
+.stdesk-char-addon-btn:focus-visible,
+.stdesk-char-notice-link:focus-visible {
+    outline: 2px solid #f0a93a;
+    outline-offset: 2px;
+}
+
+#avatar_div_div[data-stdesk-badge-host="1"] {
+    position: relative;
+}
+.stdesk-avatar-badge {
+    position: absolute;
+    top: var(--stdesk-badge-top, 4px);
+    left: var(--stdesk-badge-left, auto);
+    right: var(--stdesk-badge-right, 4px);
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #f0a93a;
+    color: #1a1204;
+    font-weight: 800;
+    font-size: 13px;
+    line-height: 20px;
+    text-align: center;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    z-index: 3;
+}
+
+.stdesk-char-notice {
+    margin-top: 6px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid #d98c1f;
+    background: rgba(240, 169, 58, 0.16);
+    color: var(--SmartThemeBodyColor);
+    font-size: 12.5px;
+    line-height: 1.35;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.stdesk-char-notice-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+    .stdesk-char-addon-btn,
+    .stdesk-char-notice-link {
+        transition: none !important;
+    }
+}

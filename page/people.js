@@ -18,6 +18,7 @@
 
     const HOST_ATTR = 'data-stdesk-part';
     const VIEW = 'data-stdesk-view';          // on SillyTavern's panel: what it shows
+    const MODE_KEY = 'stdesk-people.mode';    // 'own' (default) or 'list'
     const LAST_KEY = 'stdesk-people.last';    // who was open
     const NAMES_KEY = 'stdesk-people.renamed';
     const BEFORE_KEY = 'stdesk-people.before'; // which chats were open, the newest first
@@ -28,9 +29,10 @@
     const getCtx = () => { try { return window.SillyTavern?.getContext?.() || null; } catch { return null; } };
     const st = () => import('/script.js');
 
+    const readMode = () => { try { return localStorage.getItem(MODE_KEY) === 'list' ? 'list' : 'own'; } catch { return 'own'; } };
     let on = false, api = {}, offs = [], hearing = false;
     let host = null, root = null, ui = null, start = null;
-    let view = 'list', panelObs = null, chatObs = null, wasOpen = false, lastMenu = '';
+    let mode = readMode(), view = mode, panelObs = null, chatObs = null, wasOpen = false, lastMenu = '';
     let query = '', only = '';                // the search, the filter
     let people = [], rows = [], drawn = new Map(), at = 0;   // at: the row the keyboard is on
     let folded = false, all = false;          // the open one's chats
@@ -616,22 +618,30 @@
             { name: '', rows: [...(people.some(p => p.fav) ? [row('fav', 'Favorites', 'fa-solid fa-star')] : []), ...(people.some(p => p.kind === 'group') ? [row('groups', 'Groups', 'fa-solid fa-users')] : [])] },
             { name: 'Folders', rows: list.filter(t => t.folder).map(t => row(t.id, t.name, 'fa-solid fa-folder')) },
             { name: 'Tags', rows: list.filter(t => !t.folder).map(t => row(t.id, t.name, 'fa-solid fa-tag')) },
-            { name: '', rows: [{ id: 'own', label: "SillyTavern's list", icon: 'fa-solid fa-table-cells-large', run: () => { api.openPanel?.('characters'); show('own'); } }] },
         ].filter(g => g.rows.length);
         kit.chatscreen?.popup?.({ label: 'Show only', guide: 'people-filter-item', anchor: ui.filter, byKey: e.detail === 0, groups });
     }
 
     // ---- the three views of the panel ----
+    function setMode(next) {
+        const want = next === 'list' ? 'list' : 'own';
+        mode = want;
+        try { localStorage.setItem(MODE_KEY, mode); } catch { /* storage off */ }
+        if (on && panelOpen()) show(mode);
+        api.modeChanged?.(mode, view);
+        return mode;
+    }
     function setView(next) {
         const p = $(PANEL);
         if (!p || !on) return;
         view = next;
         if (p.getAttribute(VIEW) !== next) p.setAttribute(VIEW, next);
         ui.list.hidden = next !== 'list' && host.parentElement !== start;
-        ui.back.hidden = next === 'list' || host.parentElement === start;
-        ui.back.querySelector('span').textContent = next === 'own' ? 'Characters' : p.dataset.menuType === 'create' ? 'New character' : p.dataset.menuType === 'group_create' ? 'New group' : cardName();
+        ui.back.hidden = next !== 'card' || host.parentElement === start;
+        ui.back.querySelector('span').textContent = p.dataset.menuType === 'create' ? 'New character' : p.dataset.menuType === 'group_create' ? 'New group' : cardName();
         api.wide?.(next === 'card');
         if (next === 'list') rebuild();
+        api.modeChanged?.(mode, view);
     }
     const cardName = () => { const c = getCtx(); return c?.groupId && !peeking() ? c.groups?.find(g => String(g.id) === String(c.groupId))?.name || '' : c?.characters?.[c?.characterId]?.name || ''; };
     // SillyTavern's own list: with its thumbnails off each picture is the whole card, and the page stood still until
@@ -655,8 +665,8 @@
     }
     function goBack() {
         if (view === 'card' && peeking()) { show('card'); return; }
-        show('list');
-        ui.input.focus({ preventScroll: true });
+        show(mode);
+        if (mode === 'list') ui.input.focus({ preventScroll: true });
     }
     // Something in SillyTavern's own panel is to be seen (search, ask mode).
     function reveal(target) {
@@ -670,12 +680,21 @@
         if (menu !== lastMenu) {
             lastMenu = menu;
             if (/create/.test(menu)) setView('card');
-            else if (view === 'card' && menu === 'characters') setView('list');
+            else if (view === 'card' && menu === 'characters') { setView(mode); if (mode === 'own') picturesLater(); }
             else if (view === 'card') setView('card');      // (its name)
         }
         if (isOpen === wasOpen) return;
         wasOpen = isOpen;
-        if (isOpen) { toPanel(); setView(view); loadSoon(); } else { if (view !== 'list' && !/create/.test(menu)) setView('list'); toStart(); }
+        if (isOpen) {
+            toPanel();
+            const target = view === 'card' ? 'card' : mode;
+            setView(target);
+            if (target === 'own') picturesLater();
+            loadSoon();
+        } else {
+            if (view !== mode && !/create/.test(menu)) setView(mode);
+            toStart();
+        }
     }
     function loadSoon() {
         loadNewest();
@@ -993,7 +1012,9 @@
             lastMenu = $(PANEL).dataset.menuType || '';
             panelObs = new MutationObserver(onPanel);
             panelObs.observe($(PANEL), { attributes: true, attributeFilter: ['class', 'data-menu-type'] });
-            setView('list');
+            mode = readMode();
+            setView(mode);
+            if (mode === 'own') picturesLater();
         }
         const chat = $('#chat');
         if (chat && !chatObs) { chatObs = new MutationObserver(onChatChildren); chatObs.observe(chat, { childList: true }); onChatChildren(); }
@@ -1033,6 +1054,8 @@
             view = 'list';
         },
         refresh, show, reveal, openPerson, bar,
-        state: () => ({ on, view, query, only, people: people.length, rows: rows.length, drawn: drawn.size, where: host?.parentElement === start && start ? 'start' : 'panel' }),
+        mode: () => mode,
+        setMode,
+        state: () => ({ on, mode, view, query, only, people: people.length, rows: rows.length, drawn: drawn.size, where: host?.parentElement === start && start ? 'start' : 'panel' }),
     };
 })();

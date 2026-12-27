@@ -19,6 +19,10 @@ const require = createRequire(import.meta.url);
 
 const MANIFEST = 'manifest.json';
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const BTN_ID = /^[a-z0-9_-]{1,40}$/i;
+const SAFE_ICON = /^fa-(solid|regular|brands)\s+fa-[a-z0-9-]+$/;
+export const cleanIcon = raw => (typeof raw === 'string' && SAFE_ICON.test(raw.trim()) ? raw.trim() : 'fa-solid fa-puzzle-piece');
+export const cleanBadge = n => Math.max(0, Math.min(9999, Math.floor(Number(n) || 0)));
 
 let host = null;   // see initExtensions
 let dir = '';
@@ -85,11 +89,12 @@ export async function activateEnabled() {
 
 export async function activate(id) {
     if (loaded.has(id)) await deactivate(id);
-    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), events: [] };
-    const entry = { manifest: null, module: null, reg, error: '' };
+    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), charButtons: new Map(), events: [] };
+    const entry = { manifest: null, module: null, reg, error: '', icon: 'fa-solid fa-puzzle-piece', badge: 0 };
     loaded.set(id, entry);
     try {
         entry.manifest = readManifest(id);
+        entry.icon = cleanIcon(entry.manifest.icon);
         if (entry.manifest.minAppVersion && newer(entry.manifest.minAppVersion, host.appVersion)) throw new Error(`needs SillyTavern Desktop ${entry.manifest.minAppVersion} or newer`);
         if (entry.manifest.main) {
             // Reload must pick up edited files: CommonJS modules are cached by
@@ -127,11 +132,13 @@ export async function reloadAll() {
 
 function undo(entry) {
     const { reg } = entry;
+    entry.badge = 0;
     reg.menu.length = 0;
     reg.context.length = 0;
     reg.pageHandlers.clear();
     reg.panelHandlers.clear();
     reg.panelOpen.clear();
+    reg.charButtons.clear();
     for (const s of reg.styles) removeStyle(s);
     reg.styles.length = 0;
     reg.scripts.length = 0;
@@ -259,6 +266,40 @@ function makeApi(id, entry) {
             open: () => host.sidepanelOpen?.(id) || false,
             // A panel of this add-on has loaded (opened, or its page reloaded).
             onOpen(fn) { reg.panelOpen.add(fn); return () => { reg.panelOpen.delete(fn); }; },
+            // Number badge on the Add-ons button and menu (0 hides it).
+            badge(n) {
+                const next = cleanBadge(n);
+                if (entry.badge === next) return next;
+                entry.badge = next;
+                host.changed?.();
+                return next;
+            },
+        }),
+        // Buttons and notices in SillyTavern's character edit form.
+        character: Object.freeze({
+            button(spec) {
+                if (!spec || typeof spec !== 'object') throw new Error('character.button expects an object.');
+                const btnId = String(spec.id || '').trim();
+                if (!BTN_ID.test(btnId)) throw new Error('character.button id must be 1-40 letters, digits, _ or -.');
+                const label = String(spec.label || '').trim().slice(0, 60);
+                if (!label) throw new Error('character.button requires a label.');
+                if (typeof spec.click !== 'function') throw new Error('character.button requires a click function.');
+                const def = {
+                    id: btnId,
+                    icon: cleanIcon(spec.icon || entry.icon),
+                    label,
+                    title: String(spec.title || label).trim().slice(0, 120),
+                    state: typeof spec.state === 'function' ? spec.state : null,
+                    click: spec.click,
+                };
+                reg.charButtons.set(btnId, def);
+                host.changed?.();
+                return {
+                    remove: () => {
+                        if (reg.charButtons.delete(btnId)) host.changed?.();
+                    },
+                };
+            },
         }),
         // Called from the extension's launcher panel with ext.invoke(channel, ...args).
         handle(channel, fn) { reg.handlers.set(String(channel), fn); },
@@ -429,9 +470,74 @@ export function sidepanels() {
     for (const [id, entry] of loaded) {
         const m = entry.manifest;
         if (entry.error || !m?.sidepanel) continue;
-        out.push({ id, name: String(m.name || id).slice(0, 60), dir: path.join(dir, id), file: path.join(dir, id, String(m.sidepanel)) });
+        out.push({ id, name: String(m.name || id).slice(0, 60), icon: entry.icon || 'fa-solid fa-puzzle-piece', badge: entry.badge || 0, dir: path.join(dir, id), file: path.join(dir, id, String(m.sidepanel)) });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function hasCharacterButtons() {
+    for (const entry of loaded.values()) {
+        if (!entry.error && entry.reg.charButtons.size > 0) return true;
+    }
+    return false;
+}
+
+export function characterButtons(avatar) {
+    const file = String(avatar || '').trim();
+    if (!file) return [];
+    const out = [];
+    for (const [extId, entry] of loaded) {
+        if (entry.error) continue;
+        for (const def of entry.reg.charButtons.values()) {
+            let st = true;
+            if (def.state) {
+                try { st = def.state(file); } catch (err) { say(extId, `ERROR in character.button "${def.id}" state: ${err.message}`); continue; }
+            }
+            if (!st) continue;
+            if (typeof st === 'object') {
+                if (st.show === false) continue;
+                out.push({
+                    extId,
+                    btnId: def.id,
+                    icon: st.icon ? cleanIcon(st.icon) : def.icon,
+                    label: String(st.label || def.label).trim().slice(0, 60),
+                    title: String(st.title || def.title).trim().slice(0, 120),
+                    highlight: Boolean(st.highlight),
+                    badge: cleanBadge(st.badge || 0),
+                    notice: st.notice ? String(st.notice).trim().slice(0, 160) : '',
+                    noticeAction: st.noticeAction ? String(st.noticeAction).trim().slice(0, 60) : '',
+                });
+            } else {
+                out.push({
+                    extId,
+                    btnId: def.id,
+                    icon: def.icon,
+                    label: def.label,
+                    title: def.title,
+                    highlight: false,
+                    badge: 0,
+                    notice: '',
+                    noticeAction: '',
+                });
+            }
+        }
+    }
+    return out;
+}
+
+export async function clickCharacterButton(extId, btnId, avatar, wc) {
+    const id = String(extId || ''), bId = String(btnId || ''), file = String(avatar || '').trim();
+    const entry = loaded.get(id);
+    const def = !entry?.error ? entry?.reg.charButtons.get(bId) : null;
+    if (!def) return { ok: false, error: `No character button "${bId}" on "${id}".` };
+    if (!file) return { ok: false, error: 'No character avatar given.' };
+    try {
+        await def.click({ avatar: file, page: wc && !wc.isDestroyed?.() ? pageHandle(wc) : null });
+        return { ok: true };
+    } catch (err) {
+        say(id, `ERROR in character.button "${bId}" click: ${err.message}`);
+        return { ok: false, error: err.message };
+    }
 }
 export async function panelInvoke(id, channel, args) {
     const fn = loaded.get(id)?.reg.panelHandlers.get(String(channel));

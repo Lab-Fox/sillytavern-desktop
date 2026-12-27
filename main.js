@@ -986,6 +986,13 @@ function createLauncherWindow() {
     // cover WebRTC: without this one could send packets to any address.
     launcherWin.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     launcherWin.loadFile('launcher.html').catch(() => {});
+    launcherWin.webContents.on('did-finish-load', () => {
+        if (pendingNavigate && launcherWin && !launcherWin.isDestroyed()) {
+            const p = pendingNavigate;
+            pendingNavigate = null;
+            launcherWin.webContents.send('navigate', p);
+        }
+    });
     // In the main process, so it works however broken a theme leaves the page.
     launcherWin.webContents.on('before-input-event', (e, input) => {
         if (input.type !== 'keyDown' || input.isAutoRepeat || !input.control || !input.alt || !input.shift || input.key.toLowerCase() !== 't') return;
@@ -1731,11 +1738,30 @@ function setLayer(mode) {
     broadcast('settings', publicSettings());
 }
 
-function showLauncher() {
+let pendingNavigate = null;
+function showLauncher(page) {
+    if (page) pendingNavigate = String(page);
     if (!launcherWin) return createLauncherWindow();
     if (launcherWin.isMinimized()) launcherWin.restore();
     launcherWin.show();
     launcherWin.focus();
+    if (pendingNavigate && !launcherWin.webContents.isLoading()) {
+        const p = pendingNavigate;
+        pendingNavigate = null;
+        launcherWin.webContents.send('navigate', p);
+    }
+}
+
+function notifyAddonsChanged() {
+    for (const w of stWins) {
+        if (w.isDestroyed()) continue;
+        w.push();
+        for (const tab of w.tabs) {
+            const wc = tab.view?.webContents;
+            if (!wc || wc.isDestroyed() || tab.instance?.anyWeb) continue;
+            wc.executeJavaScript(`try { window.dispatchEvent(new CustomEvent('stdesk:addons-changed')); } catch {}`, false).catch(() => {});
+        }
+    }
 }
 
 // ---------- IPC ----------
@@ -2992,6 +3018,32 @@ ipcMain.handle('plus:studio', async (e, op, args) => {
         return { error: String(err && err.message || err).slice(0, 200) };
     }
 });
+ipcMain.handle('plus:addons', async (e, op, arg) => {
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb || !e.sender || e.sender.isDestroyed()) return { ok: false, error: 'not a SillyTavern page' };
+    const stWin = windowOf(e.sender);
+    const kind = String(op || '');
+    if (kind === 'list') {
+        const cur = stWin ? side.isOpen(stWin) : null;
+        return { ok: true, panels: side.available().map(p => ({ ...p, open: cur === p.id })) };
+    }
+    if (kind === 'toggle') {
+        if (!stWin || stWin.isDestroyed()) return { ok: false, error: 'no window' };
+        side.toggle(stWin, arg?.id ? String(arg.id) : '');
+        return { ok: true };
+    }
+    if (kind === 'manage') {
+        showLauncher('extensions:desktop');
+        return { ok: true };
+    }
+    if (kind === 'charButtons') {
+        return { ok: true, buttons: ext.characterButtons(String(arg?.avatar || '')) };
+    }
+    if (kind === 'charClick') {
+        return await ext.clickCharacterButton(String(arg?.extId || ''), String(arg?.btnId || ''), String(arg?.avatar || ''), e.sender);
+    }
+    return { ok: false, error: 'unknown operation' };
+});
 ipcMain.handle('perf-set', async (_e, choice) => {
     settings.performance = perfmode.cleanChoice(choice);
     saveSettings(settings);
@@ -3797,7 +3849,11 @@ if (gotLock) {
             logLine,
             isEnabled: id => !!settings.desktopExtensions[id],
             relaunch: () => relaunchApp(), // a portable restarts through its own exe
-            changed: () => side.refresh(stWins), // add-ons on/off: side panel buttons
+            changed: () => {
+                pagekit.setCharAddons(ext.hasCharacterButtons());
+                side.refresh(stWins); // add-ons on/off: side panel buttons
+                notifyAddonsChanged();
+            },
             sidepanelSend: (id, message) => side.send(id, message),
             sidepanelOpen: id => {
                 const w = [...stWins].filter(x => !x.isDestroyed() && !x.hidden).sort((a, b) => b.win.isFocused() - a.win.isFocused())[0];
@@ -3834,6 +3890,8 @@ if (gotLock) {
             tabInfo: stWin => panelTabInfo(stWin),
             invoke: (id, channel, args) => ext.panelInvoke(id, channel, args),
             opened: id => ext.panelOpened(id),
+            openAddons: () => showLauncher('extensions:desktop'),
+            panelChanged: () => notifyAddonsChanged(),
         });
         // Before any SillyTavern window: tabs register with it as they open.
         initChrome();

@@ -195,8 +195,38 @@ function activate(api) {
 
     const dressing = () => ({ manualLinks: getManualLinks(), ignored: getIgnored(), pinnedFields: getPinnedMap() });
 
+    let pendingSelect = null; // { avatar, until }
+    const takePendingSelect = () => {
+        const p = pendingSelect;
+        pendingSelect = null;
+        return p && p.until > Date.now() ? p.avatar : null;
+    };
+
+    const hasCardUpdate = card => {
+        if (!card || card.parseError || card.ignored || !card.source || !card.fields) return false;
+        const cached = remoteCache.get(card.avatar);
+        if (!cached?.ok || !cached.fields || cached.fullPath !== card.source.fullPath) return false;
+        const d = diff.diffCard(card.fields, cached.fields, {
+            pinnedFields: card.pinnedFields,
+            avatarChanged: pictureChanged(card, cached, getPictures()),
+            mine: Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields.create_date),
+            world: cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null,
+        });
+        return Boolean(d?.hasUpdates);
+    };
+
+    const syncBadge = () => {
+        if (typeof api.sidepanel?.badge !== 'function') return;
+        let updates = 0;
+        for (const card of lastScan.cards) {
+            if (hasCardUpdate(card)) updates++;
+        }
+        api.sidepanel.badge(updates);
+    };
+
     const answerAll = () => {
         const snapCounts = countSnapshotsByAvatar();
+        syncBadge();
         return {
             summary: lastScan.summary,
             cards: lastScan.cards.map(c => buildClientCard(c, snapCounts)),
@@ -236,6 +266,7 @@ function activate(api) {
         if (idx >= 0) lastScan.cards[idx] = updated;
         else lastScan.cards.push(updated);
         lastScan.summary = scanner.summarize(lastScan.cards);
+        syncBadge();
         return updated;
     };
 
@@ -248,7 +279,7 @@ function activate(api) {
     }
 
     // Sidepanel IPC handlers
-    api.sidepanel.handle('init', async () => ({ ok: true, ...await scanAll(), settings: getSettings() }));
+    api.sidepanel.handle('init', async () => ({ ok: true, ...await scanAll(), selectAvatar: takePendingSelect(), settings: getSettings() }));
     api.sidepanel.handle('scan', async () => ({ ok: true, ...await scanAll(), settings: getSettings() }));
 
     api.sidepanel.handle('check-one', async (opts = {}) => {
@@ -298,8 +329,9 @@ function activate(api) {
         remoteCache.set(avatar, entry);
         try { remotes.save(remotesLoaded || '', avatar, entry); } catch (err) { api.log(`Couldn't keep an answer of Chub: ${err.message}`); }
         rememberPictures(lastScan.cards.filter(c => c.avatar === avatar));
+        syncBadge();
     };
-    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); };
+    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); syncBadge(); };
 
     const checks = createChecks({
         pace,
@@ -617,11 +649,57 @@ function activate(api) {
         }
     });
 
+    const unsubCharBtn = api.character?.button?.({
+        id: 'card-updates',
+        icon: 'fa-solid fa-arrows-rotate',
+        label: 'Card Tracker',
+        title: 'View in Card Tracker',
+        state: avatar => {
+            if (!isSafeAvatarFile(avatar)) return null;
+            let card = lastScan.cards.find(c => c.avatar === avatar) || null;
+            if (!card) {
+                const charsDir = getCharsDir();
+                if (!charsDir || !fs.existsSync(path.join(charsDir, avatar))) return null;
+                card = rescanSingle(avatar);
+            }
+            if (!card || card.parseError || card.ignored || !card.source) return null;
+            const hasUpdates = hasCardUpdate(card);
+            return {
+                show: true,
+                highlight: hasUpdates,
+                title: hasUpdates ? 'Update available (Card Tracker)' : 'Tracked in Card Tracker',
+            };
+        },
+        click: ({ avatar }) => {
+            if (!isSafeAvatarFile(avatar)) return;
+            const opened = Boolean(api.sidepanel.open?.());
+            pendingSelect = { avatar, until: Date.now() + (opened ? 5000 : 120000) };
+            api.sidepanel.send({ type: 'select-card', avatar });
+        },
+    });
+
+    const unsubOpen = api.sidepanel?.onOpen?.(() => {
+        const av = takePendingSelect();
+        if (av) api.sidepanel.send({ type: 'select-card', avatar: av });
+    });
+
+    // Local-only scan on startup so badge count & character-form button work without opening the panel (zero network calls).
+    let alive = true;
+    const bootScanTimer = setTimeout(() => {
+        if (!alive) return;
+        scanAll().catch(() => {});
+    }, 500);
+    bootScanTimer.unref?.();
+
     // A check that was going on when the app closed goes on (Stop ends it for good).
     const later = setTimeout(() => { if (api.storage.get('checkWanted', false)) startChecks().catch(() => { /* next time */ }); }, 20000);
 
     activeCleanup = () => {
+        alive = false;
+        clearTimeout(bootScanTimer);
         clearTimeout(later);
+        unsubCharBtn?.remove?.();
+        unsubOpen?.();
         closing = true;
         checks.shut();
         jobs.stop();

@@ -236,10 +236,20 @@ function activate(api) {
     const findItem = (charsDir, file) => scanCache.get(charsDir)?.lastResult?.items?.find(x => x.file === file)
         || (lastItem?.charsDir === charsDir && lastItem.item.file === file ? lastItem.item : null);
 
+    const syncBadge = () => {
+        if (typeof api.sidepanel?.badge !== 'function') return;
+        const { charsDir } = getContext();
+        const cached = charsDir ? scanCache.get(charsDir)?.lastResult : null;
+        if (!cached) { api.sidepanel.badge(0); return; }
+        const ignoreSet = new Set(getIgnoredList());
+        const count = (cached.items || []).filter(item => item.status?.broken && !ignoreSet.has(item.file)).length;
+        api.sidepanel.badge(count);
+    };
+
     const updateCachedItem = (charsDir, updatedItem) => {
         if (lastItem?.item.file === updatedItem.file) lastItem = { charsDir, item: updatedItem };
         const entry = scanCache.get(charsDir);
-        if (!entry || !entry.lastResult) return null;
+        if (!entry || !entry.lastResult) { syncBadge(); return null; }
         const items = entry.lastResult.items.slice();
         const idx = items.findIndex(x => x.file === updatedItem.file);
         if (idx >= 0) items[idx] = updatedItem;
@@ -252,6 +262,7 @@ function activate(api) {
             item: updatedItem,
         };
         entry.lastResult = { ...entry.lastResult, items };
+        syncBadge();
         return entry.lastResult;
     };
 
@@ -279,6 +290,7 @@ function activate(api) {
                 },
             );
             scanCache.set(charsDir, { nextCache: result.nextCache, lastResult: result });
+            syncBadge();
             const payload = buildPayloadFromScan(result, ignoreSet);
             return { ok: true, charsDir, cards: buildLinkList(result), ...payload };
         } catch (err) {
@@ -899,6 +911,7 @@ function activate(api) {
         else set.delete(file);
         const nextIgnored = Array.from(set);
         api.storage.set('ignored', nextIgnored);
+        syncBadge();
 
         const { charsDir } = getContext();
         const lastResult = charsDir ? scanCache.get(charsDir)?.lastResult : null;
@@ -922,7 +935,70 @@ function activate(api) {
         return { ok: true, settings: getSettings() };
     });
 
-    const unsubOpen = api.sidepanel.onOpen(() => {
+    // Open this card in the side panel (shared by context menu and character-form button).
+    const openOnCard = file => {
+        const opened = Boolean(api.sidepanel.open?.());
+        pending = { file, until: Date.now() + (opened ? 5000 : 120000) };
+        api.sidepanel.send({ type: 'select-card', file });
+        return opened;
+    };
+
+    const unsubCharBtn = api.character?.button?.({
+        id: 'fix-image',
+        icon: 'fa-solid fa-image',
+        label: 'Card Image Fixer',
+        title: 'Open in Card Image Fixer',
+        state: avatar => {
+            if (!isSafeAvatarFile(avatar)) return null;
+            const { stFolder, charsDir } = getContext();
+            if (!charsDir) return null;
+            const filePath = path.join(charsDir, avatar);
+            if (!fs.existsSync(filePath)) return null;
+            let item = findItem(charsDir, avatar);
+            try {
+                const now = fs.statSync(filePath);
+                if (!item || item.mtimeMs !== now.mtimeMs || item.size !== now.size) {
+                    const placeholders = scanner.loadPlaceholders(stFolder);
+                    item = scanner.scanCardFile(filePath, placeholders);
+                    updateCachedItem(charsDir, item);
+                }
+            } catch {
+                return null;
+            }
+            const ignoreSet = new Set(getIgnoredList());
+            if (item?.status?.broken && !ignoreSet.has(avatar)) {
+                return {
+                    show: true,
+                    highlight: true,
+                    title: 'Fix damaged picture (Card Image Fixer)',
+                    notice: 'This picture is damaged.',
+                    noticeAction: 'Find a new one',
+                };
+            }
+            if ((item?.imageUrls?.length || 0) > 0) {
+                return {
+                    show: true,
+                    highlight: false,
+                    title: 'Check image links in card (Card Image Fixer)',
+                };
+            }
+            return null;
+        },
+        click: ({ avatar }) => {
+            if (isSafeAvatarFile(avatar)) openOnCard(avatar);
+        },
+    });
+
+    let alive = true;
+    const bootScanTimer = setTimeout(() => {
+        if (!alive || isScanning) return;
+        runScan(false).then(res => {
+            if (alive && res?.ok) api.sidepanel.send({ type: 'scan-complete', ...res });
+        }).catch(() => {});
+    }, 600);
+    bootScanTimer.unref?.();
+
+    const unsubOpen = api.sidepanel?.onOpen?.(() => {
         const f = takePending();
         if (f) api.sidepanel.send({ type: 'select-card', file: f });
     });
@@ -933,7 +1009,12 @@ function activate(api) {
         scanCache.clear();
         lastItem = null;
         pending = null;
+        syncBadge();
         api.sidepanel.send({ type: 'profile-switched', undoList: getUndoList() });
+        setTimeout(() => {
+            if (!alive || isScanning) return;
+            runScan(false).catch(() => {});
+        }, 300);
     });
 
     const unsubMoved = api.on('install-moved', ({ from, to }) => {
@@ -944,6 +1025,9 @@ function activate(api) {
     });
 
     activeCleanup = () => {
+        alive = false;
+        clearTimeout(bootScanTimer);
+        unsubCharBtn?.remove?.();
         if (linkProbeAbort) { try { linkProbeAbort.abort(); } catch {} linkProbeAbort = null; }
         for (const job of pendingJobs.values()) {
             clearTimeout(job.timer);

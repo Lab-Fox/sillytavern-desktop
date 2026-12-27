@@ -183,6 +183,148 @@
         .row-btn:hover, .row-btn.active, .row-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .row-btn:hover i, .row-btn.active i { opacity: 1; }
         .row-btn.active i { color: var(--SmartThemeQuoteColor); }
+        .addons-btn .addons-badge {
+            position: absolute;
+            right: 4px;
+            top: 4px;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            background: #f0a93a;
+            color: #1a1204;
+            font-size: 10.5px;
+            font-weight: 700;
+            line-height: 16px;
+            text-align: center;
+        }
+        .rail.names .addons-btn .addons-badge {
+            position: static;
+            margin-left: auto;
+        }
+        @media (max-width: 899px) {
+            .rail.names .addons-btn .addons-badge {
+                position: absolute;
+                right: 4px;
+                top: 4px;
+                margin-left: 0;
+            }
+        }
+        .addons-pop {
+            position: fixed;
+            min-width: 220px;
+            max-width: min(300px, calc(100vw - 16px));
+            max-height: calc(100vh - 16px);
+            overflow-y: auto;
+            padding: 6px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 12px;
+            background-color: var(--SmartThemeBlurTintColor);
+            color: var(--SmartThemeBodyColor);
+            box-shadow: 0 10px 28px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.45));
+            pointer-events: auto;
+            z-index: 60;
+        }
+        .addons-head {
+            padding: 4px 10px 6px;
+            font-size: 12px;
+            font-weight: 700;
+            opacity: 0.78;
+        }
+        .addons-item {
+            width: 100%;
+            min-height: 34px;
+            padding: 6px 10px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13.5px;
+            text-align: left;
+        }
+        .addons-item:hover, .addons-item:focus-visible {
+            background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+            outline: none;
+        }
+        .addons-item:focus-visible {
+            box-shadow: inset 0 0 0 2px var(--SmartThemeQuoteColor);
+        }
+        .addons-item i {
+            width: 18px;
+            text-align: center;
+            font-size: 14px;
+            opacity: 0.85;
+            flex: 0 0 auto;
+        }
+        .addons-item.open i { color: var(--SmartThemeQuoteColor); opacity: 1; }
+        .addons-item .addons-label {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .addons-count {
+            flex: 0 0 auto;
+            min-width: 20px;
+            height: 18px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: #f0a93a;
+            color: #1a1204;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 18px;
+            text-align: center;
+        }
+        .addons-pop hr {
+            border: 0;
+            border-top: 1px solid var(--SmartThemeBorderColor);
+            margin: 5px 4px;
+            opacity: 0.6;
+        }
+        .addons-manage { opacity: 0.88; font-size: 13px; }
+        .ptitle-name {
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 14px;
+            font-weight: 600;
+            padding: 0 2px;
+        }
+        .people-seg {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            margin-left: 6px;
+            border: 1px solid var(--SmartThemeBorderColor);
+            border-radius: 7px;
+            overflow: hidden;
+        }
+        .pseg-btn {
+            height: 24px;
+            padding: 0 7px;
+            font-size: 11.5px;
+            line-height: 1;
+            white-space: nowrap;
+            color: var(--SmartThemeBodyColor);
+        }
+        .pseg-btn + .pseg-btn {
+            border-left: 1px solid var(--SmartThemeBorderColor);
+        }
+        .pseg-btn:not([aria-pressed="true"]):hover {
+            background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+        }
+        .pseg-btn[aria-pressed="true"] {
+            background: var(--SmartThemeQuoteColor);
+            color: oklch(from var(--SmartThemeQuoteColor) clamp(0, (0.62 - l) * 1000, 1) 0 0);
+            font-weight: 600;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .addons-pop, .addons-item, .pseg-btn { transition: none !important; }
+        }
         .row-name { display: none; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rail.names .row-btn { justify-content: flex-start; padding: 0 9px; height: 36px; }
         .rail.names .row-name { display: block; }
@@ -1048,10 +1190,32 @@
             const g = key && groupOf(key);
             if (!g) { bar.dataset.now = ''; continue; }
             const tabs = side === 'right' ? [key] : g.tabs.filter(k => k !== pinnedKey);
-            const page = key === 'settings' && !!kit.parts.plus?.isPageOpen?.(), now = `${key}|${tabs}|${page}`;
+            const isPeople = key === 'characters' && !!kit.people?.setMode;
+            const pMode = isPeople ? (kit.people.mode?.() || 'own') : '';
+            const page = key === 'settings' && !!kit.parts.plus?.isPageOpen?.(), now = `${key}|${tabs}|${page}|${pMode}`;
             if (bar.dataset.now === now) continue;
             bar.dataset.now = now;
             const wrap = bar.querySelector('.ptabs');
+            if (isPeople) {
+                const seg = el('div', 'people-seg');
+                seg.setAttribute('role', 'group');
+                seg.setAttribute('aria-label', 'Character list view');
+                for (const [m, label, guide] of [
+                    ['own', "SillyTavern's list", 'people-mode-own'],
+                    ['list', 'With chats', 'people-mode-list'],
+                ]) {
+                    const b = el('button', 'pseg-btn', label);
+                    b.type = 'button';
+                    b.setAttribute('aria-pressed', String(pMode === m));
+                    b.setAttribute('data-guide', guide);
+                    b.addEventListener('click', () => { kit.people?.setMode?.(m); syncTitles(); });
+                    seg.append(b);
+                }
+                const titleName = el('span', 'ptitle-name', 'Characters');
+                titleName.setAttribute('data-guide', 'layout-tab-characters');
+                wrap.replaceChildren(titleName, seg);
+                continue;
+            }
             wrap.replaceChildren(...tabs.map(k => {
                 const p = panelByKey(k), b = el('button', 'ptab' + (k === key && !page ? ' active' : ''), p.label);
                 b.type = 'button';
@@ -1189,7 +1353,7 @@
         const tip = () => {
             if (railNames && (window.innerWidth || 1280) >= 900) return;
             const r = b.getBoundingClientRect();
-            ui.tip.textContent = label;
+            ui.tip.textContent = b.dataset.tipLabel || label;
             ui.tip.style.top = `${Math.round(r.top + r.height / 2)}px`;
             ui.tip.hidden = false;
         };
@@ -2212,10 +2376,124 @@
     function syncStay() {
         document.querySelector('#sheld')?.classList.toggle(STAY, on && showStrip && !focus && (window.innerWidth || 1280) >= 900);
     }
+    // ---- add-ons button & popup (Batch 43.1) ----
+    let addonsList = [];
+    let addonsReq = 0;
+    function closeAddonsPop(restoreFocus = false) {
+        if (!ui?.addonsPop || ui.addonsPop.hidden) return;
+        ui.addonsPop.hidden = true;
+        ui.addonsBtn?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) ui.addonsBtn?.focus({ preventScroll: true });
+    }
+    function positionAddonsPop() {
+        if (!ui?.addonsPop || ui.addonsPop.hidden || !ui.addonsBtn) return;
+        const r = ui.addonsBtn.getBoundingClientRect();
+        const w = ui.addonsPop.offsetWidth || 220;
+        const h = ui.addonsPop.offsetHeight || 120;
+        const left = Math.max(8, Math.min(r.right + 8, innerWidth - w - 8));
+        const top = Math.max(8, Math.min(r.bottom - h, innerHeight - h - 8));
+        ui.addonsPop.style.left = `${Math.round(left)}px`;
+        ui.addonsPop.style.top = `${Math.round(top)}px`;
+    }
+    function renderAddonsBtn() {
+        if (!ui?.addonsBtn) return;
+        const list = addonsList;
+        if (!list.length) {
+            closeAddonsPop(false);
+            ui.addonsBtn.hidden = true;
+            ui.addonsBtn.classList.remove('active');
+            return;
+        }
+        ui.addonsBtn.hidden = false;
+        const total = list.reduce((sum, p) => sum + (Number(p.badge) || 0), 0);
+        const anyOpen = list.some(p => p.open);
+        ui.addonsBtn.classList.toggle('active', anyOpen);
+        ui.addonsBtn.setAttribute('aria-label', list.length === 1 ? list[0].name : 'Add-ons');
+        ui.addonsBtn.dataset.tipLabel = list.length === 1 ? list[0].name : 'Add-ons';
+        ui.addonsBadge.hidden = total <= 0;
+        ui.addonsBadge.textContent = total > 99 ? '99+' : String(total);
+        if (ui.addonsPop && !ui.addonsPop.hidden) {
+            if (list.length < 2) closeAddonsPop(false);
+            else fillAddonsPop();
+        }
+    }
+    function fillAddonsPop() {
+        if (!ui?.addonsPop) return;
+        const nodes = [el('div', 'addons-head', 'Add-ons')];
+        for (const p of addonsList) {
+            const b = el('button', 'addons-item' + (p.open ? ' open' : ''));
+            b.type = 'button';
+            b.setAttribute('role', 'menuitem');
+            b.setAttribute('data-guide', 'layout-addons-item');
+            b.setAttribute('data-addon-id', p.id);
+            b.append(icon(p.icon || 'fa-solid fa-puzzle-piece'), el('span', 'addons-label', p.name));
+            if (p.badge > 0) b.append(el('span', 'addons-count', p.badge > 99 ? '99+' : String(p.badge)));
+            b.addEventListener('click', () => {
+                closeAddonsPop(false);
+                window.__stDesktopPlus?.addons?.('toggle', { id: p.id });
+            });
+            nodes.push(b);
+        }
+        nodes.push(el('hr'));
+        const manage = el('button', 'addons-item addons-manage');
+        manage.type = 'button';
+        manage.setAttribute('role', 'menuitem');
+        manage.setAttribute('data-guide', 'layout-addons-manage');
+        manage.append(icon('fa-solid fa-sliders'), el('span', 'addons-label', 'Turn add-ons on or off…'));
+        manage.addEventListener('click', () => {
+            closeAddonsPop(false);
+            window.__stDesktopPlus?.addons?.('manage');
+        });
+        nodes.push(manage);
+        ui.addonsPop.replaceChildren(...nodes);
+        positionAddonsPop();
+    }
+    async function refreshAddons() {
+        if (!on || !ui?.addonsBtn) return;
+        const fn = window.__stDesktopPlus?.addons;
+        if (typeof fn !== 'function') { addonsList = []; renderAddonsBtn(); return; }
+        const seq = ++addonsReq;
+        try {
+            const res = await fn('list');
+            if (!on || seq !== addonsReq) return;
+            addonsList = Array.isArray(res?.panels) ? res.panels : [];
+        } catch {
+            if (!on || seq !== addonsReq) return;
+            addonsList = [];
+        }
+        renderAddonsBtn();
+    }
+    function onAddonsClick(byKey) {
+        if (!addonsList.length) return;
+        closeMenu();
+        if (addonsList.length === 1) {
+            closeAddonsPop(false);
+            window.__stDesktopPlus?.addons?.('toggle', { id: addonsList[0].id });
+            return;
+        }
+        if (!ui.addonsPop.hidden) { closeAddonsPop(byKey); return; }
+        fillAddonsPop();
+        ui.addonsPop.hidden = false;
+        ui.addonsBtn.setAttribute('aria-expanded', 'true');
+        positionAddonsPop();
+        if (byKey) ui.addonsPop.querySelector('.addons-item')?.focus();
+    }
+    function onAddonsKey(e) {
+        const items = [...ui.addonsPop.querySelectorAll('[role="menuitem"]')];
+        if (!items.length) return;
+        const i = items.indexOf(root.activeElement);
+        if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+        else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+        else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+        else if (e.key === 'Tab') { closeAddonsPop(false); }
+    }
+
     function onResize() {
         syncStay();
         fitPanels();
         if (on && ui && !ui.menu.hidden) positionMenu(menuChip);
+        if (on && ui && ui.addonsPop && !ui.addonsPop.hidden) positionAddonsPop();
         updateFormHeight();
     }
     function addDoc(type, fn, opts) {
@@ -2242,6 +2520,18 @@
         for (const g of STRIP) {
             wireRailButton(ui.rows[g.key], g.label, e => onRowButton(g.key, e?.detail === 0));
         }
+        wireRailButton(ui.addonsBtn, 'Add-ons', e => onAddonsClick(e?.detail === 0));
+        ui.addonsPop.addEventListener('keydown', onAddonsKey);
+        addDoc('mousedown', e => {
+            if (!on || !ui?.addonsPop || ui.addonsPop.hidden) return;
+            const path = e.composedPath?.() || [];
+            if (!path.includes(ui.addonsPop) && !path.includes(ui.addonsBtn)) closeAddonsPop(false);
+        });
+        addWin('stdesk:addons-changed', refreshAddons);
+        kit.esc?.register('layout-addons', 42, () => {
+            if (on && ui?.addonsPop && !ui.addonsPop.hidden) { closeAddonsPop(true); return true; }
+            return false;
+        });
         for (const side of ['left', 'right']) {
             ui.titles[side].querySelector('.pin').addEventListener('click', () => onTitlePin(side));
             ui.titles[side].querySelector('.close').addEventListener('click', () => onTitleClose(side));
@@ -2350,6 +2640,22 @@
         rail.setAttribute('data-guide', 'layout-rail');
         const rows = {};
         for (const g of STRIP) rail.append(rows[g.key] = railButton(g));
+        const addonsBtn = el('button', 'row-btn foot addons-btn');
+        addonsBtn.type = 'button';
+        addonsBtn.hidden = true;
+        addonsBtn.setAttribute('aria-label', 'Add-ons');
+        addonsBtn.setAttribute('aria-haspopup', 'menu');
+        addonsBtn.setAttribute('aria-expanded', 'false');
+        addonsBtn.setAttribute('data-guide', 'layout-addons');
+        const addonsBadge = el('span', 'addons-badge');
+        addonsBadge.hidden = true;
+        addonsBtn.append(icon('fa-solid fa-puzzle-piece'), el('span', 'row-name', 'Add-ons'), addonsBadge);
+        rail.insertBefore(addonsBtn, rows.settings);
+        const addonsPop = el('div', 'addons-pop');
+        addonsPop.hidden = true;
+        addonsPop.setAttribute('role', 'menu');
+        addonsPop.setAttribute('aria-label', 'Add-ons');
+        addonsPop.setAttribute('data-stdesk-no-wheel', '1');
         const tip = el('div', 'tip');
         tip.hidden = true;
         tip.setAttribute('aria-hidden', 'true');
@@ -2480,11 +2786,11 @@
         down.setAttribute('aria-hidden', 'true');
         scrollEnd.append(down);
 
-        root.append(fa, faSolid, style, rail, titles.left, titles.right, grip, quick, tip, menu, leftHandle, rightHandle, scrollEnd, hint, inspectorBackdrop);
+        root.append(fa, faSolid, style, rail, titles.left, titles.right, grip, quick, tip, menu, addonsPop, leftHandle, rightHandle, scrollEnd, hint, inspectorBackdrop);
         document.body.appendChild(host);
 
         ui = {
-            rail, rows, tip, titles, hint, quick, quickWho, quickChar, quickChat, quickNew, meter, chips, find, more: moreBtn, keep, grip, menu,
+            rail, rows, addonsBtn, addonsBadge, addonsPop, tip, titles, hint, quick, quickWho, quickChar, quickChat, quickNew, meter, chips, find, more: moreBtn, keep, grip, menu,
             leftHandle, rightHandle, scrollEnd,
             inspectorBackdrop, inspectorClose, inspectorSummary, inspectorBody, inspectorFoot,
         };
@@ -2540,8 +2846,9 @@
         } else {
             kit.sent?.use('layout', true); kit.settingPics?.enable();
             kit.chatscreen?.enable({ openPanel: ensurePanelOpen, openInspector, focus: next => (next === undefined ? focus : setFocus(next)) });
-            kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false });
+            kit.people?.enable({ openPanel: ensurePanelOpen, wide: setWide, resume: cfg?.resume !== false, modeChanged: () => syncTitles() });
             kit.chatbar?.enable({ close: closeMenu, resized: () => { if (menuKind === 'chats' || menuKind === 'more') positionMenu(menuChip); } });
+            refreshAddons();
             if (!apis) import('/scripts/slash-commands.js').then(m => { apis = m.CONNECT_API_MAP || {}; }, () => { apis = {}; });
             syncStay();
             watchNativePins();
@@ -2576,8 +2883,11 @@
         if (cancelActiveDrag) cancelActiveDrag();
         kit.esc?.unregister('layout-inspector');
         kit.esc?.unregister('layout-menu');
+        kit.esc?.unregister('layout-addons');
         kit.esc?.unregister('layout-big');
         kit.esc?.unregister('layout-focus');
+        closeAddonsPop(false);
+        addonsList = [];
         closeMenu();
         closeInspector();
         kit.chatscreen?.disable();

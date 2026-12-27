@@ -31,7 +31,7 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   prompteditor SillyTavern+ the one prompt editor: list, graph, what is sent (Batch 25)
 //   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
 //   recorder   only in the Developer app: notes slow clicks and errors (recorder.js, Batch D1); first, to see the others start
-export const PARTS = ['recorder', 'smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor'];
+export const PARTS = ['recorder', 'smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor', 'charaddons'];
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -85,6 +85,7 @@ function readPlus(setting) {
 let perf = { mode: 'auto', custom: {} };
 let plus = false;
 let plusParts = { ...DEFAULT_PLUS_PARTS };
+let charAddons = false;
 const pages = new Map(); // WebContents → entry
 let logLine = () => {};
 
@@ -100,8 +101,20 @@ const errText = e => String((e && e.message) || e || 'unknown error').slice(0, 2
 // per-piece toggles in plusParts (Batch 17.4).
 let recording = false;
 export function setRecorder(on) { recording = !!on; }
+export function setCharAddons(on) {
+    const next = !!on;
+    if (charAddons === next) return Promise.resolve();
+    charAddons = next;
+    const jobs = [];
+    for (const entry of [...pages.values()]) {
+        if (entry.wc.isDestroyed()) { pages.delete(entry.wc); continue; }
+        jobs.push(queue(entry, () => (entry.ready ? applyAll(entry) : undefined)));
+    }
+    return Promise.all(jobs).then(() => undefined);
+}
 export function wanted(id, setting) {
     if (id === 'recorder') return recording;
+    if (id === 'charaddons') return charAddons;
     if (id === 'guide' || id === 'tutorial') return true; // always there; zero DOM until active
     if (id === 'smooth') {
         const p = setting && typeof setting === 'object' ? (setting.performance || setting) : perf;

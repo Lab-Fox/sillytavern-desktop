@@ -28,7 +28,7 @@ const is = n => `(c => !c.groupId && c.characters[c.characterId]?.name === '${n}
 // (through the list's own way: the row may be far below)
 const go = async n => { if (!await P.ev(is(n))) await P.ev(`${K}.openPerson('char:${made[['PS Ilse', 'PS Marten', 'PS Old'].indexOf(n)]}'); 'ok'`); else await P.ev(`${K}.show('list'); 'ok'`); const ok = await until(`${is(n)} && SillyTavern.getContext().chat.length > 0 && !!${R}.querySelector('.new')`); await sleep(500); return ok; };
 const slow = (url, ms) => P.ev(`(window.__slow = ${url ? JSON.stringify([url, ms]) : 'null'}, 'ok')`);
-const list = () => P.ev(`${K}.show('list'); 'ok'`).then(() => sleep(300));
+const list = () => P.ev(`${K}.setMode('list'); ${K}.show('list'); 'ok'`).then(() => sleep(300));
 const ready = () => until(`!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!document.querySelector('[data-stdesk-part="layout"]')?.shadowRoot && !!${HOST}`, 60000);
 const setup = async () => {
     await ready();

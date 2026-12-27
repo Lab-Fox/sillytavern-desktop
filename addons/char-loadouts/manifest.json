@@ -6,5 +6,6 @@
     "minAppVersion": "1.9.0",
     "main": "main.cjs",
     "sidepanel": "panel.html",
+    "icon": "fa-solid fa-sliders",
     "uses": ["pages"]
 }

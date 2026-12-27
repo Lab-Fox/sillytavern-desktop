@@ -1732,7 +1732,9 @@
     if (dock.max) setDockMax(false);
     loadPage(page);
     if (page === 'settings') showSetPane(pane || recall('setPane') || 'look');
+    if (page === 'extensions' && pane) document.querySelector(`[data-ext-tab="${CSS.escape(pane)}"]`)?.click();
   }
+  D.onNavigate?.(p => { if (p) go(p); });
   document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.page));
   document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => go(b.dataset.goto));
   document.querySelectorAll('[data-link]').forEach(b => b.onclick = () => D.openLink(b.dataset.link));
