@@ -407,6 +407,85 @@ function diffCard(localFields, remoteFields, opts = {}) {
         }
     }
 
+    const mergePlan = opts.mergePlan && typeof opts.mergePlan === 'object' ? opts.mergePlan : null;
+    if (mergePlan && mergePlan.byKey) {
+        // Attach 3-way merge classification and comparison values onto changedFields.
+        const present = new Set(changedFields.map(f => f.key));
+        for (const f of changedFields) {
+            const p = mergePlan.byKey[f.key];
+            if (!p) continue;
+            f.status = p.status;
+            f.defaultSelected = p.defaultSelected;
+            f.defaultChoice = p.defaultChoice;
+            f.ownEditBy = p.ownEditBy || null;
+            if (p.baseValue !== undefined) f.baseValue = p.baseValue;
+            if (p.yoursValue !== undefined) f.yoursValue = p.yoursValue;
+            if (p.theirsValue !== undefined) f.theirsValue = p.theirsValue;
+        }
+        // Include any 'only-yours' or 'conflict' fields where local matched remote after a switch.
+        for (const [k, p] of Object.entries(mergePlan.byKey)) {
+            if (present.has(k)) continue;
+            const meta = TRACKED_FIELD_MAP.get(k);
+            if (!meta) continue;
+            if (p.pinned) pinnedChangedCount++;
+            const entry = {
+                key: k,
+                label: meta.label,
+                kind: meta.kind,
+                pinned: p.pinned,
+                status: p.status,
+                defaultSelected: p.defaultSelected,
+                defaultChoice: p.defaultChoice,
+                ownEditBy: p.ownEditBy || null,
+            };
+            if (p.baseValue !== undefined) entry.baseValue = p.baseValue;
+            if (p.yoursValue !== undefined) entry.yoursValue = p.yoursValue;
+            if (p.theirsValue !== undefined) entry.theirsValue = p.theirsValue;
+            if (meta.kind === 'text') {
+                const d = computeLineDiff(normText(p.yoursValue), normText(p.theirsValue), opts);
+                entry.added = d.added;
+                entry.removed = d.removed;
+                entry.charDelta = d.charDelta;
+                entry.truncated = d.truncated;
+                entry.hunks = d.hunks;
+            } else if (meta.kind === 'greetings') {
+                const og = asStringArray(p.yoursValue).map(normText);
+                const ng = asStringArray(p.theirsValue).map(normText);
+                entry.oldCount = og.length;
+                entry.newCount = ng.length;
+                entry.added = Math.max(0, ng.length - og.length);
+                entry.removed = Math.max(0, og.length - ng.length);
+                entry.summary = `${og.length} → ${ng.length} alternate greeting${ng.length === 1 ? '' : 's'}`;
+            } else if (meta.kind === 'tags') {
+                const ot = normTags(p.yoursValue);
+                const nt = normTags(p.theirsValue);
+                const os = new Set(ot.map(t => t.toLowerCase()));
+                const ns = new Set(nt.map(t => t.toLowerCase()));
+                entry.addedTags = nt.filter(t => !os.has(t.toLowerCase()));
+                entry.removedTags = ot.filter(t => !ns.has(t.toLowerCase()));
+                entry.added = entry.addedTags.length;
+                entry.removed = entry.removedTags.length;
+            } else if (meta.kind === 'lorebook') {
+                const db = diffBooks(p.yoursValue, p.theirsValue);
+                Object.assign(entry, db);
+                entry.summary = `${db.oldCount} → ${db.newCount} entr${db.newCount === 1 ? 'y' : 'ies'} (+${db.added} / -${db.removed})`;
+            }
+            changedFields.push(entry);
+            const uIdx = unchangedFields.indexOf(k);
+            if (uIdx >= 0) unchangedFields.splice(uIdx, 1);
+        }
+        return {
+            mine,
+            hasUpdates: Boolean(mergePlan.hasUpdates),
+            changedFields,
+            unchangedFields,
+            stats: {
+                changedCount: changedFields.length,
+                pinnedChangedCount,
+            },
+        };
+    }
+
     if (mine) for (const f of changedFields) if (f.kind !== 'avatar') f.defaultSelected = false;
     const own = mine ? changedFields.filter(f => f.kind !== 'avatar' && !f.pinned).length : 0;
 

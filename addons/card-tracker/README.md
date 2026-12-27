@@ -18,6 +18,8 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
   **Check Updates** asks about one card every few seconds, at most 100 an hour, in the background, the longest not looked at first. A card that was answered within a week isn't asked about again (**Check** on the card does it at once). Answers are kept, also when the app closes; a check that was going on goes on at the next start. When Chub says "too many", the add-on stops at once, says until when Chub is closed, and asks nothing before. Without internet it tries again after 1, 5 and then every 15 minutes.
 - **What is yours stays yours:**
   When the creator hasn't touched a card since it came to you, the differences are most likely your own work: it says "Probably your changes" and is no update. (SillyTavern gives a card the date of its import: an older file you imported later looks the same. Open the card to see the differences.) A lorebook Chub doesn't give isn't one either.
+- **Two versions (Yours / Creator's original):**
+  Once a card's original is known (automatically when it matches Chub or when Chub hasn't changed since the card arrived, or after your first per-part update), Card Tracker keeps **Creator's original** byte-for-byte beside **Yours**. Use the **Yours | Creator's original** switch on the card at any time (chats use the active one). Updates go into **Creator's original** first; **Yours** automatically keeps edits you made (including Batch 45 greeting cleanups, marked **Cleaned up**), and asks **Keep mine / Take theirs / Compare** whenever both sides changed the same part. You can even click **Update original (keep mine)** to store the latest Chub version without touching a word of yours.
 - **Optional Avatar Image Update:**
   A new picture on Chub is noticed by the date and the fingerprint its server gives (one small extra request per card, no download). Avatar updates are always unchecked by default. When opted in, the current PNG is backed up before calling `POST /api/characters/edit-avatar`.
 - **1-Click Undo Snapshots:**
@@ -46,5 +48,6 @@ Tracks your linked **Chub.ai** character cards without AI or API keys, displays 
 | `chub.cjs` | SSRF-guarded Chub.ai public API client, rate limiter, avatar fetcher |
 | `checks.cjs` | The pace, the queue of a long check, and which cards are due |
 | `remotes.cjs` | What Chub said about each card, kept in `user/chub/` |
+| `versions.cjs` | Two-version store (`user/versions/`) and 3-way merge planner keeping Creator's original byte-for-byte beside Yours |
 | `snapshots.cjs` | Atomic pre-update snapshot store with optional avatar PNG backup & auto-pruning |
 | `panel.html` / `panel.css` / `panel.js` | Side panel UI (**Updates / Tracked / Unlinked / History**), diff viewer, Link modal |

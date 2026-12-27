@@ -803,24 +803,32 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             let nextFirst = state.firstMes;
             const nextAlts = [...state.alternates];
+            let firstChanged = false;
+            let altsChanged = false;
             let changed = 0;
 
             if (scopeMode === 'all') {
                 const nf = G.cleanGreeting(nextFirst, cleanRunOpts);
-                if (nf !== nextFirst) { nextFirst = nf; changed++; }
+                if (nf !== nextFirst) { nextFirst = nf; firstChanged = true; changed++; }
                 for (let i = 0; i < nextAlts.length; i++) {
                     const na = G.cleanGreeting(nextAlts[i], cleanRunOpts);
-                    if (na !== nextAlts[i]) { nextAlts[i] = na; changed++; }
+                    if (na !== nextAlts[i]) { nextAlts[i] = na; altsChanged = true; changed++; }
                 }
             } else if (idx === -1) {
                 const nf = G.cleanGreeting(nextFirst, cleanRunOpts);
-                if (nf !== nextFirst) { nextFirst = nf; changed++; }
+                if (nf !== nextFirst) { nextFirst = nf; firstChanged = true; changed++; }
             } else if (idx >= 0 && idx < nextAlts.length) {
                 const na = G.cleanGreeting(nextAlts[idx], cleanRunOpts);
-                if (na !== nextAlts[idx]) { nextAlts[idx] = na; changed++; }
+                if (na !== nextAlts[idx]) { nextAlts[idx] = na; altsChanged = true; changed++; }
             }
 
             if (changed === 0) return 0;
+
+            const editedFields = [
+                ...(firstChanged ? ['first_mes'] : []),
+                ...(altsChanged ? ['alternate_greetings'] : []),
+            ];
+            const editedAvatar = !state.isCreate ? (state.ctx?.characters?.[state.chid]?.avatar || '') : '';
 
             const hasChat0 = !state.isCreate && !state.ctx?.groupId && state.ctx?.characterId != null && String(state.ctx.characterId) === String(state.chid) && G.isGreetingOnlyChat(state.ctx.chat);
             const prevChat0 = hasChat0 ? {
@@ -832,6 +840,8 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             undoSnap = {
                 isCreate: state.isCreate,
                 chid: state.chid,
+                avatar: editedAvatar,
+                editedFields,
                 firstMes: state.firstMes,
                 alternates: [...state.alternates],
                 chat0: prevChat0,
@@ -854,6 +864,25 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 scopeMode,
                 runOpts: cleanRunOpts,
             });
+            // 46.4: Notify Card Tracker (and queue in localStorage) so future updates never undo cleaned greetings.
+            if (editedAvatar && editedFields.length) {
+                const detail = {
+                    avatar: editedAvatar,
+                    source: 'greetings-cleanup',
+                    fields: editedFields,
+                    before: {
+                        ...(firstChanged ? { first_mes: state.firstMes } : {}),
+                        ...(altsChanged ? { alternate_greetings: [...state.alternates] } : {}),
+                    },
+                };
+                try { window.dispatchEvent(new CustomEvent('stdesk:card-edited', { detail })); } catch { /* ignore */ }
+                try {
+                    const key = 'stdesk-greetings.edits';
+                    const q = JSON.parse(localStorage.getItem(key) || '[]');
+                    const nextQ = Array.isArray(q) ? [...q.slice(-49), detail] : [detail];
+                    localStorage.setItem(key, JSON.stringify(nextQ));
+                } catch { /* ignore */ }
+            }
             return changed;
         }
 
@@ -902,6 +931,13 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                     swipe_id: snap.chat0.swipe_id,
                 }) : null,
             });
+            if (snap.avatar && snap.editedFields?.length) {
+                try {
+                    window.dispatchEvent(new CustomEvent('stdesk:card-edit-undone', {
+                        detail: { avatar: snap.avatar, source: 'greetings-cleanup', fields: snap.editedFields },
+                    }));
+                } catch { /* ignore */ }
+            }
             if (dialogOpen) renderDialog();
             showToast('Undid greeting cleanup.');
             return true;

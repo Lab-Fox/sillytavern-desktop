@@ -468,6 +468,11 @@ Click **Clean up** beside **First message** (or beside any alternate greeting in
 - Your last choices are remembered; a one-click **My style** button appears beside **Clean up** once you have used it.
 - If the open chat only has the greeting (no user replies yet), it updates there too.
 - Click **For new AI replies → Make a regex** to preview and add matching SillyTavern Regex script(s) for future AI replies (for this character or globally), with Undo.
+- Cleaned greetings are noted for **Card Tracker** so future creator updates treat them as your own change instead of undoing them.
+
+### Card Tracker: two versions (Yours / Creator's original)
+
+Tracked cards in **Card Tracker** keep **Creator's original** byte-for-byte beside **Yours**. Use the **Yours | Creator's original** switch on a card at any time (chats use the chosen one). Updates go into **Creator's original** first; your own edits stay automatically, and when both sides change the same part you get **Keep mine** (default), **Take theirs**, and a 3-way **Compare** view. Existing cards learn their original automatically when they match Chub or when Chub hasn't changed since import; otherwise the first update asks part by part once.
 
 - **It knows SillyTavern and your setup:** how cards, lorebooks, personas and presets work, what is open, and the names of what you have. Just say what you want, in your own language.
 - **It knows how to do the common jobs well:** short guides (📖 **Playbooks**) for making and reviewing cards, first messages, lorebooks, presets, personas and chats are added by themselves when they fit. Type `/` to pick one, and write your own for the way you like things done.

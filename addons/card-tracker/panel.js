@@ -44,6 +44,8 @@
         status: '', // which of the tracked cards
         run: null, // the check that is going on (checks.cjs)
         expanded: new Set(),
+        comparing: new Set(), // `${avatar}:${fieldKey}` open 3-way compare panes
+        switching: new Set(), // avatars currently switching Yours <-> Creator's original
         selectedFieldsByAvatar: new Map(), // avatar -> Set(fieldKey)
         linkTargetAvatar: null,
         noticeTimer: null,
@@ -162,15 +164,81 @@
         return node;
     }
 
+    function formatCompareValue(kind, val) {
+        if (val === undefined) return '(not saved)';
+        if (kind === 'tags') return Array.isArray(val) && val.length ? val.join(', ') : '(no tags)';
+        if (kind === 'greetings') {
+            const arr = Array.isArray(val) ? val : [];
+            return arr.length ? arr.map((g, i) => `--- Alt #${i + 1} ---\n${String(g ?? '')}`).join('\n\n') : '(no alternate greetings)';
+        }
+        if (kind === 'lorebook') {
+            const entries = val?.entries ? (Array.isArray(val.entries) ? val.entries : Object.values(val.entries)) : [];
+            return entries.length ? entries.map((e, i) => `#${i + 1} [${(e.keys || e.key || []).join(', ')}]\n${String(e.content ?? '')}`).join('\n\n') : '(no lorebook entries)';
+        }
+        const s = String(val ?? '');
+        return s === '' ? '(empty)' : s;
+    }
+
+    function renderVersionSwitch(card) {
+        if (!card.versions?.hasOriginal) return null;
+        const active = card.versions.active === 'original' ? 'original' : 'yours';
+        const busy = state.switching.has(card.avatar);
+        const wrap = makeEl('div', 'ver-switch');
+        wrap.setAttribute('role', 'group');
+        wrap.setAttribute('aria-label', 'Active version');
+        const makeBtn = (target, label) => {
+            const b = makeEl('button', 'ver-btn' + (active === target ? ' active' : ''), label);
+            b.type = 'button';
+            b.disabled = busy;
+            b.setAttribute('aria-pressed', String(active === target));
+            b.dataset.version = target;
+            b.addEventListener('click', async () => {
+                if (active === target || state.switching.has(card.avatar)) return;
+                state.switching.add(card.avatar);
+                render();
+                const res = await call('switch-version', { avatar: card.avatar, target });
+                state.switching.delete(card.avatar);
+                if (res?.card) updateCardInState(res.card);
+                if (!res?.ok) {
+                    showNotice(res?.error || 'Could not switch version.', 'bad');
+                } else {
+                    showNotice(target === 'original'
+                        ? `"${card.name}" is now using Creator's original. Your edits are saved safely.`
+                        : `"${card.name}" is back on Yours.`, 'good');
+                }
+                render();
+            });
+            return b;
+        };
+        wrap.appendChild(makeBtn('yours', 'Yours'));
+        wrap.appendChild(makeBtn('original', "Creator's original"));
+        return wrap;
+    }
+
     function renderDiffPanel(card) {
         const panel = makeEl('div', 'diff-panel');
         const sel = ensureSelectedSet(card);
         const changed = card.diff?.changedFields || [];
 
+        if (card.versions?.firstUnknownOriginal) {
+            panel.appendChild(makeEl('div', 'ver-banner', "Original wasn't saved yet — pick per part once, and both versions will be tracked from now on."));
+        }
+        if (Array.isArray(card.versions?.keptYours) && card.versions.keptYours.length > 0) {
+            const names = card.versions.keptYours.map(k => k.ownEditBy === 'greetings-cleanup' ? `${k.label} (cleaned up)` : k.label).join(', ');
+            panel.appendChild(makeEl('div', 'ver-kept', `Your edits kept automatically: ${names}`));
+        }
+
         if (changed.length === 0) {
             panel.appendChild(makeEl('div', 'card-sub', 'Up to date with Chub.ai.'));
             return panel;
         }
+
+        const STATUS_PILLS = {
+            'only-creator': ['accent', 'Creator updated'],
+            conflict: ['warn', 'Both changed'],
+            ask: ['accent', 'First update'],
+            'only-yours': ['', 'Your edit'],
+        };
 
         for (const f of changed) {
             const box = makeEl('div', 'diff-field');
@@ -181,9 +249,21 @@
             cb.type = 'checkbox';
             cb.dataset.field = f.key;
             cb.checked = sel.has(f.key);
+            const syncChoiceBtns = () => {
+                const takeBtn = box.querySelector('.choice-btn[data-choice="take"]');
+                const keepBtn = box.querySelector('.choice-btn[data-choice="keep"]');
+                if (keepBtn && takeBtn) {
+                    const isTake = sel.has(f.key);
+                    keepBtn.classList.toggle('active', !isTake);
+                    keepBtn.setAttribute('aria-pressed', String(!isTake));
+                    takeBtn.classList.toggle('active', isTake);
+                    takeBtn.setAttribute('aria-pressed', String(isTake));
+                }
+            };
             cb.addEventListener('change', () => {
                 if (cb.checked) sel.add(f.key);
                 else sel.delete(f.key);
+                syncChoiceBtns();
                 updateApplyBtnState();
             });
             lbl.appendChild(cb);
@@ -191,6 +271,10 @@
             hdr.appendChild(lbl);
 
             const meta = makeEl('div', 'diff-meta');
+            if (f.status && STATUS_PILLS[f.status]) {
+                const [cls, text] = STATUS_PILLS[f.status];
+                meta.appendChild(makeEl('span', cls ? `pill ${cls}` : 'pill', text));
+            }
             if (f.kind === 'text') {
                 meta.appendChild(makeEl('span', 'pill accent', `+${f.added} / -${f.removed}`));
             } else if (f.kind === 'tags') {
@@ -222,8 +306,70 @@
             hdr.appendChild(meta);
             box.appendChild(hdr);
 
+            // 46.2: Inline Keep mine / Take theirs / Compare controls for conflicts & first updates
+            if (f.kind !== 'avatar' && (f.status === 'conflict' || f.status === 'ask')) {
+                const bar = makeEl('div', 'choice-bar');
+                const seg = makeEl('div', 'choice-seg');
+                seg.setAttribute('role', 'group');
+                seg.setAttribute('aria-label', `${f.label} choice`);
+                const btnKeep = makeEl('button', 'choice-btn' + (!sel.has(f.key) ? ' active' : ''), 'Keep mine');
+                btnKeep.type = 'button';
+                btnKeep.dataset.choice = 'keep';
+                btnKeep.setAttribute('aria-pressed', String(!sel.has(f.key)));
+                btnKeep.addEventListener('click', () => {
+                    sel.delete(f.key);
+                    cb.checked = false;
+                    syncChoiceBtns();
+                    updateApplyBtnState();
+                });
+                const btnTake = makeEl('button', 'choice-btn' + (sel.has(f.key) ? ' active' : ''), 'Take theirs');
+                btnTake.type = 'button';
+                btnTake.dataset.choice = 'take';
+                btnTake.setAttribute('aria-pressed', String(sel.has(f.key)));
+                btnTake.addEventListener('click', () => {
+                    sel.add(f.key);
+                    cb.checked = true;
+                    syncChoiceBtns();
+                    updateApplyBtnState();
+                });
+                seg.appendChild(btnKeep);
+                seg.appendChild(btnTake);
+                bar.appendChild(seg);
+
+                const cmpKey = `${card.avatar}:${f.key}`;
+                const isCmp = state.comparing.has(cmpKey);
+                const btnCmp = makeEl('button', 'sm' + (isCmp ? ' primary' : ''), isCmp ? 'Hide Compare' : 'Compare');
+                btnCmp.type = 'button';
+                btnCmp.addEventListener('click', () => {
+                    if (state.comparing.has(cmpKey)) state.comparing.delete(cmpKey);
+                    else state.comparing.add(cmpKey);
+                    render();
+                });
+                bar.appendChild(btnCmp);
+                if (f.ownEditBy === 'greetings-cleanup') {
+                    bar.appendChild(makeEl('span', 'pill good', 'Cleaned up'));
+                }
+                box.appendChild(bar);
+
+                if (isCmp) {
+                    const cmp = makeEl('div', 'cmp-grid');
+                    const makeCol = (title, text) => {
+                        const col = makeEl('div', 'cmp-col');
+                        col.appendChild(makeEl('div', 'cmp-title', title));
+                        col.appendChild(makeEl('pre', 'cmp-body', text));
+                        return col;
+                    };
+                    if (f.baseValue !== undefined) {
+                        cmp.appendChild(makeCol('Original before', formatCompareValue(f.kind, f.baseValue)));
+                    }
+                    cmp.appendChild(makeCol('Yours', formatCompareValue(f.kind, f.yoursValue)));
+                    cmp.appendChild(makeCol("Creator's new", formatCompareValue(f.kind, f.theirsValue)));
+                    box.appendChild(cmp);
+                }
+            }
+
             if (f.note) box.appendChild(makeEl('div', 'card-sub field-note', f.note));
-            if (f.kind === 'text' && Array.isArray(f.hunks) && f.hunks.length > 0) {
+            if (f.kind === 'text' && Array.isArray(f.hunks) && f.hunks.length > 0 && !state.comparing.has(`${card.avatar}:${f.key}`)) {
                 const hunksWrap = makeEl('div', 'diff-hunks');
                 f.hunks.forEach((hunk, hi) => {
                     if (hi > 0) hunksWrap.appendChild(makeEl('div', 'dline sep', '···'));
@@ -259,23 +405,27 @@
         btnUndo.hidden = !latestSnap;
         btnUndo.addEventListener('click', () => latestSnap && undoSnapshot(latestSnap.id));
 
-        const busy = () => state.applying.has(card.avatar), btnApply = makeEl('button', 'sm primary btn-apply', busy() ? 'Applying...' : `Apply Selected (${sel.size})`);
+        const canOrigOnly = Boolean(card.versions?.canUpdateOriginalOnly);
+        const busy = () => state.applying.has(card.avatar);
+        const applyLabel = () => (busy() ? 'Applying...' : (sel.size === 0 && canOrigOnly ? 'Update original (keep mine)' : `Apply Selected (${sel.size})`));
+        const btnApply = makeEl('button', 'sm primary btn-apply', applyLabel());
         btnApply.type = 'button';
-        btnApply.disabled = busy() || sel.size === 0;
+        btnApply.disabled = busy() || (sel.size === 0 && !canOrigOnly);
         function updateApplyBtnState() {
             if (busy()) return;
-            btnApply.textContent = `Apply Selected (${sel.size})`;
-            btnApply.disabled = sel.size === 0;
+            btnApply.textContent = applyLabel();
+            btnApply.disabled = sel.size === 0 && !canOrigOnly;
         }
         btnApply.addEventListener('click', async () => {
             const fields = [...sel];
-            if (fields.length === 0 || busy()) return;
+            if ((fields.length === 0 && !canOrigOnly) || busy()) return;
             state.applying.add(card.avatar);
             btnApply.disabled = true;
             btnApply.textContent = 'Applying...';
             const res = await call('apply-update', {
                 avatar: card.avatar,
                 selectedFields: fields,
+                updateOriginal: canOrigOnly,
             });
             state.applying.delete(card.avatar);
             if (res?.card) updateCardInState(res.card);
@@ -286,7 +436,9 @@
                 return;
             }
             state.selectedFieldsByAvatar.delete(card.avatar);
-            showNotice(`Updated ${fields.length} field${fields.length === 1 ? '' : 's'} on "${card.name}". Undo available in History.`, 'good');
+            showNotice(fields.length === 0
+                ? `Updated Creator's original for "${card.name}". Your edits stay untouched.`
+                : `Updated ${fields.length} field${fields.length === 1 ? '' : 's'} on "${card.name}". Undo available in History.`, 'good');
             render();
         });
 
@@ -361,6 +513,9 @@
         } else {
             pills.appendChild(makeEl('span', 'pill', 'Unlinked'));
         }
+        if (card.versions?.active === 'original') {
+            pills.appendChild(makeEl('span', 'pill accent', 'Using original'));
+        }
         titleRow.appendChild(pills);
         head.appendChild(titleRow);
 
@@ -368,6 +523,9 @@
             ? card.parseError
             : (card.source ? card.source.fullPath : card.avatar);
         head.appendChild(makeEl('div', 'card-sub', subText));
+
+        const verSwitch = !card.parseError ? renderVersionSwitch(card) : null;
+        if (verSwitch) head.appendChild(verSwitch);
 
         const actions = makeEl('div', 'card-actions');
         if (!card.parseError && card.source) {

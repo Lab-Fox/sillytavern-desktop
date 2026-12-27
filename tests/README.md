@@ -62,6 +62,7 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/addons43.mjs
     node tests/app/capture44.mjs
     node tests/app/greetings45.mjs
+    node tests/app/versions46.mjs
     node tests/app/card-image-fixer.mjs
     node tests/app/card-image-fixer-edge.mjs
     node tests/app/card-tracker.mjs

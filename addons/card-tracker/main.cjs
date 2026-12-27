@@ -10,6 +10,7 @@ const snapshots = require('./snapshots.cjs');
 const { createPageJobs } = require('./jobs.cjs');
 const { createPaceFile, createPace, createChecks, dueCards, cardDate } = require('./checks.cjs');
 const { createRemoteStore } = require('./remotes.cjs');
+const versions = require('./versions.cjs');
 
 let activeCleanup = null;
 
@@ -59,6 +60,8 @@ function activate(api) {
     const pace = createPace(createPaceFile(path.join(__dirname, 'user', 'pace.json')), testPace);
     const want = on => { try { api.storage.set('checkWanted', on); } catch (err) { api.log(`Couldn't note that a check goes on: ${err.message}`); } };
     const remotes = createRemoteStore(path.join(__dirname, 'user', 'chub'));
+    const versionStore = versions.createVersionStore(path.join(__dirname, 'user', 'versions'));
+    const versionCache = new Map(); // avatar -> two-version record (versions.cjs)
     let remotesLoaded = null; // the folder they were read for
     let loading = null;
 
@@ -133,38 +136,96 @@ function activate(api) {
 
     const getCharsDir = () => resolveCharsDir(api.sillytavern.folder() || '');
 
+    const computeCardView = (card, cached) => {
+        const rec = versionCache.get(card.avatar) || null;
+        const avatarChanged = cached?.ok ? pictureChanged(card, cached, getPictures()) : false;
+        const mine = cached?.ok ? Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields?.create_date) : false;
+        const world = cached?.ok && (cached.fields?.character_book || card.fields?.character_book) ? worldOf(card) : null;
+        const mergePlan = cached?.ok && card.fields
+            ? versions.planCardUpdate({
+                record: rec && (!card.source || !rec.sourcePath || rec.sourcePath === card.source.fullPath) ? rec : null,
+                localFields: card.fields,
+                remoteFields: cached.fields,
+                remoteMeta: cached.remoteMeta,
+                pinnedFields: card.pinnedFields,
+                avatarChanged,
+                mine,
+                world,
+            })
+            : null;
+        const diffResult = cached?.ok && card.fields
+            ? diff.diffCard(
+                mergePlan ? mergePlan.yoursFields : card.fields,
+                cached.fields,
+                { pinnedFields: card.pinnedFields, avatarChanged, mine, world, mergePlan }
+            )
+            : null;
+        return { rec, mergePlan, diffResult };
+    };
+
+    const maybeAutoBaseline = (card, cached) => {
+        if (!card?.source?.fullPath || !cached?.ok || !cached.fields || !card.fields) return;
+        const existing = versionCache.get(card.avatar) || null;
+        const check = versions.canAutoEstablishBaseline({
+            localFields: card.fields,
+            remoteFields: cached.fields,
+            remoteMeta: cached.remoteMeta,
+            createDate: card.fields.create_date,
+            existingRecord: existing && existing.sourcePath === card.source.fullPath ? existing : null,
+        });
+        if (!check.establish) return;
+        const rec = versions.makeInitialRecord({
+            avatar: card.avatar,
+            sourcePath: card.source.fullPath,
+            remoteFields: cached.fields,
+            remoteMeta: cached.remoteMeta,
+            localFields: card.fields,
+            source: check.source,
+            fetchedAt: cached.fetchedAt || Date.now(),
+        });
+        versionCache.set(card.avatar, rec);
+        try { versionStore.save(remotesLoaded || api.sillytavern.folder() || '', card.avatar, rec); } catch (err) { api.log(`Couldn't save original card version: ${err.message}`); }
+    };
+
     const buildClientCard = (card, snapCounts) => {
         const cached = remoteCache.get(card.avatar);
         const sameSource = cached && card.source && cached.fullPath === card.source.fullPath;
 
         let diffResult = null;
         let checkState = null;
-        if (sameSource) {
-            if (cached.ok && card.fields) {
-                diffResult = diff.diffCard(card.fields, cached.fields, {
-                    pinnedFields: card.pinnedFields,
-                    avatarChanged: pictureChanged(card, cached, getPictures()),
-                    mine: Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields.create_date),
-                    world: cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null,
-                });
-                checkState = {
-                    ok: true,
-                    fetchedAt: cached.fetchedAt,
-                    remoteMeta: cached.remoteMeta,
-                    hasUpdates: diffResult.hasUpdates,
-                    changedCount: diffResult.stats.changedCount,
-                    pinnedChangedCount: diffResult.stats.pinnedChangedCount,
-                    mine: diffResult.mine,
-                };
-            } else if (!cached.ok) {
-                checkState = {
-                    ok: false,
-                    fetchedAt: cached.fetchedAt,
-                    reason: cached.reason || 'network-error',
-                    error: cached.error || 'Check failed.',
-                };
-            }
+        let mergePlan = null;
+        let rec = versionCache.get(card.avatar) || null;
+        if (sameSource && cached.ok && card.fields) {
+            maybeAutoBaseline(card, cached);
+            ({ rec, mergePlan, diffResult } = computeCardView(card, cached));
+            checkState = {
+                ok: true,
+                fetchedAt: cached.fetchedAt,
+                remoteMeta: cached.remoteMeta,
+                hasUpdates: diffResult.hasUpdates,
+                changedCount: diffResult.stats.changedCount,
+                pinnedChangedCount: diffResult.stats.pinnedChangedCount,
+                mine: diffResult.mine,
+            };
+        } else if (sameSource && !cached.ok) {
+            checkState = {
+                ok: false,
+                fetchedAt: cached.fetchedAt,
+                reason: cached.reason || 'network-error',
+                error: cached.error || 'Check failed.',
+            };
         }
+
+        const versionInfo = {
+            hasOriginal: Boolean(rec?.original?.fields),
+            active: rec?.active === 'original' ? 'original' : 'yours',
+            originalAt: rec?.original?.fetchedAt || 0,
+            baseSource: rec?.base?.source || null,
+            firstUnknownOriginal: Boolean(mergePlan?.firstUnknownOriginal),
+            ownEdits: Object.keys(rec?.ownEdits || {}),
+            keptYours: mergePlan?.keptYours || [],
+            canUpdateOriginalOnly: Boolean(mergePlan?.originalChanged),
+        };
 
         return {
             avatar: card.avatar,
@@ -177,6 +238,7 @@ function activate(api) {
             snapshotCount: snapCounts.get(card.avatar) || 0,
             check: checkState,
             diff: diffResult,
+            versions: versionInfo,
         };
     };
 
@@ -206,13 +268,9 @@ function activate(api) {
         if (!card || card.parseError || card.ignored || !card.source || !card.fields) return false;
         const cached = remoteCache.get(card.avatar);
         if (!cached?.ok || !cached.fields || cached.fullPath !== card.source.fullPath) return false;
-        const d = diff.diffCard(card.fields, cached.fields, {
-            pinnedFields: card.pinnedFields,
-            avatarChanged: pictureChanged(card, cached, getPictures()),
-            mine: Date.parse(cached.remoteMeta?.lastActivityAt || '') < cardDate(card.fields.create_date),
-            world: cached.fields?.character_book || card.fields.character_book ? worldOf(card) : null,
-        });
-        return Boolean(d?.hasUpdates);
+        maybeAutoBaseline(card, cached);
+        const { diffResult } = computeCardView(card, cached);
+        return Boolean(diffResult?.hasUpdates);
     };
 
     const syncBadge = () => {
@@ -242,7 +300,16 @@ function activate(api) {
             checks.stop(); // (another SillyTavern: other cards)
             remotesLoaded = here;
             remoteCache.clear();
-            loading = remotes.load(here, lastScan.cards.map(c => c.avatar)).then(all => { if (remotesLoaded === here) for (const [avatar, e] of all) if (!remoteCache.has(avatar)) remoteCache.set(avatar, e); });
+            versionCache.clear();
+            const avatars = lastScan.cards.map(c => c.avatar);
+            loading = Promise.all([
+                remotes.load(here, avatars),
+                versionStore.load(here, avatars),
+            ]).then(([allRemotes, allVersions]) => {
+                if (remotesLoaded !== here) return;
+                for (const [avatar, e] of allRemotes) if (!remoteCache.has(avatar)) remoteCache.set(avatar, e);
+                for (const [avatar, r] of allVersions) if (!versionCache.has(avatar)) versionCache.set(avatar, r);
+            });
         }
         await loading; // (also when another scan began it)
         return answerAll();
@@ -328,10 +395,12 @@ function activate(api) {
         };
         remoteCache.set(avatar, entry);
         try { remotes.save(remotesLoaded || '', avatar, entry); } catch (err) { api.log(`Couldn't keep an answer of Chub: ${err.message}`); }
+        const card = lastScan.cards.find(c => c.avatar === avatar);
+        if (card) maybeAutoBaseline(card, entry);
         rememberPictures(lastScan.cards.filter(c => c.avatar === avatar));
         syncBadge();
     };
-    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); syncBadge(); };
+    const forget = avatar => { remoteCache.delete(avatar); remotes.remove(remotesLoaded || '', avatar); versionCache.delete(avatar); versionStore.remove(remotesLoaded || '', avatar); syncBadge(); };
 
     const checks = createChecks({
         pace,
@@ -364,8 +433,12 @@ function activate(api) {
     api.sidepanel.handle('apply-update', async (opts = {}) => {
         const avatar = String(opts?.avatar || '');
         if (!isSafeAvatarFile(avatar)) return { ok: false, error: 'Invalid avatar filename.' };
-        const selected = Array.isArray(opts?.selectedFields) ? opts.selectedFields.map(String) : [];
-        if (selected.length === 0) return { ok: false, error: 'Select at least one field to apply.' };
+        const choices = opts?.choices && typeof opts.choices === 'object' ? opts.choices : null;
+        const selected = choices
+            ? Object.entries(choices).filter(([, v]) => v === 'take').map(([k]) => String(k))
+            : (Array.isArray(opts?.selectedFields) ? opts.selectedFields.map(String) : []);
+        const updateOriginal = Boolean(opts?.updateOriginal) || Boolean(choices);
+        if (selected.length === 0 && !updateOriginal) return { ok: false, error: 'Select at least one field to apply.' };
 
         let cached = remoteCache.get(avatar);
         // Kept answers can be old: then Chub is asked once more, so nothing old is written into the card.
@@ -424,23 +497,43 @@ function activate(api) {
         }
 
         // Saved BEFORE anything is changed.
+        const prevVersion = versionCache.get(avatar) ? JSON.parse(JSON.stringify(versionCache.get(avatar))) : null;
+        const plan = versions.applyCardPlan({
+            record: prevVersion,
+            localFields,
+            remoteFields: cached.fields,
+            remoteMeta: cached.remoteMeta,
+            choices,
+            selectedFields: selected,
+            avatar,
+            sourcePath: cached.fullPath,
+            fetchedAt: cached.fetchedAt || Date.now(),
+        });
+        const isViewingOriginal = prevVersion?.active === 'original';
+        const writeKeys = isViewingOriginal ? versions.CONTENT_KEYS : textKeys;
+        const writeSource = isViewingOriginal ? cached.fields : cached.fields;
+
         const savedLocalSubset = {};
-        for (const k of textKeys) savedLocalSubset[k] = localFields[k];
+        for (const k of writeKeys) savedLocalSubset[k] = localFields[k];
         const snap = snapshotStore.saveSnapshot({
             avatar,
             cardName: localFields.name || avatar,
             sourcePath: cached.fullPath,
             folder: api.sillytavern.folder() || '',
-            appliedFields: selected,
+            appliedFields: isViewingOriginal ? [...writeKeys, ...(wantsAvatar ? ['avatar'] : [])] : selected,
             localFields: savedLocalSubset,
             avatarBuffer: avatarBackupBuf,
             world: worldBefore,
+            prevVersion,
         });
         const done = []; // what is changed by now
         const answer = (extra = {}) => {
             const updatedCard = rescanSingle(avatar);
-            if (done.length) snapshotStore.updateSnapshot(snap.id, { appliedFields: done, after: stateNow(avatar, done, worldAfter) });
-            else snapshotStore.deleteSnapshot(snap.id);
+            if (done.length || (extra.ok !== false && updateOriginal)) {
+                snapshotStore.updateSnapshot(snap.id, { appliedFields: done, after: stateNow(avatar, done, worldAfter) });
+            } else {
+                snapshotStore.deleteSnapshot(snap.id);
+            }
             return {
                 ok: true,
                 snapshotId: snap.id,
@@ -454,13 +547,13 @@ function activate(api) {
         let worldAfter = null;
         const LATE = ' It may still have happened: look at the card. Undo is in History.';
 
-        if (textKeys.length > 0) {
-            const payload = diff.buildMergePayload(avatar, cached.fields, textKeys, localFields);
+        if (writeKeys.length > 0) {
+            const payload = diff.buildMergePayload(avatar, writeSource, writeKeys, localFields);
             const mergeRes = await merge(payload, parsed.card);
-            if (mergeRes.ok || mergeRes.timedOut) done.push(...textKeys);
+            if (mergeRes.ok || mergeRes.timedOut) done.push(...writeKeys);
             if (!mergeRes.ok) return answer({ ok: false, error: (mergeRes.error || 'SillyTavern rejected the update.') + (mergeRes.timedOut ? LATE : '') });
             const now = png.readCardFromPngFile(filePath);
-            const wrong = now.ok ? textKeys.filter(k => !diff.sameValue(k, png.extractCardFields(now.card)[k], cached.fields[k])) : textKeys;
+            const wrong = now.ok ? writeKeys.filter(k => !diff.sameValue(k, png.extractCardFields(now.card)[k], writeSource[k])) : writeKeys;
             if (wrong.length) return answer({ ok: false, error: `SillyTavern didn't save: ${wrong.map(diff.labelOf).join(', ')}.` });
             if (world) {
                 const res = await jobs.run({ kind: 'save-world', name: world.name, book: cached.fields.character_book }, 30000);
@@ -477,10 +570,18 @@ function activate(api) {
                 contentType: newAvatarCt,
             }, 40000);
             if (avJob.ok || avJob.timedOut) done.push('avatar');
-            if (!avJob.ok) return answer({ ok: false, error: `${textKeys.length ? 'The text is updated, but the picture isn\'t: ' : ''}${avJob.error}${avJob.timedOut ? LATE : ''}` });
+            if (!avJob.ok) return answer({ ok: false, error: `${writeKeys.length ? 'The text is updated, but the picture isn\'t: ' : ''}${avJob.error}${avJob.timedOut ? LATE : ''}` });
             if (cached.remoteMeta?.pictureStamp) {
                 api.storage.set('pictures', { ...getPictures(), [avatar]: { path: cached.fullPath, stamp: cached.remoteMeta.pictureStamp } });
             }
+        }
+
+        // Persist updated two-version record (original is always byte-for-byte what Chub gave).
+        versionCache.set(avatar, plan.nextRecord);
+        try {
+            versionStore.save(remotesLoaded || api.sillytavern.folder() || '', avatar, plan.nextRecord);
+        } catch (err) {
+            api.log(`Couldn't save card versions: ${err.message}`);
         }
         return answer();
     });
@@ -508,6 +609,122 @@ function activate(api) {
         } catch { /* gone */ }
         return out;
     };
+
+    // 46.1: Switch active version between "Yours" and "Creator's original".
+    api.sidepanel.handle('switch-version', async (opts = {}) => {
+        const avatar = String(opts?.avatar || '');
+        const target = opts?.target === 'original' ? 'original' : (opts?.target === 'yours' ? 'yours' : '');
+        if (!isSafeAvatarFile(avatar) || !target) return { ok: false, error: 'Invalid version switch target.' };
+
+        const rec = versionCache.get(avatar);
+        if (!rec?.original?.fields) return { ok: false, error: 'No creator original is saved for this card yet.' };
+        const current = rec.active === 'original' ? 'original' : 'yours';
+        if (current === target) {
+            const card = rescanSingle(avatar);
+            return { ok: true, active: target, card: card ? buildClientCard(card, countSnapshotsByAvatar()) : null };
+        }
+
+        const charsDir = getCharsDir();
+        const filePath = path.join(charsDir, avatar);
+        if (!fs.existsSync(filePath)) return { ok: false, error: 'Character PNG not found on disk.' };
+        const parsed = png.readCardFromPngFile(filePath);
+        if (!parsed.ok) return { ok: false, error: parsed.error };
+        const localFields = png.extractCardFields(parsed.card);
+        const cardMeta = scanner.dress(scanner.readOne(charsDir, avatar), dressing());
+        const world = worldOf(cardMeta);
+
+        const nextRec = JSON.parse(JSON.stringify(rec));
+        let targetFields = null;
+        let worldToSave = null;
+
+        if (target === 'original') {
+            let worldBefore = null;
+            if (world) {
+                const wr = await jobs.run({ kind: 'read-world', name: world.name });
+                if (wr.ok && wr.data) worldBefore = { name: world.name, data: wr.data };
+            }
+            // Save live "Yours" state before swapping in the creator's original.
+            nextRec.yours = {
+                fields: versions.cloneFields(localFields),
+                world: worldBefore,
+                savedAt: Date.now(),
+            };
+            targetFields = nextRec.original.fields;
+            if (world && nextRec.original.fields.character_book && versions.hasLorebookEntries(nextRec.original.fields.character_book)) {
+                worldToSave = { name: world.name, book: nextRec.original.fields.character_book };
+            }
+        } else {
+            if (!nextRec.yours?.fields) return { ok: false, error: 'No saved user version exists for this card.' };
+            targetFields = nextRec.yours.fields;
+            if (nextRec.yours.world?.name && nextRec.yours.world?.data) {
+                worldToSave = { name: nextRec.yours.world.name, data: nextRec.yours.world.data };
+            }
+        }
+
+        const payload = diff.buildMergePayload(avatar, targetFields, versions.CONTENT_KEYS, localFields);
+        const mergeRes = await merge(payload, parsed.card);
+        if (!mergeRes.ok) return { ok: false, error: mergeRes.error || 'SillyTavern rejected the version switch.' };
+
+        if (worldToSave) {
+            const wr = await jobs.run({ kind: 'save-world', ...worldToSave }, 30000);
+            if (!wr.ok) return { ok: false, error: `Switched card text, but could not update lorebook "${worldToSave.name}": ${wr.error}` };
+        }
+
+        nextRec.active = target;
+        versionCache.set(avatar, nextRec);
+        try {
+            versionStore.save(remotesLoaded || api.sillytavern.folder() || '', avatar, nextRec);
+        } catch (err) {
+            api.log(`Couldn't save switched version: ${err.message}`);
+        }
+        const updatedCard = rescanSingle(avatar);
+        return {
+            ok: true,
+            active: target,
+            card: updatedCard ? buildClientCard(updatedCard, countSnapshotsByAvatar()) : null,
+            summary: lastScan.summary,
+        };
+    });
+
+    // 46.4: Track user edits from SillyTavern+ tools (e.g. Batch 45 greeting cleanup).
+    api.pages.handle('note-user-edit', (_page, detail = {}) => {
+        const avatar = String(detail?.avatar || '');
+        const source = String(detail?.source || 'user-edit').slice(0, 48);
+        const fields = Array.isArray(detail?.fields) ? detail.fields.map(String).filter(k => versions.CONTENT_KEYS.includes(k)) : [];
+        if (!isSafeAvatarFile(avatar) || !fields.length) return { ok: false };
+        const here = remotesLoaded || api.sillytavern.folder() || '';
+        const existing = versionCache.get(avatar);
+        const card = lastScan.cards.find(c => c.avatar === avatar);
+        const rec = existing ? JSON.parse(JSON.stringify(existing)) : {
+            version: 1,
+            avatar,
+            sourcePath: card?.source?.fullPath || '',
+            active: 'yours',
+            original: null,
+            yours: null,
+            base: null,
+            ownEdits: {},
+        };
+        if (!rec.ownEdits || typeof rec.ownEdits !== 'object') rec.ownEdits = {};
+        if (detail?.undo) {
+            for (const k of fields) {
+                if (rec.ownEdits[k]?.by === source) delete rec.ownEdits[k];
+            }
+        } else {
+            const before = detail?.before && typeof detail.before === 'object' ? detail.before : {};
+            for (const k of fields) {
+                rec.ownEdits[k] = {
+                    at: Date.now(),
+                    by: source,
+                    ...(Object.hasOwn(before, k) && !rec.ownEdits[k]?.beforeValue ? { beforeValue: versions.cloneValue(before[k]) } : {}),
+                };
+            }
+        }
+        versionCache.set(avatar, rec);
+        try { versionStore.save(here, avatar, rec); } catch (err) { api.log(`Couldn't note user edit: ${err.message}`); }
+        syncBadge();
+        return { ok: true, ownEdits: Object.keys(rec.ownEdits) };
+    });
 
     api.sidepanel.handle('undo-snapshot', async (opts = {}) => {
         const id = String(opts?.snapshotId || '');
@@ -553,6 +770,18 @@ function activate(api) {
             // The one on Chub is new again.
             const pictures = { ...getPictures() };
             if (pictures[snap.avatar]) api.storage.set('pictures', { ...pictures, [snap.avatar]: { ...pictures[snap.avatar], stamp: 'before the update' } });
+        }
+
+        // Restore previous two-version record (Batch 46) if snapshot recorded it.
+        if (Object.hasOwn(snap, 'prevVersion')) {
+            const here = remotesLoaded || api.sillytavern.folder() || '';
+            if (snap.prevVersion) {
+                versionCache.set(snap.avatar, JSON.parse(JSON.stringify(snap.prevVersion)));
+                try { versionStore.save(here, snap.avatar, snap.prevVersion); } catch (err) { api.log(`Couldn't restore card versions: ${err.message}`); }
+            } else {
+                versionCache.delete(snap.avatar);
+                versionStore.remove(here, snap.avatar);
+            }
         }
 
         snapshotStore.deleteSnapshot(snap.id);
@@ -663,11 +892,16 @@ function activate(api) {
                 card = rescanSingle(avatar);
             }
             if (!card || card.parseError || card.ignored || !card.source) return null;
+            const rec = versionCache.get(avatar);
+            const isOriginal = rec?.active === 'original';
             const hasUpdates = hasCardUpdate(card);
             return {
                 show: true,
-                highlight: hasUpdates,
-                title: hasUpdates ? 'Update available (Card Tracker)' : 'Tracked in Card Tracker',
+                label: isOriginal ? 'Card Tracker (Original)' : 'Card Tracker',
+                highlight: hasUpdates || isOriginal,
+                title: isOriginal
+                    ? 'Viewing Creator\'s original (Card Tracker)'
+                    : (hasUpdates ? 'Update available (Card Tracker)' : 'Tracked in Card Tracker'),
             };
         },
         click: ({ avatar }) => {

@@ -138,5 +138,26 @@
         if (after) await after().catch(() => {});
     }
 
+    // 46.4: Forward user edits (e.g. Batch 45 greeting cleanup) to Card Tracker so updates never undo them.
+    const EDITS_KEY = 'stdesk-greetings.edits';
+    const noteEdit = detail => {
+        const app = window.SillyTavernDesktop;
+        if (!app?.invoke || !detail?.avatar) return;
+        app.invoke('card-tracker', 'note-user-edit', detail).catch(() => {});
+    };
+    const onCardEdited = e => noteEdit(e?.detail);
+    const onCardEditUndone = e => noteEdit({ ...(e?.detail || {}), undo: true });
+    window.addEventListener('stdesk:card-edited', onCardEdited);
+    window.addEventListener('stdesk:card-edit-undone', onCardEditUndone);
+    (async () => {
+        if (!await mayWork()) return;
+        let queued = [];
+        try { queued = JSON.parse(localStorage.getItem(EDITS_KEY) || '[]'); } catch { queued = []; }
+        if (Array.isArray(queued) && queued.length) {
+            for (const item of queued) noteEdit(item);
+            try { localStorage.removeItem(EDITS_KEY); } catch { /* ignore */ }
+        }
+    })();
+
     window.__stCardTracker = { runJob };
 })();
