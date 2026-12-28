@@ -397,7 +397,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the wheel over it: page/chatwheel.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'promptrivals', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -444,7 +444,7 @@ function wrapEnable(id, code, cfg) {
         const il = readIdeLangBundle();
         prelude = `${pg ? `if (!window.__stDesktopPromptGraph) { ${pg} }\n    ` : ''}${il ? `if (!window.__stDesktopIdeLang) { ${il} }\n    ` : ''}`;
     } else if (id === 'prompteditor') {
-        for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PresetSettings', readPresetSettingsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
+        for (const [name, code] of [['PromptEditor', readPromptEditorBundle()], ['PromptOps', readPromptOpsBundle()], ['PromptGraph', readPromptGraphBundle()], ['PresetSettings', readPresetSettingsBundle()], ['PromptRivals', readPromptRivalsBundle()]]) if (code) prelude += `if (!window.__stDesktop${name}) { ${code} }\n    `;
         prelude += sentCode() + sendOrderCode() + cameCode() + clipCode() + listKeysCode();
     } else if (id === 'tutorial') {
         const ts = readTutorialStepsBundle();
@@ -566,13 +566,25 @@ function readAiBundle() {
     return aiBundle;
 }
 
+let promptRivalsBundle = null;
+// Which prompts don't go together (shared/promptrivals.js); needs the rules of the settings
+function readPromptRivalsBundle() {
+    if (promptRivalsBundle !== null) return promptRivalsBundle;
+    try {
+        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptrivals.js'), 'utf8');
+        const stripped = raw.replace(/^import (\{.*\}) from '\.\/presetsettings\.js';$/m, 'const $1 = window.__stDesktopPresetSettings;').replace(/^export \{ APART \};$/m, '').replace(/^export\s+(?=(?:function|const)\b)/gm, '');
+        promptRivalsBundle = `window.__stDesktopPromptRivals = (() => {\n${stripped}\nreturn { apartIn, rivalGroups, rivalsOf, clash, together, setApart, setTogether, setFine, setAuto, alike, hintFor };\n})();`;
+    } catch { promptRivalsBundle = null; }
+    return promptRivalsBundle;
+}
+
 let presetSettingsBundle = null;
 function readPresetSettingsBundle() {
     if (presetSettingsBundle !== null) return presetSettingsBundle;
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
-        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset, QUICK, quickRows, inQuick, withQuick, quickSwitch, carryQuick };\n})();`;
+        presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset, QUICK, APART, carryApart, quickRows, inQuick, withQuick, quickSwitch, carryQuick };\n})();`;
     } catch { presetSettingsBundle = null; }
     return presetSettingsBundle;
 }

@@ -117,6 +117,7 @@
     let copying = null, held = '';                                  // copying: prompts the menu copies; held: what was copied last here (the menu can't read the clipboard)
     let menuFrom = null, returnTo = null, pressed = false, drawLater = false, sentMark = '';
     let sm = null, oddNow = new Map();                              // moving things in "What is sent" (page/sentmove.js), and which prompts aren't sent as they stand in the list
+    let rv = null; // which prompts don't go together (page/promptrivals.js)
     let rx = null, vs = null, versNow = {};                         // the regexes of the preset (page/promptregex.js), the versions of its prompts (page/promptversions.js)
     let peeked = null, menuAt = null, menuBack = null, typedOver = null, outside = false, saidThere = false; // peeked: the text of a version that is only looked at; typedOver: the prompt before it was typed in; outside: SillyTavern's own list asked
     let saveTimer = 0, countTimer = 0, regexTimer = 0, toastTimer = 0, drawTimer = 0, sentTimer = 0, cursorTimer = 0;
@@ -140,7 +141,7 @@
         .tb::before { content: ''; position: absolute; z-index: -1; inset: calc(var(--over, 0px) * -1) 0 0; } /* (catches the mouse: what has gone below it is not there any more) */
         /* What scrolls below the buttons fades out by itself, so they need no ground */
         /* (it goes with the scroll bar and is no motion: "Reduced motion" switches animations off in kit.shadow(), not this one) */
-        @supports (animation-timeline: view()) { .list > :is(.row.row.row, .sec.sec.sec, .loose.loose.loose) { animation: under linear both !important; animation-timeline: view(block 40px 0px) !important; animation-range: exit 0% exit 90% !important; } @keyframes under { to { opacity: 0; } } }
+        @supports (animation-timeline: view()) { .list > :is(.row.row.row, .sec.sec.sec, .loose.loose.loose) { animation: under linear both !important; animation-timeline: view(block 40px 0px) !important; animation-range: exit 0% exit 90% !important; } @keyframes under { to { opacity: 0; outline-offset: 1px; } } } /* (outline-offset keeps Chromium from running it apart from the page: there it stayed at an old scroll position, and a row in sight was gone) */
         .find { flex: 1 1 90px; min-width: 0; height: 30px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--SmartThemeBorderColor, var(--line)); border-radius: 5px; background: var(--black30a, rgba(0, 0, 0, 0.3)); outline: none; }
         .find:focus { border-color: var(--hot); }
         .find::placeholder { color: inherit; opacity: 0.72; }
@@ -175,6 +176,7 @@
         .acts { position: absolute; right: 48px; top: 0; bottom: 0; display: none; align-items: center; gap: 2px; }
         .row:is(.warm, .cur, .menu-open, :has(:focus-visible)) .name { mask-image: linear-gradient(to left, transparent var(--acts, 104px), #000 calc(var(--acts, 104px) + 26px)); }
         .row:is(.warm, .cur, .menu-open, :has(:focus-visible)) .deep { display: none; }
+        .clash { flex: 0 0 auto; height: 26px; padding: 0 3px; border-radius: 5px; color: var(--hot); font-size: 12px; } .clash:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--soft); }
         .role { flex: 0 0 18px; width: 18px; height: 26px; display: grid; place-items: center; font-size: 12px; opacity: 0.55; border-radius: 5px; }
         .role.user, .role.assistant { opacity: 0.95; } .role.assistant { color: var(--hot); } button.role:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; background: var(--soft); }
         .row.off .role { opacity: 0.45; } .deep { flex: 0 0 auto; font-size: 11.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
@@ -507,7 +509,9 @@
     }
 
     // ---- Undo: the whole list as it was ----
-    const quickOf = () => mgr?.serviceSettings?.extensions?.[PS?.QUICK];
+    // (what the user keeps in the preset beside prompts, regexes and versions: the Quick settings, and which prompts don't go together)
+    const OWN = [window.__stDesktopPresetSettings?.QUICK, window.__stDesktopPresetSettings?.APART].filter(Boolean);
+    const quickOf = () => { const e = mgr?.serviceSettings?.extensions, out = {}; for (const k of OWN) if (e?.[k] !== undefined) out[k] = e[k]; return out; };
     const shotNow = () => ({ quick: clone(quickOf()), preset: presetName, prompts: clone(prompts()), order: clone(order()), sections: clone(sections), regex: rx?.shot(), versions: vs?.shot(), moves: rx?.pending(), current }); // (the list of regexes is never changed in place)
     const markNow = () => JSON.stringify([prompts(), order(), rx?.shot(), vs?.shot(), quickOf()]);
     // leftAs: everything as our last step left it. Something else than that was changed elsewhere (SillyTavern, an extension): an old
@@ -534,7 +538,7 @@
         to.push(shotNow());
         prompts().splice(0, Infinity, ...was.prompts);
         setOrder(was.order);
-        if (JSON.stringify(was.quick) !== JSON.stringify(quickOf())) { const { [PS.QUICK]: _, ...rest } = mgr.serviceSettings.extensions || {}; mgr.serviceSettings.extensions = was.quick ? { ...rest, [PS.QUICK]: was.quick } : rest; }
+        if (JSON.stringify(was.quick) !== JSON.stringify(quickOf())) { const rest = { ...(mgr.serviceSettings.extensions || {}) }; for (const k of OWN) delete rest[k]; mgr.serviceSettings.extensions = { ...rest, ...clone(was.quick) }; }
         rx?.restore(was.regex, from === redo ? was.moves : null); vs?.restore(was.versions);
         if (JSON.stringify(was.sections) !== JSON.stringify(sections)) await keepSections(was.sections);
         if (was.gave) { if (from === undo) rx?.disallow(); else rx?.allow(); to.at(-1).gave = true; } // (a paste had its regexes allowed)
@@ -599,7 +603,8 @@
     // For a key: those that are chosen, else the one with the cursor
     const forKeys = at => { const pk = pickedSet(), all = order().map(o => o.identifier).filter(x => pk.has(x)); return all.length ? all : [at]; };
     const some = ids => (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}”` : `${ids.length} prompts`);
-    function toggle(ids, to) {
+    // from: the switch that was clicked, for the question whether another one should go off (page/promptrivals.js)
+    function toggle(ids, to, from = null) {
         // Respect extension-owned locks (e.g. SillyTavern-WhiteLotus) in panel list
         if (panelExtLocks.size) {
             const lockedIds = ids.filter(id => panelExtLocks.has(id));
@@ -609,17 +614,31 @@
             }
             if (lockedIds.length) ids = ids.filter(id => !panelExtLocks.has(id));
         }
+        const on = readOnly ? [] : order().filter(o => ids.includes(o.identifier) && !o.enabled && (to ?? true) && promptOf(o.identifier) && can.toggle(promptOf(o.identifier))).map(o => o.identifier);
+        const all = to === true ? ids : on, c = rv?.clash(on, all), first = panelRowEl(on[0])?.querySelector('.sw');
+        if (!c) { flip(ids, to); rv?.hint(on); return; }
+        rv.ask(c, on, from || first || null, all).then(r => { if (r) flip(ids, to, r.off, r.skip, r.quiet ? rv.said(on, r.off) : '', r.also); });
+    }
+    function flip(ids, to, off = [], skip = [], what = '', also = null) {
         act(() => {
+            also?.();
             const counts = mgr.tokenHandler?.getCounts?.() || {};
             let n = 0;
             for (const o of order()) {
-                const p = promptOf(o.identifier);
-                if (!ids.includes(o.identifier) || !p || !can.toggle(p)) continue;
-                const next = to ?? !o.enabled;
+                const p = promptOf(o.identifier), goes = off.includes(o.identifier);
+                if (!(goes || (ids.includes(o.identifier) && !skip.includes(o.identifier))) || !p || !can.toggle(p)) continue;
+                const next = goes ? false : to ?? !o.enabled;
                 if (o.enabled !== next) { o.enabled = next; counts[o.identifier] = null; n++; }
             }
             return n > 0;
-        });
+        }, what);
+    }
+    // For what switches prompts elsewhere (Quick settings, the graph): → { off, skip, also }, or null: leave it. also: to be run with it
+    async function askRivals(ids, from = null) {
+        const none = { off: [], skip: [] };
+        if (!on || !rv || !panelUi || !panelActive || !mgr || nameNow() !== presetName) return none;
+        const fresh = ids.filter(id => order().some(o => o.identifier === id && !o.enabled)), c = rv.clash(fresh);
+        return c ? rv.ask(c, fresh, from) : none;
     }
     function moveTo(ids, before, what = '') {
         const next = R.moveIds(order(), ids, before);
@@ -677,7 +696,7 @@
             }
             if (before !== undefined) setOrder(R.moveIds(order(), made, before));
             intoSections(made);
-        }, (outside || !isOpen) && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`))) return;
+        }, (outside || !isOpen) && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`), ids.length === 1 && rv && !outside ? [['Undo', undoLast], ['Only one at a time', () => rv.mark([ids[0], made[0]], order().find(o => o.identifier === ids[0])?.enabled ? [made[0]] : [])]] : true)) return;
         chosenNow(made);
     }
     // (new ones between two of a section belong to it)
@@ -918,6 +937,7 @@
             ['New section', () => newSection(ids), { off: readOnly }],
             ['Group into a section…', () => kit.parts.promptmgr?.openGroupDialog?.(ids), { off: readOnly }],
             ...quickItem(ids.filter(id => rowsNow().find(r => r.id === id)?.canToggle).map(x => ({ p: x }))),
+            ...(inPanel ? rv?.items(ids, panelRowEl(ids[0])?.querySelector('.act-more')) || [] : []),
             mine && '-',
             mine && ['Take out of the list', () => takeOut(ids, false), { off: readOnly }],
             mine && ['Delete', () => takeOut(ids, true), { small: hint('delete'), off: readOnly }],
@@ -1490,6 +1510,7 @@
         .menu .line { display: flex; align-items: center; } .menu .line .item { flex: 1 1 auto; min-width: 0; width: auto; } .menu .imore { width: 28px; height: 28px; opacity: 0.55; font-size: 12px; } .menu .imore:hover, .menu .imore:focus-visible { opacity: 1; }
         .menu input { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--hot); border-radius: 7px; background: var(--soft); color: inherit; font: inherit; outline: none; }
         .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
+        .pick input { width: calc(100% - 12px); height: 30px; margin: 4px 6px 6px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: inherit; font: inherit; outline: none; } .pick input:focus { border-color: var(--hot); } .pick .rows { max-height: min(320px, 44dvh); overflow-y: auto; }
         .menu p { margin: 4px 10px; font-size: 12px; opacity: 0.8; }
         .toast { position: fixed; left: 50%; top: max(12px, calc(100dvh - 64px)); transform: translateX(-50%); max-width: calc(100vw - 40px); pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 9px 15px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 10px; background: var(--solid); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 3; font-size: 13px; }
         .toast button { color: var(--hot); font-weight: 600; }
@@ -1567,7 +1588,7 @@
     }
     function closePanelMenu() {
         if (!panelUi || panelUi.menu.hidden) return false;
-        panelMenuBack = null;
+        panelMenuBack = null; const gone = panelMenuGone; panelMenuGone = null; gone?.();
         const inMenu = !!panelOvRoot?.activeElement?.closest?.('.menu');
         panelUi.menu.hidden = true;
         if (isOpen) peek(null);
@@ -1580,13 +1601,15 @@
         panelMenuFrom = null;
         return true;
     }
-    function openPanelMenuItems(items, at, from = null, rowId = '') {
+    let panelMenuGone = null; // (called when the menu that is open closes)
+    function openPanelMenuItems(items, at, from = null, rowId = '', gone = null) {
         if (!panelUi) return;
         closePanelMenu();
         const m = panelUi.menu;
         m.replaceChildren(...items.filter(Boolean).map(x => {
             if (x === '-') return el('hr');
             if (x.note) return el('p', '', x.note);
+            if (x.node) return x.node;
             if (x.field !== undefined) {
                 const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', 'Name');
                 const end = (v, keepOpen) => { if (!panelMenuBack) return; panelMenuBack = null; closePanelMenu(); x.done(v, keepOpen); };
@@ -1610,12 +1633,13 @@
             dots.append(icon('fa-ellipsis')); line.append(b, dots); b.more = more;
             return line;
         }));
-        m.hidden = false; panelMenuFrom = from; panelMenuRowId = rowId;
+        m.hidden = false; panelMenuFrom = from; panelMenuRowId = rowId; panelMenuGone = gone;
         if (rowId) panelRowEl(rowId)?.classList.add('menu-open');
         from?.setAttribute('aria-expanded', 'true');
         const r = from?.getBoundingClientRect();
         const w = m.offsetWidth || 224, h = m.offsetHeight || 200;
-        const [x, y] = panelMenuAt = (at && at[0] != null) ? at : r ? [r.right - w, r.bottom + 4] : [160, 160];
+        // (under what was clicked, on the side where there is room; above it when there is none below)
+        const [x, y] = panelMenuAt = (at && at[0] != null) ? at : r ? [r.right - w < 64 ? r.left : r.right - w, r.bottom + 4 + h > innerHeight - 8 && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4] : [160, 160];
         m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, Math.round(x)))}px`;
         m.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, Math.round(y)))}px`;
         const first = m.querySelector('input') || m.querySelector('.line .item[aria-pressed]') || m.querySelector('.item:not(:disabled)');
@@ -1737,7 +1761,7 @@
         const had = panelRoot?.activeElement;
         panelRows = panelShownRows();
         versNow = vs?.all() || {};
-        oddNow = sm?.odd() || new Map();
+        oddNow = sm?.odd() || new Map(); rv?.look();
         const rxCounts = rx?.counts?.() || {};
         panelItems = R.groupRows(panelRows, sections, { auto: autoSections(), open: panelNarrowed() });
         const next = panelItems.map(it => (it.section ? panelSectionRow(it) : keptPanelRow(it.row, it.inside, rxCounts[it.row.id] || 0)));
@@ -1771,7 +1795,7 @@
         const lock = panelExtLocks.get(r.id);
         const ver = versNow[r.id];
         const verSig = ver ? `${ver.on}/${ver.list.length}` : '';
-        const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.role, r.depth, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
+        const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([rv?.now().get(r.id) || '', r.name, r.stName, r.role, r.depth, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
         let row = panelLastRow.get(r.id);
         if (sig === null || !row || panelKept.get(row) !== sig) {
             row = panelPromptRow(r, inside, rxCount, lock);
@@ -1790,7 +1814,7 @@
             e.stopPropagation();
             const liveLock = panelExtLocks.get(r.id);
             if (liveLock) { triggerExtLocked(r.id); return; }
-            toggle(panelPicked.size > 1 && panelPicked.has(r.id) ? [...panelPicked] : [r.id], !r.on);
+            toggle(panelPicked.size > 1 && panelPicked.has(r.id) ? [...panelPicked] : [r.id], !r.on, sw);
         });
         sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(r.on));
         sw.setAttribute('aria-label', lock ? `${r.name} (${lock.title})` : r.name);
@@ -1846,6 +1870,7 @@
         if (r.tokens && r.on) tok.title = `${r.about ? 'about ' : ''}${r.tokens.toLocaleString()} tokens`;
 
         row.append(grip, sw, role, name);
+        const warn = rv?.sign(r.id); if (warn) name.before(warn);
         if (r.depth !== null) { const d = el('span', 'deep', `@${r.depth}`); d.title = R.placeWords(r); row.append(d); }
         if (oddNow.has(r.id) && sm?.sign) {
             const s = sm.sign(oddNow.get(r.id), () => open({ id: r.id, view: 'sent' }));
@@ -2446,6 +2471,11 @@
                 el, btn, icon, promptOf, order, act, say, select, put: putInList, sent: () => ui.sent, root: () => root, readOnly: () => readOnly, soon: () => count(),
                 now: () => (sentLast || !messagesFit() ? null : kit.sent?.now()), next: () => (messagesFit() ? kit.sent?.now() : null),
             }) || null;
+            rv = kit.promptRivals?.({
+                el, btn, icon, act, say, prompts, order, promptOf, plainName: R.plainName, canToggle: p => can.toggle(p), readOnly: () => readOnly, settings: () => mgr?.serviceSettings, preset: () => presetName,
+                menu: (items, from, rowId = '', gone = null) => openPanelMenuItems(items, null, from?.isConnected ? from : panelRowEl(rowId)?.querySelector('.act-more') || from, rowId, gone), rowOf: from => from?.closest?.('.row')?.dataset.id || '',
+                busy: () => !panelActive || !!panelDrag || !!panelNaming || !panelUi || !panelUi.menu.hidden,
+            }) || null;
             vs = kit.promptVersions?.({
                 el, btn, icon, act, say, select, prompts, promptOf, order, setOrder, body: bodyOf, plainName: R.plainName, canEdit: can.edit, canRemove: can.remove, letGo: () => { panelPicked.clear(); panelMany = false; }, readOnly: () => readOnly,
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
@@ -2484,7 +2514,7 @@
             kit.esc?.unregister('prompteditor');
             kit.esc?.unregister('promptlist');
             for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);
-            host?.remove(); host = root = ui = rx = vs = sm = null; peeked = null; presetName = ''; noUndo(); leftAs = '';
+            host?.remove(); host = root = ui = rx = vs = sm = rv = null; peeked = null; presetName = ''; noUndo(); leftAs = '';
             kit.parts.promptmgr?.sync?.();
         },
         isOn: () => on,
@@ -2495,7 +2525,7 @@
         revealInPanel: (id, flash = true) => revealPanel(id, flash),
         openPanelMenu,
         open, close, select, setView,
-        inList, edited,
+        inList, edited, rivals: askRivals, alike: ids => rv?.hint(ids),
         // (the graph made a copy of a prompt)
         doubled: (id, copy) => { if (isOpen) rx?.doubled(id, copy); },
         getState: () => ({ on, built: !!host, open: isOpen, panelOn: panelActive, panelCur, view, current, preset: presetName, side, picked: [...panelPicked], panelPicked: [...panelPicked], undo: undo.length, readOnly, regex: rx?.state() || null, moving: sm?.state() || null }),

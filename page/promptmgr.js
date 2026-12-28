@@ -1565,6 +1565,9 @@
         const own = data.pm.serviceSettings.extensions, came_ = window.__stDesktopPromptClip?.bring({ prompts: res.preset.prompts, order: OPS.getPresetOrderList(res.preset), extensions: res.preset.extensions }, { regexes: takeRegex, links: migrateLinks, versions: window.__stDesktopPromptVersions?.versionsIn(own, srcPrompts) || {} }, new Map([...res.added, ...res.overwritten].map(x => [x.from, x.identifier])), { newId: () => data.pm.getUuidv4(), replace: res.overwritten.length > 0 });
         const regexes = came_?.added || 0, allow = !!came_?.first; // (all versions go along, with the regexes that are only for them)
         if (came_ && came_.extensions !== res.preset.extensions) res.preset.extensions = came_.extensions;
+        // (which of them don't go together: that goes along as well)
+        const apart = window.__stDesktopPresetSettings?.carryApart?.(own, res.preset.extensions, res.preset.prompts.filter(p => came.has(p?.identifier)));
+        if (apart) res.preset.extensions = apart;
 
         // 2. Atomic safety backup of target preset JSON via changes.js BEFORE writing
         const bak = await callStore('backupPreset', {

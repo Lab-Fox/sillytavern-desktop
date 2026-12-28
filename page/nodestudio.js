@@ -1050,7 +1050,7 @@
             sw.type = 'button';
             sw.disabled = readOnly || !allowed('isPromptToggleAllowed', node.id);
             if (!readOnly && sw.disabled) sw.title = 'SillyTavern needs this one: it is always on.';
-            sw.addEventListener('click', () => toggleMuteNodes([node.id]));
+            sw.addEventListener('click', () => toggleMuteNodes([node.id], sw));
             const dup = el('button', 'tbtn', 'Duplicate');
             dup.type = 'button';
             dup.disabled = readOnly || !!node.marker;
@@ -1271,16 +1271,19 @@
         return true;
     }
 
-    async function toggleMuteNodes(ids) {
+    async function toggleMuteNodes(ids, from = null) {
         if (readOnly || !ids?.length) return false;
         const pm = await getPM();
         if (!pm) return false;
         const order = getOrderArr(pm);
         const targets = order.filter(o => ids.includes(o.identifier) && allowed('isPromptToggleAllowed', o.identifier));
         if (!targets.length) return false;
+        const anyOn = targets.some(o => o.enabled !== false), more = anyOn ? null : await kit.parts?.prompteditor?.rivals?.(targets.map(o => o.identifier), from);
+        if (more === null && !anyOn) return false; // (one that is on doesn't go with it, and it was left as it is)
         await snapshotForUndo();
-        const anyOn = targets.some(o => o.enabled !== false);
-        for (const o of targets) o.enabled = !anyOn;
+        more?.also?.();
+        for (const o of targets) if (!more?.skip.includes(o.identifier)) o.enabled = !anyOn;
+        for (const o of order) if (more?.off.includes(o.identifier)) o.enabled = false;
         await syncToSt(pm);
         await rebuildAndRender();
         return true;

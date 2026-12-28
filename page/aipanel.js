@@ -320,16 +320,21 @@
         const m = promptsNow(); if (!m) return false;
         asStep(() => { m.serviceSettings.extensions = S.withQuick(m.serviceSettings.extensions, what, yes); }); store(m); api.changed?.(); return true;
     }
-    function flick(row) {
+    async function flick(row, from) {
         const m = promptsNow(); if (!m) return;
-        const r = S.quickSwitch(m.serviceSettings.extensions, row.key, !row.on, orderNow(m));
-        asStep(() => { if (r.extensions !== m.serviceSettings.extensions) m.serviceSettings.extensions = r.extensions; switchPrompts(m, r.changes); }); store(m); sync(true); api.changed?.();
+        const r = S.quickSwitch(m.serviceSettings.extensions, row.key, !row.on, orderNow(m)), on = r.changes.filter(c => c[1]).map(c => c[0]), e = kit.parts?.prompteditor, name = api.preset();
+        // (one that is on may not go with it: page/promptrivals.js asks)
+        const more = on.length && e?.rivals ? await e.rivals(on, from) : { off: [], skip: [] };
+        if (!more || api.preset() !== name) { sync(true); return; }
+        const changes = [...r.changes.filter(c => !more.skip.includes(c[0])), ...more.off.map(id => [id, false])];
+        asStep(() => { if (r.extensions !== m.serviceSettings.extensions) m.serviceSettings.extensions = r.extensions; more.also?.(); switchPrompts(m, changes); }); store(m); sync(true); api.changed?.();
+        if (!more.off.length) e?.alike?.(on);
     }
     function syncSwitches() {
         const rows = quickNow(), mark = JSON.stringify(rows); if (mark === ui.quickMark) return;
         const root = ui.box.getRootNode(), had = ui.switches.contains(root.activeElement) && root.activeElement.dataset.key; ui.quickMark = mark;
         ui.switches.hidden = !rows.length; ui.switches.replaceChildren(...rows.map(r => {
-            const b = button('ai-switch', '', 'ai-quick', () => flick(r)), box = el('div', 'ai-value'), l = row(r.label, box); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(r.on)); b.setAttribute('aria-label', r.label); b.dataset.key = r.key;
+            const b = button('ai-switch', '', 'ai-quick', () => flick(r, b)), box = el('div', 'ai-value'), l = row(r.label, box); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(r.on)); b.setAttribute('aria-label', r.label); b.dataset.key = r.key;
             l.classList.add('ai-setting'); l.firstChild.title = r.key.startsWith('s:') ? `${r.label}: ${r.ids.length} prompts` : r.label; box.append(b); return l;
         }));
         if (had) ui.switches.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();

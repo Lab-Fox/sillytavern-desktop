@@ -474,7 +474,7 @@ export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'js
 // they come from where the prompts do.
 function withPromptParts(from, preset) {
     const ext = { ...(preset.extensions && typeof preset.extensions === 'object' ? preset.extensions : {}) };
-    for (const k of ['regex_scripts', 'st_desktop_regex', 'st_desktop_versions']) if (from?.extensions?.[k] === undefined) delete ext[k]; else ext[k] = deepClone(from.extensions[k]);
+    for (const k of ['regex_scripts', 'st_desktop_regex', 'st_desktop_versions', 'st_desktop_apart']) if (from?.extensions?.[k] === undefined) delete ext[k]; else ext[k] = deepClone(from.extensions[k]);
     if (Object.keys(ext).length) preset.extensions = ext; else delete preset.extensions;
     return preset;
 }

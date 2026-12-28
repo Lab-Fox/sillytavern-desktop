@@ -293,7 +293,21 @@ export function quickSwitch(ext, key, yes, order) {
     return { changes: (was.length ? was : ids).map(id => [id, true]), extensions: ext };
 }
 // The user's switches for a new version of the preset. to: old id → new id, where they differ
-export function carryQuick(old, next, prompts, to = id => id) {
+export function carryQuick(old, next, prompts, to = id => id) { return carryApart(old, carrySwitches(old, next, prompts, to), prompts, to); }
+// Which prompts don't go together, as the user marked them (shared/promptrivals.js): theirs beside the maker's
+export const APART = 'st_desktop_apart';
+export function carryApart(old, next, prompts, to = id => id) {
+    const was = old?.[APART]; if (!was || typeof was !== 'object') return next;
+    const there = new Set((prompts || []).map(p => p?.identifier)), have = next?.[APART] && typeof next[APART] === 'object' ? next[APART] : {}, list = l => (Array.isArray(l) ? l : []);
+    const move = ids => [...new Set(list(ids).map(to).filter(id => id && there.has(id)))], add = (mine, theirs) => { const out = [...theirs], seen = new Set(theirs.map(x => JSON.stringify(x))); for (const x of mine) if (!seen.has(JSON.stringify(x))) out.push(x); return out; };
+    const out = {
+        groups: add(list(was.groups).map(g => ({ ...g, ids: move(g?.ids) })).filter(g => g.ids.length > 1), list(have.groups)),
+        auto: add(list(was.auto).filter(x => typeof x === 'string'), list(have.auto)), fine: add(list(was.fine).map(move).filter(p => p.length === 2), list(have.fine)),
+    };
+    for (const k of Object.keys(out)) if (!out[k].length) delete out[k];
+    return Object.keys(out).length && JSON.stringify(out) !== JSON.stringify(have) ? { ...(next || {}), [APART]: out } : next;
+}
+function carrySwitches(old, next, prompts, to) {
     const there = new Set((prompts || []).map(p => p?.identifier)), had = quickList(next);
     const mine = quickList(old).flatMap(e => { if (e.p !== undefined) { const p = to(e.p); return p && there.has(p) ? [{ p }] : []; } const ids = e.ids.map(to).filter(id => id && there.has(id)); return ids.length ? [{ s: e.s, ids }] : []; }).filter(e => !had.some(x => quickKey(x) === quickKey(e)));
     return mine.length ? withList(next, [...had, ...mine]) : next;
