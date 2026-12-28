@@ -20,7 +20,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 // [controls, words]; messages: their own buttons are counted for one message.
 const LIMITS = {
     chat: [10, 20], // (the header hides since Batch 30: with it 15)
-    message: [6, 0], characters: [32, 60], presets: [49, 105], settings: [72, 118], 'quick settings': [6, 8], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34], // presets: Batch 52 (+2 for 5-control toolbar vs old 3, +2 for accessible switch+name on row 1; words 44/105)
+    message: [6, 0], characters: [32, 60], presets: [50, 105], settings: [72, 118], 'quick settings': [6, 8], 'preset window': [12, 16], find: [9, 40], 'find, typed': [12, 60], bar: [6, 5], keys: [2, 260], 'SillyTavern+': [11, 34], // presets: Batch 52 (+2 for 5-control toolbar vs old 3, +2 for accessible switch+name on row 1; words 44/105); Batch 55: +1, the role of row 1 is a button
     'prompt editor': [17, 60], 'large editor': [6, 30], 'import window': [8, 40], // (a row of the list or a word of the text isn't counted)
 };
 

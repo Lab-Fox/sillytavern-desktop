@@ -577,6 +577,11 @@ try {
             const plRootPe = document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot;
             const poRootPe = document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot;
             const scanPe = () => { for (const el of [...per.querySelectorAll(CONTROL), ...(plRootPe?.querySelectorAll(CONTROL) || []), ...(poRootPe?.querySelectorAll(CONTROL) || [])]) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
+            { // (a prompt that isn't linked shows a line at the end of the list)
+                const m = (await import('/scripts/openai.js')).promptManager, lone = { identifier: 'map-lone', name: 'Lone', role: 'system', content: 'x' };
+                m.serviceSettings.prompts.push(lone); m.render(false); await wait(400); plRootPe.querySelector('.loose')?.scrollIntoView({ block: 'center' }); await wait(120); scanPe();
+                m.serviceSettings.prompts.splice(m.serviceSettings.prompts.indexOf(lone), 1); m.render(false); await wait(300);
+            }
             for (const sel of ['.how', '.full', '.own', '.more']) { per.querySelector(sel)?.click(); await wait(120); scanPe(); }
             const names = plRootPe?.querySelectorAll('.row .name') || [];
             for (const n of [names[0], names[1]]) n?.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, composed: true }));

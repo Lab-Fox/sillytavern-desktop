@@ -151,3 +151,10 @@ export function backdropOf({ picture, sprite = false, solid = 1, choice = {} }) 
     const sides = choice.sides ? choice.sides === 'on' : solid >= 0.9;
     return !sides && clear === null ? null : { sides, solid: clear === null ? null : Math.round(100 - clear) / 100 };
 }
+
+// A "<" that begins no tag, as in ">_<", "<3" or "a < b", written so that SillyTavern doesn't take it for one (page/shown.js).
+// What stands in <style> and <script> stays.
+export function loneAngles(text) {
+    const s = String(text ?? '');
+    return s.includes('<') ? s.replace(/<(style|script)\b[\s\S]*?<\/\1\s*>|<(?![a-z/!?])/gi, m => (m === '<' ? '&lt;' : m)) : s;
+}

@@ -47,6 +47,9 @@ export function listRows({ prompts, order, counts, can = {}, text = p => p.conte
     return rows;
 }
 
+// Where a prompt stands that goes between the messages of the chat
+export const placeWords = row => (row.depth === null || row.depth === undefined ? 'in this order' : row.depth === 0 ? 'in the chat, after the last message' : row.depth === 1 ? 'in the chat, before the last message' : `in the chat, before the last ${row.depth} messages`);
+
 export function notInList(prompts, order) {
     const there = new Set((order || []).map(o => o?.identifier));
     return (prompts || []).filter(p => p?.identifier && !there.has(p.identifier));

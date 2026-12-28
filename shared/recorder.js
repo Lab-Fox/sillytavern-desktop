@@ -94,6 +94,7 @@ const NOTE = {
     // The wheel turned over the chat and it didn't move (page/chatwheel.js): where the mouse was, where the chat stood, what lies in between
     stuck: (n, voc) => ({
         at: place(n.tokens, voc) || 'unknown', way: n.way === 'up' ? 'up' : 'down', top: num(n.top), max: num(n.max), view: num(n.view), turns: num(n.turns), bounced: n.bounced === true || undefined, helped: n.helped === true,
+        back: n.back === true || undefined, by: (Array.isArray(n.by) ? n.by : []).slice(0, 4).map(x => String(x)).filter(x => /^(unknown|[\w.-]{1,60}\.js:\d{1,7})$/.test(x)), rebuilt: n.rebuilt === true || undefined, held: typeof n.held === 'boolean' ? n.held : undefined, seen: n.seen === false ? false : undefined, focus: n.focus === false ? false : undefined,
         last: num(n.last), under: num(n.under), code: n.code === true || undefined, thoughts: num(n.thoughts), inThoughts: n.inThoughts === true || undefined, boxes: (Array.isArray(n.boxes) ? n.boxes : []).slice(0, 6).map(b => some({ at: place(b?.tokens, voc) || 'unknown', room: num(b?.room), holds: b?.holds === true || undefined })),
         reply: num(n.reply), changed: num(n.changed), frame: num(n.frame), counts: counts(n.counts),
     }),

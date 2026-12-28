@@ -536,7 +536,7 @@
             listen(document, 'mousedown', onDown, true);
             listen(window, 'resize', close);
             kit.esc?.register('chat-menu', 41, close);
-            kit.thoughts?.enable(); kit.chatwheel?.enable(); kit.picture?.enable(); kit.backdrop?.enable();
+            kit.thoughts?.enable(); kit.chatwheel?.enable(); kit.shown?.enable(); kit.picture?.enable(); kit.backdrop?.enable();
             applyStar();
             refresh();
         },
@@ -546,7 +546,7 @@
             noUndo();
             on = false;
             kit.esc?.unregister('chat-menu');
-            kit.thoughts?.disable(); kit.chatwheel?.disable(); kit.picture?.disable(); kit.backdrop?.disable();
+            kit.thoughts?.disable(); kit.chatwheel?.disable(); kit.shown?.disable(); kit.picture?.disable(); kit.backdrop?.disable();
             for (const off of offs.splice(0)) off();
             hearing = false;
             applyStar();

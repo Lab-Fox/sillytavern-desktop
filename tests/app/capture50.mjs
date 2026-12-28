@@ -54,7 +54,7 @@ try {
     await until(() => notes().length === 1); let n = notes()[0]; check('a long note is kept to its end, with what it is and what the number stands on', /END$/.test(n.word) && n.word.length > 900 && n.kind === 'wish' && n.areas[0].marks.at(-1).at === 'layout-open-lorebooks', J([n.word.length, n.kind, n.areas[0].marks, n.areas[0].at]));
     // The next one at once, while "Noted." stands there
     C.close(); await f8(); await key('Enter', 'Enter', 13); check('F8 right after it begins the next one', (await S()).phase === 'edit' && await word() === ''); await C.ev(`document.querySelector('#follow').click(); (t => { t.value = 'And this'; t.dispatchEvent(new Event('input')); })(document.querySelector('#noteText')); 'ok'`); await shot('4-follow'); await C.ev(`setTimeout(() => document.querySelector('#btnNote').click(), 0); 'ok'`); C.close();
-    await until(() => notes().length === 2); check('it can go with the one before', notes()[1].follows === notes()[0].t, J(notes().map(x => [x.t, x.follows]))); await gone();
+    await until(() => notes().length === 2); check('it can go with the one before', notes()[1].follows === notes()[0].t, J(notes().map(x => [x.t, x.follows]))); check('each has its own picture, also within one second', new Set(notes().flatMap(x => (x.areas || []).map(a => a.picture))).size === notes().flatMap(x => x.areas || []).length, J(notes().map(x => x.picture))); await gone();
 
     // ---- My notes ----
     await f8(); await key('Enter', 'Enter', 13); check('they are counted', await C.ev(`document.querySelector('#btnNotes').textContent`) === 'My notes (2)'); await C.ev(`document.querySelector('#btnNotes').click(); 'ok'`); await until(() => C.ev(`document.querySelectorAll('.note .pics img').length === 2`));

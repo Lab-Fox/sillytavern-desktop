@@ -104,8 +104,10 @@ export async function mark(raw, wc) {
     let picture;
     let areas;
     const at = new Date(clock());
-    const stamp = `${dayOf(at)}-${at.toTimeString().slice(0, 8).replace(/:/g, '')}`;
     const picsDir = path.join(dir, 'pictures');
+    let stamp = `${dayOf(at)}-${at.toTimeString().slice(0, 8).replace(/:/g, '')}`;
+    // (two notes in one second: each keeps its own picture)
+    try { const there = fs.readdirSync(picsDir), same = s => there.some(f => f.startsWith(`${s}.`) || f.startsWith(`${s}-`)); if (same(stamp)) { let n = 2; while (there.some(f => f.startsWith(`${stamp}-0${n}`))) n++; stamp = `${stamp}-0${n}`; } } catch { /* no folder yet */ }
     if (Array.isArray(raw?.pictures) && raw.pictures.length > 0) {
         const list = raw.pictures.slice(0, 8);
         const savedAreas = [];

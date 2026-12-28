@@ -128,15 +128,20 @@
     // ---- Panel list (Batch 52: our finished list directly inside SillyTavern's Presets panel) ----
     const PANEL_PART = 'promptlist', HIDE_STYLE_ID = 'stdesk-promptlist-hide';
     const PANEL_LOOK = `
-        :host { all: initial; display: block; width: 100%; max-width: 100%; margin: 6px 0; font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13.5px; line-height: 1.35; color: var(--SmartThemeBodyColor, #e8ebf0); --line: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); --soft: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); --hot: var(--SmartThemeQuoteColor, #e18a24); --solid: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); --ground: oklch(from var(--SmartThemeBlurTintColor, #1f232c) l c h / 1); }
+        :host { all: initial; display: block; width: 100%; max-width: 100%; margin: 6px 0; font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: calc(var(--mainFontSize, 15px) * 0.93); line-height: 1.35; color: var(--SmartThemeBodyColor, #e8ebf0); --line: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); --soft: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); --hot: var(--SmartThemeQuoteColor, #e18a24); --solid: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); }
         [hidden] { display: none !important; }
         * { box-sizing: border-box; }
         button, input, select { font: inherit; color: inherit; }
         button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
         button:disabled { opacity: 0.42; cursor: default; }
-        .tb { position: sticky; top: calc(var(--over, 0px) * -1); z-index: 12; container-type: scroll-state; display: flex; align-items: center; gap: 4px; padding: 6px 0 6px; background: var(--solid); }
-        @container scroll-state(stuck: top) { .tb { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), 0 -16px 0 0 var(--solid); } }
-        .find { flex: 1 1 90px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); outline: none; font-size: 13px; }
+        .head { display: flex; align-items: baseline; gap: 8px; padding: 2px 0 0; }
+        .head b { font-size: calc(var(--mainFontSize, 15px) * 1.05); font-weight: 700; } .head .sum { opacity: 0.75; font-variant-numeric: tabular-nums; } .head .sum.full { opacity: 1; color: var(--hot); }
+        .tb { position: sticky; top: calc(var(--over, 0px) * -1); z-index: 12; display: flex; align-items: center; gap: 2px; padding: 6px 0; }
+        .tb::before { content: ''; position: absolute; z-index: -1; inset: calc(var(--over, 0px) * -1) 0 0; } /* (catches the mouse: what has gone below it is not there any more) */
+        /* What scrolls below the buttons fades out by itself, so they need no ground */
+        /* (it goes with the scroll bar and is no motion: "Reduced motion" switches animations off in kit.shadow(), not this one) */
+        @supports (animation-timeline: view()) { .list > :is(.row.row.row, .sec.sec.sec, .loose.loose.loose) { animation: under linear both !important; animation-timeline: view(block 40px 0px) !important; animation-range: exit 0% exit 90% !important; } @keyframes under { to { opacity: 0; } } }
+        .find { flex: 1 1 90px; min-width: 0; height: 30px; margin-right: 4px; padding: 0 9px; border: 1px solid var(--SmartThemeBorderColor, var(--line)); border-radius: 5px; background: var(--black30a, rgba(0, 0, 0, 0.3)); outline: none; }
         .find:focus { border-color: var(--hot); }
         .find::placeholder { color: inherit; opacity: 0.72; }
         .only { flex: 0 0 auto; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; opacity: 0.85; white-space: nowrap; }
@@ -147,7 +152,7 @@
         .ico { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; opacity: 0.78; }
         .ico:hover, .ico:focus-visible, .ico[aria-expanded="true"] { opacity: 1; background: var(--soft); }
         .list { position: relative; contain: layout style; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 6px; min-height: 40px; }
-        .row { position: relative; display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 6px 0 2px; border-radius: 8px; min-width: 0; scroll-margin-top: 48px; scroll-margin-bottom: 56px; }
+        .row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 6px 0 4px; border-radius: 6px; min-width: 0; scroll-margin-top: 48px; scroll-margin-bottom: 56px; }
         .list.compact .row { min-height: 26px; font-size: 12.5px; }
         .row.in { margin-left: 14px; }
         .row:hover, .row:focus-within, .row.menu-open { background: var(--soft); }
@@ -155,7 +160,7 @@
         .row.sel { background: color-mix(in srgb, var(--hot) 20%, transparent); outline: 1px solid color-mix(in srgb, var(--hot) 55%, transparent); outline-offset: -1px; }
         .row.off .name, .row.off .tok { opacity: 0.72; }
         .row.flash { box-shadow: 0 0 0 2px var(--hot); }
-        .grip { flex: 0 0 12px; width: 12px; height: 26px; display: grid; place-items: center; cursor: grab; opacity: 0; font-size: 11px; touch-action: none; }
+        .grip { position: absolute; left: -13px; top: 0; bottom: 0; width: 15px; display: grid; place-items: center; cursor: grab; opacity: 0; font-size: 11px; touch-action: none; }
         .row:is(:hover, .cur, :focus-within, .menu-open) .grip { opacity: 0.48; }
         .grip:hover { opacity: 1 !important; }
         .sw { position: relative; flex: 0 0 30px; width: 30px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 24%, transparent); }
@@ -166,15 +171,23 @@
         .name { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 2px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .list.compact .name { height: 24px; }
         .rowname { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid var(--hot); border-radius: 6px; background: var(--soft); outline: none; }
-        .acts { position: absolute; right: 44px; top: 0; bottom: 0; display: none; align-items: center; gap: 3px; padding-left: 26px; background: linear-gradient(to right, transparent, var(--under) 24px); }
-        .row { --under: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, var(--ground)); } .row.cur { --under: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 13%, var(--ground)); } .row.sel { --under: color-mix(in srgb, var(--hot) 20%, var(--ground)); }
+        /* The icons lie over the end of the name, which fades out before them */
+        .acts { position: absolute; right: 48px; top: 0; bottom: 0; display: none; align-items: center; gap: 2px; }
+        .row:is(.warm, .cur, .menu-open, :has(:focus-visible)) .name { mask-image: linear-gradient(to left, transparent var(--acts, 104px), #000 calc(var(--acts, 104px) + 26px)); }
+        .row:is(.warm, .cur, .menu-open, :has(:focus-visible)) .deep { display: none; }
+        .role { flex: 0 0 18px; width: 18px; height: 26px; display: grid; place-items: center; font-size: 12px; opacity: 0.55; border-radius: 5px; }
+        .role.user, .role.assistant { opacity: 0.95; } .role.assistant { color: var(--hot); } button.role:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; background: var(--soft); }
+        .row.off .role { opacity: 0.45; } .deep { flex: 0 0 auto; font-size: 11.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+        .loose { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; } .loose .fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 6px 0 4px; border-radius: 6px; text-align: left; } .loose .fold:is(:hover, :focus-visible) { background: var(--soft); }
+        .loose .fold > i:first-child { flex: 0 0 18px; text-align: center; color: var(--hot); font-size: 12px; } .loose .fold small { opacity: 0.75; font-size: 12px; } .loose .fold i.way { margin-left: auto; font-size: 10px; opacity: 0.7; }
+        .lone { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 2px 0 28px; } .lone span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; } .lone button { flex: 0 0 auto; height: 24px; padding: 0 9px; border-radius: 5px; font-size: 12.5px; border: 1px solid var(--SmartThemeBorderColor, var(--line)); } .lone button.ico { border: 0; padding: 0; } .lone button:hover { background: var(--soft); }
         .row:is(.warm, .cur, .menu-open, :has(:focus-visible)) .acts { display: inline-flex; pointer-events: none; }
         .acts > * { pointer-events: auto; }
-        .act { flex: 0 0 auto; height: 23px; min-width: 24px; padding: 0 5px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--soft); color: inherit; opacity: 0.88; border: 1px solid transparent; }
-        .act:hover, .act:focus-visible, .act[aria-expanded="true"] { opacity: 1; border-color: var(--line); background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 15%, transparent); }
-        .act.has { opacity: 1; background: color-mix(in srgb, var(--hot) 24%, transparent); border-color: color-mix(in srgb, var(--hot) 62%, transparent); font-weight: 600; }
+        .act { flex: 0 0 auto; height: 24px; min-width: 24px; padding: 0 4px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: inherit; opacity: 0.88; }
+        .act:hover, .act:focus-visible, .act[aria-expanded="true"] { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); }
+        .act.has { opacity: 1; color: var(--hot); font-weight: 600; }
         .act i { font-size: 11px; }
-        .tok { flex: 0 0 auto; min-width: 34px; text-align: right; font-size: 12.5px; opacity: 0.8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .tok { flex: 0 0 auto; min-width: 38px; text-align: right; font-size: 0.93em; opacity: 0.8; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .odd { flex: 0 0 auto; color: var(--hot); font-size: 11px; padding: 0 3px; }
         .sec { display: flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 4px; padding-right: 4px; font-size: 13px; min-width: 0; }
         .sec .fold { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 7px; opacity: 0.84; text-align: left; white-space: nowrap; }
@@ -953,15 +966,18 @@
             if (isOpen && !panelDrag && !panelNaming) { drawHead(); if (view !== 'graph') drawSizes(); }
         }, 60);
     }
+    function totals() {
+        const used = Number(mgr?.tokenUsage) || rowsNow().reduce((n, r) => n + r.tokens, 0), max = Number(mgr?.serviceSettings?.openai_max_context) || 0, room = max - (Number(mgr?.serviceSettings?.openai_max_tokens) || 0);
+        return { used, max, full: max > 0 && used >= room * 0.95 };
+    }
     function drawHead() {
         if (!ui) return;
         ui.preset.textContent = presetName; ui.preset.title = presetName;
         for (const b of ui.seg.children) { const yes = b.dataset.view === view; b.classList.toggle('on', yes); b.setAttribute('aria-pressed', String(yes)); }
-        const all = rowsNow(), exact = Number(mgr?.tokenUsage) || 0, used = exact || all.reduce((n, r) => n + r.tokens, 0), max = Number(mgr?.serviceSettings?.openai_max_context) || 0;
-        const room = max - (Number(mgr?.serviceSettings?.openai_max_tokens) || 0);
+        const { used, max, full } = totals();
         ui.size.textContent = max ? `${R.sizeText(used)} of ${R.sizeText(max)}` : R.sizeText(used);
         ui.size.title = `${used.toLocaleString()} of ${max.toLocaleString()} tokens`;
-        ui.size.classList.toggle('full', max > 0 && used >= room * 0.95);
+        ui.size.classList.toggle('full', full);
         const p = promptOf(current), at = root.activeElement, isNaming = !!p && !p.marker && ((at === ui.title && at.value.trim() !== String(p.name ?? '')) || (at?.matches?.('.vname') && at.value.trim() !== vs?.of(current)?.list.find(v => v.id === vs.of(current).on).name));
         ui.save.disabled = readOnly || !(isNaming || isDirty());
     }
@@ -1529,7 +1545,8 @@
             openPanelMenu(id, byKey ? null : e.clientX, byKey ? null : e.clientY, anchor);
         });
         const manyBar = el('div', 'many'); manyBar.hidden = true;
-        panelRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: PANEL_LOOK }), tb, list, manyBar);
+        const head = el('div', 'head'), sum = el('span', 'sum'); head.append(el('b', '', 'Prompts'), sum);
+        panelRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: PANEL_LOOK }), head, tb, list, manyBar);
         panelRoot.addEventListener('pointerdown', e => { panelByMenuKey = false; if (e.button === 0) panelPressed = true; }, true);
         panelRoot.addEventListener('keydown', e => { if (e.key !== 'Shift') panelByMenuKey = LK.menuKey(e); }, true);
         for (const t of ['keydown', 'keyup', 'keypress']) panelHost.addEventListener(t, e => e.stopPropagation());
@@ -1546,7 +1563,7 @@
         for (const t of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'click']) panelOvHost.addEventListener(t, e => e.stopPropagation());
         document.body.append(panelOvHost);
 
-        panelUi = { tb, find, add, more, list, many: manyBar, menu, toast, drop: el('div', 'drop') };
+        panelUi = { tb, sum, find, add, more, list, many: manyBar, menu, toast, drop: el('div', 'drop') };
     }
     function closePanelMenu() {
         if (!panelUi || panelUi.menu.hidden) return false;
@@ -1634,7 +1651,7 @@
         openPanelMenuItems([
             ['New prompt', newPrompt, { off: readOnly }],
             rest.length > 0 && '-',
-            rest.length > 0 && { note: 'In this preset, not in the list:' },
+            rest.length > 0 && { note: 'Not linked, never sent:' },
             ...rest.map(p => [R.plainName(p), () => { act(() => { insert(p.identifier); }); revealPanel(p.identifier); select(p.identifier); }, { off: readOnly }]),
         ], null, e.currentTarget);
     }
@@ -1727,6 +1744,8 @@
         if (!panelItems.length) {
             next.push(el('div', 'empty', panelQuery.trim() ? 'Nothing found.' : panelOnly === 'changed' ? 'Nothing changed since the preset was saved.' : panelOnly ? 'All are off.' : 'No prompts here.'));
         }
+        const loose = panelLoose(); if (loose) next.push(loose);
+        drawPanelHead(); looseLook();
         const was = [...panelUi.list.children].filter(n => n !== panelUi.drop);
         const here = new Set(was);
         if (was.length === next.length && next.every((n, i) => n === was[i] || !here.has(n))) {
@@ -1743,11 +1762,16 @@
         }
         drawPanelMany();
     }
+    // Its name as SillyTavern writes the others in this panel, and what all prompts take together
+    function drawPanelHead() {
+        const t = totals(); panelUi.sum.textContent = t.max ? `${R.sizeText(t.used)} of ${R.sizeText(t.max)}` : R.sizeText(t.used);
+        panelUi.sum.classList.toggle('full', t.full); panelUi.sum.title = `${t.used.toLocaleString()} tokens are sent with the next message`;
+    }
     function keptPanelRow(r, inside, rxCount) {
         const lock = panelExtLocks.get(r.id);
         const ver = versNow[r.id];
         const verSig = ver ? `${ver.on}/${ver.list.length}` : '';
-        const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
+        const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.role, r.depth, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
         let row = panelLastRow.get(r.id);
         if (sig === null || !row || panelKept.get(row) !== sig) {
             row = panelPromptRow(r, inside, rxCount, lock);
@@ -1776,7 +1800,9 @@
         const name = panelNaming === `p:${r.id}` ? panelRowName(r) : btn('name', r.name, 'ui-plus-pe-row', e => panelPick(r.id, e));
         if (!name.matches('input')) name.title = r.stName && r.stName !== r.name ? `${r.name} (${r.stName})` : r.name;
 
+        const role = panelRole(r);
         const acts = el('span', 'acts');
+        row.style.setProperty('--acts', `${(r.filled ? 2 : 4) * 26 + (versNow[r.id] ? 4 + 7 * vs.place(versNow[r.id]).length : 0) + (rxCount > 0 ? 4 + 7 * String(rxCount).length : 0)}px`);
         if (!r.filled) {
             const verRec = versNow[r.id];
             const verBtn = btn(`act act-ver${verRec ? ' has' : ''}`, undefined, 'ui-plus-pe-versions', e => {
@@ -1819,14 +1845,75 @@
         const tok = el('span', 'tok', r.on && r.tokens ? (r.about ? '~' : '') + R.sizeText(r.tokens) : '—');
         if (r.tokens && r.on) tok.title = `${r.about ? 'about ' : ''}${r.tokens.toLocaleString()} tokens`;
 
-        row.append(grip, sw, name);
+        row.append(grip, sw, role, name);
+        if (r.depth !== null) { const d = el('span', 'deep', `@${r.depth}`); d.title = R.placeWords(r); row.append(d); }
         if (oddNow.has(r.id) && sm?.sign) {
             const s = sm.sign(oddNow.get(r.id), () => open({ id: r.id, view: 'sent' }));
             s.classList.add('odd');
-            row.append(s);
+            name.before(s); // (the icons lie over the other end)
         }
         row.append(acts, tok);
         return row;
+    }
+    // The icon says how a prompt is sent, and a click changes it (for all that are chosen).
+    const ROLE_ICON = { system: 'fa-gear', user: 'fa-user', assistant: 'fa-robot' };
+    function panelRole(r) {
+        const how = WHO[r.role] || WHO.system;
+        if (r.filled) { const n = el('span', 'role'); n.append(icon('fa-thumbtack')); n.title = 'SillyTavern fills this in'; return n; }
+        const b = btn(`role ${r.role}`, undefined, 'ui-plus-pe-role', e => {
+            e.stopPropagation();
+            if (panelMenuFrom === b && closePanelMenu()) return;
+            const ids = (panelPicked.size > 1 && panelPicked.has(r.id) ? [...panelPicked] : [r.id]).filter(id => { const p = promptOf(id); return p && !p.marker && can.edit(p); });
+            openPanelMenuItems([{ note: ids.length > 1 ? `Send ${ids.length} prompts as` : 'Sent as' }, ...Object.entries(WHO).map(([key, word]) => [word, () => {
+                if (ids.every(id => (promptOf(id)?.role || 'system') === key)) return;
+                act(() => { for (const id of ids) promptOf(id).role = key; }, `${some(ids)} ${ids.length === 1 ? 'is' : 'are'} sent as ${word} now.`);
+            }, { on: ids.length === 1 && r.role === key }])], null, b, r.id);
+        }, `Sent as ${how}, ${r.depth === null ? 'in this order' : R.placeWords(r)}`);
+        b.disabled = readOnly || !r.canEdit; b.setAttribute('aria-haspopup', 'menu'); b.append(icon(ROLE_ICON[r.role] || ROLE_ICON.system));
+        return b;
+    }
+    // Prompts of the preset that are not linked to the list: they are never sent, and nothing else says so.
+    let looseOpen = false;
+    function panelLoose() {
+        const all = R.notInList(prompts(), order()), q = panelQuery.trim();
+        const rest = q ? all.filter(p => R.matches({ name: R.plainName(p), stName: p.name, text: p.content }, q)) : all;
+        if (!rest.length || panelOnly) return null;
+        const box = el('div', 'loose'), openNow = looseOpen || !!q;
+        const fold = btn('fold', undefined, 'ui-plus-pe-loose', () => { looseOpen = !looseOpen; drawPanelList(); panelUi.list.querySelector('.loose .fold')?.focus({ preventScroll: true }); }, 'These prompts are in the preset, but not linked to the list');
+        const words = el('span', '', rest.length === 1 ? '1 prompt is not linked' : `${rest.length} prompts are not linked`);
+        fold.append(icon('fa-link-slash'), words, el('small', '', 'never sent'), icon(`${openNow ? 'fa-chevron-up' : 'fa-chevron-down'} way`)); fold.setAttribute('aria-expanded', String(openNow));
+        box.append(fold);
+        if (openNow) for (const p of rest) {
+            const row = el('div', 'lone'), name = el('span', '', R.plainName(p)), text = String(p.content ?? '');
+            name.title = text ? text.slice(0, 600) + (text.length > 600 ? '…' : '') : 'Empty';
+            const link = btn('', 'Link', 'ui-plus-pe-loose', () => linkIn([p.identifier]), `Put ${R.plainName(p)} into the list`), bin = btn('ico', undefined, 'ui-plus-pe-loose', () => {
+                act(() => { const i = prompts().indexOf(p); if (i < 0) return false; prompts().splice(i, 1); return true; }, `“${R.plainName(p)}” deleted.`);
+            }, `Delete ${R.plainName(p)}`);
+            bin.append(icon('fa-trash-can')); link.disabled = readOnly; bin.disabled = readOnly || !can.remove(p);
+            row.append(name, link, bin); box.append(row);
+        }
+        return box;
+    }
+    function linkIn(ids) {
+        const list = ids.filter(id => promptOf(id) && !order().some(o => o.identifier === id));
+        if (!list.length) return;
+        act(() => { for (const id of [...list].reverse()) insert(id); }, `${some(list)} ${list.length === 1 ? 'is' : 'are'} linked and switched on.`);
+        revealPanel(list[0]); if (isOpen) select(list[0]);
+    }
+    // Somebody else made a prompt (SillyTavern's own form, an extension) and it isn't linked a moment later: say it.
+    let looseKnown = null, looseTimer = 0;
+    function looseLook() {
+        if (!mgr || !panelActive) return;
+        const name = nameNow(), now = new Set(prompts().map(p => p?.identifier));
+        if (!looseKnown || looseKnown.name !== name) { looseKnown = { name, ids: now }; return; }
+        const fresh = [...now].filter(id => !looseKnown.ids.has(id)); looseKnown.ids = now;
+        if (!fresh.length) return;
+        clearTimeout(looseTimer);
+        looseTimer = setTimeout(() => {
+            if (!panelActive || !mgr || nameNow() !== name || readOnly) return;
+            const list = fresh.filter(id => promptOf(id) && !order().some(o => o.identifier === id));
+            if (list.length) say(`${some(list)} ${list.length === 1 ? 'is new but not linked, so it is' : 'are new but not linked, so they are'} never sent.`, [['Link', () => linkIn(list)]]);
+        }, 1500);
     }
     function panelRowName(r) {
         const i = el('input', 'rowname'); let done = false;
@@ -2228,7 +2315,7 @@
         panelMountObs?.disconnect(); panelMountObs = null;
         panelExtObs?.disconnect(); panelExtObs = null;
         for (const t of [panelToastTimer, panelDrawTimer, panelWarmTimer, hiddenRenderTimer, panelInitTimer]) clearTimeout(t);
-        clearTimeout(behindTimer); panelToastTimer = panelDrawTimer = panelWarmTimer = hiddenRenderTimer = panelInitTimer = 0;
+        clearTimeout(behindTimer); clearTimeout(looseTimer); looseKnown = null; panelToastTimer = panelDrawTimer = panelWarmTimer = hiddenRenderTimer = panelInitTimer = 0;
     }
 
     // ---- SillyTavern's own list leads here ----
