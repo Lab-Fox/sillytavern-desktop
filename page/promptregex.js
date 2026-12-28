@@ -737,6 +737,8 @@
             // (the first look at a large preset takes a moment: after the window is there)
             warm() { if (works() && !tied) look(); },
             isWarmed: () => !!tied,
+            // other regexes than when the window opened, or than SillyTavern's own panel shows
+            behind: () => works() && !moving && (raw() !== first || (works() && allowed()) !== firstOk),
             openAtPrompt() { atPrompt = true; },
             // Fast O(regexes) count per prompt from explicit attached links + cached ties (never triggers look()).
             counts() {

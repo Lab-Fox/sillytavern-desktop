@@ -140,13 +140,15 @@
             if (counts) counts[id] = null;
         }
     }
+    // The list of prompts and the text beside it change the same prompts: one step for Undo there (page/prompteditor.js)
+    const asStep = run => { const e = kit.parts?.prompteditor; return e?.edited ? e.edited(run) : run(); };
     const store = m => Promise.resolve(m.saveServiceSettings()).then(() => m.renderDebounced?.()).catch(e => console.warn('[SillyTavern+] AI panel:', e));
     function change(r, value) {
         const s = r.setting;
         if (r.preset !== api.preset()) return; // (another preset came while one typed)
         if (s.kind === 'prompts') {
             const m = promptsNow(), to = m && S.promptChanges(s, value);
-            if (Array.isArray(to)) { switchPrompts(m, to); store(m); remember(r.preset, [[s.name, value]]); }
+            if (Array.isArray(to)) { asStep(() => switchPrompts(m, to)); store(m); remember(r.preset, [[s.name, value]]); }
             sync(true);
             return;
         }
@@ -163,7 +165,7 @@
         note(r, '');
         remember(r.preset, [[s.name, done.value]]);
         if (done.content !== was) {
-            put(m, s.prompt, done.content, t => S.writeSetting(t, s.name, value, how).content);
+            asStep(() => put(m, s.prompt, done.content, t => S.writeSetting(t, s.name, value, how).content));
             store(m);
         }
         sync(true);
@@ -308,7 +310,7 @@
         const m = promptsNow(), p = m?.serviceSettings.prompts.find(x => x?.identifier === o.prompt);
         if (!p) return;
         const make = t => (wanted ? S.showSetting(t, o) : S.hideSetting(t, o.name));
-        put(m, o.prompt, make(p.content), make);
+        asStep(() => put(m, o.prompt, make(p.content), make));
         store(m);
         if (wanted && o.value) remember(api.preset(), [[o.name, o.value]]);
     }
@@ -316,12 +318,12 @@
     const orderNow = m => m.getPromptOrderForCharacter(m.activeCharacter) || [], quickNow = () => { const m = promptsNow(); try { return m ? S.quickRows(m.serviceSettings.extensions, m.serviceSettings.prompts, orderNow(m)) : []; } catch { return []; } };
     function setQuick(what, yes) {
         const m = promptsNow(); if (!m) return false;
-        m.serviceSettings.extensions = S.withQuick(m.serviceSettings.extensions, what, yes); store(m); api.changed?.(); return true;
+        asStep(() => { m.serviceSettings.extensions = S.withQuick(m.serviceSettings.extensions, what, yes); }); store(m); api.changed?.(); return true;
     }
     function flick(row) {
         const m = promptsNow(); if (!m) return;
-        const r = S.quickSwitch(m.serviceSettings.extensions, row.key, !row.on, orderNow(m)); if (r.extensions !== m.serviceSettings.extensions) m.serviceSettings.extensions = r.extensions;
-        switchPrompts(m, r.changes); store(m); sync(true); api.changed?.();
+        const r = S.quickSwitch(m.serviceSettings.extensions, row.key, !row.on, orderNow(m));
+        asStep(() => { if (r.extensions !== m.serviceSettings.extensions) m.serviceSettings.extensions = r.extensions; switchPrompts(m, r.changes); }); store(m); sync(true); api.changed?.();
     }
     function syncSwitches() {
         const rows = quickNow(), mark = JSON.stringify(rows); if (mark === ui.quickMark) return;

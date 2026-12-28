@@ -376,8 +376,8 @@
         .quick {
             position: absolute;
             top: 0;
-            left: calc(var(--stdesk-layout-strip, 60px) + var(--dock, 0px));
-            right: var(--right, 0px);
+            left: calc(var(--stdesk-layout-strip, 60px) + var(--dock, 0px) + var(--pane-l, 0px));
+            right: calc(var(--right, 0px) + var(--pane-r, 0px));
             height: var(--stdesk-quick-h, 46px);
             display: flex;
             align-items: center;
@@ -398,7 +398,7 @@
         .top-grip {
             position: absolute;
             top: 0;
-            left: calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) - var(--right, 0px)) / 2 - 40px);
+            left: calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) + var(--pane-l, 0px) - var(--right, 0px) - var(--pane-r, 0px)) / 2 - 40px);
             width: 80px;
             height: 12px;
             pointer-events: auto;
@@ -636,7 +636,7 @@
         .scroll-end {
             position: absolute;
             /* beside the text: the chat's middle + half a page, never past the window's edge */
-            left: min(calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) - var(--right, 0px) + var(--stdesk-read-w, 100vw)) / 2 + 12px), calc(100vw - var(--right, 0px) - 54px));
+            left: min(calc((100vw + var(--stdesk-layout-strip, 60px) + var(--dock, 0px) + var(--pane-l, 0px) - var(--right, 0px) - var(--pane-r, 0px) + var(--stdesk-read-w, 100vw)) / 2 + 12px), calc(100vw - var(--right, 0px) - var(--pane-r, 0px) - 54px));
             bottom: calc(var(--stdesk-form-h, 152px) + 16px);
             width: 34px;
             height: 34px;
@@ -826,8 +826,17 @@
         const own = side === 'left' ? '--dock' : '--right', rule = roomSheet.cssRules[0].style;
         if (px) { rule.setProperty(ROOM[side], `${px}px`); host?.style.setProperty(own, `${px}px`); } else { rule.removeProperty(ROOM[side]); host?.style.removeProperty(own); }
     }
+    // The text of a prompt stands beside its panel (page/prompteditor.js): the chat and the header move over. One side at a time.
+    function setPane(side, px) {
+        const end = document.querySelector('#chat'), atEnd = end && end.scrollHeight - end.scrollTop - end.clientHeight < 40;
+        if (!on || !showStrip) px = 0;
+        if (!roomSheet) { if (!px) return; setRoom('left', room.left || 0); }
+        const rule = roomSheet?.cssRules[0].style, was = JSON.stringify([rule?.getPropertyValue('--stdesk-layout-pane-l'), rule?.getPropertyValue('--stdesk-layout-pane-r')]);
+        for (const [s, k] of [['left', 'l'], ['right', 'r']]) { const v = s === side && px > 0 ? `${Math.round(px)}px` : ''; for (const [style, name] of [[rule, `--stdesk-layout-pane-${k}`], [host?.style, `--pane-${k}`]]) if (style && style.getPropertyValue(name) !== v) { if (v) style.setProperty(name, v); else style.removeProperty(name); } }
+        if (atEnd && was !== JSON.stringify([rule?.getPropertyValue('--stdesk-layout-pane-l'), rule?.getPropertyValue('--stdesk-layout-pane-r')])) end.scrollTop = end.scrollHeight;
+    }
     function dropRoom() {
-        setRoom('left', 0); setRoom('right', 0);
+        setPane('left', 0); setRoom('left', 0); setRoom('right', 0);
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== roomSheet); roomSheet = null;
     }
 
@@ -2856,7 +2865,7 @@
         openaiLoading = null;
     }
     kit.parts.layout = {
-        room: () => ({ ...room }),
+        room: () => ({ ...room }), setPane,
         enable(cfg) {
             allowCustomCss = cfg?.allowCustomCss === true;
             if (on) {

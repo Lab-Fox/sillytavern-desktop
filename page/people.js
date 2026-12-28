@@ -775,7 +775,7 @@
         add(T.MESSAGE_RECEIVED, (id, type) => { if (type !== 'first_message') touch(); });
         add(T.CHAT_CREATED, touch);
         add(T.GROUP_CHAT_CREATED, touch);
-        for (const t of [T.CHAT_CREATED, T.GROUP_CHAT_CREATED, T.CHAT_DELETED, T.GROUP_CHAT_DELETED]) add(t, () => { const k = currentKey(); chats.delete(k); reload(); });
+        for (const t of [T.CHAT_CREATED, T.GROUP_CHAT_CREATED, T.CHAT_DELETED, T.GROUP_CHAT_DELETED]) add(t, () => { stale.add(currentKey()); reload(); }); // (the old list stays until the new one is there: emptied, it would drop the cursor)
         // SillyTavern writes its own copy of the pins, from its start, when it hears this; it may hear it after us.
         add(T.CHAT_RENAMED, e => { const k = e?.groupId ? C.personKey('group', e.groupId) : e?.avatarId ? C.personKey('char', e.avatarId) : currentKey(); const from = bare(e?.oldFileName), to = bare(e?.newFileName); keepVisits(C.renamedIn(visitsNow(), { key: k, from, to })); renames = C.remembered(renamesNow(), k, from, to); try { localStorage.setItem(NAMES_KEY, JSON.stringify(renames)); } catch { /* storage off */ } });
         add(T.CHARACTER_RENAMED, (from, to) => keepVisits(C.renamedIn(visitsNow(), { person: C.personKey('char', from), key: C.personKey('char', to) })));
@@ -868,7 +868,7 @@
             });
             if (stayed) { say('SillyTavern did not delete this chat.'); reload(); return; }
             if (!went) return;
-            chats.delete(key); reload();
+            stale.add(key); reload();
             for (let n = 0; n < 40 && visible() && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
             // (somebody may have put it back from the list meanwhile)
             if (kept?.id && !returned.has(kept.id)) kit.chatscreen?.sayUndo?.('Chat deleted.', () => putBack(key, { id: kept.id, file: c.file }, { open: wasOpen, blank }));
@@ -893,7 +893,7 @@
                 await (g ? getCtx().openGroupChat?.(g.id, item.file) : getCtx().openCharacterChat?.(item.file));
                 if (empty && currentKey() === key && currentChat(getCtx()) === item.file) { if (g) { await G.deleteGroupChat(g.id, blank, { jumpToNewChat: false }); await G.editGroup(g.id, true, false); } else await S.deleteCharacterChatByName(getCtx().characterId, blank); }
             });
-            chats.delete(key); reload();
+            stale.add(key); reload();
         } finally { putting = false; }
     }
     // (that click tells nobody when it is done)

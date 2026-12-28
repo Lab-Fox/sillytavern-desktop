@@ -22,11 +22,12 @@ const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true });
 const st = () => P.ev(`${K}.prompteditor.getState()`);
 const order = () => P.ev(`(m => m.getPromptOrderForCharacter(m.activeCharacter).map(o => (o.enabled ? '' : '-') + o.identifier).join(' '))(${PM})`);
 const prompt = id => P.ev(`(p => p && ({ ...p }))(${PM}.getPromptById(${JSON.stringify(id)}))`);
-const names = () => P.ev(`[...${E}.querySelectorAll('.list .row')].map(r => r.querySelector('.name').textContent).join('|')`);
+const names = () => P.ev(`[...${PL}.querySelectorAll('.row')].map(r => r.querySelector('.name').textContent).join('|')`);
 const box = e => P.ev(`(e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })(${e})`);
 const mouse = (type, x, y, more = {}) => P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
 const on = async (e, more) => { await until(`!!(${e})`, 4000); await P.ev(`${e}.scrollIntoView({ block: 'nearest' }); 'ok'`); const [x, y] = await box(e); await mouse('mouseMoved', x, y, { buttons: 0 }); await mouse('mousePressed', x, y, more); await mouse('mouseReleased', x, y, more); await sleep(200); };
-const row = id => `${E}.querySelector('.list .row[data-id="${id}"]')`;
+const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`, PO = `document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot`;
+const row = id => `${PL}.querySelector('.row[data-id="${id}"]')`;
 const key = async (k, modifiers = 0, code) => { const c = { Escape: 27, Enter: 13, ArrowUp: 38, ArrowDown: 40 }[k] || k.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: k, code: code || (k.length === 1 ? `Key${k.toUpperCase()}` : k), windowsVirtualKeyCode: c, modifiers }); await sleep(200); };
 const type = async t => { await P.send('Input.insertText', { text: t }); await sleep(150); };
 const item = async re => { const e = `[...${E}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`; if (!await P.ev(`!!${e}`)) { check(`the menu has ${re}`, false, await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); return false; } await on(e); return true; };
@@ -58,8 +59,8 @@ try {
     const seen = await names();
     check('plain names, in SillyTavern\'s order', /^Main prompt\|/.test(seen) && /\|Chat\|/.test(seen) && /\|You\|/.test(seen) && /Style\|Humor\|No repeats\|Reminder$/.test(seen), seen);
     check('macros are in colour', await P.ev(`(e => { const n = [...e.querySelectorAll('.cm-line span')].find(s => s.textContent.includes('char')); return !!n && getComputedStyle(n).color !== getComputedStyle(e.querySelector('.cm-line')).color; })(${T})`));
-    const sizes = await P.ev(`Object.fromEntries([...${E}.querySelectorAll('.list .row')].map(r => [r.dataset.id, r.querySelector('.tok').textContent + ' ' + Math.round(r.querySelector('.bar i').getBoundingClientRect().width)]))`);
-    check('each row has its size, the bar is as long as its share', /^\d/.test(sizes['pe-style']) && Number(sizes.chatHistory.split(' ')[1]) > Number(sizes['pe-style'].split(' ')[1]) && /^~/.test(sizes['pe-depth']) && /^\s/.test(sizes['pe-humor']), JSON.stringify(sizes));
+    const sizes = await P.ev(`Object.fromEntries([...${PL}.querySelectorAll('.row')].map(r => [r.dataset.id, r.querySelector('.tok').textContent]))`);
+    check('each row has its size, off prompt shows —', /^\d/.test(sizes['pe-style']) && /^\d/.test(sizes.chatHistory) && /^~/.test(sizes['pe-depth']) && sizes['pe-humor'] === '—', JSON.stringify(sizes));
     check('the head says how full it is', /^\d[\d.]*k? of \d[\d.]*k$/.test(await P.ev(`${E}.querySelector('.size').textContent.trim()`)), await P.ev(`${E}.querySelector('.size').textContent`));
     const quiet = await P.ev(`(e => [...e.querySelectorAll('button, input, select')].filter(b => b.getBoundingClientRect().height > 0).map(b => b.textContent || b.title))(${T})`);
     check('the text has no toolbar', quiet.length === 0, quiet.join('|'));
@@ -96,10 +97,10 @@ try {
     check('Ctrl+Z takes both back', await order() === before, await order());
 
     // ---- Add, duplicate, remove, delete ----
-    await on(`${E}.querySelector('.add')`);
-    check('Add: a new one, and those not in the list', await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`).then(t => /^New prompt/.test(t) && t.includes('Spare')), await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); await shot('4-add');
-    await item(/^Spare/); check('added after the chosen one, and on', /pe-norep pe-spare/.test(await order()) && (await st()).current === 'pe-spare', await order());
-    await on(`${E}.querySelector('.add')`); await item(/^New prompt/);
+    await on(`${PL}.querySelector('.add')`);
+    check('Add: a new one, and those not in the list', await P.ev(`[...${PO}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`).then(t => /^New prompt/.test(t) && t.includes('Spare')), await P.ev(`[...${PO}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); await shot('4-add');
+    await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /^Spare/.test(b.textContent))`); check('added after the chosen one, and on', /pe-norep pe-spare/.test(await order()) && (await st()).current === 'pe-spare', await order());
+    await on(`${PL}.querySelector('.add')`); await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /^New prompt/.test(b.textContent))`);
     const fresh = (await st()).current; check('a new one: chosen, the name is asked for', !!(await prompt(fresh)) && await P.ev(`${E}.activeElement === ${E}.querySelector('.title')`), JSON.stringify(await prompt(fresh)));
     await on(`${E}.querySelector('.own')`); await item(/^Delete/);
     check('deleted without a question, with Undo', !(await prompt(fresh)) && /Undo/.test(await toast()), await toast());
@@ -114,17 +115,17 @@ try {
     // ---- Several, sections ----
     await P.ev(`${K}.prompteditor.select('pe-style'); 'ok'`);
     await on(`${row('pe-style')}.querySelector('.name')`); await on(`${row('pe-humor')}.querySelector('.name')`, { modifiers: 2 });
-    check('Ctrl+click chooses several', /^2 /.test(await P.ev(`${E}.querySelector('.many').textContent`)), await P.ev(`${E}.querySelector('.many').textContent`)); await shot('5-several');
-    const many = async re => on(`[...${E}.querySelectorAll('.many button')].find(b => ${re}.test(b.textContent))`);
+    check('Ctrl+click chooses several', /^2 /.test(await P.ev(`${PL}.querySelector('.many').textContent`)), await P.ev(`${PL}.querySelector('.many').textContent`)); await shot('5-several');
+    const many = async re => on(`[...${PL}.querySelectorAll('.many button')].find(b => ${re}.test(b.textContent))`);
     await many(/^Off/); check('off, all of them', /-pe-style -pe-humor/.test(await order()), await order()); await many(/^On/); check('and on', / pe-style pe-humor/.test(await order()));
     await many(/^Section/); await type('My tone'); await key('Enter');
-    check('a section with a name', await until(`[...${E}.querySelectorAll('.sec')].some(s => s.textContent.includes('My tone'))`, 3000));
+    check('a section with a name', await until(`[...${PL}.querySelectorAll('.sec')].some(s => s.textContent.includes('My tone'))`, 3000));
     check('SillyTavern\'s own list has it too', await until(`[...document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot.querySelectorAll('.sec .fold span')].some(s => s.textContent === 'My tone')`, 5000));
-    await on(`${E}.querySelector('.sec .fold')`); check('it folds', await P.ev(`!${row('pe-style')} && !${row('pe-humor')}`)); await shot('6-section');
-    await on(`${E}.querySelector('.sec .fold')`); check('and unfolds', await P.ev(`!!${row('pe-style')} && !!${row('pe-humor')}`));
-    await P.ev(`(i => { i.value = 'repeat yourself'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })(${E}.querySelector('.find'))`); await sleep(200);
+    await on(`${PL}.querySelector('.sec .fold')`); check('it folds', await P.ev(`!${row('pe-style')} && !${row('pe-humor')}`)); await shot('6-section');
+    await on(`${PL}.querySelector('.sec .fold')`); check('and unfolds', await P.ev(`!!${row('pe-style')} && !!${row('pe-humor')}`));
+    await P.ev(`(i => { i.value = 'repeat yourself'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })(${PL}.querySelector('.find'))`); await sleep(200);
     check('the search looks into the texts', await names() === 'No parrots', await names());
-    await P.ev(`(i => { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })(${E}.querySelector('.find'))`); await sleep(200);
+    await P.ev(`(i => { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })(${PL}.querySelector('.find'))`); await sleep(200);
 
     // ---- What changed ----
     await on(`${E}.querySelector('.more')`); await item(/^What changed/);
@@ -133,7 +134,7 @@ try {
     // ---- What is sent ----
     await view('sent');
     check('what is sent: SillyTavern\'s own text, macros filled in', await until(`(t => /Write like Seraphina and /.test(t) && !/\\{\\{char/.test(t))(${E}.querySelector('.sent').textContent)`, 8000), (await P.ev(`${E}.querySelector('.sent').textContent`)).slice(0, 200)); await shot('8-sent');
-    check('the list stays beside it, the chat is folded', await P.ev(`${E}.querySelectorAll('.list .row').length > 5 && !!${E}.querySelector('.sent [data-id="chatHistory"] details:not([open])')`));
+    check('the list stays beside it, the chat is folded', await P.ev(`${PL}.querySelectorAll('.row').length > 5 && !!${E}.querySelector('.sent [data-id="chatHistory"] details:not([open])')`));
     await on(`${row('pe-norep')}.querySelector('.name')`);
     check('a click in the list goes to that part', await until(`(e => { const r = e.querySelector('.sent [data-id="pe-norep"]').getBoundingClientRect(), b = e.querySelector('.sent').getBoundingClientRect(); return r.top >= b.top - 2 && r.bottom <= b.bottom + 2; })(${E})`, 3000));
 
@@ -168,7 +169,7 @@ try {
     // ---- One window at a time, click beside, other ways in ----
     await P.ev(`${K}.plus.openFind(); 'ok'`); await sleep(300); check('the search opens: this one goes', !(await st()).open); await key('Escape');
     await P.ev(`${K}.layout.openInspector(); 'ok'`); check('"What is sent" leads here', await until(`(s => s.open && s.view === 'sent')(${K}.prompteditor.getState())`, 3000));
-    await mouse('mousePressed', 6, 450); await mouse('mouseReleased', 6, 450); await sleep(300); check('a click beside it closes it', !(await st()).open);
+    await mouse('mousePressed', 1480, 450); await mouse('mouseReleased', 1480, 450); await sleep(200); check('a click beside the non-modal docked pane keeps it open', (await st()).open); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(150);
     const info = `document.querySelector('#completion_prompt_manager_list [data-pm-identifier="chatHistory"] .prompt-manager-inspect-action')`;
     await until(`!!${info}`); await P.ev(`${info}.click(); 'ok'`); check('a name in SillyTavern\'s list: what is sent for it', await until(`(s => s.open && s.view === 'sent' && s.current === 'chatHistory')(${K}.prompteditor.getState())`, 3000));
     await view('list'); check('an entry SillyTavern fills in shows what it became', await until(`${E}.querySelector('.pane').textContent.length > 80 && !${E}.querySelector('.text .cm-content')?.getClientRects().length`, 4000), (await P.ev(`${E}.querySelector('.pane').textContent`)).slice(0, 160)); await shot('11-filled');

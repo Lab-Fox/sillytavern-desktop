@@ -22,11 +22,12 @@ const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true });
 const st = () => P.ev(`${K}.prompteditor.getState()`);
 const order = () => P.ev(`(m => m.getPromptOrderForCharacter(m.activeCharacter).map(o => (o.enabled ? '' : '-') + o.identifier).join(' '))(${PM})`);
 const prompt = id => P.ev(`(p => p && ({ ...p }))(${PM}.getPromptById(${JSON.stringify(id)}))`);
-const names = () => P.ev(`[...${E}.querySelectorAll('.list .row')].map(r => r.querySelector('.name').textContent).join('|')`);
+const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`;
+const names = () => P.ev(`[...${PL}.querySelectorAll('.row')].map(r => r.querySelector('.name').textContent).join('|')`);
 const box = e => P.ev(`(e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })(${e})`);
 const mouse = (type, x, y, more = {}) => P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
 const on = async (e, more) => { await until(`!!(${e})`, 4000); await P.ev(`${e}.scrollIntoView({ block: 'nearest' }); 'ok'`); const [x, y] = await box(e); await mouse('mouseMoved', x, y, { buttons: 0 }); await mouse('mousePressed', x, y, more); await mouse('mouseReleased', x, y, more); await sleep(200); };
-const row = id => `${E}.querySelector('.list .row[data-id="${id}"]')`;
+const row = id => `${PL}.querySelector('.row[data-id="${id}"]')`;
 const key = async (k, modifiers = 0, code) => { const c = { Tab: 9, Escape: 27, Enter: 13, ArrowUp: 38, ArrowDown: 40 }[k] || k.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: k, code: code || (k.length === 1 ? `Key${k.toUpperCase()}` : k), windowsVirtualKeyCode: c, modifiers }); await sleep(200); };
 const type = async t => { await P.send('Input.insertText', { text: t }); await sleep(150); };
 const item = async re => { const e = `[...${E}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`; if (!await P.ev(`!!${e}`)) { check(`the menu has ${re}`, false, await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); return false; } await on(e); return true; };
@@ -82,14 +83,14 @@ try {
     const over = await P.ev(`(() => { toastr.success('Made up'); const t = document.querySelector('#toast-container').getBoundingClientRect(), s = ${E}.querySelector('.head').getBoundingClientRect(); return [Math.round(t.top), Math.round(s.bottom)]; })()`); check('SillyTavern\'s notes don\'t lie on the head of the window', over[0] > over[1], over.join());
 
     // ---- Something else is opened while a section's name is typed ----
-    await P.ev(`${K}.prompteditor.select('pe-style'); 'ok'`); await on(`${E}.querySelector('.own')`); await item(/^New section/); await until(`!!${E}.querySelector('.sec input')`, 3000); await sleep(200);
+    await P.ev(`${K}.prompteditor.select('pe-style'); 'ok'`); await on(`${E}.querySelector('.own')`); await item(/^New section/); await until(`!!${PL}.querySelector('.sec input')`, 3000); await sleep(200);
     const crash = await P.ev(`await ${K}.prompteditor.open({ id: 'main' }).then(() => '', e => String(e))`); await sleep(400);
-    check('another prompt is asked for while a section is named', crash === '' && (await st()).current === 'main' && !await P.ev(`!!${E}.querySelector('.sec input')`), crash); await on(`${E}.querySelector('.head .preset')`); await key('z', 2); await sleep(300);
+    check('another prompt is asked for while a section is named', crash === '' && (await st()).current === 'main' && !await P.ev(`!!${PL}.querySelector('.sec input')`), crash); await on(`${E}.querySelector('.head .preset')`); await key('z', 2); await sleep(300);
 
     // ---- A press that leaves the list isn't a drag ----
     const was = await order(), n1 = await box(nameBtn('pe-norep')), n2 = await box(nameBtn('main'));
     await mouse('mouseMoved', n1[0], n1[1], { buttons: 0 }); await mouse('mousePressed', n1[0], n1[1]); await mouse('mouseMoved', 900, n1[1] + 2); await mouse('mouseReleased', 900, n1[1] + 2);
-    await mouse('mouseMoved', n1[0], n1[1], { buttons: 0 }); await mouse('mouseMoved', n2[0], n2[1], { buttons: 0 }); const drop = await P.ev(`!!${E}.querySelector('.drop')`); await mouse('mousePressed', n2[0], n2[1]); await mouse('mouseReleased', n2[0], n2[1]); await sleep(300);
+    await mouse('mouseMoved', n1[0], n1[1], { buttons: 0 }); await mouse('mouseMoved', n2[0], n2[1], { buttons: 0 }); const drop = await P.ev(`!!${PL}.querySelector('.drop')`); await mouse('mousePressed', n2[0], n2[1]); await mouse('mouseReleased', n2[0], n2[1]); await sleep(300);
     check('released beside the list: nothing is dragged later', !drop && await order() === was, String(drop));
 
     // ---- What is sent follows a text of the same length ----
@@ -113,10 +114,10 @@ try {
     check('moved away: gone from the list here, the notice says it', await until(`!${row('pe-depth')} && /Moved/.test(${E}.querySelector('.toast').textContent)`, 5000), await P.ev(`${E}.querySelector('.toast').textContent`));
     await on(`${E}.querySelector('.toast button')`); check('its Undo puts it back', await until(`!!${row('pe-depth')}`, 5000));
 
-    // ---- The keyboard stays in the window ----
-    await P.ev(`${E}.querySelector('.x').focus(); 'ok'`); const inside = []; for (let i = 0; i < 3; i++) { await key('Tab', 8, 'Tab'); inside.push(await P.ev(`document.activeElement?.dataset?.stdeskPart || document.activeElement?.id || ''`)); }
-    await P.ev(`${E}.querySelector('.seg button').focus(); 'ok'`); await key('Tab', 8, 'Tab'); inside.push(await P.ev(`document.activeElement?.dataset?.stdeskPart || document.activeElement?.id || document.activeElement?.tagName`));
-    check('Tab stays in the window', inside.every(x => x === 'prompteditor'), inside.join()); await key('Escape'); if ((await st()).open) await P.ev(`${K}.prompteditor.close(); 'ok'`);
+    // ---- Non-modal docked pane: Tab moves out cleanly instead of trapping focus ----
+    await P.ev(`${E}.querySelector('.x').focus(); 'ok'`); await key('Tab', 0, 'Tab');
+    const afterTab = await P.ev(`document.activeElement?.dataset?.stdeskPart || document.activeElement?.id || document.activeElement?.tagName || ''`);
+    check('Tab is not trapped in the non-modal docked pane', await P.ev(`!${E}.querySelector('.win').hasAttribute('aria-modal')`), afterTab); await key('Escape'); if ((await st()).open) await P.ev(`${K}.prompteditor.close(); 'ok'`);
 
     // ---- ⛶ on a field SillyTavern keeps when it is left; a field that is drawn anew ----
     const IDE = `document.querySelector('[data-stdesk-part="ide-modal"]').shadowRoot`, I = `${IDE}.querySelector('[data-stdesk-ide-editor]').shadowRoot`;

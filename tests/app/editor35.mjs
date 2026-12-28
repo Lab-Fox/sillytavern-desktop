@@ -19,7 +19,7 @@ const clean = () => { try { for (const f of fs.readdirSync(DIR)) if (/^E35 /.tes
 clean();
 
 let a, P;
-const K = 'window.__stDesktopPageKit.parts', E = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, T = `${E}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`, L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`;
+const K = 'window.__stDesktopPageKit.parts', E = `document.querySelector('[data-stdesk-part="prompteditor"]').shadowRoot`, PL = `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot`, T = `${E}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`, L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`;
 const C = 'SillyTavern.getContext()', pm = `${C}.getPresetManager('openai')`, PM = `(await import('/scripts/openai.js')).promptManager`;
 const READY = `!!window.SillyTavern?.getContext && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen') && !!${K}?.prompteditor?.isOn?.() && ${C}.characters.length > 0`;
 const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) if (await P.ev(e).catch(() => false)) return true; return false; };
@@ -32,7 +32,7 @@ const key = async (k, modifiers = 0) => { const c = { Escape: 27, Enter: 13, Arr
 const q = s => `${E}.querySelector(${J(s)})`, wide = s => P.ev(`Math.round(${q(s)}?.getBoundingClientRect().width || 0)`), high = s => P.ev(`Math.round(${q(s)}?.getBoundingClientRect().height || 0)`);
 const words = (root, s, t) => `[...${root}.querySelectorAll(${J(s)})].find(b => b.textContent.trim().startsWith(${J(t)}))`;
 const item = async t => { const e = words(E, '.menu .item', t); if (!await until(`!!${e}`, 1500)) { check(`the menu has “${t}”`, false, await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); return; } await on(e); };
-const prompt = id => P.ev(`(p => p && ({ ...p }))(${PM}.getPromptById(${J(id)}))`), rows = () => P.ev(`[...${E}.querySelectorAll('.list .row .name')].map(r => r.textContent).join('|')`);
+const prompt = id => P.ev(`(p => p && ({ ...p }))(${PM}.getPromptById(${J(id)}))`), rows = () => P.ev(`[...${PL}.querySelectorAll('.row .name')].map(r => r.textContent).join('|')`);
 const open = async (id, more = '') => { await P.ev(`await ${K}.prompteditor.open({ id: ${J(id)}${more} }); 'ok'`); await until(`${T}.querySelector('.cm-content') && ${K}.prompteditor.getState().current === ${J(id)}`); await sleep(350); };
 const close = async () => { await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(250); };
 const size = (w, h = 900) => P.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
@@ -56,13 +56,13 @@ try {
 
     if (part === 1) {
         // ---- Room ----
-        const w0 = await wide('.win'); await on(q('.full')); check('the whole page', await wide('.win') >= 1470 && await high('.win') >= 870, `${w0} -> ${await wide('.win')} x ${await high('.win')}`); await shot('1-whole-page');
-        await close(); await open('e-status'); check('and it stays that way', await wide('.win') >= 1470); await on(q('.full')); check('small again', await wide('.win') === w0, `${await wide('.win')}`);
-        const l0 = await wide('.left'); await drag(q('.split.side'), 170, 0); const l1 = await wide('.left'); check('the list is as wide as it was dragged', Math.abs(l1 - l0 - 170) < 4, `${l0} -> ${l1}`);
-        await close(); await open('e-status'); check('and stays as wide', Math.abs(await wide('.left') - l1) < 3, `${await wide('.left')}`);
-        await drag(q('.split.side'), 900, 0); check('the text keeps its room', await wide('.pane') >= 320, `${await wide('.pane')}`); await drag(q('.split.side'), -1200, 0); check('so does the list', await wide('.left') >= 225 && await P.ev(`${q('.list .row[data-id="e-status"] .name')}.getBoundingClientRect().width`) > 90, `${await wide('.left')} ${await P.ev(`${q('.list .row[data-id="e-status"] .name')}.getBoundingClientRect().width`)}`);
-        await on(q('.split.side'), 2); check('clicked twice: as it came', Math.abs(await wide('.left') - l0) < 3, `${await wide('.left')}`);
-        await P.ev(`${q('.split.side')}.focus(); 'ok'`); await key('ArrowRight'); await key('ArrowRight'); check('with the arrow keys', Math.abs(await wide('.left') - l0 - 40) < 4, `${await wide('.left')}`); check('and it says so', await P.ev(`(n => n.getAttribute('role') === 'separator' && Number(n.getAttribute('aria-valuenow')) > 40)(${q('.split.side')})`)); await on(q('.split.side'), 2);
+        const w0 = await wide('.win'); await on(q('.full')); const most = await wide('.win'); check('as wide as it gets, beside the list', most > w0 + 200 && most <= 1500 - await P.ev(`Math.round(document.querySelector('#left-nav-panel').getBoundingClientRect().right)`) + 1 && await high('.win') >= 870, `${w0} -> ${await wide('.win')} x ${await high('.win')}`); await shot('1-whole-page');
+        await close(); await open('e-status'); check('and it stays that way', await wide('.win') === most); await on(q('.full')); check('small again', await wide('.win') === w0, `${await wide('.win')}`);
+        const p0 = await wide('.win'); await drag(q('.split.edge'), 120, 0); const p1 = await wide('.win'); check('the text pane is as wide as it was dragged', Math.abs(p1 - p0 - 120) < 6, `${p0} -> ${p1}`);
+        await close(); await open('e-status'); check('and stays as wide', Math.abs(await wide('.win') - p1) < 4, `${await wide('.win')}`);
+        await drag(q('.split.edge'), -900, 0); check('the text keeps its room', await wide('.win') >= 340, `${await wide('.win')}`);
+        await on(q('.split.edge'), 2); check('clicked twice: as it came', Math.abs(await wide('.win') - p0) < 4, `${await wide('.win')}`);
+        await P.ev(`${q('.split.edge')}.focus(); 'ok'`); await key('ArrowRight'); await key('ArrowRight'); check('with the arrow keys', Math.abs(await wide('.win') - p0 - 40) < 4, `${await wide('.win')}`); check('and it says so', await P.ev(`(n => n.getAttribute('role') === 'separator' && Number(n.getAttribute('aria-valuenow')) >= 340)(${q('.split.edge')})`)); await on(q('.split.edge'), 2);
 
         // ---- Who and where ----
         const seg = t => words(E, '.who button', t); await on(seg('User')); await on(seg('In the chat')); let p = await prompt('e-status'); check('who and where, one click each', p.role === 'user' && p.injection_position === 1 && p.injection_depth === 4, J(p).slice(0, 200));
@@ -71,17 +71,17 @@ try {
         await P.ev(`${q('.win')}.focus(); 'ok'`); for (let i = 0; i < 4; i++) await key('z', 2); p = await prompt('e-status'); check('Undo, step by step', p.role === 'system' && Number(p.injection_position || 0) === 0 && !p.injection_trigger?.length, J(p).slice(0, 220)); check('the buttons follow', await P.ev(`[...${E}.querySelectorAll('.who button.on')].map(b => b.textContent).join('|')`) === 'System|In this order', await P.ev(`[...${E}.querySelectorAll('.who button.on')].map(b => b.textContent).join('|')`));
 
         // ---- On, Changed ----
-        const only = t => words(E, '.only', t), all = await rows(); await on(only('On')); const ons = await rows(); check('only those that are on', !ons.includes('Not now') && ons.includes('Writing style') && all.includes('Not now'), ons);
-        await on(q('.list .row[data-id="e-think"] .sw')); check('switched off it stays where it is', (await rows()) === ons); await on(only('Changed')); check('only what changed', (await rows()) === 'Thinking', await rows()); await shot('3-changed');
-        await key('Escape'); check('Esc: all of them again', (await rows()) === all && await P.ev(`${K}.prompteditor.getState().open`)); await on(q('.list .row[data-id="e-think"] .sw')); await on(only('Changed')); check('nothing changed: it says so', (await P.ev(`${q('.list')}.textContent`)).includes('Nothing changed'), await rows()); await on(only('Changed'));
+        const only = t => words(PL, '.only', t), all = await rows(); await on(only('On')); const ons = await rows(); check('only those that are on', !ons.includes('Not now') && ons.includes('Writing style') && all.includes('Not now'), ons);
+        await on(`${PL}.querySelector('.row[data-id="e-think"] .sw')`); check('switched off it stays where it is', (await rows()) === ons); await on(only('Changed')); check('only what changed', (await rows()) === 'Thinking', await rows()); await shot('3-changed');
+        await key('Escape'); check('Esc: all of them again', (await rows()) === all && await P.ev(`${K}.prompteditor.getState().open`)); await on(`${PL}.querySelector('.row[data-id="e-think"] .sw')`); await on(only('Changed')); check('nothing changed: it says so', (await P.ev(`${PL}.querySelector('.list').textContent`)).includes('Nothing changed'), await rows()); await on(only('Changed'));
 
         // ---- Letters to read ----
         const font = () => P.ev(`getComputedStyle(${T}.querySelector('.cm-content')).fontFamily`); check('the text has the letters of the page', !/mono|Consolas/i.test(await font()), await font()); await on(q('.own')); await item('Fixed width letters'); check('or fixed width', /mono|Consolas/i.test(await font()), await font()); await on(q('.own')); await item('Larger text');
         await close(); await open('e-status'); check('kept', /mono|Consolas/i.test(await font()) && await P.ev(`getComputedStyle(${T}.querySelector('.cm-content')).fontSize`) === '15px', `${await font()} ${await P.ev(`getComputedStyle(${T}.querySelector('.cm-content')).fontSize`)}`); await on(q('.own')); await item('Fixed width letters');
 
         // ---- A small window ----
-        await size(900, 700); await sleep(300); const out = await P.ev(`[...${E}.querySelectorAll('.win button, .win input, .win .split')].filter(b => b.getClientRects().length).filter(b => { const r = b.getBoundingClientRect(); return !b.closest('.list') && (r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1); }).map(b => b.className)`); check('900 wide: everything has its place', out.length === 0 && await high('.text') > 90, `${out.join('|')} ${await high('.text')}`); await shot('4-small');
-        await size(640, 700); await sleep(300); check('640 wide: list above the text, nothing to drag beside it', !await wide('.split.side') && await high('.text') > 60 && await wide('.left') > 500, `${await wide('.split.side')} ${await high('.text')} ${await wide('.left')}`); await size(1500);
+        await size(900, 700); await sleep(300); const out = await P.ev(`[...${E}.querySelectorAll('.win button, .win input, .win .split')].filter(b => b.getClientRects().length).filter(b => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1; }).map(b => b.className)`); check('900 wide: everything has its place', out.length === 0 && await high('.text') > 90, `${out.join('|')} ${await high('.text')}`); await shot('4-small');
+        await size(640, 700); await sleep(300); check('640 wide: over the chat, no edge splitter', !await wide('.split.edge') && await high('.text') > 60 && await wide('.win') >= 575, `${await wide('.split.edge')} ${await high('.text')} ${await wide('.win')}`); await size(1500);
     }
 
     if (part === 2) {
@@ -99,7 +99,7 @@ try {
 
         // ---- A star ----
         await open('e-style'); await on(q('.own')); await item('New version'); await sleep(200); await P.send('Input.insertText', { text: 'Mine: ' }); await sleep(500); await on(q('.vstar')); check('the star', (await vers('e-style'))?.star === true && await P.ev(`${q('.vstar')}.getAttribute('aria-pressed')`) === 'true', J(await vers('e-style'))); await shot('9-star'); await close();
-        const panel = () => on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); await panel();
+        const panel = () => on(`${L}.querySelector('[data-guide="layout-chip-ai"]')`); if (!await P.ev(`(p => !!p?.getClientRects().length)(${QUICK}.querySelector('.ai-panel'))`)) await panel();
         const sel = `${QUICK}.querySelector('.ai-panel select[data-id="e-style"]')`; check('the AI\'s panel has it', await until(`!!${sel}`, 4000), await P.ev(`${QUICK}.querySelector('.ai-panel')?.innerText.slice(0, 200)`)); await shot('10-panel');
         const pick = v => P.ev(`(s => { s.value = [...s.options].find(o => o.textContent === ${J(v)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; })(${sel})`); await pick('Original'); check('switched there', await until(`${PM}.getPromptById('e-style').content === 'Write {{setvar::mood::dark}}short.'`)); await pick('Version 2'); check('and back', await until(`${PM}.getPromptById('e-style').content.includes('Mine: ')`)); check('the star is still there', (await vers('e-style')).star === true);
 

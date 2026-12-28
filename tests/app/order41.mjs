@@ -64,14 +64,15 @@ try {
     // ---- It says where the list is another ----
     const note = `[...${E}.querySelectorAll('.sent .snt-note.ask')]`;
     check('one line says that it differs from the list, and why', await P.ev(`${note}.length === 1 && /sorts by who says it/.test(${note}[0].textContent) && ${note}[0].querySelector('button').textContent === 'Send in my order'`), await P.ev(`${note}.map(n => n.textContent).join(' | ')`));
-    check('a small sign at these prompts in the list, at no other', J(await P.ev(`JSON.stringify([...${E}.querySelectorAll('.list .odd')].map(n => n.closest('.row').dataset.id).sort())`).then(JSON.parse)) === J(['A', 'B', 'C', 'D', 'E']), await P.ev(`JSON.stringify([...${E}.querySelectorAll('.list .odd')].map(n => n.closest('.row').dataset.id))`));
+    const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`;
+    check('a small sign at these prompts in the list, at no other', J(await P.ev(`JSON.stringify([...${PL}.querySelectorAll('.odd')].map(n => n.closest('.row').dataset.id).sort())`).then(JSON.parse)) === J(['A', 'B', 'C', 'D', 'E']), await P.ev(`JSON.stringify([...${PL}.querySelectorAll('.odd')].map(n => n.closest('.row').dataset.id))`));
     // (a prompt that sends no text has no place)
-    const said = () => P.ev(`JSON.stringify([...${E}.querySelectorAll('.list .odd')].map(n => n.closest('.row').dataset.id))`), text = async v => { await P.ev(`await (async () => { const o = await import('/scripts/openai.js'); const p = o.oai_settings.prompts.find(p => p.identifier === 'E'); p.content = ${J('V')}.replace('V', ${J('X')}.replace('X', '${'$'}{v}')); o.promptManager.render(true); })(); 1`.replace('${v}', v)); await sleep(1100); };
+    const said = () => P.ev(`JSON.stringify([...${PL}.querySelectorAll('.odd')].map(n => n.closest('.row').dataset.id))`), text = async v => { await P.ev(`await (async () => { const o = await import('/scripts/openai.js'); const p = o.oai_settings.prompts.find(p => p.identifier === 'E'); p.content = ${J('V')}.replace('V', ${J('X')}.replace('X', '${'$'}{v}')); o.promptManager.render(true); })(); 1`.replace('${v}', v)); await sleep(1100); };
     await text('{{setvar::o41::1}}'); check('a prompt that only sets a variable has no sign', !JSON.parse(await said()).includes('E') && JSON.parse(await said()).includes('A'), await said()); await text('Fifty.'); check('with a text again: it has', JSON.parse(await said()).includes('E'), await said());
     check('nothing was changed by looking', await numbers() === had); await P.ev(`${note}[0].scrollIntoView({ block: 'center' }); 1`); await sleep(150); await shot('1-differs');
     await P.ev(`${note}[0].querySelector('button').focus(); ${note}[0].querySelector('button').click(); 1`); await sleep(300); const mine = await really();
     check('"Send in my order": as in the list', J(mine.filter(x => 'ABCDE'.includes(x))) === J(['A', 'B', 'C', 'D', 'E']), J(mine)); await until(`!${note}.length`, 4000);
-    check('then nothing is said any more', await P.ev(`${note}.length === 0 && !${E}.querySelector('.list .odd')`)); await undo();
+    check('then nothing is said any more', await P.ev(`${note}.length === 0 && !${PL}.querySelector('.odd')`)); await undo();
     check('Undo: as it was', await numbers() === had && J(await really()) === J(first));
 
     // ---- Dragged ----

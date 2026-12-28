@@ -21,18 +21,20 @@ const until = async (e, ms = 8000) => { for (const end = Date.now() + ms; Date.n
 const shot = async n => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); } };
 const st = () => P.ev(`${K}.prompteditor.getState()`);
 const mouse = (type, x, y, more = {}) => P.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
-const over = async e => { await until(`!!(${e})`, 4000); await P.ev(`${e}.scrollIntoView({ block: 'nearest' }); 'ok'`); const [x, y] = await P.ev(`(r => [r.left + r.width / 2, r.top + r.height / 2])(${e}.getBoundingClientRect())`); await mouse('mouseMoved', x, y, { buttons: 0 }); await sleep(120); return [x, y]; };
+const over = async e => { await until(`!!(${e})`, 4000); await until(`${e}.getClientRects().length`, 600); /* (the icons of a row come a moment after the mouse) */ await P.ev(`${e}.scrollIntoView({ block: 'nearest' }); 'ok'`); const [x, y] = await P.ev(`(r => [r.left + r.width / 2, r.top + r.height / 2])(${e}.getBoundingClientRect())`); await mouse('mouseMoved', x, y, { buttons: 0 }); await sleep(120); return [x, y]; };
 const on = async (e, more = {}) => { const [x, y] = await over(e); await mouse('mousePressed', x, y, more); await mouse('mouseReleased', x, y, more); await sleep(200); };
 const CODES = { Escape: 27, Enter: 13, Tab: 9, F2: 113, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 const key = async (k, modifiers = 0) => { for (const type of [k === 'Enter' ? 'keyDown' : 'rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, ...(k === 'Enter' ? { text: '\r' } : {}), key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: CODES[k] || k.toUpperCase().charCodeAt(0), modifiers }); await sleep(200); };
 const type = async t => { await P.send('Input.insertText', { text: t }); await sleep(250); };
-const row = id => `${E}.querySelector('.list .row[data-id="${id}"]')`, li = id => `document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="${id}"]')`;
+const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`, PO = `document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot`;
+const row = id => `${PL}.querySelector('.row[data-id="${id}"]')`, li = id => `document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="${id}"]')`;
 const item = re => `[...${E}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`, moreOf = re => `${item(re)}.parentElement.querySelector('.imore')`, items = () => P.ev(`${E}.querySelector('.menu').hidden ? '' : [...${E}.querySelectorAll('.menu .item')].map(b => (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + b.textContent).join('|')`);
+const pitem = re => `[...${PO}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`, pmoreOf = re => `${pitem(re)}.parentElement.querySelector('.imore')`, pitems = () => P.ev(`${PO}.querySelector('.menu').hidden ? '' : [...${PO}.querySelectorAll('.menu .item')].map(b => (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + b.textContent).join('|')`);
 const toast = () => P.ev(`(t => t.hidden ? '' : t.textContent)(${E}.querySelector('.toast'))`), toastButton = words => on(`[...${E}.querySelectorAll('.toast button')].find(b => b.textContent === '${words}')`);
 const open = async id => { await P.ev(`await ${K}.prompteditor.open(${JSON.stringify({ id })}); 'ok'`); await until(`${K}.prompteditor.getState().regex?.ready`, 4000); await until(`!!${T}?.querySelector('.cm-content')`, 6000); await sleep(200); };
 const textOf = id => P.ev(`${S}.prompts.find(p => p.identifier === '${id}')?.content`), shown = () => P.ev(`${T}?.querySelector('.cm-content')?.innerText.trim()`);
 const rec = id => P.ev(`(r => r ? r.list.map(v => (v.id === r.on ? '*' : '') + v.name + (v.body ? '=' + v.body.content : '')).join('|') : '')(${S}.extensions?.st_desktop_versions?.['${id}'])`);
-const branch = id => P.ev(`(b => b ? b.innerText.trim() : '')(${row(id)}?.querySelector('.branch'))`), nav = () => P.ev(`(v => v.hidden ? '' : v.querySelector('.vname').value + ' ' + v.querySelector('.vof').innerText.trim())(${E}.querySelector('.vers'))`);
+const branch = id => P.ev(`(b => b ? b.innerText.trim() : '')(${row(id)}?.querySelector('.act-ver.has'))`), nav = () => P.ev(`(v => v.hidden ? '' : v.querySelector('.vname').value + ' ' + v.querySelector('.vof').innerText.trim())(${E}.querySelector('.vers'))`);
 const whole = () => P.ev(`JSON.stringify([${S}.extensions, ${S}.prompts, ${PM}.getPromptOrderForCharacter(${PM}.activeCharacter)])`), orderNow = () => P.ev(`${PM}.getPromptOrderForCharacter(${PM}.activeCharacter).map(o => (o.enabled ? '' : '-') + o.identifier).join(' ')`);
 
 // (where two states differ, for the log)
@@ -56,24 +58,24 @@ try {
 
     // ---- A new version, from the ⋯ on the row ----
     await open('pv-style'); const start = await whole(), LONG = '{{setvar::len::300}}Write long, rich replies.', order0 = await orderNow();
-    check('no prompt has a branch, nothing above the text', await P.ev(`${E}.querySelectorAll('.list .branch').length`) === 0 && await nav() === '');
-    const size = `getComputedStyle(${row('pv-length')}.querySelector('.tok')).visibility`, dots = `getComputedStyle(${row('pv-length')}.querySelector('.rowmore')).visibility`;
-    await over(`${E}.querySelector('.title')`); const away = [await P.ev(size), await P.ev(dots)].join(); await over(`${row('pv-length')}.querySelector('.name')`); const near = [await P.ev(size), await P.ev(dots)].join();
-    check('pointing at a row shows ⋯ where its size stands', away === 'visible,hidden' && near === 'hidden,visible', `${away} / ${near}`);
-    await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.rowmore')`);
-    check('it opens the menu of the prompt', /^New version\|Duplicate/.test(await items()), await items()); await shot('v1-row-menu'); await on(item(/^New version/));
+    check('no prompt has a branch, nothing above the text', await P.ev(`${PL}.querySelectorAll('.act-ver.has').length`) === 0 && await nav() === '');
+    const size = `getComputedStyle(${row('pv-length')}.querySelector('.tok')).visibility`, dots = `getComputedStyle(${row('pv-length')}.querySelector('.acts')).display`;
+    await over(`${E}.querySelector('.title')`); const away = [await P.ev(size), await P.ev(dots)].join(); await over(`${row('pv-length')}.querySelector('.name')`); await sleep(260); const near = [await P.ev(size), await P.ev(dots)].join();
+    check('pointing at a row shows ⋯ where its size stands', away === 'visible,none' && near === 'visible,flex', `${away} / ${near}`);
+    await over(`${row('pv-style')}.querySelector('.name')`); await sleep(260); await on(`${row('pv-style')}.querySelector('.act-more')`);
+    check('it opens the menu of the prompt', /New version\|Duplicate/.test(await P.ev(`[...${PO}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`))); await shot('v1-row-menu'); await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /^New version/.test(b.textContent))`);
     check('New version: the same text goes on, the first one waits as "Original"', await rec('pv-style') === `Original=${LONG}|*Version 2` && await textOf('pv-style') === LONG, await rec('pv-style'));
-    check('the row has a branch, the text its name', await branch('pv-style') === '2/2' && await nav() === 'Version 2 2/2' && await P.ev(`${E}.querySelectorAll('.list .branch').length`) === 1, `${await branch('pv-style')} ${await nav()}`);
+    check('the row has a branch, the text its name', await P.ev(`${row('pv-style')}.querySelector('.act-ver.has')?.textContent?.trim()`) === '2/2' && await nav() === 'Version 2 2/2' && await P.ev(`${PL}.querySelectorAll('.act-ver.has').length`) === 1, `${await nav()}`);
     check('the list is as long as before', await orderNow() === order0, await orderNow());
     check('the cursor is in the text', await P.ev(`${T}?.activeElement?.className.includes('cm-content')`) === true);
     await key('Home', 2); await type('Short! '); check('typing changes this one', await textOf('pv-style') === `Short! ${LONG}` && await rec('pv-style') === `Original=${LONG}|*Version 2` && await toast() === '', `${await textOf('pv-style')} / ${await toast()}`);
 
     // ---- Looking, switching ----
     const before = await whole();
-    await on(`${row('pv-style')}.querySelector('.branch')`); check('the branch opens its versions', await items() === 'Original|*Version 2|New version|Show versions in Quick settings', await items());
-    await over(item(/^Original/)); check('pointing at one shows its text', await P.ev(`(p => !p.hidden && p.innerText.trim())(${E}.querySelector('.peek'))`) === LONG && await P.ev(`${E}.querySelector('.text').hidden`), await P.ev(`${E}.querySelector('.peek').innerText`)); await shot('v2-looking');
+    await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.act-ver')`); check('the branch opens its versions', await pitems() === 'Original|*Version 2|New version|Show versions in Quick settings', await pitems());
+    await over(pitem(/^Original/)); check('pointing at one shows its text', await P.ev(`(p => !p.hidden && p.innerText.trim())(${E}.querySelector('.peek'))`) === LONG && await P.ev(`${E}.querySelector('.text').hidden`), await P.ev(`${E}.querySelector('.peek').innerText`)); await shot('v2-looking');
     await key('Escape'); check('Esc: nothing has changed', await whole() === before && (await st()).open && await P.ev(`${E}.querySelector('.peek').hidden`) && (await shown()).startsWith('Short!'), await shown());
-    await on(`${row('pv-style')}.querySelector('.branch')`); await key('ArrowUp'); check('arrow keys look too', await P.ev(`!${E}.querySelector('.peek').hidden`)); await key('Enter');
+    await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.act-ver')`); await key('ArrowUp'); check('arrow keys look too', await P.ev(`!${E}.querySelector('.peek').hidden`)); await key('Enter');
     check('switched: the text, the row, the name', await textOf('pv-style') === LONG && await shown() === LONG && await branch('pv-style') === '1/2' && await nav() === 'Original 1/2', `${await shown()} ${await branch('pv-style')} ${await nav()}`);
     check('the other one waits as it was', await rec('pv-style') === `*Original|Version 2=Short! ${LONG}`, await rec('pv-style')); check('place, switch and the rest of the list stay', await orderNow() === order0);
     check('its place in the chat came along', await P.ev(`(p => p.injection_position + ' ' + p.injection_depth)(${S}.prompts.find(p => p.identifier === 'pv-style'))`) === '1 2');
@@ -97,9 +99,9 @@ try {
     check('named', await rec('pv-style') === `As it came=${LONG}|*My taste` && await items() === 'As it came|*My taste|New version|Show versions in Quick settings', `${await rec('pv-style')} ${await items()}`); await key('Escape');
 
     // ---- One of its own, delete ----
-    await on(`${row('pv-style')}.querySelector('.branch')`); await on(moreOf(/^As it came/)); await on(item(/^Make it/));
+    await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.act-ver')`); await on(pmoreOf(/^As it came/)); await on(pitem(/^Make it/));
     const own = await P.ev(`${S}.prompts.find(p => p.name === 'Writing style (As it came)')?.identifier`); check('a version as a prompt of its own: below it, switched off', !!own && await textOf(own) === LONG && (await orderNow()).includes(`pv-style -${own}`) && await branch(own) === '' && await branch('pv-style') === '' && (await st()).current === own, await orderNow()); await key('z', 2);
-    await on(`${row('pv-style')}.querySelector('.branch')`); await on(item(/^New version/)); check('a third one', await nav() === 'Version 3 3/3', await nav()); const third = await whole();
+    await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.act-ver')`); await on(pitem(/^New version/)); check('a third one', await nav() === 'Version 3 3/3', await nav()); const third = await whole();
     await on(`${E}.querySelector('.vof')`); await on(moreOf(/^Version 3/)); await on(item(/^Delete/)); check('the shown one deleted: the one before it is there', await nav() === 'My taste 2/2' && /“Version 3” deleted/.test(await toast()), `${await nav()} ${await toast()}`);
     await toastButton('Undo'); check('Undo', await whole() === third); await on(`${E}.querySelector('.vof')`); await on(moreOf(/^Version 3/)); await on(item(/^Delete/)); await on(`${E}.querySelector('.vof')`); await on(moreOf(/^As it came/)); await on(item(/^Delete/));
     check('one is left: no branch, its text', await branch('pv-style') === '' && await nav() === '' && await rec('pv-style') === '' && await textOf('pv-style') === 'Short and dry.', await rec('pv-style')); for (let i = 0; i < 2; i++) await key('z', 2);
@@ -119,8 +121,8 @@ try {
     await P.ev(`${E}.querySelector('.win').focus(); 'ok'`); for (let i = 0; i < 4 && await whole() !== was; i++) await key('z', 2); check('(back)', await whole() === was, await differs(was)); await on(`${E}.querySelector('.how')`); }
 
     // ---- Several, SillyTavern's own, entries it fills in ----
-    await on(`${row('pv-status')}.querySelector('.name')`); await on(`${row('main')}.querySelector('.name')`, { modifiers: 2 }); await on(`${row('pv-status')}.querySelector('.name')`, { button: 'right', buttons: 2 }); if (!await items()) await P.ev(`${row('pv-status')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 300, clientY: 300 })); 'ok'`);
-    check('several chosen: a new version of each', /^New versions\|/.test(await items()), await items()); await on(item(/^New versions/)); check('each has one, also SillyTavern\'s own', await branch('main') === '2/2' && await branch('pv-status') === '2/2', `${await branch('main')} ${await branch('pv-status')}`); await key('Escape');
+    await on(`${row('pv-status')}.querySelector('.name')`); await on(`${row('main')}.querySelector('.name')`, { modifiers: 2 }); await on(`${row('pv-status')}.querySelector('.name')`, { button: 'right', buttons: 2 }); if (!await pitems()) await P.ev(`${row('pv-status')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 300, clientY: 300 })); 'ok'`);
+    check('several chosen: a new version of each', /\|New versions\|/.test(await pitems()), await pitems()); await on(pitem(/^New versions/)); check('each has one, also SillyTavern\'s own', await branch('main') === '2/2' && await branch('pv-status') === '2/2', `${await branch('main')} ${await branch('pv-status')}`); await key('Escape');
     await on(`${row('chatHistory')}.querySelector('.name')`); await on(`${E}.querySelector('.own')`); check('an entry SillyTavern fills in has none', !/version/i.test(await items()), await items()); await key('Escape');
 
     // ---- What changed, Save, chosen again ----
@@ -134,12 +136,12 @@ try {
     await open('pv-status'); const all = await whole(); await on(`${E}.querySelector('.own')`); await on(item(/^Delete/)); check('its versions go with it, and the notice says so', await rec('pv-status') === '' && /Its 2 versions/.test(await toast()), await toast()); await shot('v6-deleted'); await toastButton('Undo'); check('Undo brings all back', await whole() === all);
 
     // ---- Panel list (Batch 52: our finished list inside the Presets panel) ----
-    const PL = `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot`, PO = `document.querySelector('[data-stdesk-part="promptlist-ov"]').shadowRoot`, prow = id => `${PL}.querySelector('.row[data-id="${id}"]')`;
+    const prow = id => `${PL}.querySelector('.row[data-id="${id}"]')`;
     await P.ev(`${K}.prompteditor.close(); document.querySelector('#left-nav-panel').classList.contains('openDrawer') || document.querySelector('#leftNavDrawerIcon').click(); 'ok'`); await sleep(900); await P.ev(`await ${K}.prompteditor.reloadSections(); 'ok'`); await sleep(300);
     const lbranch = id => P.ev(`(b => b ? b.innerText.trim() : '')(${prow(id)}?.querySelector('.act-ver'))`), litems = () => P.ev(`(m => m.hidden ? '' : [...m.querySelectorAll('.item')].map(b => (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + b.querySelector('span').textContent).join('|'))(${PO}.querySelector('.menu'))`), litem = re => `[...${PO}.querySelectorAll('.item')].find(b => ${re}.test(b.textContent))`, ltoast = () => P.ev(`(t => t.hidden ? '' : t.querySelector('span').textContent)(${PO}.querySelector('.toast'))`), lundo = () => on(`[...${PO}.querySelectorAll('.toast button')].find(b => b.textContent === 'Undo' && !b.hidden)`);
     const right_ = async id => { await P.ev(`await ${K}.prompteditor.openPanelMenu('${id}', 500, 200, ${prow(id)}?.querySelector('.act-more')); 'ok'`); await sleep(150); };
     check('the same branch in SillyTavern\'s list', await lbranch('pv-style') === '2/3' || await lbranch('pv-style') === '3/3', await lbranch('pv-style')); check('none where there are no versions', await lbranch('chatHistory') === '' && await lbranch('nsfw') === '');
-    const ls = await whole(); await P.ev(`${prow('pv-status')}.querySelector('.name').focus(); 'ok'`); await sleep(100); await on(`${prow('pv-status')}.querySelector('.act-ver')`); check('it opens the same menu', await litems() === 'Original|*Version 2|New version|Show versions in Quick settings', await litems()); await shot('v7-list');
+    const ls = await whole(); await P.ev(`${prow('pv-status')}.querySelector('.name').focus(); 'ok'`); await sleep(100); await over(`${prow('pv-status')}.querySelector('.name')`); await on(`${prow('pv-status')}.querySelector('.act-ver')`); check('it opens the same menu', await litems() === 'Original|*Version 2|New version|Show versions in Quick settings', await litems()); await shot('v7-list');
     await on(litem(/^Original/)); check('switched there', await rec('pv-status') === '*Original|Version 2=End with <status>mood</status>.' && await until(`${prow('pv-status')}?.querySelector('.act-ver')?.innerText.trim() === '1/2'`, 4000) && !(await st()).open, `${await rec('pv-status')} ${await lbranch('pv-status')}`);
     check('with a notice and Undo', /is now “Original”\./.test(await ltoast()) || await ltoast() === '', await ltoast()); await P.ev(`${PL}.querySelector('.tb .more').click(); 'ok'`); await sleep(120); await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /Undo/.test(b.textContent))`); await sleep(400); check('Undo there', await whole() === ls, await rec('pv-status')); check('SillyTavern\'s panel stays open under our menu and notice', await P.ev(`document.querySelector('#left-nav-panel').classList.contains('openDrawer')`));
     await P.ev(`${prow('pv-status')}.querySelector('.name').focus(); 'ok'`); await sleep(100); await on(`${prow('pv-status')}.querySelector('.act-ver')`); await on(`${litem(/^Original/)}.parentElement.querySelector('.imore')`); await on(litem(/^Rename/)); await key('a', 2); await type('First'); await key('Enter'); await sleep(200); check('renamed there, with Undo', /^First=/.test(await rec('pv-status')) && await litems() === 'First|*Version 2|New version|Show versions in Quick settings', `${await rec('pv-status')} ${await litems()}`); await key('Escape'); await P.ev(`${PL}.querySelector('.tb .more').click(); 'ok'`); await sleep(120); await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /Undo/.test(b.textContent))`); await sleep(400); check('(back)', await whole() === ls, await differs(ls));
@@ -159,8 +161,8 @@ try {
     await P.ev(`window.NemoColdPrompts = window.__nemo; 'ok'`);
 
     // ---- Ask mode ----
-    await open('pv-style'); await on(`${row('pv-style')}.querySelector('.branch')`);
-    const known = new Set(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'guide', 'map.json'), 'utf8')).page.map(e => e.id)), unknown = (await P.ev(`[...${E}.querySelectorAll('.win :is(button, input, select), .menu button')].filter(b => b.getClientRects().length).map(b => b.dataset.guide || b.className)`)).filter(g => !known.has(g));
+    await open('pv-style'); await over(`${row('pv-style')}.querySelector('.name')`); await on(`${row('pv-style')}.querySelector('.act-ver')`);
+    const known = new Set(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'guide', 'map.json'), 'utf8')).page.map(e => e.id)), unknown = (await P.ev(`[...${E}.querySelectorAll('.win :is(button, input, select), .menu button'), ...${PO}.querySelectorAll('.menu button')].filter(b => b.getClientRects().length).map(b => b.dataset.guide || b.className)`)).filter(g => !known.has(g));
     check('ask mode knows every control', !unknown.length, [...new Set(unknown)].join()); await key('Escape');
     await P.ev(`${K}.prompteditor.close(); ${pm}.selectPreset(${pm}.findPreset('Default')); 'ok'`); await sleep(1500); await P.ev(`await (await import('/script.js')).saveSettings(); 'ok'`);
     P.close();

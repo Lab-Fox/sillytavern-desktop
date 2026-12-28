@@ -47,8 +47,8 @@ body.stdesk-plus-layout.stdesk-plus-strip #sheld {
     top: 0;
     /* !important: SillyTavern's mobile stylesheet (<=1000px) forces the chat
        to 100dvw at left 0, over the strip. */
-    left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px)) !important;
-    right: var(--stdesk-layout-right, 0px) !important;
+    left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) + var(--stdesk-layout-pane-l, 0px)) !important;
+    right: calc(var(--stdesk-layout-right, 0px) + var(--stdesk-layout-pane-r, 0px)) !important;
     width: auto !important;
     max-width: none !important;
     height: 100vh;

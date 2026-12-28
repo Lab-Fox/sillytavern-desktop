@@ -122,12 +122,12 @@ try {
         await tap('open the AI panel', rail('ai'), { before: `document.body.click(); ${away}` });
         await P.ev(`document.body.click(); ${K}.layout.openDrawer('#left-nav-panel'); 'ok'`); await sleep(1200);
         await tap('switch a prompt in the panel', i => `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot.querySelectorAll('.row .sw')[${12 + i}]`, { wait: 1000 });
-        await P.ev(`${away}; ${K}.prompteditor.open(); 'ok'`); await until(`${PE}?.querySelectorAll('.list .row').length > 100`); await sleep(1500);
-        const row = (i, c) => `[...${PE}.querySelectorAll('.list .row')].find(r => r.dataset.id === 'snap-${i}').querySelector('${c}')`;
+        await P.ev(`${away}; ${K}.prompteditor.open(); 'ok'`); await until(`${SR('promptlist')}?.querySelectorAll('.row').length > 100`); await sleep(1500);
+        const row = (i, c) => `[...${SR('promptlist')}.querySelectorAll('.row')].find(r => r.dataset.id === 'snap-${i}').querySelector('${c}')`;
         await P.ev(`${row(3, '.name')}.click(); 'ok'`); await sleep(900);
         await tap('prompt editor: choose another', i => row(4 + i, '.name'), { n: 7 });
         await tap('prompt editor: switch one', i => row(5 + i, '.sw'), { wait: 1100 });
-        await tap('prompt editor: What is sent', `[...${PE}.querySelectorAll('button')].find(b => b.textContent === 'What is sent')`, { wait: 1200, before: `[...${PE}.querySelectorAll('button')].find(b => b.textContent === 'List').click()` });
+        await tap('prompt editor: What is sent', `[...${PE}.querySelectorAll('button')].find(b => b.textContent === 'What is sent')`, { wait: 1200, before: `[...${PE}.querySelectorAll('button')].find(b => b.textContent === 'Text').click()` });
         await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(400);
         await tap('edit a message', `document.querySelector('#chat .last_mes .mes_edit')`, { before: `document.querySelector('#chat .last_mes .mes_edit_cancel')?.offsetParent && document.querySelector('#chat .last_mes .mes_edit_cancel').click()` });
         await P.ev(`document.querySelector('#chat .last_mes .mes_edit_cancel')?.click(); 'ok'`); await sleep(400);

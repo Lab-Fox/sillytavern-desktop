@@ -163,3 +163,16 @@ export function landmarkTarget(order, where) {
     }
     return null;
 }
+
+// Where the text of a prompt stands (Batches 53 and 54): beside the panel with the list, on its other side when that is pinned on the
+// right. chatRoom: the chat beside it stays wide enough to read, so it moves over; else the text lies on it. As wide as it gets
+// (big) the list stays, too. Only the graph takes the whole page: it has columns of its own.
+// roomLeft, roomRight: what open panels take from the chat. → { mode, left, top, width, height, minW, maxW, showSplit, modal, onRight, chatRoom }
+export function panePlacement({ innerWidth = 1280, innerHeight = 860, panelLeft = 0, panelRight = 0, roomLeft = 0, roomRight = 0, panelOpen = true, panelBig = false, stripRight = 0, savedW = null, big = false, graph = false } = {}) {
+    const vw = Math.max(1, Math.round(innerWidth)), height = Math.max(1, Math.round(innerHeight)), minW = 340, READ = 480, strip = Math.max(0, Math.round(stripRight || 0));
+    if (graph) return { mode: 'full', left: 0, top: 0, width: vw, height, minW, maxW: vw, showSplit: false, modal: true, onRight: false, chatRoom: false };
+    const onRight = panelOpen && panelRight >= vw - 2 && panelLeft > strip + 1, from = onRight ? strip + roomLeft : panelRight, to = onRight ? panelLeft : vw - roomRight, all = Math.round(to - from);
+    if (!panelOpen || panelBig || vw < 900 || all < minW) { const left = vw - strip >= 300 ? strip : 0; return { mode: 'narrow', left, top: 0, width: vw - left, height, minW, maxW: vw - left, showSplit: false, modal: false, onRight: false, chatRoom: false }; }
+    const usual = Math.min(640, Math.max(420, Math.round(all * 0.65))), width = big ? all : Math.max(minW, Math.min(all, Number.isFinite(savedW) && savedW > 0 ? Math.round(savedW) : usual));
+    return { mode: 'docked', left: Math.round(onRight ? to - width : from), top: 0, width, height, minW, maxW: all, showSplit: !big, modal: false, onRight, chatRoom: all - width >= READ };
+}

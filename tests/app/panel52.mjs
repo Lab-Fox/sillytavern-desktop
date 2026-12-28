@@ -46,7 +46,7 @@ const clickEl = async sel => {
 const hoverEl = async sel => {
     const pt = await P.ev(`(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(${sel})`);
     await P.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt[0], y: pt[1], buttons: 0 });
-    await sleep(150);
+    await sleep(420); // (the icons come when the mouse stays)
 };
 const key = async (k, modifiers = 0, code = k) => {
     await P.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers });

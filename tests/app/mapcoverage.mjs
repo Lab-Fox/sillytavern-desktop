@@ -574,18 +574,20 @@ try {
             await pePart.open({ id: 'main' });
             await wait(900);
             const per = document.querySelector('[data-stdesk-part="prompteditor"]')?.shadowRoot;
-            const scanPe = () => { for (const el of per.querySelectorAll(CONTROL)) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
-            for (const sel of ['.how', '.full', '.own', '.more', '.add']) { per.querySelector(sel).click(); await wait(120); scanPe(); }
-            const names = per.querySelectorAll('.row .name');
-            for (const n of [names[0], names[1]]) n.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, composed: true }));
+            const plRootPe = document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot;
+            const poRootPe = document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot;
+            const scanPe = () => { for (const el of [...per.querySelectorAll(CONTROL), ...(plRootPe?.querySelectorAll(CONTROL) || []), ...(poRootPe?.querySelectorAll(CONTROL) || [])]) { if (!vis(el)) continue; out.total++; const hit = resolveEl(el); if (hit) { out.mapped++; out.found.push(hit.id); } else out.unmapped.push(describe(el)); } note(); };
+            for (const sel of ['.how', '.full', '.own', '.more']) { per.querySelector(sel)?.click(); await wait(120); scanPe(); }
+            const names = plRootPe?.querySelectorAll('.row .name') || [];
+            for (const n of [names[0], names[1]]) n?.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, composed: true }));
             await wait(100); scanPe();
             // A section, where a filled-in part comes from, what changed, Undo.
-            const press = async (sel, name) => { [...per.querySelectorAll(sel)].find(b => b.textContent.trim().startsWith(name))?.click(); await wait(200); };
-            await press('.many button', 'Section'); scanPe();
+            const press = async (sel, name, root = per) => { [...(root?.querySelectorAll(sel) || [])].find(b => b.textContent.trim().startsWith(name))?.click(); await wait(200); };
+            await press('.many button', 'Section', plRootPe); scanPe();
             await pePart.open({ id: 'charDescription' }); await wait(300); scanPe();
             await pePart.open({ add: true }); await wait(400); per.querySelector('.more').click(); await wait(100); await press('.menu button', 'What changed'); scanPe();
-            const added = [...per.querySelectorAll('.row .name')].find(n => n.textContent.trim() === 'New prompt');
-            if (added) { added.click(); await wait(300); [...per.querySelectorAll('.row .name')].find(n => n.textContent.trim() === 'New prompt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 400, clientY: 300 })); await wait(100); await press('.menu button', 'Delete'); scanPe(); }
+            const added = [...(plRootPe?.querySelectorAll('.row .name') || [])].find(n => n.textContent.trim() === 'New prompt');
+            if (added) { added.click(); await wait(300); [...(plRootPe?.querySelectorAll('.row .name') || [])].find(n => n.textContent.trim() === 'New prompt')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 400, clientY: 300 })); await wait(100); await press('.menu button', 'Delete', poRootPe); scanPe(); }
             // The regexes of a preset: at the prompt, and all of them.
             const oai = (await import('/scripts/openai.js')).oai_settings, wasExt = oai.extensions, mainText = String(oai.prompts.find(p => p.identifier === 'main')?.content || '').match(/[A-Za-z][A-Za-z ]{7,}/)?.[0] || 'nothing here';
             pePart.close(); oai.extensions = { ...(wasExt || {}), regex_scripts: [{ id: 'cov-rx', scriptName: 'Coverage', findRegex: '/' + mainText.trim() + '/', replaceString: '', trimStrings: [], placement: [2], disabled: true, markdownOnly: true }], st_desktop_regex: { links: { 'cov-rx': ['main'] } }, st_desktop_versions: { main: { on: 'b', list: [{ id: 'original', name: 'Original', body: { content: 'x' } }, { id: 'b', name: 'B' }] } } };

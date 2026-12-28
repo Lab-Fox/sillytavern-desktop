@@ -83,16 +83,17 @@ try {
 
     // ---- 28.2 A prompt opens at its beginning ----
     await P.ev(`$('#settings_preset_openai option').filter((_, o) => o.textContent === 'Found 28').prop('selected', true).trigger('change'); 'ok'`); if (await until(`!!document.querySelector('dialog[open] .popup-button-ok')`, 5000)) await P.ev(`document.querySelector('dialog[open] .popup-button-ok').click(); 'ok'`); await sleep(2500);
-    await P.ev(`${K}.prompteditor.open(); 'ok'`); await until(`${PE}.querySelectorAll('.list .row').length > 6`);
-    const choose = async i => { await P.ev(`[...${PE}.querySelectorAll('.list .row')].find(r => r.dataset.id === 'f28-${i}').querySelector('.name').click(); 'ok'`); await until(`${PE}.querySelector('.text [data-stdesk-ide-editor]')?.shadowRoot.querySelector('.cm-content')?.textContent.includes('of prompt ${i}:')`); await sleep(250); };
+    const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`;
+    await P.ev(`${K}.prompteditor.open(); 'ok'`); await until(`${PL}?.querySelectorAll('.row').length > 6`);
+    const choose = async i => { await P.ev(`[...${PL}.querySelectorAll('.row')].find(r => r.dataset.id === 'f28-${i}').querySelector('.name').click(); 'ok'`); await until(`${PE}.querySelector('.text [data-stdesk-ide-editor]')?.shadowRoot.querySelector('.cm-content')?.textContent.includes('of prompt ${i}:')`); await sleep(250); };
     const ED = `${PE}.querySelector('.text [data-stdesk-ide-editor]').shadowRoot`, top = () => P.ev(`Math.round(${ED}.querySelector('.cm-scroller').scrollTop)`), roll = async y => { await P.ev(`${ED}.querySelector('.cm-scroller').scrollTop = ${y}; 'ok'`); await sleep(250); };
     await choose(1); check('the first prompt: at its beginning', await top() === 0); await roll(700); check('scrolled: a line shows that there is more above', await P.ev(`${ED}.querySelector('.cm-host').classList.contains('above')`)); await shot('prompt-scrolled', { x: 0, y: 0, width: 1600, height: 1000 });
     await choose(2); check('another one: at its beginning too', await top() === 0, String(await top())); check('and no line', !await P.ev(`${ED}.querySelector('.cm-host').classList.contains('above')`)); await roll(300);
     await choose(1); check('back to the first: where one was', Math.abs(await top() - 700) < 25, String(await top())); await choose(2); check('and the second', Math.abs(await top() - 300) < 25, String(await top()));
     // (an Undo draws the text anew: it must not jump)
-    await roll(500); await P.ev(`[...${PE}.querySelectorAll('.list .row')].find(r => r.dataset.id === 'f28-2').querySelector('.sw').click(); 'ok'`); await sleep(500); await P.ev(`${ED}.querySelector('.cm-content').blur(); 'ok'`);
+    await roll(500); await P.ev(`[...${PL}.querySelectorAll('.row')].find(r => r.dataset.id === 'f28-2').querySelector('.sw').click(); 'ok'`); await sleep(500); await P.ev(`${ED}.querySelector('.cm-content').blur(); 'ok'`);
     for (const type of ['keyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 2 }); await sleep(700);
-    check('Undo: the text stays where it was', await P.ev(`${PE}.querySelectorAll('.list .row').length > 6`) && Math.abs(await top() - 500) < 25, String(await top()));
+    check('Undo: the text stays where it was', await P.ev(`${PL}.querySelectorAll('.row').length > 6`) && Math.abs(await top() - 500) < 25, String(await top()));
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300); await P.ev(`${K}.prompteditor.open(); 'ok'`); await sleep(900); await choose(1); check('opened anew: at the beginning', await top() === 0, String(await top()));
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300);
 

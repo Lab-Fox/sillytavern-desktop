@@ -29,7 +29,8 @@ const on = async e => { await until(`!!(${e})`, 4000); await P.ev(`${e}.scrollIn
 const drag = async (from, to) => { const f = await box(from), t = await box(to); await mouse('mouseMoved', f[0], f[1], { buttons: 0 }); await mouse('mousePressed', f[0], f[1]); await mouse('mouseMoved', f[0], f[1] - 12); await mouse('mouseMoved', t[0], t[1] - t[3] / 2 + 3); await sleep(120); await mouse('mouseReleased', t[0], t[1] - t[3] / 2 + 3); await sleep(250); };
 const key = async (k, modifiers = 0) => { const c = { Escape: 27, ArrowUp: 38, ArrowDown: 40 }[k] || k.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: c, modifiers }); await sleep(180); };
 const item = async re => { const e = `[...${E}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`; if (!await P.ev(`!!${e}`)) { check(`the menu has ${re}`, false, await P.ev(`[...${E}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); return; } await on(e); };
-const row = id => `${E}.querySelector('.list .row[data-id="${id}"]')`, AT = `${E}.querySelector('.regex')`, ALL = `${E}.querySelector('.rxall')`;
+const PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`;
+const row = id => `${PL}.querySelector('.row[data-id="${id}"]')`, AT = `${E}.querySelector('.regex')`, ALL = `${E}.querySelector('.rxall')`;
 const rx = (where, id) => `${where}.querySelector('.rx[data-id="${id}"]')`;
 const text = async e => (await P.ev(`${e}.hidden ? '' : ${e}.innerText.replace(/\\s+/g, ' ').trim()`));
 const open = async id => { await P.ev(`await ${K}.prompteditor.open(${JSON.stringify({ id })}); 'ok'`); await until(`${K}.prompteditor.getState().regex?.ready`, 4000); await sleep(150); };

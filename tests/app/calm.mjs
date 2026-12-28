@@ -57,7 +57,7 @@ try {
     const count = async (name, { open = '', close = '', only = '', message = false } = {}) => {
         if (open) await P.ev(`${open}; 'ok'`);
         await sleep(700);
-        const n = await P.ev(`(${COUNT})(${JSON.stringify(only)}, ${!message})`), [c, w] = LIMITS[name];
+        const n = await P.ev(`(${COUNT})(${JSON.stringify(only)}, ${!message})`), [c, w] = LIMITS[name]; if (process.argv.includes('--names')) console.log(`      ${name}: ${n.names.join(' | ').replace(/\s+/g, ' ')}`);
         if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${name.replace(/ /g, '-')}.png`), Buffer.from((await P.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
         check(`${name}: at most ${c} controls${message ? '' : ` and ${w} words`}`, n.controls <= c && (message || n.words <= w), `${n.controls} controls, ${n.words} words${n.controls > c ? `: ${n.names.join(' | ')}` : ''}`);
         if (close) await P.ev(`${close}; 'ok'`);
@@ -80,7 +80,6 @@ try {
     await count('preset window', { open: `${K}.presets.openFor(document.querySelector('#settings_preset_openai'))`, close: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))` });
     // The prompt editor (what every prompt has, a switch and its name, is counted once), and the large editor for a card's field.
     await P.ev(`await ${K}.prompteditor.open({ id: 'main' }); 'ok'`); await sleep(1500);
-    await P.ev(`[...${PE}.querySelectorAll('.row')].slice(1).forEach(e => { e.style.visibility = 'hidden'; }); 'ok'`);
     await count('prompt editor', { only: '[data-stdesk-part="prompteditor"] >> .win', close: `${K}.prompteditor.close()` });
     await P.ev(`await ${K}.ide.openModalForTextarea(document.querySelector('#description_textarea'), 'Description'); 'ok'`);
     await count('large editor', { only: '[data-stdesk-part="ide-modal"] >> .modal-card', close: `${K}.ide.closeModalIde()` });

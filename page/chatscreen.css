@@ -42,12 +42,12 @@ body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode, .no-blur) #form_sheld:
     }
 
     body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) :is(#movingDivs > .draggable, .zoomed_avatar) {
-        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) + 8px);
+        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) + var(--stdesk-layout-pane-l, 0px) + 8px);
     }
 
     body.stdesk-plus-layout.stdesk-plus-strip:not(.waifuMode) #expression-holder {
-        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px));
-        width: max(100px, calc((100vw - var(--stdesk-layout-strip, 60px) - var(--stdesk-layout-dock, 0px) - var(--stdesk-layout-right, 0px) - var(--stdesk-read-w)) / 2 - 28px));
+        left: calc(var(--stdesk-layout-strip, 60px) + var(--stdesk-layout-dock, 0px) + var(--stdesk-layout-pane-l, 0px));
+        width: max(100px, calc((100vw - var(--stdesk-layout-strip, 60px) - var(--stdesk-layout-dock, 0px) - var(--stdesk-layout-pane-l, 0px) - var(--stdesk-layout-right, 0px) - var(--stdesk-layout-pane-r, 0px) - var(--stdesk-read-w)) / 2 - 28px));
     }
 }
 

@@ -115,8 +115,8 @@ export function plainClone(clone) {
 // For a test that changes settings or the chat for itself: remembers settings.json and the chats.
 // Before the app starts; gives the way back, for after it quit: other suites run on the same clone.
 export function keepClone(clone) {
-    const user = path.join(clone, 'data', 'default-user'), chats = path.join(user, 'chats'), set = path.join(user, 'settings.json');
-    const files = () => [set, ...(fs.existsSync(chats) ? fs.readdirSync(chats, { recursive: true }).map(f => path.join(chats, f)) : [])].filter(f => fs.existsSync(f) && fs.statSync(f).isFile());
+    const user = path.join(clone, 'data', 'default-user'), folders = ['chats', 'OpenAI Settings', 'reasoning'].map(n => path.join(user, n)), set = path.join(user, 'settings.json');
+    const files = () => [set, ...folders.flatMap(d => (fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).map(f => path.join(d, f)) : []))].filter(f => fs.existsSync(f) && fs.statSync(f).isFile());
     const saved = new Map(files().map(f => [f, fs.readFileSync(f)]));
     return () => {
         for (const f of files()) if (!saved.has(f)) fs.rmSync(f, { force: true });
