@@ -920,7 +920,7 @@
         if (!r || r.width < 2 || r.height < 2) {
             scrollEl = target.closest?.('label, .range-block, .flex-container') || target;
         }
-        try { scrollEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); }
+        try { kit.intoView(scrollEl, { block: 'center', gentle: true }); }
         catch { try { scrollEl.scrollIntoView(true); } catch { /* none */ } }
         flashTarget(scrollEl);
     }
@@ -961,7 +961,7 @@
         }
         const node = find();
         if (!node) return;
-        node.scrollIntoView({ block: 'center' });
+        kit.intoView(node, { block: 'center' });
         flashTarget(node);
     }
 

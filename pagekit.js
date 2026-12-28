@@ -459,6 +459,8 @@ function wrapEnable(id, code, cfg) {
         opening: window.__stDesktopShell.opening,
         editorFind: window.__stDesktopShell.editorFind,
         dialogOpen: window.__stDesktopShell.dialogOpen,
+        intoView: window.__stDesktopShell.intoView,
+        stay: window.__stDesktopShell.stay,
         holdFocus: window.__stDesktopShell.holdFocus,
         shadow: window.__stDesktopShell.shadow,
         isLightTheme() {

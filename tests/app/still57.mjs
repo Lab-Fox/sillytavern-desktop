@@ -1,0 +1,41 @@
+// Batch 57: the page itself never slides away. Bringing a row into view scrolls its list and nothing around it, and when something
+// else moves the page (an extension, SillyTavern), it comes back.
+//   node tests/app/still57.mjs
+// Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. Made-up preset; the test copy is put back.
+import fs from 'fs'; import path from 'path';
+import { launch, check, finish, sleep, CLONE, TEST_SETTINGS } from './lib.mjs';
+import { openTestChat, skipWelcome, keepClone } from '../copilot/clone-setup.mjs';
+if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
+const J = JSON.stringify, NAME = 'P57 test', FILE = path.join(CLONE, 'data', 'default-user', 'OpenAI Settings', `${NAME}.json`); skipWelcome(CLONE); const keep = keepClone(CLONE), clean = () => fs.rmSync(FILE, { force: true }); clean(); let a, P;
+const K = 'window.__stDesktopPageKit', E = `${K}.parts.prompteditor`, C = 'SillyTavern.getContext()', PL = `document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot`, L = `document.querySelector('[data-stdesk-part="layout"]').shadowRoot`, OV = `document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot`, BOX = `document.querySelector('#left-nav-panel > .scrollableInner')`;
+const PMGR = `(await import('/scripts/openai.js')).promptManager`;
+const until = async (e, ms = 9000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) if (await P.ev(e).catch(() => 0)) return true; return false; }, row = id => `${PL}.querySelector('.row[data-id="${id}"]')`;
+const moved = () => P.ev(`(() => { const out = {}; for (const [n, e] of [['html', document.documentElement], ['body', document.body], ['panel', document.querySelector('#left-nav-panel')], ['holder', document.querySelector('#top-settings-holder')]]) if (e.scrollTop) out[n] = Math.round(e.scrollTop); out.strip = Math.round(${L}.querySelector('.rail').getBoundingClientRect().top); return out; })()`);
+const inSight = id => P.ev(`(r => { const b = ${BOX}.getBoundingClientRect(), t = r.getBoundingClientRect(); return t.top >= b.top + 40 && t.bottom <= b.bottom + 1; })(${row(id)})`);
+try {
+    a = await launch({ name: 'still57', settings: { ...TEST_SETTINGS, plus: true } }); await a.launcher.ev(`await D.startServer(); 'ok'`); P = await a.page('localhost:8123/', 240);
+    await until(`!!${E}?.isOn?.() && (await import('/script.js')).settingsReady === true && !document.querySelector('.splash-screen')`, 90000); await P.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false }); await openTestChat(P, 4); await sleep(500);
+    // (something an extension leaves below the page: it makes the page higher than the window, as at Fox's)
+    await P.ev(`(d => { d.id = 'x57'; d.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:calc(100vh + 90px);pointer-events:none'; document.body.append(d); })(document.createElement('div')); 'ok'`);
+    await P.ev(`await (async () => { const pm = ${C}.getPresetManager('openai'), b = structuredClone(pm.getCompletionPresetByName('Default')), mk = (identifier, name) => ({ identifier, name, content: 'Text', role: 'system', system_prompt: false, marker: false, injection_position: 0, injection_depth: 4 }), add = Array.from({ length: 16 }, (_, i) => mk('s' + i, 'Prompt ' + i)); b.prompts.push(...add, mk('lost', 'Lost one')); for (const o of b.prompt_order) o.order.push(...add.map(p => ({ identifier: p.identifier, enabled: true }))); b.extensions = {}; await pm.savePreset(${J(NAME)}, b); pm.selectPreset(pm.findPreset(${J(NAME)})); })(); 'ok'`); await sleep(1500);
+    await P.ev(`${L}.querySelector('[data-guide="layout-chip-ai"]').click(); 'ok'`); await until(`!!${row('s15')}`); await sleep(900); const start = await moved(); check('(nothing has moved yet)', start.strip === 0 && Object.keys(start).length === 1, J(start));
+    const watch = async (what, run, id) => { await P.ev(`${run}; 'ok'`); let worst = null; for (let i = 0; i < 14; i++) { await sleep(70); const m = await moved(); if (m.strip !== 0 || Object.keys(m).length > 1) worst ??= m; } check(`${what}: the page stays where it is`, !worst, J(worst)); if (id) check(`${what}: and the row can be seen`, await inSight(id)); };
+    await P.ev(`${row('s15')}.querySelector('.name').click(); 'ok'`); await sleep(300); await P.ev(`${E}.close(); ${PL}.querySelector('.loose .fold').click(); 'ok'`); await sleep(200);
+    await watch('Link', `${PL}.querySelector('.lone button').click()`, 'lost');
+    await watch('Jump to the bottom', `${E}.revealInPanel?.('lost', true)`, 'lost'); await watch('Jump to the top', `${E}.revealInPanel?.('main', true)`, 'main');
+    await watch('+ Add, New prompt', `${PL}.querySelector('.tb .add').click(); [...${OV}.querySelectorAll('.menu .item')].find(b => b.textContent === 'New prompt').click()`); await P.ev(`${PL}.activeElement?.blur?.(); 'ok'`);
+    // Somebody else moves the page
+    await P.ev(`document.documentElement.scrollTop = 60; document.body.scrollTop = 60; 'ok'`); await sleep(250); const back = await moved(); check('moved by something else: it comes back by itself', back.strip === 0 && Object.keys(back).length === 1, J(back));
+    await P.ev(`document.querySelector('#x57').scrollIntoView({ block: 'end', behavior: 'smooth' }); 'ok'`); await sleep(700); const smooth = await moved(); check('also when it is moved gently', smooth.strip === 0 && Object.keys(smooth).length === 1, J(smooth));
+    await P.ev(`${CHAT()}.scrollTop = 0; ${CHAT()}.scrollTop = 40; 'ok'`); await sleep(200); check('the chat scrolls as always', await P.ev(`${CHAT()}.scrollTop > 0 || ${CHAT()}.scrollHeight <= ${CHAT()}.clientHeight`));
+
+    // ---- The cursor stays where one types ----
+    const at = () => P.ev(`(e => { while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e?.className || e?.tagName || ''; })(document.activeElement)`), pick = async re => { await until(`[...${OV}.querySelectorAll('.menu .item')].some(b => ${re}.test(b.textContent))`, 3000); await P.ev(`[...${OV}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent)).click(); 'ok'`); }, type = text => P.send('Input.insertText', { text });
+    await P.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await P.ev(`(ide => { const make = ide.createEditor; ide.createEditor = async (...a) => { await new Promise(r => setTimeout(r, 900)); return make(...a); }; window.__make = () => { ide.createEditor = make; }; })(${K}.parts.ide); 'ok'`);
+    await P.ev(`${E}.open({ id: 's3' }); 'ok'`); await sleep(350); await P.ev(`${E}.openPanelMenu('s3', 300, 300); 'ok'`); await pick('/^New version/'); await sleep(1600); await type('Quick '); await sleep(300); check('New version while the text still loads: what one types goes into it', /Quick /.test(await P.ev(`(${PMGR}).serviceSettings.prompts.find(p => p.identifier === 's3').content`)), await at()); await P.ev(`window.__make(); ${E}.close(); 'ok'`); await sleep(400);
+    await P.ev(`await (async () => { const st = (await window.__stDesktopPlus.promptmgr('loadGroups', ${J(NAME)}))?.state || {}; await window.__stDesktopPlus.promptmgr('saveGroups', ${J(NAME)}, { ...st, sections: [{ id: 'sec_57', name: 'Sec', color: '#888', collapsed: true, promptIds: ['s8', 's9'] }] }); await ${E}.reloadSections(); })(); 'ok'`); await sleep(400);
+    for (const wait of [0, 20, 60, 120]) { await P.ev(`${E}.openPanelMenu('s8', 300, 300); 'ok'`); await pick('/^Rename/'); await sleep(wait); await P.ev(`(${PMGR}).render(false); ${E}.reloadSections(); 'ok'`); await sleep(450); check(`Rename, and the list is drawn anew ${wait} ms later: the field stays`, /rowname/.test(await at()), await at()); await type('Name ' + wait); await P.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await sleep(350); check('and the new name is there', await P.ev(`(${PMGR}).serviceSettings.prompts.find(p => p.identifier === 's8').name`) === 'Name ' + wait); }
+} catch (e) { check('no error', false, String(e.stack || e).slice(0, 900)); } finally { if (a) await a.quit().catch(() => {}); clean(); keep(); }
+function CHAT() { return `document.querySelector('#chat')`; }
+finish();

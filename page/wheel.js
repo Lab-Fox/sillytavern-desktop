@@ -733,7 +733,7 @@
             if (kit.parts.prompteditor?.canOpen?.()) { kit.parts.prompteditor.open(); return; }
             openDrawerSafe('#left-nav-panel');
             setTimeout(() => {
-                document.querySelector('#completion_prompt_manager')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+                kit.intoView(document.querySelector('#completion_prompt_manager'), { block: 'center', gentle: true });
             }, 180);
             return;
         }

@@ -11,6 +11,9 @@
 //   kit.dialogOpen()                    a dialog of SillyTavern stands over the page: nothing opens behind it
 //   kit.holdFocus(root, ms)             SillyTavern gives the message box the focus a moment after a chat
 //                                       opened: root keeps it, unless the user clicks. Gives stop()
+//   kit.intoView(node, { block, gentle }) brings node into view: 'nearest' or 'center' in its own list, never the page around it.
+//                                       (scrollIntoView moves everything around, also the page itself, and nobody can scroll that back)
+//   kit.stay(on)                        the page comes back when something moves it all the same
 //   kit.shadow(host)                    a shadow root with the common font, scrollbars and focus ring
 (() => {
     if (window.__stDesktopShell) return;
@@ -27,7 +30,7 @@
         :host-context(.reduced-motion) *, :host-context(.reduced-motion) *::before, :host-context(.reduced-motion) *::after { animation: none !important; transition: none !important; } /* (never a tiny duration: then everything has a transition, and what appears on hover comes too late for a click) */
         :where(button, a, summary, [role="button"], input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #e18a24); outline-offset: 1px; }
     `;
-    let sheet = null;
+    let sheet = null, staying = null;
     const look = () => {
         if (!sheet && typeof CSSStyleSheet === 'function') { try { sheet = new CSSStyleSheet(); sheet.replaceSync(LOOK); } catch { sheet = null; } }
         return sheet;
@@ -60,6 +63,28 @@
             return true;
         },
         dialogOpen: () => !!document.querySelector('dialog:modal'),
+        intoView(node, { block = 'nearest', gentle = false } = {}) {
+            if (!node?.isConnected) return;
+            const s = getComputedStyle(node), up = parseFloat(s.scrollMarginTop) || 0, down = parseFloat(s.scrollMarginBottom) || 0, calm = document.body.classList.contains('reduced-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const over = e => e.assignedSlot || e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null);
+            let gone = 0; // (how far the lists inside have moved it already)
+            for (let box = over(node); box && box !== document.body && box !== document.documentElement; box = over(box)) {
+                if (box.scrollHeight <= box.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
+                const b = box.getBoundingClientRect(), r = node.getBoundingClientRect(), top = r.top - gone - b.top - box.clientTop, bottom = top + r.height, view = box.clientHeight;
+                let by = 0;
+                if (block === 'center') by = top - (view - r.height) / 2; else if (top - up < 0 || r.height > view) by = top - up; else if (bottom + down > view) by = bottom + down - view;
+                by = Math.max(-box.scrollTop, Math.min(box.scrollHeight - view - box.scrollTop, by));
+                if (Math.abs(by) < 1) continue;
+                box.scrollBy({ top: by, behavior: gentle && !calm ? 'smooth' : 'instant' }); gone += by;
+            }
+        },
+        stay(yes) {
+            const back = () => { for (const e of [document.documentElement, document.body]) if ((e.scrollTop || e.scrollLeft) && /hidden|clip/.test(getComputedStyle(document.body).overflowY + getComputedStyle(document.documentElement).overflowY)) e.scrollTo({ top: 0, left: 0, behavior: 'instant' }); };
+            if (staying) { document.removeEventListener('scroll', staying, true); staying = null; }
+            if (!yes) return;
+            staying = e => { if (e.target === document || e.target === document.body) back(); };
+            document.addEventListener('scroll', staying, { capture: true, passive: true }); back();
+        },
         holdFocus(root, ms) {
             let last = root.activeElement;
             const stop = () => { clearTimeout(timer); root.removeEventListener('focusin', inside); document.removeEventListener('focusin', taken, true); window.removeEventListener('pointerdown', click, true); };

@@ -2122,7 +2122,7 @@
                     if (kit.parts.prompteditor?.revealInPanel?.(r.p.identifier, true)) return;
                     const target = document.querySelector(`#completion_prompt_manager_list [data-pm-identifier="${CSS.escape(r.p.identifier)}"]`);
                     if (target) {
-                        try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* none */ }
+                        try { kit.intoView(target, { block: 'center', gentle: true }); } catch { /* none */ }
                     }
                 }, 180);
             });
@@ -2786,7 +2786,7 @@
 
     // ---- enable / disable ----
     function turnOff() {
-        on = false;
+        on = false; kit.stay?.(false);
         extrasObs?.disconnect(); extrasObs = null;
         const extras = Object.keys(ui?.rows || {}).filter(key => key.startsWith('extra-'));
         showStrip = true;
@@ -2889,7 +2889,7 @@
                 try { lastTab = JSON.parse(localStorage.getItem(TABS_KEY) || '{}') || {}; } catch { lastTab = {}; }
                 buildHost();
                 document.body.classList.add(BODY_CLASS);
-                restRule();
+                restRule(); kit.stay?.(true);
                 setRailNames(railNames);
                 applyPieces(cfg);
                 // SillyTavern may have a drawer open already.

@@ -114,7 +114,7 @@ try {
         const L = SR('layout'), PE = SR('prompteditor'), rail = g => `${L}.querySelector('[data-guide="layout-open-${g}"]')`, away = `${L}.querySelector('.ptitle.left .close')?.click()`;
         const BOX = { characters: '#right-nav-panel', persona: '#PersonaManagement', lorebooks: '#WorldInfo', extensions: '#rm_extensions_block', settings: '#user-settings-block' }, stands = g => `(r => r.height > 300 && r.width > 200)(document.querySelector('${BOX[g]}').getBoundingClientRect())`;
         for (const g of Object.keys(BOX)) await tap(`open ${g}`, rail(g), { before: away, there: stands(g) });
-        await P.ev(`${K}.layout.openDrawer('#right-nav-panel'); 'ok'`); await sleep(1200);
+        await P.ev(`${K}.layout.openDrawer('#right-nav-panel'); 'ok'`); await sleep(1200); for (let i = 0; i < 60 && !await P.ev(`[...${SR('people')}.querySelectorAll('.face img')].some(i => i.naturalWidth > 0)`); i++) await sleep(100);
         const pics = await P.ev(`[...${SR('people')}.querySelectorAll('.face img')].map(i => [i.naturalWidth, i.src.slice(0, 5)])`); check('the list of characters shows small copies of the pictures', pics.length > 0 && pics.every(([w]) => w > 20 && w <= 200), JSON.stringify(pics.slice(0, 3)));
         const said = await P.ev(`[...document.querySelectorAll('#user_avatar_block .ch_description')].map(d => d.textContent.length)`); check('the rows of the personas hold no whole texts', said.length > 3 && Math.max(...said) < 400 && await P.ev(`Object.values(SillyTavern.getContext().powerUserSettings.persona_descriptions).some(d => d.description.length > 10000)`), String(said));
         await tap('close a panel', `${L}.querySelector('.ptitle.left .close')`, { before: `${K}.layout.openDrawer('#user-settings-block')` });

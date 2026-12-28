@@ -1118,6 +1118,7 @@
         ui.read.replaceChildren(line, block && !off ? partsOf(block) : el('div', 'empty', off ? 'Switched off: nothing is sent.' : 'Empty now.'));
     }
     const places = new Map(); // where each text was read, while the window is open
+    let writeSoon = null; // the cursor is to go into the text as soon as there is one
     async function showText(p) {
         if (edFor === p.identifier && ed && !ed.host.isConnected) { ed.destroy(); ed = null; }
         const body = bodyOf(p);
@@ -1133,6 +1134,9 @@
         if (job !== edJob || !isOpen) { made?.destroy(); return; }
         if (!made) { ui.text.replaceChildren(el('div', 'empty', 'The text editor did not load.')); return; }
         ed = made;
+        // (somebody wanted to write while it loaded, and has gone nowhere else since)
+        const soon = writeSoon; writeSoon = null;
+        if (soon && soon.id === current && [soon.at, document.body, host, panelHost].includes(document.activeElement) && !panelNaming) setTimeout(() => { if (ed === made && isOpen) made.view.focus(); }, 0);
         // (another one was chosen while it loaded)
         const now = promptOf(current);
         if (now && !now.marker && edFor !== p.identifier) { edFor = edOf = current; ed.resetDocument(bodyOf(now)); }
@@ -1694,7 +1698,7 @@
                 for (const s of secs) {
                     out.push([s.name, () => {
                         const target = panelUi.list.querySelector(`.sec[data-section="${CSS.escape(s.id)}"]`) || panelRowEl(s.promptIds[0]);
-                        if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                        if (target) { kit.intoView(target, { block: 'center', gentle: true }); }
                     }, { small: String((s.promptIds || []).filter(x => x !== s.dividerId).length) }]);
                 }
             }
@@ -1795,6 +1799,8 @@
         const lock = panelExtLocks.get(r.id);
         const ver = versNow[r.id];
         const verSig = ver ? `${ver.on}/${ver.list.length}` : '';
+        // (the name is being typed: a redrawing in between leaves the field alone)
+        if (panelNaming === `p:${r.id}` && panelLastRow.get(r.id)?.querySelector('.rowname')?.typing?.()) return panelLastRow.get(r.id);
         const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([rv?.now().get(r.id) || '', r.name, r.stName, r.role, r.depth, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
         let row = panelLastRow.get(r.id);
         if (sig === null || !row || panelKept.get(row) !== sig) {
@@ -1950,8 +1956,9 @@
             if (back) toList();
         };
         i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(true, true); } });
-        i.addEventListener('blur', () => end(true));
-        i.cancel = () => end(false, true);
+        // (put into the list anew it loses the cursor for a moment: that is nobody leaving it)
+        i.addEventListener('blur', () => { if (panelSwapping) requestAnimationFrame(() => { if (!done && i.isConnected) i.focus({ preventScroll: true }); }); else end(true); });
+        i.cancel = () => end(false, true); i.typing = () => !done;
         requestAnimationFrame(() => { i.focus(); i.select(); });
         return i;
     }
@@ -2052,7 +2059,7 @@
         const row = panelRowEl(id);
         if (!row) return false;
         panelCur = id;
-        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        kit.intoView(row, { block: 'center', gentle: true });
         if (flash) {
             row.classList.add('flash');
             setTimeout(() => row.classList.remove('flash'), 1200);
@@ -2479,7 +2486,7 @@
             vs = kit.promptVersions?.({
                 el, btn, icon, act, say, select, prompts, promptOf, order, setOrder, body: bodyOf, plainName: R.plainName, canEdit: can.edit, canRemove: can.remove, letGo: () => { panelPicked.clear(); panelMany = false; }, readOnly: () => readOnly,
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
-                fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else ed?.view.focus(); }, undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
+                fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else if (ed) ed.view.focus(); else writeSoon = { id: current, at: document.activeElement }; }, undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
             }) || null;
             kit.came?.use('prompteditor', true); kit.sent?.use('prompteditor', true); window.addEventListener('stdesk:sent', onSent);
             window.addEventListener('click', fromList, true);

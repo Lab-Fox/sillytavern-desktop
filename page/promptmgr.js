@@ -771,7 +771,7 @@
             if (changed) persistPresetGroups();
             syncListDom();
         }
-        li.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        kit.intoView(li, { block: 'center', gentle: true });
         li.classList.remove('stdesk-pm-flash');
         void li.offsetWidth;
         li.classList.add('stdesk-pm-flash');
@@ -1054,14 +1054,14 @@
                     b.addEventListener('click', onClick);
                     barUi.jumpRow.append(b);
                 };
-                addJump('Top', () => { if (rows[0]) rows[0].scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+                addJump('Top', () => { if (rows[0]) kit.intoView(rows[0], { block: 'center', gentle: true }); });
                 for (const [id, lbl] of [['main', 'Main'], ['worldInfoBefore', 'World Info'], ['chatHistory', 'Chat History'], ['jailbreak', 'Post-History']]) {
                     if (rowById.has(id)) addJump(lbl, () => jumpToPromptRow(id));
                 }
                 for (const sec of sections) {
                     addJump(sec.name, () => jumpToPromptRow(sec.promptIds[0]), sec.color);
                 }
-                addJump('Bottom', () => { const last = rows[rows.length - 1]; if (last) last.scrollIntoView({ behavior: 'smooth', block: 'end' }); });
+                addJump('Bottom', () => { const last = rows[rows.length - 1]; if (last) kit.intoView(last, { block: 'center', gentle: true }); });
             }
 
             // Prune selection of any detached ids

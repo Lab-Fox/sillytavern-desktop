@@ -550,7 +550,7 @@
             return;
         }
         if (mesEl) {
-            try { mesEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* ignore */ }
+            try { kit.intoView(mesEl, { block: 'center', gentle: true }); } catch { /* ignore */ }
         }
     }
 
