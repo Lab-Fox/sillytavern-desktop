@@ -747,7 +747,7 @@ function readPromptEditorBundle() {
     try {
         const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'prompteditor.js'), 'utf8');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
-        promptEditorBundle = `window.__stDesktopPromptEditor = (() => {\n${stripped}\nreturn { plainName, sizeText, listRows, notInList, matches, groupRows, moveIds, stepOrder, sectionsAfterMove, readSent, movedIds, changeLines };\n})();`;
+        promptEditorBundle = `window.__stDesktopPromptEditor = (() => {\n${stripped}\nreturn { plainName, sizeText, listRows, notInList, matches, groupRows, moveIds, stepOrder, sectionsAfterMove, readSent, movedIds, changeLines, landmarkTarget };\n})();`;
     } catch { promptEditorBundle = null; }
     return promptEditorBundle;
 }

@@ -119,7 +119,7 @@ try {
     await many(/^Off/); check('off, all of them', /-pe-style -pe-humor/.test(await order()), await order()); await many(/^On/); check('and on', / pe-style pe-humor/.test(await order()));
     await many(/^Section/); await type('My tone'); await key('Enter');
     check('a section with a name', await until(`[...${E}.querySelectorAll('.sec')].some(s => s.textContent.includes('My tone'))`, 3000));
-    check('SillyTavern\'s own list has it too', await until(`[...document.querySelectorAll('#completion_prompt_manager_list .sec-name')].some(s => s.textContent === 'My tone')`, 5000));
+    check('SillyTavern\'s own list has it too', await until(`[...document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot.querySelectorAll('.sec .fold span')].some(s => s.textContent === 'My tone')`, 5000));
     await on(`${E}.querySelector('.sec .fold')`); check('it folds', await P.ev(`!${row('pe-style')} && !${row('pe-humor')}`)); await shot('6-section');
     await on(`${E}.querySelector('.sec .fold')`); check('and unfolds', await P.ev(`!!${row('pe-style')} && !!${row('pe-humor')}`));
     await P.ev(`(i => { i.value = 'repeat yourself'; i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })(${E}.querySelector('.find'))`); await sleep(200);

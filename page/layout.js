@@ -2110,6 +2110,7 @@
                 closeInspector();
                 ensurePanelOpen('presets');
                 setTimeout(() => {
+                    if (kit.parts.prompteditor?.revealInPanel?.(r.p.identifier, true)) return;
                     const target = document.querySelector(`#completion_prompt_manager_list [data-pm-identifier="${CSS.escape(r.p.identifier)}"]`);
                     if (target) {
                         try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* none */ }

@@ -465,18 +465,37 @@ try {
             if (!wasOpen && layBtn) { layBtn.click(); await wait(200); }
             await pmPart.sync?.();
             await wait(150);
-            document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot?.querySelector('[aria-expanded="false"]')?.click();
-            await wait(80);
-            scanShadow(document.querySelector('[data-stdesk-part="promptmgr-bar"]')?.shadowRoot);
-            note();
-            const firstId = document.querySelector('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]')?.dataset?.pmIdentifier;
+            const plRoot = document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot;
+            const poRoot = document.querySelector('[data-stdesk-part="promptlist-ov"]')?.shadowRoot;
+            if (plRoot) {
+                scanShadow(plRoot);
+                note();
+                plRoot.querySelector('.row .name')?.focus?.();
+                await wait(60);
+                scanShadow(plRoot);
+                note();
+                plRoot.querySelector('.tb .more')?.click();
+                await wait(80);
+                if (poRoot) scanShadow(poRoot);
+                note();
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                await wait(60);
+                plRoot.querySelector('.add')?.click();
+                await wait(80);
+                if (poRoot) scanShadow(poRoot);
+                note();
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                await wait(60);
+            }
+            const firstId = plRoot?.querySelector('.row[data-id]')?.dataset?.id || document.querySelector('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]')?.dataset?.pmIdentifier;
             const pmr = document.querySelector('[data-stdesk-part="promptmgr"]')?.shadowRoot;
             if (firstId) {
                 await pmPart.openContextMenu?.(firstId, 400, 300);
                 await wait(100);
-                scanShadow(pmr);
+                scanShadow(poRoot || pmr);
                 note();
-                pmPart.closeContextMenu?.();
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                await wait(60);
                 await pmPart.openMigrateDialog?.([firstId]);
                 await wait(140);
                 scanShadow(pmr);

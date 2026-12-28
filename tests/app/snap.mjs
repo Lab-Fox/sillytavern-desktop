@@ -121,7 +121,7 @@ try {
         await tap('from one panel to the next', i => rail(i % 2 ? 'lorebooks' : 'settings'), { n: 6, there: i => stands(i % 2 ? 'lorebooks' : 'settings') });
         await tap('open the AI panel', rail('ai'), { before: `document.body.click(); ${away}` });
         await P.ev(`document.body.click(); ${K}.layout.openDrawer('#left-nav-panel'); 'ok'`); await sleep(1200);
-        await tap('switch a prompt in the panel', i => `document.querySelectorAll('#completion_prompt_manager_list .prompt-manager-toggle-action')[${12 + i}]`, { wait: 1000 });
+        await tap('switch a prompt in the panel', i => `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot.querySelectorAll('.row .sw')[${12 + i}]`, { wait: 1000 });
         await P.ev(`${away}; ${K}.prompteditor.open(); 'ok'`); await until(`${PE}?.querySelectorAll('.list .row').length > 100`); await sleep(1500);
         const row = (i, c) => `[...${PE}.querySelectorAll('.list .row')].find(r => r.dataset.id === 'snap-${i}').querySelector('${c}')`;
         await P.ev(`${row(3, '.name')}.click(); 'ok'`); await sleep(900);

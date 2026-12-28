@@ -160,6 +160,96 @@
     try { const f = JSON.parse(localStorage.getItem(FIT_KEY) || '{}'); if (f && typeof f === 'object' && !Array.isArray(f)) fit = f; } catch { /* as it comes */ }
     let only = ''; const stays = new Set();                         // only: 'on' | 'changed'; stays: what was in it since (switched off, a prompt doesn't jump away)
 
+    // ---- Panel list (Batch 52: our finished list directly inside SillyTavern's Presets panel) ----
+    const PANEL_PART = 'promptlist', HIDE_STYLE_ID = 'stdesk-promptlist-hide';
+    const PANEL_LOOK = `
+        :host { all: initial; display: block; width: 100%; max-width: 100%; margin: 6px 0; font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13.5px; line-height: 1.35; color: var(--SmartThemeBodyColor, #e8ebf0); --line: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); --soft: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); --hot: var(--SmartThemeQuoteColor, #e18a24); --solid: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); }
+        [hidden] { display: none !important; }
+        * { box-sizing: border-box; }
+        button, input, select { font: inherit; color: inherit; }
+        button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+        button:disabled { opacity: 0.42; cursor: default; }
+        .tb { position: sticky; top: 0; z-index: 12; container-type: scroll-state; display: flex; align-items: center; gap: 4px; padding: 6px 0 6px; background: var(--solid); }
+        @container scroll-state(stuck: top) { .tb { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), 0 -16px 0 0 var(--solid); } }
+        .find { flex: 1 1 90px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); outline: none; font-size: 13px; }
+        .find:focus { border-color: var(--hot); }
+        .find::placeholder { color: inherit; opacity: 0.72; }
+        .only { flex: 0 0 auto; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; opacity: 0.85; white-space: nowrap; }
+        .only:hover { opacity: 1; background: var(--soft); }
+        .only[aria-pressed="true"] { opacity: 1; font-weight: 600; background: color-mix(in srgb, var(--hot) 24%, transparent); border: 1px solid color-mix(in srgb, var(--hot) 55%, transparent); }
+        .add { flex: 0 0 auto; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; opacity: 0.88; white-space: nowrap; }
+        .add:hover { opacity: 1; background: var(--soft); }
+        .ico { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; opacity: 0.78; }
+        .ico:hover, .ico:focus-visible, .ico[aria-expanded="true"] { opacity: 1; background: var(--soft); }
+        .list { position: relative; contain: layout style; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 6px; min-height: 40px; }
+        .row { position: relative; display: flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 6px 0 2px; border-radius: 8px; min-width: 0; scroll-margin-top: 48px; scroll-margin-bottom: 56px; }
+        .list.compact .row { min-height: 26px; font-size: 12.5px; }
+        .row.in { margin-left: 14px; }
+        .row:hover, .row:focus-within, .row.menu-open { background: var(--soft); }
+        .row.cur { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 13%, transparent); }
+        .row.sel { background: color-mix(in srgb, var(--hot) 20%, transparent); outline: 1px solid color-mix(in srgb, var(--hot) 55%, transparent); outline-offset: -1px; }
+        .row.off .name, .row.off .tok { opacity: 0.72; }
+        .row.flash { box-shadow: 0 0 0 2px var(--hot); }
+        .grip { flex: 0 0 12px; width: 12px; height: 26px; display: grid; place-items: center; cursor: grab; opacity: 0; font-size: 11px; touch-action: none; }
+        .row:is(:hover, .cur, :focus-within, .menu-open) .grip { opacity: 0.48; }
+        .grip:hover { opacity: 1 !important; }
+        .sw { position: relative; flex: 0 0 30px; width: 30px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 24%, transparent); }
+        .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--SmartThemeBodyColor, #e8ebf0); transition: transform 90ms ease; }
+        .sw[aria-checked="true"] { background: var(--hot); }
+        .sw[aria-checked="true"]::after { transform: translateX(13px); background: #fff; }
+        .sw.ext-locked { opacity: 0.48; cursor: not-allowed; }
+        .name { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 2px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .list.compact .name { height: 24px; }
+        .rowname { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid var(--hot); border-radius: 6px; background: var(--soft); outline: none; }
+        .acts { display: none; flex: 0 0 auto; align-items: center; gap: 3px; }
+        .row:is(:hover, .cur, :focus-within, .menu-open) .acts { display: inline-flex; }
+        .act { flex: 0 0 auto; height: 23px; min-width: 24px; padding: 0 5px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--soft); color: inherit; opacity: 0.88; border: 1px solid transparent; }
+        .act:hover, .act:focus-visible, .act[aria-expanded="true"] { opacity: 1; border-color: var(--line); background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 15%, transparent); }
+        .act.has { opacity: 1; background: color-mix(in srgb, var(--hot) 24%, transparent); border-color: color-mix(in srgb, var(--hot) 62%, transparent); font-weight: 600; }
+        .act i { font-size: 11px; }
+        .tok { flex: 0 0 auto; min-width: 34px; text-align: right; font-size: 12.5px; opacity: 0.8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .odd { flex: 0 0 auto; color: var(--hot); font-size: 11px; padding: 0 3px; }
+        .sec { display: flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 4px; padding-right: 4px; font-size: 13px; min-width: 0; }
+        .sec .fold { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 7px; opacity: 0.84; text-align: left; white-space: nowrap; }
+        .sec .fold:hover, .sec .fold:focus-visible { opacity: 1; background: var(--soft); }
+        .sec .fold span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+        .sec .fold small { flex: 0 0 auto; opacity: 0.8; font-size: 12px; }
+        .sec i.dot { flex: 0 0 8px; height: 8px; border-radius: 50%; }
+        .sec i.fa-solid { flex: 0 0 10px; width: 10px; font-size: 10px; }
+        .sec .ico { width: 26px; height: 26px; opacity: 0; }
+        .sec:hover .ico, .sec:focus-within .ico, .sec .ico:focus-visible { opacity: 0.8; }
+        .sec input { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--hot); border-radius: 6px; background: var(--soft); outline: none; }
+        .drop { position: absolute; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--hot); pointer-events: none; z-index: 4; }
+        .many { position: sticky; bottom: 0; z-index: 12; display: flex; align-items: center; flex-wrap: wrap; gap: 3px; margin-top: 4px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--solid); box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.3); }
+        .many span { margin-right: auto; font-size: 12.5px; opacity: 0.85; }
+        .many button { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; }
+        .many button:hover { background: var(--soft); }
+        .empty { padding: 18px 8px; text-align: center; opacity: 0.78; font-size: 13px; }
+        @media (prefers-reduced-motion: reduce) { .sw::after { transition: none; } }
+    `;
+    let panelHost = null, panelRoot = null, panelUi = null, panelOvHost = null, panelOvRoot = null, hideStyle = null;
+    let panelActive = false, panelCur = '', panelOnly = '', panelQuery = '';
+    const panelStays = new Set();
+    let panelPicked = new Set(), panelMany = false, panelLastPicked = '', panelNaming = '';
+    let panelDrag = null, panelPressed = false, panelDrawLater = false;
+    let panelRows = [], panelItems = [];
+    let panelMenuFrom = null, panelMenuAt = null, panelMenuBack = null, panelMenuRowId = '';
+    let panelToastTimer = 0, panelDrawTimer = 0, panelWarmTimer = 0, hiddenRenderTimer = 0, panelInitTimer = 0, panelStEvTimer = 0;
+    let panelSwapping = false, panelByMenuKey = false;
+    let panelExtLocks = new Map(), panelMountObs = null, panelExtObs = null;
+    let origMgrRender = null, origMgrRenderHost = null, inOurCount = false, panelLoading = false, rxRetrying = false;
+    const panelOffs = [], panelKept = new WeakMap(), panelLastRow = new Map();
+    const panelShown = () => on && panelActive && !isOpen;
+    const uiCur = () => (isOpen ? ui : panelUi);
+    const curId = () => (isOpen ? current : panelCur);
+    const setCurId = id => { if (isOpen) current = id; else panelCur = id; };
+    const pickedSet = () => (isOpen ? picked : panelPicked);
+    const setPickedSet = s => { if (isOpen) picked = s; else panelPicked = s; };
+    const manyOn = () => (isOpen ? many : panelMany);
+    const setManyOn = v => { if (isOpen) many = v; else panelMany = v; };
+    const namingNow = () => (isOpen ? naming : panelNaming);
+    const setNamingNow = v => { if (isOpen) naming = v; else panelNaming = v; };
+
     const el = (tag, cls = '', text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     const btn = (cls, text, guide, run, title) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = guide; if (title) { b.title = title; b.setAttribute('aria-label', title); } if (run) b.addEventListener('click', run); return b; };
     const hint = id => LK?.keyHint(id) || '', typer = LK?.makeTyper();
@@ -216,12 +306,25 @@
     const rowsNow = () => { let counts = {}; try { counts = mgr?.tokenHandler?.getCounts?.() || {}; } catch { /* none yet */ } return R.listRows({ prompts: prompts(), order: order(), counts, can, text: bodyOf }); };
     function setOrder(next) { mgr.removePromptOrderForCharacter(mgr.activeCharacter); mgr.addPromptOrderForCharacter(mgr.activeCharacter, next); }
 
+    function flushHiddenList() {
+        clearTimeout(hiddenRenderTimer);
+        hiddenRenderTimer = 0;
+        if (!mgr || window.NemoPromptRendering || !owed) return;
+        const run = () => {
+            if (!mgr || isOpen || !owed) return;
+            freeList();
+        };
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 600 });
+        else setTimeout(run, 80);
+    }
+
     // Something changed: SillyTavern keeps it (as its own list does), counts again and draws its list.
     function changed({ typing = false } = {}) {
         clearTimeout(saveTimer);
         saveTimer = setTimeout(flush, typing ? 400 : 0);
         clearTimeout(countTimer);
         countTimer = setTimeout(count, typing ? 1500 : 250);
+        if (panelShown()) kit.ai?.refresh?.();
     }
     function flush() {
         clearTimeout(saveTimer); saveTimer = 0;
@@ -232,9 +335,49 @@
     }
     async function count() {
         clearTimeout(countTimer); countTimer = 0;
+        if (!mgr) return;
+        const heldForPanel = !isOpen && panelActive && !window.NemoPromptRendering;
+        if (heldForPanel) holdList();
+        inOurCount = true;
         try {
-            if (window.NemoPromptRendering?.refresh) { await mgr.tryGenerate(); await window.NemoPromptRendering.refresh(); } else mgr.render(true);
+            if (window.NemoPromptRendering?.refresh) { await mgr.tryGenerate(); await window.NemoPromptRendering.refresh(); }
+            else mgr.render(true);
         } catch { /* the sizes stay as they were */ }
+        finally { inOurCount = false; }
+        if (heldForPanel) {
+            clearTimeout(hiddenRenderTimer);
+            hiddenRenderTimer = setTimeout(flushHiddenList, 450);
+        }
+    }
+
+    function releaseHoldQuietly() {
+        clearTimeout(hiddenRenderTimer);
+        hiddenRenderTimer = 0;
+        if (!resting) return;
+        const m = resting.mgr, own = resting.own; resting = null; owed = false;
+        DRAWN.forEach((k, i) => { if (own[i]) Object.defineProperty(m, k, own[i]); else delete m[k]; });
+    }
+    // Wrap mgr.render so external callers (chat-toggle-groups, ST-Copilot, SillyTavern itself)
+    // immediately update our panel list without touching SillyTavern's source.
+    function wrapMgrRender() {
+        if (!mgr || typeof mgr.render !== 'function' || origMgrRenderHost === mgr) return;
+        unwrapMgrRender();
+        const desc = Object.getOwnPropertyDescriptor(mgr, 'render');
+        origMgrRender = { mgr, desc };
+        origMgrRenderHost = mgr;
+        const base = mgr.render;
+        mgr.render = function (...args) {
+            if (!inOurCount) releaseHoldQuietly();
+            const res = base.apply(this, args);
+            if (!inOurCount && panelActive) drawPanelSoon(60);
+            return res;
+        };
+    }
+    function unwrapMgrRender() {
+        if (!origMgrRender) return;
+        const { mgr: m, desc } = origMgrRender;
+        origMgrRender = null; origMgrRenderHost = null;
+        if (desc) Object.defineProperty(m, 'render', desc); else delete m.render;
     }
 
     // SillyTavern draws its own list of prompts anew after each count (0.2 s with 170 prompts). Nobody sees
@@ -269,8 +412,11 @@
         if (JSON.stringify(was.sections) !== JSON.stringify(sections)) await keepSections(was.sections);
         if (was.gave) { if (from === undo) rx?.disallow(); else rx?.allow(); to.at(-1).gave = true; } // (a paste had its regexes allowed)
         typedFor = ''; edFor = null; if (ui) delete ui.where.dataset.id;
-        current = promptOf(current) ? current : was.current;
-        changed(); draw(); hideToast(); keepCursor();
+        if (isOpen) current = promptOf(current) ? current : was.current;
+        else panelCur = promptOf(panelCur) ? panelCur : was.current;
+        changed();
+        if (isOpen) draw(); else drawPanel();
+        hideToast(); keepCursor();
         return true;
     }
     // Regexes followed these moves: every later step gets them as they were after the moves before it, so that one step
@@ -294,7 +440,9 @@
         if (readOnly) { say('This SillyTavern can only be read here.'); return false; }
         const was = shotNow();
         if (run() === false) return false;
-        remember(was); changed(); draw(); keepCursor();
+        remember(was); changed();
+        if (isOpen) draw(); else if (panelActive) drawPanel();
+        keepCursor();
         if (what) say(what, more);
         return true;
     }
@@ -310,7 +458,8 @@
         sections = next;
         groupState = { ...(groupState || {}), sections };
         await store('saveGroups', presetName, groupState);
-        kit.parts.promptmgr?.reloadGroups?.();
+        kit.parts.promptmgr?.reloadGroups?.(false);
+        if (panelActive) drawPanel();
     }
     function autoSections() {
         const taken = new Set(sections.flatMap(s => s.promptIds));
@@ -318,11 +467,20 @@
     }
 
     // ---- What one can do with prompts ----
-    const idsFor = id => (picked.size > 1 && picked.has(id) ? order().map(o => o.identifier).filter(x => picked.has(x)) : [id]);
+    const idsFor = id => { const pk = pickedSet(); return (pk.size > 1 && pk.has(id) ? order().map(o => o.identifier).filter(x => pk.has(x)) : [id]); };
     // For a key: those that are chosen, else the one with the cursor
-    const forKeys = at => { const all = order().map(o => o.identifier).filter(x => picked.has(x)); return all.length ? all : [at]; };
+    const forKeys = at => { const pk = pickedSet(), all = order().map(o => o.identifier).filter(x => pk.has(x)); return all.length ? all : [at]; };
     const some = ids => (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}”` : `${ids.length} prompts`);
     function toggle(ids, to) {
+        // Respect extension-owned locks (e.g. SillyTavern-WhiteLotus) in panel list
+        if (panelExtLocks.size) {
+            const lockedIds = ids.filter(id => panelExtLocks.has(id));
+            if (lockedIds.length === ids.length) {
+                triggerExtLocked(lockedIds[0]);
+                return;
+            }
+            if (lockedIds.length) ids = ids.filter(id => !panelExtLocks.has(id));
+        }
         act(() => {
             const counts = mgr.tokenHandler?.getCounts?.() || {};
             let n = 0;
@@ -335,11 +493,11 @@
             return n > 0;
         });
     }
-    function moveTo(ids, before) {
+    function moveTo(ids, before, what = '') {
         const next = R.moveIds(order(), ids, before);
         if (next.map(o => o.identifier).join() === order().map(o => o.identifier).join()) return;
         const secs = R.sectionsAfterMove(sections, next, ids), other = JSON.stringify(secs) !== JSON.stringify(sections), was = clone(order());
-        if (act(() => { setOrder(next); if (other) keepSections(secs); })) rx?.follow(ids, was);
+        if (act(() => { setOrder(next); if (other) keepSections(secs); }, what)) rx?.follow(ids, was);
     }
     // From "What is sent": in the list, and out of the chat when it stood there
     function putInList(id, before, more) {
@@ -348,78 +506,99 @@
         return ok;
     }
     function step(ids, by) {
-        const next = R.stepOrder(order(), ids, by, visibleIds()), was = clone(order());
+        const next = R.stepOrder(order(), ids, by, isOpen ? visibleIds() : panelVisibleIds()), was = clone(order());
         if (next && act(() => { setOrder(next); })) rx?.follow(ids, was);
     }
     function newPrompt() {
         const id = mgr.getUuidv4();
         if (!act(() => { mgr.addPrompt({ name: 'New prompt', role: 'system', content: '' }, id); insert(id); })) return;
-        select(id);
-        ui.title.focus(); ui.title.select();
+        if (isOpen) { select(id); ui.title.focus(); ui.title.select(); }
+        else { revealPanel(id); panelCur = id; startNaming(id); }
     }
     // (after the chosen one; SillyTavern itself puts it at the top and switches it off)
-    function insert(id, after = current, enabled = true) {
+    function insert(id, after = curId(), enabled = true) {
         const list = order(), i = list.findIndex(o => o.identifier === after);
         list.splice(i < 0 ? list.length : i + 1, 0, { identifier: id, enabled });
     }
     function takeOut(ids, forGood, word = 'deleted') {
         ids = ids.filter(id => promptOf(id) && can.remove(promptOf(id)));
         if (!ids.length) { say('SillyTavern needs these. They can be switched off.'); return; }
-        const stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their', along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0, theirs = forGood ? vs?.deleted(ids) : null;
-        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? word : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}${theirs?.words || ''}`, visible = visibleIds(), at = visible.indexOf(ids[0]);
+        const pk = pickedSet(), cur = curId(), stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their', along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0, theirs = forGood ? vs?.deleted(ids) : null;
+        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? word : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}${theirs?.words || ''}`, visible = isOpen ? visibleIds() : panelVisibleIds(), at = visible.indexOf(ids[0]);
         act(() => {
             theirs?.run();
             for (const id of ids) {
                 const p = promptOf(id);
                 mgr.detachPrompt(p, mgr.activeCharacter);
                 if (forGood) prompts().splice(prompts().indexOf(p), 1);
-                picked.delete(id);
+                pk.delete(id);
             }
-            if (ids.includes(current)) current = visible.slice(at).find(id => !ids.includes(id)) || visible.slice(0, at).pop() || 'main';
+            if (ids.includes(cur)) setCurId(visible.slice(at).find(id => !ids.includes(id)) || visible.slice(0, at).pop() || 'main');
             along?.run();
-        }, what, n ? [['Undo', undoLast], ['Keep regexes', () => { if (along.keep()) { changed(); draw(); say(`${its} ${n === 1 ? 'regex stays' : `${n} regexes stay`}.`, true); } }]] : true);
+        }, what, n ? [['Undo', undoLast], ['Keep regexes', () => { if (along.keep()) { changed(); if (isOpen) draw(); else drawPanel(); say(`${its} ${n === 1 ? 'regex stays' : `${n} regexes stay`}.`, true); } }]] : true);
     }
     // Each below its own, or all of them before another one (dragged with Ctrl)
     function duplicate(which, before) {
         const ids = [].concat(which).filter(id => promptOf(id) && !promptOf(id).marker), made = [];
         if (!ids.length) return;
         if (!act(() => {
-            current = ids[0];
+            setCurId(ids[0]);
             for (const id of ids) {
                 const p = promptOf(id), to = mgr.getUuidv4();
                 prompts().push({ ...clone(p), content: bodyOf(p), identifier: to, name: `${R.plainName(p)} (copy)`, system_prompt: false, marker: false }); insert(to, id, order().some(o => o.identifier === id && o.enabled !== false)); rx?.doubled(id, to); made.push(to);
             }
             if (before !== undefined) setOrder(R.moveIds(order(), made, before));
             intoSections(made);
-        }, outside && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`))) return;
+        }, (outside || !isOpen) && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`))) return;
         chosenNow(made);
     }
     // (new ones between two of a section belong to it)
     function intoSections(ids) { const secs = R.sectionsAfterMove(sections, order(), ids); if (JSON.stringify(secs) !== JSON.stringify(sections)) keepSections(secs); }
     // Its row can be seen: the search ends, its section unfolds
     function reveal(id) {
-        if (!isOpen || rowEl(id)) return;
+        if (!isOpen) { revealPanel(id); return; }
+        if (rowEl(id)) return;
         allRows();
         const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(id)), inOwn = sections.find(s => s.collapsed && s.promptIds.includes(id));
         if (inAuto) folded.delete(inAuto.id);
         if (inOwn) keepSections(sections.map(s => (s === inOwn ? { ...s, collapsed: false } : s)));
         drawList();
     }
-    function chosenNow(ids) { reveal(ids[0]); picked = new Set(ids.length > 1 ? ids : []); many = false; select(ids[0]); toList(); }
+    function chosenNow(ids) {
+        reveal(ids[0]);
+        setPickedSet(new Set(ids.length > 1 ? ids : []));
+        setManyOn(false);
+        if (isOpen) select(ids[0]);
+        else { panelCur = ids[0]; drawPanel(); }
+        toList();
+    }
     // Nothing has the cursor any more (its row is gone): the row that is shown gets it, or the next key goes nowhere
-    function keepCursor() { clearTimeout(cursorTimer); cursorTimer = setTimeout(() => { if (isOpen && view !== 'graph' && !naming && !pressed && ui.menu.hidden && !root.activeElement && (document.activeElement === document.body || document.activeElement === host)) toList(); }, 40); }
+    function keepCursor() {
+        clearTimeout(cursorTimer);
+        cursorTimer = setTimeout(() => {
+            if (isOpen && view !== 'graph' && !naming && !pressed && ui.menu.hidden && !root.activeElement && (document.activeElement === document.body || document.activeElement === host)) toList();
+            else if (panelShown() && !panelNaming && !panelPressed && panelUi?.menu.hidden && !panelRoot?.activeElement && document.activeElement === panelHost) toList();
+        }, 40);
+    }
     // The row that is shown gets the cursor
-    function toList() { if (isOpen) (rowEl(current)?.querySelector('.name') || ui.win).focus({ preventScroll: true }); }
+    function toList() {
+        if (isOpen) (rowEl(current)?.querySelector('.name') || ui.win).focus({ preventScroll: true });
+        else if (panelShown()) (panelRowEl(panelCur)?.querySelector('.name') || panelUi?.find)?.focus({ preventScroll: true });
+    }
 
     // ---- The clipboard ----
     const clipMark = () => { try { let m = localStorage.getItem('stdesk-clip'); if (!m) localStorage.setItem('stdesk-clip', m = mgr.getUuidv4()); return m; } catch { return ''; } };
     const stateNow = () => ({ prompts: prompts(), order: order(), extensions: mgr.serviceSettings.extensions });
     function clipboardEvent(e) {
-        if (!isOpen || !PC || view !== 'list' || (!copying && !e.composedPath().includes(host) && document.activeElement !== document.body) || kit.parts.promptmgr?.getState?.().migrateOpen) return;
-        const n = root.activeElement, at = n?.closest?.('.row')?.dataset.id;
-        if (!copying && (naming || typing(e) || !ui.menu.hidden)) return;
+        const inModal = isOpen && view === 'list' && (copying || e.composedPath().includes(host) || document.activeElement === document.body);
+        const inPanel = panelShown() && (copying || e.composedPath().includes(panelHost));
+        if ((!inModal && !inPanel) || !PC || kit.parts.promptmgr?.getState?.().migrateOpen) return;
+        const r = inModal ? root : panelRoot, u = inModal ? ui : panelUi;
+        const n = r?.activeElement, at = n?.closest?.('.row')?.dataset.id;
+        if (!copying && (namingNow() || typing(e) || !u?.menu.hidden)) return;
         if (e.type === 'paste') {
-            if (n && n !== ui.win && !ui.list.contains(n)) return;
+            if (inModal && n && n !== u.win && !u.list.contains(n)) return;
+            if (inPanel && n && !u.list.contains(n)) return;
             const clip = PC.readClip(e.clipboardData?.getData(PC.TYPE), clipMark()), text = e.clipboardData?.getData('text/plain');
             if (!clip && !text?.trim()) return;
             e.preventDefault(); e.stopImmediatePropagation(); paste(clip, text);
@@ -438,7 +617,7 @@
     }
     function copyFromMenu(ids) { copying = ids; try { document.execCommand('copy'); } finally { copying = null; } }
     function paste(clip, text) {
-        const chosen = order().map(o => o.identifier).filter(id => picked.has(id)), after = picked.size > 1 ? chosen.at(-1) : current, more = { after, newId: () => mgr.getUuidv4() };
+        const pk = pickedSet(), chosen = order().map(o => o.identifier).filter(id => pk.has(id)), after = pk.size > 1 ? chosen.at(-1) : curId(), more = { after, newId: () => mgr.getUuidv4() };
         const quiet = !!clip && !clip.allowed && !!rx?.allowed(), r = clip ? PC.pastePrompts(stateNow(), clip, { ...more, quiet, fixed: p => !!window.__stDesktopPresetCame?.FIXED.has(p.identifier) }) : PC.pasteText(stateNow(), text, more);
         if (!r) return;
         const n = r.ids.length, says = !clip ? '' : `${n === 1 ? `“${R.plainName(r.prompts.find(p => p?.identifier === r.ids[0]))}” pasted` : `${n} prompts pasted`}${r.regexes ? `, with ${r.regexes === 1 ? 'a regex' : `${r.regexes} regexes`}` : ''}.${quiet && r.regexes ? ` ${r.regexes === 1 ? 'It is' : 'They are'} off, as where ${r.regexes === 1 ? 'it comes' : 'they come'} from.` : ''}`;
@@ -451,9 +630,13 @@
         const p = promptOf(id);
         if (readOnly || !p) return;
         if (p.marker || !can.edit(p)) { say('SillyTavern fills this in, so its name stays.'); return; }
-        picked.clear(); reveal(id);
-        if (!rowEl(id)) { select(id); ui.title.focus(); ui.title.select(); return; } // (it isn't in the list)
-        naming = `p:${id}`; drawList();
+        pickedSet().clear(); reveal(id);
+        if (isOpen) {
+            if (!rowEl(id)) { select(id); ui.title.focus(); ui.title.select(); return; } // (it isn't in the list)
+            naming = `p:${id}`; drawList();
+        } else if (panelActive) {
+            panelNaming = `p:${id}`; drawPanel();
+        }
     }
     async function newSection(ids) {
         if (readOnly) return;
@@ -463,25 +646,35 @@
         // (a section is what stands together: the others come to the first one)
         const at = order().findIndex(o => o.identifier === first), after = order().slice(at).find(o => !ids.includes(o.identifier))?.identifier ?? null;
         setOrder(R.moveIds(order(), ids, after));
-        naming = id; picked.clear(); many = false;
+        setNamingNow(id); pickedSet().clear(); setManyOn(false);
         await keepSections([...sections.map(s => ({ ...s, promptIds: s.promptIds.filter(x => !ids.includes(x)) })).filter(s => s.promptIds.length), { id, name: 'New section', color: '#2a84c2', collapsed: false, promptIds: order().map(o => o.identifier).filter(x => ids.includes(x)) }]);
-        changed(); draw(); rx?.follow(ids, before);
+        changed();
+        if (isOpen) draw(); else drawPanel();
+        rx?.follow(ids, before);
     }
-    const editSection = (id, more) => keepSections(sections.map(s => (s.id === id ? { ...s, ...more } : s))).then(draw);
+    const editSection = (id, more) => keepSections(sections.map(s => (s.id === id ? { ...s, ...more } : s))).then(() => { if (isOpen) draw(); else drawPanel(); });
 
     // ---- Undo notice ----
     // withUndo: true, what Undo does instead, or its buttons: [words, run][]
     function say(text, withUndo = false) {
         const more = Array.isArray(withUndo) ? withUndo : withUndo ? [['Undo', typeof withUndo === 'function' ? withUndo : undoLast]] : [];
-        if (outside && !isOpen) { const step = undo.at(-1); saidThere = true; kit.parts.promptmgr?.say?.(text, more.map(([words, run]) => [words, () => fromOutside(run, step)])); return; }
-        if (!ui) return;
+        if (outside && !isOpen && !panelActive) { const step = undo.at(-1); saidThere = true; kit.parts.promptmgr?.say?.(text, more.map(([words, run]) => [words, () => fromOutside(run, step)])); return; }
+        const target = uiCur();
+        if (!target) return;
         if (!text) { hideToast(); return; }
-        ui.toast.replaceChildren(el('span', '', text));
-        ui.toast.append(...more.map(([words, run]) => btn('', words, 'ui-plus-pe-undo', () => { hideToast(); run(); })));
-        ui.toast.hidden = false;
+        if (!isOpen && target === panelUi) {
+            target.toast.replaceChildren(el('span', '', text));
+            target.toast.append(...more.map(([words, run]) => btn('', words, 'ui-plus-pe-undo', () => { hideToast(); run(); })));
+            target.toast.hidden = false;
+            clearTimeout(panelToastTimer); panelToastTimer = setTimeout(hideToast, withUndo ? 9000 : 4500);
+            return;
+        }
+        target.toast.replaceChildren(el('span', '', text));
+        target.toast.append(...more.map(([words, run]) => btn('', words, 'ui-plus-pe-undo', () => { hideToast(); run(); })));
+        target.toast.hidden = false;
         clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, withUndo ? 9000 : 4500);
     }
-    function hideToast() { clearTimeout(toastTimer); if (ui) ui.toast.hidden = true; }
+    function hideToast() { clearTimeout(toastTimer); clearTimeout(panelToastTimer); if (ui) ui.toast.hidden = true; if (panelUi) panelUi.toast.hidden = true; }
 
     // ---- Menus ----
     // items: [words, run, { small, on, off, more: opens what can be done with it, peek: a text to look at }] | '-' | { note } | { field, done(words or null, whether the menu goes on) }
@@ -556,16 +749,50 @@
         const s = mgr.serviceSettings, all = what.every(w => PS.inQuick(s.extensions, w));
         return [[all ? 'Take out of Quick settings' : 'Show in Quick settings', () => { if (act(() => { s.extensions = what.reduce((e, w) => (PS.inQuick(e, w) === !all ? e : PS.withQuick(e, w, !all)), s.extensions || {}); }, all ? 'Taken out of the Quick settings.' : 'It is in the Quick settings of the preset panel now.')) kit.ai.refresh(); }, { off: readOnly }]];
     }
-    function promptItems(ids) {
-        const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), at = visibleIds().indexOf(ids[0]);
+    function moveLandmark(ids, where) {
+        const sayWords = { top: 'Moved to the top.', 'before:chatHistory': 'Moved before the chat.', 'after:chatHistory': 'Moved after the chat.', bottom: 'Moved to the bottom.' }[where] || '';
+        moveTo(ids, R.landmarkTarget(order(), where), sayWords);
+    }
+    function promptItems(ids, { inPanel = false } = {}) {
+        const one = ids.length === 1, p = promptOf(ids[0]), mine = ids.some(id => promptOf(id) && can.remove(promptOf(id))), vis = inPanel ? panelVisibleIds() : visibleIds(), at = vis.indexOf(ids[0]);
+        const curOn = one && order().some(o => o.identifier === ids[0] && o.enabled !== false);
+        const canTog = ids.some(id => promptOf(id) && can.toggle(promptOf(id)));
+        const moveSub = () => [
+            ['Move to top', () => moveLandmark(ids, 'top'), { off: readOnly }],
+            ['Move before the chat', () => moveLandmark(ids, 'before:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
+            ['Move after the chat', () => moveLandmark(ids, 'after:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
+            ['Move to the bottom', () => moveLandmark(ids, 'bottom'), { off: readOnly }],
+        ];
+        const openSub = inPanel ? (items => openPanelMenuItems(items, panelMenuAt)) : (items => openMenu(items, menuAt));
         return [
-            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }], vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }], one && vs?.cameItem(ids[0]), ids.some(id => !promptOf(id)?.marker) && ['Duplicate', () => duplicate(ids), { small: hint('duplicate'), off: readOnly }], one && !p?.marker && view === 'list' && ['Rename', () => startNaming(ids[0]), { small: hint('rename'), off: readOnly }],
-            PC && ids.some(id => !promptOf(id)?.marker) && ['Copy', () => copyFromMenu(ids), { small: hint('copy') }], PC && held && ['Paste', () => paste(PC.readClip(held, clipMark())), { small: 'Ctrl+V', off: readOnly }],
-            at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 }], at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓' }],
+            inPanel && one && ['Edit', () => open({ id: ids[0] }), { off: !p || !can.edit(p) }],
+            inPanel && canTog && (one
+                ? [curOn ? 'Disable' : 'Enable', () => toggle(ids, !curOn), { off: readOnly }]
+                : [`Enable all (${ids.length})`, () => toggle(ids, true), { off: readOnly }]),
+            inPanel && canTog && !one && [`Disable all (${ids.length})`, () => toggle(ids, false), { off: readOnly }],
+            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }],
+            vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }],
+            one && vs?.cameItem(ids[0]),
+            ids.some(id => !promptOf(id)?.marker) && ['Duplicate', () => duplicate(ids), { small: hint('duplicate'), off: readOnly }],
+            one && !p?.marker && (inPanel || view === 'list') && ['Rename', () => startNaming(ids[0]), { small: hint('rename'), off: readOnly }],
+            PC && ids.some(id => !promptOf(id)?.marker) && ['Copy', () => copyFromMenu(ids), { small: hint('copy') }],
+            one && p && ['Copy prompt as JSON', () => {
+                try {
+                    navigator.clipboard?.writeText?.(JSON.stringify(p, null, 2));
+                    say(`Copied JSON for “${R.plainName(p)}”.`);
+                } catch { say('Clipboard unavailable.'); }
+            }],
+            PC && held && ['Paste', () => paste(PC.readClip(held, clipMark())), { small: 'Ctrl+V', off: readOnly }],
+            at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 || readOnly }],
+            at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓', off: readOnly }],
+            ['Move to…', () => openSub(moveSub()), { off: readOnly }],
             ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
-            ['New section', () => newSection(ids)],
-            ...quickItem(ids.filter(id => rowsNow().find(r => r.id === id)?.canToggle).map(p => ({ p }))),
-            mine && '-', mine && ['Take out of the list', () => takeOut(ids, false)], mine && ['Delete', () => takeOut(ids, true), { small: hint('delete') }],
+            ['New section', () => newSection(ids), { off: readOnly }],
+            ['Group into a section…', () => kit.parts.promptmgr?.openGroupDialog?.(ids), { off: readOnly }],
+            ...quickItem(ids.filter(id => rowsNow().find(r => r.id === id)?.canToggle).map(x => ({ p: x }))),
+            mine && '-',
+            mine && ['Take out of the list', () => takeOut(ids, false), { off: readOnly }],
+            mine && ['Delete', () => takeOut(ids, true), { small: hint('delete'), off: readOnly }],
         ];
     }
     function ownMenu(e) {
@@ -1054,7 +1281,7 @@
     }
 
     // ---- Open, close ----
-    // at: { view: 'list' | 'graph' | 'sent', id: a prompt, add: start a new one }
+    // at: { view: 'list' | 'graph' | 'sent', id: a prompt, add: start a new one, side: 'changes' | 'regex', expandRegex: true, makeRegex: true }
     async function open(at = {}) {
         if (!on || (ctx()?.mainApi && ctx().mainApi !== 'openai') || kit.dialogOpen?.()) return false;
         if (!await loadManager() || !on) return false;
@@ -1088,7 +1315,17 @@
         await setView(at.view || 'list');
         if (!isOpen) return true;
         if (!Number(mgr.tokenUsage)) count();
-        warmSoon();
+        if (at.side === 'changes' && view === 'list') { setSide('changes'); drawPane(); }
+        else if (at.side === 'regex' && view === 'list' && rx) { rx.show(); setSide('regex'); drawPane(); }
+        else if (at.expandRegex && view === 'list' && rx) { rx.openAtPrompt?.(); warmSoon(); }
+        else if (at.makeRegex && view === 'list' && rx) {
+            const p = promptOf(current);
+            rx.warm();
+            if (p && rx.canMake(p)) rx.make(current);
+            else drawPane();
+        } else {
+            warmSoon();
+        }
         if (at.add) newPrompt(); else if (view !== 'graph') (rowEl(current)?.querySelector('.name') || ui.win).focus({ preventScroll: true });
         return true;
     }
@@ -1113,6 +1350,7 @@
         for (const off of offs.splice(0)) off();
         if (returnTo?.isConnected && returnTo !== document.body) returnTo.focus?.({ preventScroll: true });
         returnTo = null;
+        if (panelActive) { if (current) panelCur = current; drawPanelSoon(30); }
     }
 
     // While it is open: SillyTavern counted again, another preset was chosen, something was saved.
@@ -1179,6 +1417,792 @@
     // (the editor can still be loading)
     function intoText(id, tries = 40) { if (!isOpen || current !== id || promptOf(id)?.marker || side !== 'text') return; if (ed && edFor === id && ed.host.isConnected) ed.view.focus(); else if (tries) setTimeout(() => intoText(id, tries - 1), 50); }
     const undoLastSync = () => { if (!undo.length) return false; undoLast(); return true; };
+
+    // ---- Panel list implementation (Batch 52) ----
+    const panelRowEl = id => panelUi?.list?.querySelector(`.row[data-id="${CSS.escape(id)}"]`) || null;
+    const panelVisibleIds = () => panelRows.map(r => r.id);
+    const panelNarrowed = () => !!panelOnly || !!panelQuery.trim();
+    const panelShownRows = () => {
+        let all = rowsNow();
+        if (panelOnly) {
+            const has = panelOnly === 'changed' && new Set(changesNow().map(c => c.id));
+            all = all.filter(r => { if (has ? has.has(r.id) : r.on) panelStays.add(r.id); return panelStays.has(r.id); });
+        }
+        return panelQuery.trim() ? all.filter(r => R.matches(r, panelQuery)) : all;
+    };
+    function showPanelOnly(what) {
+        panelOnly = what; panelStays.clear();
+        if (!panelUi) return;
+        for (const b of panelUi.tb.querySelectorAll('.only')) b.setAttribute('aria-pressed', String(b.dataset.only === panelOnly));
+    }
+    function panelAllRows() {
+        const yes = panelNarrowed() || !!panelQuery;
+        panelQuery = '';
+        if (panelUi) panelUi.find.value = '';
+        showPanelOnly('');
+        return yes;
+    }
+    function readExtLocks() {
+        const next = new Map();
+        const stList = document.querySelector('#completion_prompt_manager_list');
+        if (stList) {
+            for (const li of stList.querySelectorAll('li[data-pm-identifier]')) {
+                const id = li.dataset.pmIdentifier;
+                if (!id) continue;
+                const tog = li.querySelector('.prompt-manager-toggle-action');
+                const owned = li.classList.contains('wl-prompt-owned') || tog?.getAttribute('aria-disabled') === 'true';
+                if (owned) next.set(id, { locked: true, title: tog?.title || 'Controlled by an extension' });
+            }
+        }
+        const changedLocks = next.size !== panelExtLocks.size || [...next].some(([k, v]) => panelExtLocks.get(k)?.title !== v.title);
+        panelExtLocks = next;
+        return changedLocks;
+    }
+    function triggerExtLocked(id) {
+        const lock = panelExtLocks.get(id);
+        const tog = document.querySelector(`#completion_prompt_manager_list li[data-pm-identifier="${CSS.escape(id)}"] .prompt-manager-toggle-action`);
+        if (tog) {
+            tog.click();
+        } else if (lock?.title) {
+            say(lock.title);
+        }
+    }
+    function ensureHideStyle() {
+        if (hideStyle?.isConnected) return;
+        hideStyle = document.createElement('style');
+        hideStyle.id = HIDE_STYLE_ID;
+        hideStyle.textContent = 'body.stdesk-pe-panel #completion_prompt_manager { display: none !important; }';
+        document.head.append(hideStyle);
+    }
+    function removeHideStyle() {
+        document.body.classList.remove('stdesk-pe-panel');
+        hideStyle?.remove(); hideStyle = null;
+    }
+    const PANEL_OV_LOOK = `
+        :host { all: initial; position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 5100; pointer-events: none; font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13.5px; line-height: 1.35; color: var(--SmartThemeBodyColor, #e8ebf0); --line: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); --soft: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); --hot: var(--SmartThemeQuoteColor, #e18a24); --solid: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); }
+        [hidden] { display: none !important; }
+        * { box-sizing: border-box; }
+        button, input { font: inherit; color: inherit; }
+        button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+        button:disabled { opacity: 0.42; cursor: default; }
+        .ico { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; opacity: 0.78; }
+        .ico:hover, .ico:focus-visible { opacity: 1; background: var(--soft); }
+        .menu { position: fixed; z-index: 2; pointer-events: auto; min-width: 224px; max-width: 330px; max-height: min(480px, calc(100dvh - 24px)); overflow-y: auto; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: var(--solid); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); }
+        .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 31px; padding: 0 10px; border-radius: 7px; text-align: left; font-size: 13px; }
+        .item:hover:not(:disabled), .item:focus-visible { background: var(--soft); }
+        .item span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .item small { opacity: 0.8; font-size: 12px; } .item i { color: var(--hot); font-size: 12px; }
+        .menu .line { display: flex; align-items: center; } .menu .line .item { flex: 1 1 auto; min-width: 0; width: auto; } .menu .imore { width: 28px; height: 28px; opacity: 0.55; font-size: 12px; } .menu .imore:hover, .menu .imore:focus-visible { opacity: 1; }
+        .menu input { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--hot); border-radius: 7px; background: var(--soft); color: inherit; font: inherit; outline: none; }
+        .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
+        .menu p { margin: 4px 10px; font-size: 12px; opacity: 0.8; }
+        .toast { position: fixed; left: 50%; top: max(12px, calc(100dvh - 64px)); transform: translateX(-50%); max-width: calc(100vw - 40px); pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 9px 15px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 10px; background: var(--solid); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 3; font-size: 13px; }
+        .toast button { color: var(--hot); font-weight: 600; }
+    `;
+    function buildPanelHost() {
+        if (panelHost) return;
+        panelHost = document.createElement('div');
+        panelHost.setAttribute('data-stdesk-part', PANEL_PART);
+        panelHost.setAttribute('data-stdesk-no-wheel', '1');
+        panelRoot = kit.shadow ? kit.shadow(panelHost) : panelHost.attachShadow({ mode: 'open' });
+        const link = href => Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
+        const tb = el('div', 'tb');
+        const find = el('input', 'find');
+        find.type = 'text'; find.placeholder = 'Find a prompt'; find.dataset.guide = 'ui-plus-pe-find';
+        find.setAttribute('aria-label', 'Find a prompt by its name or text');
+        find.addEventListener('input', () => { panelQuery = find.value; drawPanelList(); });
+        const chip = (what, text, title) => {
+            const b = btn('only', text, 'ui-plus-pe-only', () => {
+                showPanelOnly(panelOnly === what ? '' : what);
+                panelPicked.clear();
+                drawPanelList();
+                panelRowEl(panelCur)?.scrollIntoView({ block: 'nearest' });
+            }, title);
+            b.dataset.only = what; b.setAttribute('aria-label', text); b.setAttribute('aria-pressed', 'false');
+            return b;
+        };
+        const add = btn('add', '+ Add', 'ui-plus-pe-add', e => { if (!closePanelMenu()) openPanelAddMenu(e); });
+        add.disabled = readOnly;
+        const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closePanelMenu()) openPanelMoreMenu(e); }, 'More for the prompt list');
+        more.append(icon('fa-ellipsis'));
+        tb.append(find, chip('on', 'On', 'Only those that are on'), chip('changed', 'Changed', 'Only what changed since the preset was saved'), add, more);
+
+        const list = el('div', 'list');
+        list.addEventListener('pointerdown', panelDragStart);
+        list.addEventListener('pointermove', panelDragMove);
+        list.addEventListener('pointerup', e => panelDragEnd(e));
+        list.addEventListener('pointercancel', e => panelDragEnd(e, false));
+        list.addEventListener('contextmenu', e => {
+            const id = e.target.closest?.('.row')?.dataset.id;
+            const byKey = panelByMenuKey; panelByMenuKey = false;
+            if (!id || (e.shiftKey && !byKey)) return;
+            e.preventDefault();
+            if (!panelPicked.has(id)) { panelPicked.clear(); panelCur = id; drawPanelList(); }
+            const anchor = byKey ? panelRowEl(id)?.querySelector('.act-more') || panelRowEl(id)?.querySelector('.name') : null;
+            openPanelMenu(id, byKey ? null : e.clientX, byKey ? null : e.clientY, anchor);
+        });
+        const manyBar = el('div', 'many'); manyBar.hidden = true;
+        panelRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: PANEL_LOOK }), tb, list, manyBar);
+        panelRoot.addEventListener('pointerdown', e => { panelByMenuKey = false; if (e.button === 0) panelPressed = true; }, true);
+        panelRoot.addEventListener('keydown', e => { if (e.key !== 'Shift') panelByMenuKey = LK.menuKey(e); }, true);
+        for (const t of ['keydown', 'keyup', 'keypress']) panelHost.addEventListener(t, e => e.stopPropagation());
+
+        // Separate body-mounted overlay for menu & toast so they are never clipped or trapped in #left-nav-panel's stacking context
+        panelOvHost = document.createElement('div');
+        panelOvHost.setAttribute('data-stdesk-part', 'promptlist-ov');
+        panelOvHost.setAttribute('data-stdesk-no-wheel', '1');
+        panelOvRoot = kit.shadow ? kit.shadow(panelOvHost) : panelOvHost.attachShadow({ mode: 'open' });
+        const menu = el('div', 'menu'); menu.hidden = true; menu.setAttribute('role', 'menu');
+        menu.addEventListener('keydown', panelMenuKeys);
+        const toast = el('div', 'toast'); toast.hidden = true; toast.setAttribute('role', 'status');
+        panelOvRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: PANEL_OV_LOOK }), menu, toast);
+        for (const t of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'click']) panelOvHost.addEventListener(t, e => e.stopPropagation());
+        document.body.append(panelOvHost);
+
+        panelUi = { tb, find, add, more, list, many: manyBar, menu, toast, drop: el('div', 'drop') };
+    }
+    function closePanelMenu() {
+        if (!panelUi || panelUi.menu.hidden) return false;
+        panelMenuBack = null;
+        const inMenu = !!panelOvRoot?.activeElement?.closest?.('.menu');
+        panelUi.menu.hidden = true;
+        panelMenuFrom?.setAttribute('aria-expanded', 'false');
+        if (panelMenuRowId) { panelRowEl(panelMenuRowId)?.classList.remove('menu-open'); panelMenuRowId = ''; }
+        if (inMenu && panelMenuFrom) {
+            if (panelMenuFrom.isConnected) panelMenuFrom.focus({ preventScroll: true });
+            else toList();
+        }
+        panelMenuFrom = null;
+        return true;
+    }
+    function openPanelMenuItems(items, at, from = null, rowId = '') {
+        if (!panelUi) return;
+        closePanelMenu();
+        const m = panelUi.menu;
+        m.replaceChildren(...items.filter(Boolean).map(x => {
+            if (x === '-') return el('hr');
+            if (x.note) return el('p', '', x.note);
+            if (x.field !== undefined) {
+                const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', 'Name');
+                const end = (v, keepOpen) => { if (!panelMenuBack) return; panelMenuBack = null; closePanelMenu(); x.done(v, keepOpen); };
+                i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(i.value, true); } });
+                panelMenuBack = () => end(null, true); i.keep = () => end(i.value, false);
+                return i;
+            }
+            const [text, run, { small, on: ticked, off, more } = {}] = x;
+            const b = btn('item', undefined, rowId ? 'ui-plus-pm-ctx' : 'ui-plus-pe-menu', () => { closePanelMenu(); run(); });
+            b.append(el('span', '', text));
+            if (small) b.append(el('small', '', small));
+            if (ticked) { b.append(icon('fa-check')); b.setAttribute('aria-pressed', 'true'); }
+            b.disabled = !!off; b.setAttribute('role', 'menuitem');
+            if (!more) return b;
+            const line = el('div', 'line'), dots = btn('ico imore', undefined, 'ui-plus-pe-menu', () => { closePanelMenu(); more(); }, `More for ${text}`);
+            dots.append(icon('fa-ellipsis')); line.append(b, dots); b.more = more;
+            return line;
+        }));
+        m.hidden = false; panelMenuFrom = from; panelMenuRowId = rowId;
+        if (rowId) panelRowEl(rowId)?.classList.add('menu-open');
+        from?.setAttribute('aria-expanded', 'true');
+        const r = from?.getBoundingClientRect();
+        const w = m.offsetWidth || 224, h = m.offsetHeight || 200;
+        const [x, y] = panelMenuAt = (at && at[0] != null) ? at : r ? [r.right - w, r.bottom + 4] : [160, 160];
+        m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, Math.round(x)))}px`;
+        m.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, Math.round(y)))}px`;
+        const first = m.querySelector('input') || m.querySelector('.line .item[aria-pressed]') || m.querySelector('.item:not(:disabled)');
+        first?.focus({ preventScroll: true }); if (first?.matches('input')) first.select();
+    }
+    const panelMenuKeys = e => {
+        if (e.key === 'ArrowRight' && !e.altKey && panelOvRoot?.activeElement?.more) { const { more } = panelOvRoot.activeElement; e.preventDefault(); e.stopPropagation(); closePanelMenu(); more(); return; }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault(); e.stopPropagation();
+        const all = [...panelUi.menu.querySelectorAll('.item:not(:disabled)')], i = all.indexOf(panelOvRoot.activeElement);
+        all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
+    };
+    async function openPanelMenu(id, x, y, from = null) {
+        if (!panelActive || !panelUi || !await ensurePanelReady()) return;
+        const ids = idsFor(id);
+        openPanelMenuItems(promptItems(ids, { inPanel: true }), x != null ? [x, y] : null, from, id);
+    }
+    function openPanelVersionsMenu(id, from) {
+        if (!vs || !panelUi) return;
+        const rec = vs.of(id);
+        const p = promptOf(id);
+        const items = rec
+            ? vs.items(id, list => openPanelMenuItems(list, panelMenuAt, from, id))
+            : [
+                ['New version', () => vs.add([id]), { off: readOnly || !p || !!p.marker }],
+                vs.cameItem(id),
+            ].filter(Boolean);
+        if (!items.length) return;
+        openPanelMenuItems(items, null, from, id);
+    }
+    function openPanelAddMenu(e) {
+        const rest = R.notInList(prompts(), order());
+        openPanelMenuItems([
+            ['New prompt', newPrompt, { off: readOnly }],
+            rest.length > 0 && '-',
+            rest.length > 0 && { note: 'In this preset, not in the list:' },
+            ...rest.map(p => [R.plainName(p), () => { act(() => { insert(p.identifier); }); revealPanel(p.identifier); panelCur = p.identifier; drawPanel(); }, { off: readOnly }]),
+        ], null, e.currentTarget);
+    }
+    function openPanelMoreMenu(e) {
+        const secs = [...sections, ...autoSections()];
+        const anyOpen = secs.some(s => !s.collapsed);
+        const jumpItems = () => {
+            const ord = order();
+            const out = [
+                ['Top', () => { const id = ord[0]?.identifier; if (id) revealPanel(id, true); }],
+                ord.some(o => o.identifier === 'chatHistory') && ['Chat History', () => revealPanel('chatHistory', true)],
+                ['Bottom', () => { const id = ord.at(-1)?.identifier; if (id) revealPanel(id, true); }],
+            ];
+            if (secs.length) {
+                out.push('-');
+                for (const s of secs) {
+                    out.push([s.name, () => {
+                        const target = panelUi.list.querySelector(`.sec[data-section="${CSS.escape(s.id)}"]`) || panelRowEl(s.promptIds[0]);
+                        if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                    }, { small: String((s.promptIds || []).filter(x => x !== s.dividerId).length) }]);
+                }
+            }
+            return out;
+        };
+        const rxTotal = rx?.total?.() || 0;
+        openPanelMenuItems([
+            ['Choose several', () => { panelMany = true; panelPicked = new Set(); drawPanelList(); }, { small: 'Ctrl+click' }],
+            ['Jump to…', () => openPanelMenuItems(jumpItems(), panelMenuAt, e.currentTarget)],
+            ['Compact list', async () => {
+                groupState = { ...(groupState || { showCheckboxes: false, sections }), compact: !groupState?.compact };
+                await store('saveGroups', presetName, groupState);
+                drawPanel();
+            }, { on: !!groupState?.compact }],
+            secs.length > 0 && [anyOpen ? 'Fold all sections' : 'Unfold all sections', async () => {
+                const fold = anyOpen;
+                for (const s of autoSections()) { if (fold) folded.add(s.id); else folded.delete(s.id); }
+                if (sections.length) await keepSections(sections.map(s => ({ ...s, collapsed: fold })));
+                drawPanel();
+            }],
+            '-',
+            ['Graph', () => open({ view: 'graph', id: panelCur || current })],
+            ['What is sent', () => open({ view: 'sent', id: panelCur || current })],
+            ['What changed since saving', () => open({ view: 'list', side: 'changes' })],
+            rxTotal > 0 && ['All regexes', () => open({ view: 'list', side: 'regex' }), { small: String(rxTotal) }],
+            vs?.others().length > 0 && ['All to their original', () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }],
+            vs?.compared().length > 0 && ['Back to mine', () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
+            undo.length > 0 && ['Undo', undoLast, { small: 'Ctrl+Z' }],
+            redo.length > 0 && ['Redo', redoLast, { small: 'Ctrl+Y' }],
+            kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
+        ], null, e.currentTarget);
+    }
+    function drawPanelSoon(ms = 60) {
+        clearTimeout(panelDrawTimer);
+        panelDrawTimer = setTimeout(() => {
+            if (!panelActive || isOpen) return;
+            if (panelPressed) { panelDrawLater = true; return; }
+            if (!panelDrag && !panelNaming) drawPanel();
+        }, ms);
+    }
+    function drawPanel() {
+        if (!panelActive || !panelUi || !mgr) return;
+        if (rx && !rx.state().works && !rxRetrying) {
+            rxRetrying = true;
+            rx.load().finally(() => {
+                rxRetrying = false;
+                if (panelActive && !isOpen && rx?.state().works) drawPanelSoon(20);
+            });
+        }
+        panelUi.list.classList.toggle('compact', !!groupState?.compact);
+        panelUi.add.disabled = readOnly;
+        drawPanelList();
+    }
+    function drawPanelList() {
+        if (!panelActive || !panelUi || !mgr) return;
+        if (panelSwapping) { setTimeout(drawPanelList, 0); return; }
+        if (panelPressed) { panelDrawLater = true; return; }
+        const focusRow = panelRoot?.activeElement?.closest?.('.row')?.dataset.id;
+        const focusSel = panelRoot?.activeElement?.matches?.('.sw') ? '.sw'
+            : panelRoot?.activeElement?.matches?.('.act-ver') ? '.act-ver'
+            : panelRoot?.activeElement?.matches?.('.act-rx') ? '.act-rx'
+            : panelRoot?.activeElement?.matches?.('.act-dup') ? '.act-dup'
+            : panelRoot?.activeElement?.matches?.('.act-more') ? '.act-more' : '.name';
+        const had = panelRoot?.activeElement;
+        panelRows = panelShownRows();
+        versNow = vs?.all() || {};
+        oddNow = sm?.odd() || new Map();
+        const rxCounts = rx?.counts?.() || {};
+        panelItems = R.groupRows(panelRows, sections, { auto: autoSections(), open: panelNarrowed() });
+        const next = panelItems.map(it => (it.section ? panelSectionRow(it) : keptPanelRow(it.row, it.inside, rxCounts[it.row.id] || 0)));
+        if (!panelItems.length) {
+            next.push(el('div', 'empty', panelQuery.trim() ? 'Nothing found.' : panelOnly === 'changed' ? 'Nothing changed since the preset was saved.' : panelOnly ? 'All are off.' : 'No prompts here.'));
+        }
+        const was = [...panelUi.list.children].filter(n => n !== panelUi.drop);
+        const here = new Set(was);
+        if (was.length === next.length && next.every((n, i) => n === was[i] || !here.has(n))) {
+            panelSwapping = true;
+            try { next.forEach((n, i) => { if (n !== was[i]) was[i].replaceWith(n); }); }
+            finally { panelSwapping = false; }
+        } else {
+            panelSwapping = true;
+            try { panelUi.list.replaceChildren(...next); }
+            finally { panelSwapping = false; }
+        }
+        if (focusRow && !panelNaming && panelRoot.activeElement !== had) {
+            panelRowEl(focusRow)?.querySelector(focusSel)?.focus({ preventScroll: true });
+        }
+        drawPanelMany();
+    }
+    function keptPanelRow(r, inside, rxCount) {
+        const lock = panelExtLocks.get(r.id);
+        const ver = versNow[r.id];
+        const verSig = ver ? `${ver.on}/${ver.list.length}` : '';
+        const sig = panelNaming === `p:${r.id}` ? null : JSON.stringify([r.name, r.stName, r.on, r.canToggle, r.tokens, r.about, inside, verSig, rxCount, oddNow.get(r.id) || '', lock?.title || '', readOnly]);
+        let row = panelLastRow.get(r.id);
+        if (sig === null || !row || panelKept.get(row) !== sig) {
+            row = panelPromptRow(r, inside, rxCount, lock);
+            panelKept.set(row, sig);
+            panelLastRow.set(r.id, row);
+        }
+        row.classList.toggle('cur', r.id === panelCur);
+        row.classList.toggle('sel', panelPicked.has(r.id));
+        return row;
+    }
+    function panelPromptRow(r, inside, rxCount, lock) {
+        const row = el('div', `row${r.on ? '' : ' off'}${inside ? ' in' : ''}${r.id === panelCur ? ' cur' : ''}${panelPicked.has(r.id) ? ' sel' : ''}`);
+        row.dataset.id = r.id; row.dataset.guide = 'ui-plus-pe-row';
+        const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move';
+        const sw = btn('sw', undefined, 'ui-plus-pe-switch', e => {
+            e.stopPropagation();
+            const liveLock = panelExtLocks.get(r.id);
+            if (liveLock) { triggerExtLocked(r.id); return; }
+            toggle(panelPicked.size > 1 && panelPicked.has(r.id) ? [...panelPicked] : [r.id], !r.on);
+        });
+        sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(r.on));
+        sw.setAttribute('aria-label', lock ? `${r.name} (${lock.title})` : r.name);
+        if (lock) { sw.classList.add('ext-locked'); sw.setAttribute('aria-disabled', 'true'); sw.title = lock.title; }
+        else sw.disabled = !r.canToggle || readOnly;
+
+        const name = panelNaming === `p:${r.id}` ? panelRowName(r) : btn('name', r.name, 'ui-plus-pe-row', e => panelPick(r.id, e));
+        if (!name.matches('input')) name.title = r.stName && r.stName !== r.name ? `${r.name} (${r.stName})` : r.name;
+
+        const acts = el('span', 'acts');
+        if (!r.filled) {
+            const verRec = versNow[r.id];
+            const verBtn = btn(`act act-ver${verRec ? ' has' : ''}`, undefined, 'ui-plus-pe-versions', e => {
+                e.stopPropagation();
+                if (panelMenuFrom === verBtn && closePanelMenu()) return;
+                panelCur = r.id; drawPanelList();
+                openPanelVersionsMenu(r.id, panelRowEl(r.id)?.querySelector('.act-ver') || verBtn);
+            }, verRec ? `Versions of ${r.name} (${vs.place(verRec)})` : `Versions of ${r.name}`);
+            verBtn.setAttribute('aria-haspopup', 'menu');
+            verBtn.append(icon('fa-code-branch'));
+            if (verRec) verBtn.append(el('span', '', vs.place(verRec)));
+            acts.append(verBtn);
+        }
+        const rxBtn = btn(`act act-rx${rxCount > 0 ? ' has' : ''}`, undefined, 'ui-plus-pe-regexes', e => {
+            e.stopPropagation();
+            if (rxCount > 0) open({ id: r.id, expandRegex: true });
+            else open({ id: r.id, makeRegex: true });
+        }, rxCount > 0 ? `${rxCount} regex${rxCount === 1 ? '' : 'es'} for ${r.name}` : `Regexes for ${r.name}`);
+        rxBtn.append(el('span', '', rxCount > 0 ? `.* ${rxCount}` : '.*'));
+        acts.append(rxBtn);
+        if (!r.filled) {
+            const dupBtn = btn('act act-dup', undefined, 'ui-plus-pe-own', e => {
+                e.stopPropagation();
+                duplicate([r.id]);
+            }, `Duplicate ${r.name}`);
+            dupBtn.disabled = readOnly;
+            dupBtn.append(icon('fa-clone'));
+            acts.append(dupBtn);
+        }
+        const moreBtn = btn('act act-more', undefined, 'ui-plus-pe-own', e => {
+            e.stopPropagation();
+            if (panelMenuFrom === moreBtn && closePanelMenu()) return;
+            if (!panelPicked.has(r.id)) { panelPicked.clear(); panelCur = r.id; drawPanelList(); }
+            openPanelMenu(r.id, null, null, panelRowEl(r.id)?.querySelector('.act-more') || moreBtn);
+        }, `More for ${r.name}`);
+        moreBtn.setAttribute('aria-haspopup', 'menu');
+        moreBtn.append(icon('fa-ellipsis'));
+        acts.append(moreBtn);
+
+        const tok = el('span', 'tok', r.on && r.tokens ? (r.about ? '~' : '') + R.sizeText(r.tokens) : '—');
+        if (r.tokens && r.on) tok.title = `${r.about ? 'about ' : ''}${r.tokens.toLocaleString()} tokens`;
+
+        row.append(grip, sw, name);
+        if (oddNow.has(r.id) && sm?.sign) {
+            const s = sm.sign(oddNow.get(r.id), () => open({ id: r.id, view: 'sent' }));
+            s.classList.add('odd');
+            row.append(s);
+        }
+        row.append(acts, tok);
+        return row;
+    }
+    function panelRowName(r) {
+        const i = el('input', 'rowname'); let done = false;
+        i.value = r.name; i.dataset.guide = 'ui-plus-pe-name'; i.setAttribute('aria-label', 'Name');
+        const end = (keep, back) => {
+            if (done) return; done = true; panelNaming = '';
+            const v = i.value.trim(), p = promptOf(r.id);
+            if (!(keep && v && p && v !== r.name && act(() => { p.name = v; }))) drawPanel();
+            if (back) toList();
+        };
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(true, true); } });
+        i.addEventListener('blur', () => end(true));
+        i.cancel = () => end(false, true);
+        requestAnimationFrame(() => { i.focus(); i.select(); });
+        return i;
+    }
+    function panelSectionRow({ section: s, count: n, row }) {
+        const line = el('div', 'sec');
+        line.dataset.section = s.id;
+        if (panelNaming === s.id) {
+            const i = el('input'); i.value = s.name; i.dataset.guide = 'ui-plus-pe-section'; i.setAttribute('aria-label', 'Name of the section');
+            let done = false;
+            const end = keep => { if (done) return; done = true; panelNaming = ''; const v = i.value.trim(); if (keep && v && v !== s.name) editSection(s.id, { name: v }); else drawPanel(); };
+            i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) end(true); });
+            i.addEventListener('blur', () => end(true));
+            i.cancel = () => end(false);
+            line.append(i);
+            requestAnimationFrame(() => { i.focus(); i.select(); });
+            return line;
+        }
+        const fold = btn('fold', undefined, 'ui-plus-pe-section', () => {
+            if (s.auto) { if (!folded.delete(s.id)) folded.add(s.id); drawPanel(); }
+            else editSection(s.id, { collapsed: !s.collapsed });
+        });
+        const dot = el('i', 'dot'); dot.style.background = s.auto ? 'var(--line)' : s.color;
+        fold.setAttribute('aria-expanded', String(!s.collapsed));
+        fold.append(icon(s.collapsed ? 'fa-chevron-right' : 'fa-chevron-down'), dot, el('span', '', s.name), el('small', '', `(${n})`));
+        const more = btn('ico', undefined, 'ui-plus-pe-section', e => {
+            const ids = s.promptIds.filter(id => id !== s.dividerId);
+            openPanelMenuItems([
+                ['All on', () => toggle(ids, true)],
+                ['All off', () => toggle(ids, false)],
+                ['Choose all', () => { panelPicked = new Set(ids); drawPanelList(); }],
+                ...quickItem(ids.length ? [{ s: s.name, ids }] : []),
+                !s.auto && '-',
+                !s.auto && ['Rename', () => { panelNaming = s.id; drawPanelList(); }],
+                !s.auto && ['Remove the heading', () => { remember(); keepSections(sections.filter(x => x.id !== s.id)).then(drawPanel); say('The heading is gone, the prompts stay.', true); }],
+                s.auto && row && '-',
+                s.auto && row && ['Edit this line', () => open({ id: row.id })],
+            ], null, e.currentTarget);
+        }, 'More for this section');
+        more.append(icon('fa-ellipsis'));
+        line.append(fold, more);
+        return line;
+    }
+    function drawPanelMany() {
+        for (const id of [...panelPicked]) if (!order().some(o => o.identifier === id)) panelPicked.delete(id);
+        const yes = panelMany || panelPicked.size > 1;
+        panelUi.many.hidden = !yes;
+        if (!yes) return;
+        const ids = order().map(o => o.identifier).filter(id => panelPicked.has(id));
+        const b = (text, run) => { const x = btn('', text, 'ui-plus-pe-many', run); x.disabled = !ids.length; return x; };
+        const done = btn('ico', undefined, 'ui-plus-pe-many', panelLetGo, 'Choose none (Esc)'); done.append(icon('fa-xmark'));
+        panelUi.many.replaceChildren(
+            el('span', '', `${ids.length} chosen`),
+            b('On', () => toggle(ids, true)),
+            b('Off', () => toggle(ids, false)),
+            b('Section', () => newSection(ids)),
+            b('Copy to…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }),
+            b('Take out', () => takeOut(ids, false)),
+            b('Delete', () => takeOut(ids, true)),
+            done,
+        );
+    }
+    function panelLetGo() {
+        if (!panelMany && panelPicked.size < 2) return false;
+        panelMany = false; panelPicked.clear(); drawPanelList();
+        return true;
+    }
+    function panelPick(id, e, openEditor = true) {
+        if (e?.shiftKey && panelLastPicked) {
+            const all = [...panelUi.list.querySelectorAll('.row')].map(r => r.dataset.id);
+            const [x, y] = [all.indexOf(panelLastPicked), all.indexOf(id)].sort((m, n) => m - n);
+            if (x >= 0) { panelPicked = new Set(all.slice(x, y + 1)); drawPanelList(); return; }
+        }
+        if (panelMany || e?.ctrlKey || e?.metaKey) {
+            if (!panelMany && !panelPicked.size && panelCur && panelCur !== id && panelVisibleIds().includes(panelCur)) panelPicked.add(panelCur);
+            if (!panelPicked.delete(id)) panelPicked.add(id);
+            panelLastPicked = id; drawPanelList();
+            return;
+        }
+        panelPicked.clear();
+        panelCur = id; panelLastPicked = id;
+        drawPanelList();
+        if (openEditor) open({ id });
+    }
+    function revealPanel(id, flash = false) {
+        if (!panelActive || !panelUi) return false;
+        if (!panelRowEl(id)) {
+            panelAllRows();
+            const inAuto = autoSections().find(s => s.collapsed && s.promptIds.includes(id));
+            const inOwn = sections.find(s => s.collapsed && s.promptIds.includes(id));
+            if (inAuto) folded.delete(inAuto.id);
+            if (inOwn) keepSections(sections.map(s => (s === inOwn ? { ...s, collapsed: false } : s)));
+            drawPanelList();
+        }
+        const row = panelRowEl(id);
+        if (!row) return false;
+        panelCur = id;
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (flash) {
+            row.classList.add('flash');
+            setTimeout(() => row.classList.remove('flash'), 1200);
+        }
+        return true;
+    }
+    function panelDragStart(e) {
+        const grip = e.target.closest?.('.grip'), row = e.target.closest?.('.row');
+        if (!row || e.button !== 0 || readOnly || (!grip && e.pointerType === 'touch') || (!grip && !e.target.closest('.name'))) return;
+        panelDrag = { ids: idsFor(row.dataset.id), y: e.clientY, x: e.clientX, moving: false, before: undefined, pointer: e.pointerId };
+        if (grip) e.preventDefault();
+    }
+    function panelDragMove(e) {
+        if (!panelDrag || e.pointerId !== panelDrag.pointer) return;
+        if (e.pointerType !== 'touch' && !(e.buttons & 1)) { panelDragEnd(null, false); return; }
+        if (!panelDrag.moving) {
+            if (Math.abs(e.clientY - panelDrag.y) < 5) return;
+            panelDrag.moving = true;
+            try { panelUi.list.setPointerCapture(e.pointerId); } catch { /* continues */ }
+        }
+        panelUi.list.style.cursor = e.ctrlKey ? 'copy' : 'grabbing';
+        const box = panelUi.list.getBoundingClientRect();
+        const lines = [...panelUi.list.children].filter(n => n.matches('.row, .sec')).map(n => ({ n, r: n.getBoundingClientRect() }));
+        const at = lines.findIndex(l => e.clientY < l.r.top + l.r.height / 2), all = order().map(o => o.identifier);
+        const firstOf = l => (l.n.matches('.row') ? l.n.dataset.id : (s => all.find(id => s?.promptIds.includes(id)))(panelItems.find(i => i.section?.id === l.n.dataset.section)?.section));
+        panelDrag.before = at < 0 ? null : firstOf(lines[at]) ?? null;
+        if (at < 0 && panelNarrowed() && panelRows.length) {
+            const i = all.indexOf(panelRows[panelRows.length - 1].id);
+            panelDrag.before = all[i + 1] ?? null;
+        }
+        const y = at < 0 ? (lines[lines.length - 1]?.r.bottom ?? box.top) : lines[at].r.top;
+        panelUi.drop.style.top = `${y - box.top - 1}px`;
+        if (!panelUi.drop.isConnected) panelUi.list.append(panelUi.drop);
+    }
+    function panelDragEnd(e, drop = true) {
+        if (!panelDrag || (e && e.pointerId !== panelDrag.pointer)) return;
+        const d = panelDrag;
+        panelDrag = null; panelUi?.drop.remove();
+        if (panelUi) panelUi.list.style.cursor = '';
+        if (!d.moving) return;
+        const eat = c => { c.stopPropagation(); c.preventDefault(); };
+        panelUi.list.addEventListener('click', eat, { capture: true, once: true });
+        setTimeout(() => panelUi?.list.removeEventListener('click', eat, true), 60);
+        if (drop && d.before !== undefined) {
+            if (e?.ctrlKey && !readOnly) duplicate(d.ids, d.before);
+            else moveTo(d.ids, d.before);
+        }
+    }
+    function panelRelease() {
+        panelPressed = false;
+        if (panelDrawLater) { panelDrawLater = false; setTimeout(drawPanel, 0); }
+    }
+    function panelKeys(e) {
+        if (!panelShown() || kit.parts.promptmgr?.getState?.().migrateOpen || document.documentElement.classList.contains('stdesk-guide-ask')) return;
+        if (!e.composedPath().includes(panelHost)) return;
+        const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, k = LK.latin(e);
+        const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+        if (ctrl && k === 's') { stop(); flush(); kit.parts.presets?.save?.(); return; }
+        if (typing(e)) return;
+        if (e.repeat && ((ctrl && (k === 'x' || k === 'v')) || (e.shiftKey && (e.key === 'Delete' || e.key === 'Insert')))) { stop(); return; }
+        if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say('Nothing to undo.'); return; }
+        if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { stop(); if (redo.length) redoLast(); return; }
+        if (ctrl && k === 'f') { stop(); panelUi.find.focus(); panelUi.find.select(); return; }
+        if (!panelUi.menu.hidden) return;
+        const at = panelRoot?.activeElement?.closest?.('.row')?.dataset.id;
+        if (!at) return;
+        if (e.altKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { stop(); step(forKeys(at), e.key === 'ArrowUp' ? -1 : 1); return; }
+        const what = LK.listKey(e), now = performance.now(), onName = panelRoot.activeElement.matches('.name');
+        const all = [...panelUi.list.querySelectorAll('.row')], i = all.findIndex(r => r.dataset.id === at);
+        const go = idx => {
+            const id = all[idx]?.dataset.id;
+            if (!id) return;
+            if (e.shiftKey && LK.moves(what)) {
+                if (!all.some(r => r.dataset.id === panelLastPicked)) panelLastPicked = at;
+                panelPick(id, e, false);
+            } else if (!panelMany) {
+                panelPicked.clear(); panelCur = id; panelLastPicked = id; drawPanelList();
+            }
+            panelRowEl(id)?.querySelector('.name')?.focus({ preventScroll: true });
+            panelRowEl(id)?.scrollIntoView({ block: 'nearest' });
+        };
+        if (what === 'letter' || (e.key === ' ' && onName && what && typer.busy(now))) { stop(); go(typer.type(e.key, all.map(r => r.querySelector('.name').textContent), i, now)); return; }
+        if (LK.moves(what)) { stop(); go(LK.jump(what, i, all.length, 10)); return; }
+        if (what === 'held') { stop(); return; }
+        if (!what || ((what === 'toggle' || what === 'open') && !onName)) return;
+        stop();
+        if (what === 'all') { panelPicked = new Set(panelVisibleIds()); panelLastPicked = at; drawPanelList(); return; }
+        if (what === 'open') { panelPick(at, null, true); return; }
+        if (readOnly) { say('This SillyTavern can only be read here.'); return; }
+        const ids = forKeys(at), first = ids.includes(at) ? at : ids[0];
+        if (what === 'toggle') {
+            if (panelExtLocks.has(first)) triggerExtLocked(first);
+            else if (can.toggle(promptOf(first))) toggle(ids, !order().find(o => o.identifier === first)?.enabled);
+            else say('SillyTavern needs this one: it is always on.');
+        } else if (what === 'delete') { takeOut(ids, true); toList(); }
+        else if (what === 'duplicate') duplicate(ids);
+        else if (what === 'rename') startNaming(at);
+    }
+    function backPanel() {
+        if (!panelShown() || kit.parts.promptmgr?.getState?.().migrateOpen) return false;
+        if (panelMenuBack) { panelMenuBack(); return true; }
+        if (closePanelMenu()) return true;
+        if (panelDrag?.moving) { panelDragEnd(null, false); return true; }
+        if (panelNaming) { panelUi.list.querySelector('.sec input, .row input')?.cancel?.(); panelNaming = ''; return true; }
+        if (panelLetGo()) return true;
+        if (panelAllRows()) { drawPanelList(); return true; }
+        return false;
+    }
+    async function ensurePanelReady() {
+        if (!mgr && !await loadManager()) return false;
+        wrapMgrRender();
+        return true;
+    }
+    async function syncPanelMount() {
+        if (!on) return;
+        const isChat = !ctx()?.mainApi || ctx().mainApi === 'openai';
+        const stEl = document.querySelector('#completion_prompt_manager');
+        if (!isChat || !stEl) {
+            panelActive = false;
+            closePanelMenu(); hideToast();
+            document.body.classList.remove('stdesk-pe-panel');
+            if (panelHost) panelHost.hidden = true;
+            return;
+        }
+        ensureHideStyle();
+        buildPanelHost();
+        if (panelHost.parentNode !== stEl.parentNode || panelHost.nextSibling !== stEl) {
+            stEl.parentNode.insertBefore(panelHost, stEl);
+        }
+        panelHost.hidden = false;
+        document.body.classList.add('stdesk-pe-panel');
+        const wasActive = panelActive;
+        panelActive = true;
+        if (!wasActive) {
+            panelExtObs?.disconnect();
+            panelExtObs = new MutationObserver(() => {
+                clearTimeout(panelInitTimer);
+                panelInitTimer = setTimeout(() => {
+                    if (panelActive && readExtLocks()) drawPanelSoon(20);
+                }, 60);
+            });
+            panelExtObs.observe(stEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-disabled'] });
+            await initPanelData();
+            kit.parts.promptmgr?.sync?.();
+        } else if (readExtLocks()) {
+            drawPanelSoon(20);
+        }
+    }
+    async function initPanelData() {
+        if (panelLoading) return;
+        panelLoading = true;
+        try {
+            if (!await ensurePanelReady() || !on || !panelActive) return;
+            await rx?.load();
+            const name = nameNow();
+            const other = name !== presetName;
+            presetName = name;
+            if (other) { noUndo(); folded = new Set(); panelPicked.clear(); panelStays.clear(); }
+            if (other || !rx?.state().ready) rx?.start();
+            await loadSections();
+            if (!on || !panelActive) return;
+            if (panelCur && !promptOf(panelCur)) panelCur = '';
+            readExtLocks();
+            drawPanel();
+            vs?.loadCame?.();
+            clearTimeout(panelWarmTimer);
+            panelWarmTimer = setTimeout(() => {
+                if (!on || !panelActive || !rx || rx.isWarmed?.()) return;
+                const run = () => {
+                    if (!on || !panelActive || !rx || rx.isWarmed?.()) return;
+                    rx.warm();
+                    if (!isOpen) drawPanelList();
+                };
+                if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 600 });
+                else run();
+            }, 150);
+        } finally {
+            panelLoading = false;
+        }
+    }
+    async function followPanel() {
+        if (!on || !panelActive || isOpen) return;
+        if (!await ensurePanelReady()) return;
+        if (rx && !rx.state().works) await rx.load();
+        const name = nameNow();
+        if (name !== presetName) {
+            presetName = name; noUndo(); rx?.start(); vs?.loadCame?.();
+            panelStays.clear(); panelPicked.clear(); panelNaming = ''; folded = new Set();
+            panelLastRow.clear();
+            await loadSections();
+        }
+        readExtLocks();
+        drawPanel();
+        clearTimeout(panelWarmTimer);
+        panelWarmTimer = setTimeout(() => {
+            if (!on || !panelActive || !rx || rx.isWarmed?.()) return;
+            rx.warm();
+            if (!isOpen) drawPanelList();
+        }, 150);
+    }
+    function bindPanelGlobal() {
+        if (panelOffs.length) return;
+        const win = (type, fn, where = window, more) => { where.addEventListener(type, fn, more); panelOffs.push(() => where.removeEventListener(type, fn, more)); };
+        win('mousedown', e => {
+            if (panelUi && !panelUi.menu.hidden && !e.composedPath().includes(panelUi.menu) && !e.composedPath().includes(panelMenuFrom)) {
+                const i = panelUi.menu.querySelector('input');
+                if (i?.keep) i.keep(); else closePanelMenu();
+            }
+        }, window, true);
+        win('keydown', panelKeys, window, true);
+        for (const t of ['copy', 'cut', 'paste']) win(t, clipboardEvent, window, true);
+        win('pointerup', e => { panelDragEnd(e, false); panelRelease(); });
+        win('pointercancel', e => { panelDragEnd(e, false); panelRelease(); });
+        win('resize', closePanelMenu);
+        win('stdesk:prompts-moved', e => {
+            if (!panelActive || isOpen) return;
+            if (e.detail?.changed) drawPanel();
+            if (e.detail?.text) say(e.detail.text, e.detail.undo);
+        });
+        win('stdesk:sent', () => {
+            if (!panelActive || isOpen || !sm) return;
+            const signs = m => JSON.stringify([...m]);
+            if (signs(sm.odd()) !== signs(oddNow)) drawPanelSoon(80);
+        });
+        const onApiChange = () => setTimeout(syncPanelMount, 60);
+        const apiSel = document.querySelector('#main_api');
+        if (apiSel) win('change', onApiChange, apiSel);
+        const bindSt = (tries = 60) => {
+            if (!on) return;
+            const c = ctx(), es = c?.eventSource, types = c?.eventTypes || c?.event_types || {};
+            if (es && types) {
+                const st = (type, fn) => { if (!type) return; es.on(type, fn); panelOffs.push(() => es.removeListener?.(type, fn)); };
+                st(types.CHAT_COMPLETION_PROMPT_READY, () => drawPanelSoon(60));
+                st(types.OAI_PRESET_CHANGED_AFTER, () => setTimeout(followPanel, 120));
+                st(types.PRESET_CHANGED, () => setTimeout(followPanel, 120));
+                st(types.CHARACTER_EDITED, () => drawPanelSoon(120));
+                st(types.SETTINGS_LOADED_AFTER, () => { syncPanelMount(); followPanel(); });
+                return;
+            }
+            if (tries > 0) panelStEvTimer = setTimeout(() => { panelStEvTimer = 0; bindSt(tries - 1); }, 250);
+        };
+        bindSt();
+        panelOffs.push(() => { if (panelStEvTimer) { clearTimeout(panelStEvTimer); panelStEvTimer = 0; } });
+        panelMountObs = new MutationObserver(() => {
+            const stEl = document.querySelector('#completion_prompt_manager');
+            if (stEl && (!panelHost || panelHost.parentNode !== stEl.parentNode || panelHost.nextSibling !== stEl)) {
+                syncPanelMount();
+            }
+        });
+        const left = document.querySelector('#left-nav-panel') || document.body;
+        panelMountObs.observe(left, { childList: true, subtree: true });
+    }
+    function unbindPanelGlobal() {
+        for (const off of panelOffs.splice(0)) { try { off(); } catch { /* ignore */ } }
+        panelMountObs?.disconnect(); panelMountObs = null;
+        panelExtObs?.disconnect(); panelExtObs = null;
+        for (const t of [panelToastTimer, panelDrawTimer, panelWarmTimer, hiddenRenderTimer, panelInitTimer]) clearTimeout(t);
+        panelToastTimer = panelDrawTimer = panelWarmTimer = hiddenRenderTimer = panelInitTimer = 0;
+    }
 
     // ---- SillyTavern's own list leads here ----
     // The same change from there, while this window is closed; its notice stands in that list.
@@ -1327,27 +2351,49 @@
             kit.came?.use('prompteditor', true); kit.sent?.use('prompteditor', true); window.addEventListener('stdesk:sent', onSent);
             window.addEventListener('click', fromList, true);
             kit.esc?.register('prompteditor', 79, back);
+            kit.esc?.register('promptlist', 74, backPanel);
+            ensureHideStyle();
+            bindPanelGlobal();
+            syncPanelMount();
             kit.parts.promptmgr?.sync?.(); // (the branches in SillyTavern's own list)
             return 'on';
         },
-        configure(cfg) { readOnly = !!cfg?.readOnly; if (ui) ui.add.disabled = readOnly; return on ? 'on' : 'off'; },
+        configure(cfg) {
+            readOnly = !!cfg?.readOnly;
+            if (ui) ui.add.disabled = readOnly;
+            if (panelUi) { panelUi.add.disabled = readOnly; drawPanel(); }
+            return on ? 'on' : 'off';
+        },
         disable() {
             if (!on) return;
             close();
             on = false;
+            panelActive = false;
+            unbindPanelGlobal();
+            unwrapMgrRender();
+            freeList();
+            removeHideStyle();
+            panelHost?.remove(); panelHost = panelRoot = panelUi = null; panelLastRow.clear(); panelExtLocks.clear();
+            panelOvHost?.remove(); panelOvHost = panelOvRoot = null;
             kit.came?.use('prompteditor', false); kit.sent?.use('prompteditor', false); window.removeEventListener('stdesk:sent', onSent);
             window.removeEventListener('click', fromList, true);
             kit.esc?.unregister('prompteditor');
+            kit.esc?.unregister('promptlist');
             for (const t of [toastTimer, drawTimer, sentTimer, regexTimer]) clearTimeout(t);
             host?.remove(); host = root = ui = rx = vs = sm = null; peeked = null; presetName = ''; noUndo(); leftAs = '';
             kit.parts.promptmgr?.sync?.();
         },
         isOn: () => on,
         canOpen: () => on && (!ctx()?.mainApi || ctx().mainApi === 'openai'),
+        panelListOn: () => on && panelActive,
+        syncPanel: () => syncPanelMount(),
+        reloadSections: async () => { if (!presetName) presetName = nameNow(); if (presetName) await loadSections(); if (panelActive && !isOpen) drawPanel(); },
+        revealInPanel: (id, flash = true) => revealPanel(id, flash),
+        openPanelMenu,
         open, close, select, setView,
         inList,
         // (the graph made a copy of a prompt)
         doubled: (id, copy) => { if (isOpen) rx?.doubled(id, copy); },
-        getState: () => ({ on, built: !!host, open: isOpen, view, current, preset: presetName, side, picked: [...picked], undo: undo.length, readOnly, regex: rx?.state() || null, moving: sm?.state() || null }),
+        getState: () => ({ on, built: !!host, open: isOpen, panelOn: panelActive, panelCur, view, current, preset: presetName, side, picked: [...picked], panelPicked: [...panelPicked], undo: undo.length, readOnly, regex: rx?.state() || null, moving: sm?.state() || null }),
     };
 })();

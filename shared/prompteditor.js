@@ -150,3 +150,16 @@ export function changeLines(diff, moved = []) {
     }
     return out;
 }
+
+// Target `before` identifier for moveIds(order, ids, before) from a named landmark.
+export function landmarkTarget(order, where) {
+    const list = Array.isArray(order) ? order : [];
+    if (where === 'top') return list[0]?.identifier ?? null;
+    if (where === 'bottom') return null;
+    if (where === 'before:chatHistory') return list.some(o => o?.identifier === 'chatHistory') ? 'chatHistory' : null;
+    if (where === 'after:chatHistory') {
+        const i = list.findIndex(o => o?.identifier === 'chatHistory');
+        return i >= 0 && i + 1 < list.length ? (list[i + 1]?.identifier ?? null) : null;
+    }
+    return null;
+}

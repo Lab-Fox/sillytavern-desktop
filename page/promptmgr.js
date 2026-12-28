@@ -815,7 +815,8 @@
         ovUi.grpBackdrop.hidden = true;
         groupDialogIds = null;
         await persistPresetGroups();
-        await syncListDom();
+        if (kit.parts.prompteditor?.panelListOn?.()) await kit.parts.prompteditor.reloadSections?.();
+        else await syncListDom();
         showToast(`Grouped ${ids.length} prompt${ids.length === 1 ? '' : 's'} into "${name}".`);
     }
 
@@ -893,6 +894,18 @@
     async function syncListDom() {
         if (!on) return;
         const list = getListEl();
+        if (kit.parts.prompteditor?.panelListOn?.()) {
+            if (barHost?.parentNode) barHost.remove();
+            if (list) {
+                list.classList.remove('stdesk-pm-has-sel', 'stdesk-pm-show-chk', 'stdesk-pm-compact');
+                for (const n of list.querySelectorAll(`[${OWN_ATTR}]`)) n.remove();
+                for (const li of list.querySelectorAll('li.completion_prompt_manager_prompt')) {
+                    li.classList.remove('stdesk-pm-selected', 'stdesk-pm-filter-hide', 'stdesk-pm-sec-hide', 'stdesk-pm-drag-mate', 'stdesk-pm-flash');
+                }
+                unbindListEvents();
+            }
+            return;
+        }
         if (!list) return;
         list.setAttribute('data-stdesk-no-wheel', '1');
         ensureBarHost(list);
@@ -1306,6 +1319,10 @@
 
     // ---- 17E.3 Right-Click Prompt Context Menu ----
     async function openContextMenu(id, x, y) {
+        if (kit.parts.prompteditor?.panelListOn?.()) {
+            await kit.parts.prompteditor.openPanelMenu?.(id, x, y);
+            return;
+        }
         if (!ovUi) return;
         const data = await getPromptData();
         if (!data) return;
@@ -1990,9 +2007,13 @@
         closeContextMenu,
         openGroupDialog,
         sync: syncListDom,
-        reloadGroups: async () => {
+        reloadGroups: async (notify = true) => {
             lastPresetKey = '';
             await loadPresetGroups(true);
+            if (notify && kit.parts.prompteditor?.panelListOn?.()) {
+                await kit.parts.prompteditor.reloadSections?.();
+                return;
+            }
             await syncListDom();
         },
         getState: () => ({

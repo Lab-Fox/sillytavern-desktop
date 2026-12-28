@@ -736,6 +736,29 @@
             start() { first = raw(); firstOk = works() && allowed(); atPrompt = false; open = ''; query = ''; compare = picking = making = null; tied = null; moving = null; visit++; },
             // (the first look at a large preset takes a moment: after the window is there)
             warm() { if (works() && !tied) look(); },
+            isWarmed: () => !!tied,
+            openAtPrompt() { atPrompt = true; },
+            // Fast O(regexes) count per prompt from explicit attached links + cached ties (never triggers look()).
+            counts() {
+                const out = Object.create(null);
+                if (!works()) return out;
+                const byId = Object.create(null);
+                const add = (pid, sid) => {
+                    if (!pid || !sid) return;
+                    (byId[pid] ||= new Set()).add(sid);
+                };
+                const ln = attached();
+                for (const [sid, pids] of Object.entries(ln)) for (const pid of pids) add(pid, sid);
+                if (tied) {
+                    const scripts = list();
+                    for (const s of scripts) {
+                        if (!s || ln[s.id]) continue;
+                        for (const pid of goes(s)) add(pid, s.id);
+                    }
+                }
+                for (const [pid, set] of Object.entries(byId)) out[pid] = set.size;
+                return out;
+            },
             async end() {
                 dragEnd(null, false);
                 if (!works()) return;

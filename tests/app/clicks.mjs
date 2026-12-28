@@ -69,7 +69,7 @@ try {
     await P.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 'ok'`); await sleep(400);
     // (Batch 51: one click to the preset, SillyTavern's own field and list are right there)
     await job('Longer replies (and a number)', 2, `Number(${C}.chatCompletionSettings.openai_max_tokens) === 900`, g('layout-chip-ai'), `document.querySelector('#openai_max_tokens')`, async () => { await P.ev(`document.querySelector('#openai_max_tokens').select(); 'ok'`); await P.send('Input.insertText', { text: '900' }); await sleep(200); });
-    await job('Edit the prompts', 1, `window.__stDesktopPageKit.parts.prompteditor.getState().open`, `document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot.querySelector('button:has(.fa-pen)')`);
+    await job('Edit the prompts', 1, `window.__stDesktopPageKit.parts.prompteditor.getState().open`, `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot.querySelector('.row .name')`);
     await P.ev(`window.__stDesktopPageKit.parts.prompteditor.close(); ${g('layout-chip-ai')}.click(); 'ok'`); await sleep(500);
     await job('Find something', 1, `(s => /^(INPUT)$/.test(s?.activeElement?.tagName || ''))(${part('plus')})`, g('layout-find'));
     await P.ev(`window.__stDesktopPageKit.parts.plus.closeFind(); 'ok'`); await sleep(300);

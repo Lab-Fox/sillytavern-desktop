@@ -49,7 +49,7 @@ const SCREENS = {
     'message menu': { open: `document.querySelector('.last_mes .extraMesButtonsHint').click()`, only: 'chatscreen', esc: 1 },
     characters: { open: `${K}.layout.openDrawer('#right-nav-panel')`, only: 'people,layout' },
     'quick settings': { open: `${part('layout')}.querySelector('[data-guide="layout-chip-ai"]').click()`, only: 'quick', wait: 900, close: `${part('layout')}.querySelector('[data-guide="layout-chip-ai"]').click()` },
-    presets: { open: `${K}.layout.openDrawer('#left-nav-panel')`, only: 'promptmgr-bar,panel-more,layout' },
+    presets: { open: `${K}.layout.openDrawer('#left-nav-panel')`, only: 'promptlist,quick,panel-more,layout' },
     'SillyTavern+': { open: `${K}.plus.openPage()`, only: 'plus-page' },
     keys: { open: `${K}.plus.openKeys()`, only: 'plus-keys', close: `${K}.plus.closeKeys()` },
     search: { open: `${K}.plus.openFind(); (i => { i.value = 'lantern'; i.dispatchEvent(new Event('input', { bubbles: true })); })(${part('plus')}.querySelector('input'))`, only: 'plus', close: `${K}.plus.closeFind()` },

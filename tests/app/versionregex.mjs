@@ -107,11 +107,20 @@ try {
     await P.ev(`await ${K}.prompteditor.open({ id: 'vr-think' }); 'ok'`); await sleep(300); await key('ArrowLeft', 1); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300); await compare(); await shot('e2-compare'); const t1 = await tags(); check('Compare: which version each preset uses', /“Original” → “Version 2”/.test(t1), t1); await key('Escape'); await sleep(200);
     await P.ev(`await ${K}.prompteditor.open({ id: 'vr-think' }); 'ok'`); await sleep(300); await key('ArrowRight', 1); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(300);
 
-    // ---- SillyTavern's own list ----
-    await P.ev(`document.querySelector('#left-nav-panel').classList.contains('openDrawer') || document.querySelector('#leftNavDrawerIcon').click(); 'ok'`); await sleep(900); await P.ev(`await ${K}.promptmgr.sync(); 'ok'`); const ls = await whole();
-    const litem = re => `[...${M}.querySelectorAll('.ctx-item')].find(b => ${re}.test(b.textContent))`, ltoast = () => P.ev(`(t => t.hidden ? '' : t.querySelector('.toast-msg').textContent)(${M}.querySelector('.toast'))`);
-    await P.ev(`(async () => { const s = ${K}.promptmgr; for (const id of ['vr-short', 'vr-dark']) { const b = ${li('vr-short')} && document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="' + id + '"] .stdesk-pm-chk'); b?.click(); } await new Promise(r => setTimeout(r, 200)); await s.openContextMenu('vr-short', 500, 200); })(); 'ok'`); await sleep(500);
-    check('the same in SillyTavern\'s list', await P.ev(`!!${litem(/^Make one with versions/)}`), await P.ev(`[...${M}.querySelectorAll('.ctx-item')].map(b => b.textContent).join('|')`)); await on(litem(/^Make one/)); await sleep(500); check('made there', await rec('vr-short') === '*Short|Dark:1' && /Only “Short”/.test(await ltoast()), `${await rec('vr-short')} ${await ltoast()}`); await on(`[...${M}.querySelectorAll('.toast button')].find(b => b.textContent === 'Undo' && !b.hidden)`); await sleep(500); check('Undo there', await whole() === ls);
+    // ---- SillyTavern's own list (our panel list since Batch 52) ----
+    const PL = `document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot`, PO = `document.querySelector('[data-stdesk-part="promptlist-ov"]').shadowRoot`;
+    await P.ev(`document.querySelector('#left-nav-panel').classList.contains('openDrawer') || document.querySelector('#leftNavDrawerIcon').click(); 'ok'`); await until(`!!${PL}?.querySelector('.row[data-id="vr-short"]')`, 5000); await sleep(300); const ls = await whole();
+    const litem = re => `[...${PO}.querySelectorAll('.menu .item')].find(b => ${re}.test(b.textContent))`, ltoast = () => P.ev(`(t => t.hidden ? '' : t.textContent)(${PO}.querySelector('.toast'))`);
+    await on(`${PL}.querySelector('.tb .more')`);
+    await on(`[...${PO}.querySelectorAll('.menu .item')].find(b => /Choose several/.test(b.textContent))`);
+    await P.ev(`${PL}.querySelector('.row[data-id="vr-short"] .name')?.scrollIntoView({ block: 'center' }); 'ok'`);
+    await on(`${PL}.querySelector('.row[data-id="vr-short"] .name')`);
+    await P.ev(`${PL}.querySelector('.row[data-id="vr-dark"] .name')?.scrollIntoView({ block: 'center' }); 'ok'`);
+    await on(`${PL}.querySelector('.row[data-id="vr-dark"] .name')`);
+    await until(`/2 /.test(${PL}.querySelector('.many')?.textContent || '')`, 3000);
+    await sleep(200);
+    await P.ev(`await ${K}.promptmgr.openContextMenu('vr-short', 500, 200); 'ok'`); await sleep(400);
+    check('the same in SillyTavern\'s list', await P.ev(`!!${litem(/^Make one with versions/)}`), await P.ev(`[...${PO}.querySelectorAll('.menu .item')].map(b => b.textContent).join('|')`)); await on(litem(/^Make one/)); await sleep(500); check('made there', await rec('vr-short') === '*Short|Dark:1' && /Only “Short”/.test(await ltoast()), `${await rec('vr-short')} ${await ltoast()}`); await on(`[...${PO}.querySelectorAll('.toast button')].find(b => b.textContent === 'Undo' && !b.hidden)`); await sleep(500); check('Undo there', await whole() === ls);
 
     // ---- Ask mode ----
     await open('vr-think'); await openAt(); const known = new Set(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'guide', 'map.json'), 'utf8')).page.map(e => e.id)), unknown = (await P.ev(`[...${E}.querySelectorAll('.win :is(button, input, select), .menu button')].filter(b => b.getClientRects().length).map(b => b.dataset.guide || b.className)`)).filter(g => !known.has(g)); check('ask mode knows every control', !unknown.length, [...new Set(unknown)].join());

@@ -111,108 +111,99 @@ try {
         await window.__stDesktopPageKit.parts.promptmgr.sync();
         await new Promise(x => setTimeout(x, 150));
         return {
-            hasBar: !!document.querySelector('[data-stdesk-part="promptmgr-bar"]'),
-            listRows: document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt').length,
-            chks: document.querySelectorAll('#completion_prompt_manager_list .stdesk-pm-chk').length,
+            hasList: !!document.querySelector('[data-stdesk-part="promptlist"]'),
+            listRows: document.querySelector('[data-stdesk-part="promptlist"]')?.shadowRoot?.querySelectorAll('.row').length || 0,
+            stHidden: getComputedStyle(document.querySelector('#completion_prompt_manager')).display === 'none',
             activePreset: SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName(),
         };
     })()`);
-    check('setup opened Presets drawer and injected sticky toolbar + checkboxes onto prompt rows',
-        setupRes.hasBar && setupRes.listRows >= 4 && setupRes.chks === setupRes.listRows,
+    check('setup opened Presets drawer and mounted panel prompt list over hidden ST list',
+        setupRes.hasList && setupRes.listRows >= 4 && setupRes.stHidden,
         JSON.stringify(setupRes));
 
-    // ---- 17E.1: the way into the prompt editor; SillyTavern's own list of unattached prompts is its own again (Batch 25) ----
+    // ---- 17E.1: Single-row toolbar above the list; clicking a row opens the prompt editor ----
     const selTest = await evA(`(async () => {
-        const nativeSel = document.querySelector('#completion_prompt_manager_footer_append_prompt'), ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
-        nativeSel.dispatchEvent(ev);
-        const r = document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot, seen = () => [...r.querySelectorAll('button, input')].filter(b => b.getBoundingClientRect().height > 0).length;
-        const few = seen(); r.querySelector('[aria-expanded]').click(); await new Promise(x => setTimeout(x, 100)); const all = seen();
-        [...r.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit').click();
-        await new Promise(x => setTimeout(x, 900));
-        const st = window.__stDesktopPageKit.parts.prompteditor.getState(); window.__stDesktopPageKit.parts.prompteditor.close();
-        return { own: !ev.defaultPrevented, few, all, open: st.open, view: st.view };
+        const pl = document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot;
+        const tbCtrls = [...pl.querySelectorAll('.tb :is(button, input)')].filter(b => b.getBoundingClientRect().height > 0).length;
+        pl.querySelector('.row[data-id="b17e-p1"] .name').click();
+        await new Promise(x => setTimeout(x, 600));
+        const st = window.__stDesktopPageKit.parts.prompteditor.getState();
+        window.__stDesktopPageKit.parts.prompteditor.close();
+        return { tbCtrls, open: st.open, view: st.view };
     })()`);
-    check('17E.1 above the list: the filter, Edit and ⋯, the rest behind ⋯; Edit opens the prompt editor', selTest.own && selTest.few === 3 && selTest.all > 10 && selTest.open && selTest.view === 'list', JSON.stringify(selTest));
+    check('17E.1 above the list: single compact 5-control toolbar; clicking row opens prompt editor', selTest.tbCtrls === 5 && selTest.open && selTest.view === 'list', JSON.stringify(selTest));
 
-    // ---- 17E.2: Multi-Select (Ctrl+Click + checkbox) + Bulk Toggle + Contiguous Move ----
+    // ---- 17E.2: Multi-Select (Ctrl+Click) + Bulk Toggle + Move to top ----
     const bulkTest = await evA(`(async () => {
-        await window.__stDesktopPageKit.parts.promptmgr.sync();
-        const li1 = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="b17e-p1"]');
-        const li2 = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="b17e-p2"]');
-        li1.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
-        li2.querySelector('.stdesk-pm-chk').click();
-        await new Promise(x => setTimeout(x, 100));
-        const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
-        const bulkVisible = !r.querySelector('.bulk-bar').hidden;
-        const selectedCount = window.__stDesktopPageKit.parts.promptmgr.getState().selectedCount;
+        const pl = document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot;
+        const po = document.querySelector('[data-stdesk-part="promptlist-ov"]').shadowRoot;
+        pl.querySelector('.row[data-id="b17e-p1"] .name').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true, composed: true }));
+        pl.querySelector('.row[data-id="b17e-p2"] .name').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true, composed: true }));
+        await new Promise(x => setTimeout(x, 120));
+        const bulkVisible = !pl.querySelector('.many').hidden;
+        const selectedCount = window.__stDesktopPageKit.parts.prompteditor.getState().panelPicked.length;
 
-        // Bulk Disable both
-        const btns = [...r.querySelectorAll('.bulk-bar .bbtn')];
-        btns.find(b => b.textContent === 'Disable')?.click();
-        await new Promise(x => setTimeout(x, 450));
+        const btns = [...pl.querySelectorAll('.many button')];
+        btns.find(b => b.textContent === 'Off')?.click();
+        await new Promise(x => setTimeout(x, 250));
         const { promptManager } = await import('/scripts/openai.js');
         const o1 = promptManager.getPromptOrderEntry(promptManager.activeCharacter, 'b17e-p1')?.enabled;
         const o2 = promptManager.getPromptOrderEntry(promptManager.activeCharacter, 'b17e-p2')?.enabled;
 
-        // Bulk Enable both
-        btns.find(b => b.textContent === 'Enable')?.click();
-        await new Promise(x => setTimeout(x, 450));
+        btns.find(b => b.textContent === 'On')?.click();
+        await new Promise(x => setTimeout(x, 250));
         const e1 = promptManager.getPromptOrderEntry(promptManager.activeCharacter, 'b17e-p1')?.enabled;
         const e2 = promptManager.getPromptOrderEntry(promptManager.activeCharacter, 'b17e-p2')?.enabled;
 
-        // Move selected block to Top
-        const moveSel = r.querySelector('.bulk-bar .bsel');
-        moveSel.value = 'top';
-        moveSel.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise(x => setTimeout(x, 450));
+        pl.querySelector('.row[data-id="b17e-p1"] .act-more').click();
+        await new Promise(x => setTimeout(x, 120));
+        [...po.querySelectorAll('.menu .item')].find(b => /Move to…/.test(b.textContent))?.click();
+        await new Promise(x => setTimeout(x, 100));
+        [...po.querySelectorAll('.menu .item')].find(b => /Move to top/.test(b.textContent))?.click();
+        await new Promise(x => setTimeout(x, 250));
         const topTwo = promptManager.getPromptOrderForCharacter(promptManager.activeCharacter).slice(0, 2).map(x => x.identifier);
 
         return { bulkVisible, selectedCount, disabledBoth: o1 === false && o2 === false, enabledBoth: e1 === true && e2 === true, topTwo };
     })()`);
-    check('17E.2 Ctrl+Click and checkboxes select prompts, Floating Bulk Bar disables/enables and moves block contiguously',
+    check('17E.2 Ctrl+Click selects prompts, bottom bar disables/enables and moves block contiguously to top',
         bulkTest.bulkVisible && bulkTest.selectedCount === 2 && bulkTest.disabledBoth && bulkTest.enabledBoth
         && bulkTest.topTwo.includes('b17e-p1') && bulkTest.topTwo.includes('b17e-p2'),
         JSON.stringify(bulkTest));
 
     // ---- 17E.3: Right-Click Context Menu (no Radial Wheel clash) + Cross-Preset Migration + Undo ----
     const migTest = await evA(`(async () => {
-        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } }; // (saving takes its time on a busy disk)
+        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } };
         const beforePreset = SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName();
-        // (SillyTavern may be drawing the list again right now: then once more)
-        let cm, ctxOpen = false;
-        for (let k = 0; k < 8 && !ctxOpen; k++) {
-            const li1 = document.querySelector('#completion_prompt_manager_list li[data-pm-identifier="b17e-p1"]');
-            cm = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 360, clientY: 280 });
-            li1?.dispatchEvent(cm);
-            await new Promise(x => setTimeout(x, 120));
-            ctxOpen = window.__stDesktopPageKit.parts.promptmgr.getState().ctxOpen;
-        }
+        const pl = document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot;
+        const po = document.querySelector('[data-stdesk-part="promptlist-ov"]').shadowRoot;
+        const n1 = pl.querySelector('.row[data-id="b17e-p1"] .name');
+        const cm = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 360, clientY: 280 });
+        n1.dispatchEvent(cm);
+        await new Promise(x => setTimeout(x, 150));
+        const ctxOpen = !po.querySelector('.menu').hidden;
         const wheelOpen = window.__stDesktopPageKit.parts.wheel?.getState?.().wheelOpen || false;
 
-        const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
-        const migItem = [...r.querySelectorAll('.ctx-item')].find(b => /Copy .*to another preset/i.test(b.textContent));
+        const migItem = [...po.querySelectorAll('.menu .item')].find(b => /Copy to another preset/i.test(b.textContent));
         migItem?.click();
         await new Promise(x => setTimeout(x, 200));
         const migOpen = window.__stDesktopPageKit.parts.promptmgr.getState().migrateOpen;
 
-        // Pick Batch17E Migration Target
+        const r = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
         const target = () => [...r.querySelectorAll('.mig-item')].find(b => b.textContent.includes(${JSON.stringify(TARGET_NAME)}));
         await till(() => target());
         target()?.click();
         await till(() => target()?.classList.contains('on'));
         const picked = !!target()?.classList.contains('on');
-        // Click Migrate
         const runBtn = [...r.querySelectorAll('.d-foot-r .bbtn.primary')].find(b => b.textContent === 'Copy');
         runBtn?.click();
-        await till(() => { const b = r.querySelector('.toast .bbtn.primary'); return b && !b.hidden && SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.some(p => p.name === '<lore_wrapper>'); });
+        await till(() => { const b = po.querySelector('.toast button'); return b && !b.hidden && SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.some(p => p.name === '<lore_wrapper>'); });
         await new Promise(x => setTimeout(x, 300));
 
         const afterPreset = SillyTavern.getContext().getPresetManager('openai').getSelectedPresetName();
         const targetObj = SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)});
         const migratedFound = Array.isArray(targetObj?.prompts) && targetObj.prompts.some(p => p.name === '[STYLE RULES]') && targetObj.prompts.some(p => p.name === '<lore_wrapper>');
 
-        // Click Undo on Toast!
-        const undoBtn = r.querySelector('.toast .bbtn.primary');
+        const undoBtn = po.querySelector('.toast button');
         const hasUndo = !!undoBtn && !undoBtn.hidden;
         undoBtn?.click();
         await till(() => SillyTavern.getContext().getPresetManager('openai').getCompletionPresetByName(${JSON.stringify(TARGET_NAME)}).prompts.length === 2);
@@ -229,47 +220,37 @@ try {
         && migTest.stayedOnActivePreset && migTest.migratedFound && migTest.hasUndo && migTest.undoClean && migBlobs >= 1,
         JSON.stringify({ ...migTest, migBlobs }));
 
-    // ---- 17E.4: Sticky Toolbar Filter, Compact Density & Virtual Collapsible Section Persistence ----
+    // ---- 17E.4: Compact Density, Find & Virtual Collapsible Section Persistence ----
     const secTest = await evA(`(async () => {
-        const br = document.querySelector('[data-stdesk-part="promptmgr-bar"]').shadowRoot;
+        const pl = document.querySelector('[data-stdesk-part="promptlist"]').shadowRoot;
+        const po = document.querySelector('[data-stdesk-part="promptlist-ov"]').shadowRoot;
         const pr = document.querySelector('[data-stdesk-part="promptmgr"]').shadowRoot;
-        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } }; // (saving takes its time on a busy disk)
-        // Group currently selected 2 prompts into "Core Visual Group"
-        br.querySelectorAll('.tbtn')[3].click(); // + Section
+        const till = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (f()) return; } catch { /* not there yet */ } await new Promise(x => setTimeout(x, 50)); } };
+        window.__stDesktopPageKit.parts.promptmgr.openGroupDialog(['b17e-p1', 'b17e-p2']);
         await new Promise(x => setTimeout(x, 120));
         const grpInp = pr.querySelector('.dialog.mini .d-inp');
         grpInp.value = 'Core Visual Group';
         pr.querySelector('.dialog.mini .bbtn.primary').click();
-        await till(() => document.querySelector('#completion_prompt_manager_list li.stdesk-pm-section-hdr'));
+        await till(() => pl.querySelector('.sec .fold span')?.textContent === 'Core Visual Group');
 
-        const secHdr = document.querySelector('#completion_prompt_manager_list li.stdesk-pm-section-hdr');
-        const secName = secHdr?.querySelector('.sec-name')?.textContent || '';
-        // Click section header to collapse -> both member rows get .stdesk-pm-sec-hide
-        secHdr?.click();
-        await till(() => document.querySelectorAll('#completion_prompt_manager_list li.stdesk-pm-sec-hide').length === 2);
-        const hiddenWhenCollapsed = document.querySelectorAll('#completion_prompt_manager_list li.stdesk-pm-sec-hide').length;
+        const secName = pl.querySelector('.sec .fold span')?.textContent || '';
+        pl.querySelector('.sec .fold')?.click();
+        await till(() => !pl.querySelector('.row[data-id="b17e-p1"]'));
+        const hiddenWhenCollapsed = !pl.querySelector('.row[data-id="b17e-p1"]') && !pl.querySelector('.row[data-id="b17e-p2"]');
 
-        // Toggle Compact density
-        br.querySelectorAll('.tbtn')[1].click();
-        await till(() => document.querySelector('#completion_prompt_manager_list').classList.contains('stdesk-pm-compact'));
-        const compactOn = document.querySelector('#completion_prompt_manager_list').classList.contains('stdesk-pm-compact');
+        pl.querySelector('.tb .more').click();
+        await new Promise(x => setTimeout(x, 100));
+        [...po.querySelectorAll('.menu .item')].find(b => /Compact list/.test(b.textContent))?.click();
+        await till(() => pl.querySelector('.list').classList.contains('compact'));
+        const compactOn = pl.querySelector('.list').classList.contains('compact');
 
-        // Filter by Macros pill
-        br.querySelector('.pill[data-mode="macros"]').click();
-        await new Promise(x => setTimeout(x, 150));
-        const macroVisible = document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt:not(.stdesk-pm-filter-hide)').length;
-        br.querySelector('.pill[data-mode="all"]').click();
-        await new Promise(x => setTimeout(x, 120));
-
-        // Verify preset JSON prompts did NOT gain any fake divider prompt!
         const { promptManager } = await import('/scripts/openai.js');
         const fakeDivider = promptManager.serviceSettings.prompts.some(p => p.name === 'Core Visual Group');
-        return { secName, hiddenWhenCollapsed, compactOn, macroVisible, fakeDivider };
+        return { secName, hiddenWhenCollapsed, compactOn, fakeDivider };
     })()`);
     const groupsDisk = fs.existsSync(path.join(userDataPath, 'plus', 'prompt-groups.json'));
-    check('17E.4 Virtual collapsible sections, compact mode, and macro filter work and persist to plus/prompt-groups.json without touching preset JSON',
-        secTest.secName === 'Core Visual Group' && secTest.hiddenWhenCollapsed === 2
-        && secTest.compactOn && secTest.macroVisible >= 1 && !secTest.fakeDivider && groupsDisk,
+    check('17E.4 Virtual collapsible sections and compact mode work and persist to plus/prompt-groups.json without touching preset JSON',
+        secTest.secName === 'Core Visual Group' && secTest.hiddenWhenCollapsed && secTest.compactOn && !secTest.fakeDivider && groupsDisk,
         JSON.stringify({ ...secTest, groupsDisk }));
 
     // ---- Live toggle promptPro off and back on without reload ----
@@ -277,24 +258,24 @@ try {
     const offSt = await until(async () => {
         const st = await status();
         const p = await evA(`({
-            bar: !!document.querySelector('[data-stdesk-part="promptmgr-bar"]'),
+            list: !!document.querySelector('[data-stdesk-part="promptlist"]'),
             ov: !!document.querySelector('[data-stdesk-part="promptmgr"]'),
-            ownNodes: document.querySelectorAll('[data-stdesk-pm-own]').length,
+            stVis: getComputedStyle(document.querySelector('#completion_prompt_manager')).display !== 'none',
             stay: window.__b17eStay === 'stay',
         })`);
-        return st?.promptmgr === 'off' && !p.bar && !p.ov && p.ownNodes === 0 && p.stay ? { st, p } : null;
+        return st?.promptmgr === 'off' && !p.list && !p.ov && p.stVis && p.stay ? { st, p } : null;
     }, 10000, 100);
     await a.launcher.ev(`await D.saveSettings({ plusParts: { promptPro: true } }); 'ok'`);
     const onSt = await until(async () => {
         const st = await status();
         const p = await evA(`({
-            bar: !!document.querySelector('[data-stdesk-part="promptmgr-bar"]'),
+            list: !!document.querySelector('[data-stdesk-part="promptlist"]'),
             ov: !!document.querySelector('[data-stdesk-part="promptmgr"]'),
             stay: window.__b17eStay === 'stay',
         })`);
-        return st?.promptmgr === 'on' && p.bar && p.ov && p.stay ? { st, p } : null;
+        return st?.promptmgr === 'on' && p.list && p.ov && p.stay ? { st, p } : null;
     }, 10000, 100);
-    check('17E toggling Prompt Manager Pro off and back on cleans up and restores all injected UI with zero reload',
+    check('17E toggling Prompt Manager Pro off and back on cleans up and restores all UI with zero reload',
         !!offSt && !!onSt, JSON.stringify({ offSt, onSt }));
 
 } catch (e) {
