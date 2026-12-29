@@ -5,6 +5,7 @@
 //   attach(wc, instance)  every SillyTavern page, next to ext.attachPage
 //   update(settings)      live, without a reload; resolves when pages are done
 //   status(wc)            { part: 'on' | 'off' | 'not possible: why' }
+//   need(wc, what)        a page uses a part that waits until then (page/later.js)
 //
 // A part is only put in while it is wanted: nothing is added while the
 // setting is off, and turning it off takes the CSS and the part's own
@@ -32,6 +33,11 @@ const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page')
 //   tutorial   SillyTavern Desktop Interactive Tutorial (Batch 18)
 //   recorder   only in the Developer app: notes slow clicks and errors (recorder.js, Batch D1); first, to see the others start
 export const PARTS = ['recorder', 'smooth', 'presets', 'layout', 'guide', 'tutorial', 'plus', 'wheel', 'chatfind', 'promptmgr', 'ide', 'nodestudio', 'prompteditor', 'charaddons'];
+
+// These wait until they are used (page/later.js, a part of the layout, stands in for them): most pages never need them, and they are
+// a third of the code. Which come together: the editor draws the list in the panel "Presets", the graph is a view of the editor.
+const LATER = Object.freeze({ prompteditor: ['promptmgr', 'prompteditor'], nodestudio: ['nodestudio'] });
+const isLater = id => Object.values(LATER).some(l => l.includes(id));
 
 export const DEFAULT_PLUS_PARTS = Object.freeze({
     strip: true,
@@ -176,7 +182,7 @@ export function attach(wc, instance) {
     if (!wc || wc.isDestroyed?.() || instance?.anyWeb || pages.has(wc)) return;
     // (a second tab with SillyTavern doesn't open the same chat again)
     const first = ![...pages.values()].some(e => e.instance === instance);
-    const entry = { wc, instance, first, ready: false, gen: 0, loaded: new Set(), cssKeys: new Map(), cfg: {}, status: {}, chain: Promise.resolve(), ask: false };
+    const entry = { wc, instance, first, ready: false, gen: 0, loaded: new Set(), held: new Set(), used: new Set(), cssKeys: new Map(), cfg: {}, status: {}, chain: Promise.resolve(), ask: false };
     for (const id of PARTS) entry.status[id] = 'off';
     pages.set(wc, entry);
     // A new document: nothing put into the old one is there any more.
@@ -184,6 +190,8 @@ export function attach(wc, instance) {
         entry.gen++;
         entry.ready = false;
         entry.loaded.clear();
+        entry.held.clear();
+        entry.used.clear();
         entry.cssKeys.clear();
         entry.cfg = {};
         for (const id of PARTS) entry.status[id] = 'off';
@@ -287,6 +295,17 @@ function callGuide(wc, method, value) {
     return wc.executeJavaScript(`(() => { const g = window.__stDesktopPageKit && window.__stDesktopPageKit.guide; if (!g || typeof g.${method} !== 'function') return false; try { return g.${method}(${arg}) !== false; } catch (e) { return false; } })()`, true).catch(() => false);
 }
 
+// A page uses one of the parts that wait (page/later.js): 'on', or why not.
+export function need(wc, what) {
+    const entry = pages.get(wc);
+    if (!entry || wc.isDestroyed?.() || !Object.hasOwn(LATER, what)) return Promise.resolve('not possible: no such part here');
+    for (const id of LATER[what]) entry.used.add(id);
+    return queue(entry, () => (entry.ready ? applyAll(entry) : undefined)).then(() => entry.status[what]);
+}
+// Without the layout nobody stands in for it: then it is there from the start.
+const waits = (entry, id) => isLater(id) && !entry.used.has(id) && !entry.loaded.has(id) && entry.loaded.has('layout') && entry.status.layout === 'on';
+const callLater = (wc, call) => wc.executeJavaScript(`(() => { const l = window.__stDesktopPageKit?.later; return l ? l.${call} : 'not possible: nothing stands in for this part'; })()`, true);
+
 function queue(entry, job) {
     entry.chain = entry.chain.then(job).catch(e => logLine(`Page part error: ${errText(e)}`));
     return entry.chain;
@@ -307,6 +326,13 @@ async function applyPart(entry, id, gen) {
     if (wc.isDestroyed()) return;
     if (!wanted(id)) { await disablePart(entry, id); return; }
     if (!entry.ready) return;
+    if (waits(entry, id)) {
+        if (entry.held.has(id)) return;
+        const held = await callLater(wc, `hold(${JSON.stringify(id)})`).catch(() => null);
+        if (entry.gen !== gen) return;
+        if (held === 'on') { entry.held.add(id); entry.status[id] = 'on'; return; }
+        // (nothing stands in for it: it comes now)
+    }
     const cfg = partConfig(id, entry);
     const cfgKey = cfg === undefined ? '' : JSON.stringify(cfg);
     // Already in and on: if its config didn't change, nothing to do; if its
@@ -332,6 +358,7 @@ async function applyPart(entry, id, gen) {
         if (code == null) { entry.status[id] = 'not possible: the part is missing from this app'; return; }
         res = await wc.executeJavaScript(wrapEnable(id, code, cfg), true).catch(e => `not possible: ${errText(e)}`);
         if (entry.gen !== gen) return;
+        entry.held.delete(id);
     } else {
         res = await callSet(wc, id, true, cfg).catch(e => `not possible: ${errText(e)}`);
         if (entry.gen !== gen) return;
@@ -383,6 +410,7 @@ async function disablePart(entry, id) {
     if (entry.loaded.has(id) && !wc.isDestroyed()) {
         await wc.executeJavaScript(`(() => { const k = window.__stDesktopPageKit; if (!k || !k.parts || !k.parts[${JSON.stringify(id)}]) return 'off'; return k.set(${JSON.stringify(id)}, false); })()`, true).catch(() => {});
     }
+    if (entry.held.delete(id) && !wc.isDestroyed()) await callLater(wc, `drop(${JSON.stringify(id)})`).catch(() => {});
     delete entry.cfg[id];
     entry.status[id] = 'off';
 }
@@ -397,7 +425,7 @@ async function removeCss(entry, id) {
 // The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the wheel over it: page/chatwheel.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'promptrivals', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'promptrivals', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel', 'later'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }
@@ -500,7 +528,7 @@ function wrapEnable(id, code, cfg) {
             } catch (e) { return 'not possible: ' + (e && e.message || e); }
         },
     });
-    ${prelude}${code}
+    ${prelude}${isLater(id) ? `kit.later?.drop(${JSON.stringify(id)}, true);\n    ` : ''}${code}
     return kit.set(${JSON.stringify(id)}, true${cfgArg});
 })()
 //# sourceURL=stdesk/${id}.js`; // (a name for errors and traces)

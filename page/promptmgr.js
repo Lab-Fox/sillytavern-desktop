@@ -899,7 +899,8 @@
             if (list) {
                 list.classList.remove('stdesk-pm-has-sel', 'stdesk-pm-show-chk', 'stdesk-pm-compact');
                 for (const n of list.querySelectorAll(`[${OWN_ATTR}]`)) n.remove();
-                for (const li of list.querySelectorAll('li.completion_prompt_manager_prompt')) {
+                // (only rows that have one: each class taken away, also one that isn't there, lets SillyTavern look through the whole row)
+                for (const li of list.querySelectorAll('li.completion_prompt_manager_prompt:is(.stdesk-pm-selected, .stdesk-pm-filter-hide, .stdesk-pm-sec-hide, .stdesk-pm-drag-mate, .stdesk-pm-flash)')) {
                     li.classList.remove('stdesk-pm-selected', 'stdesk-pm-filter-hide', 'stdesk-pm-sec-hide', 'stdesk-pm-drag-mate', 'stdesk-pm-flash');
                 }
                 unbindListEvents();

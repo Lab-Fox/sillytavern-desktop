@@ -2897,6 +2897,13 @@ ipcMain.handle('plus:parts', async (e, op, args) => {
     const patch = Object.fromEntries(Object.entries((Array.isArray(args) && args[0]) || {}).filter(([k, v]) => Object.hasOwn(pagekit.DEFAULT_PLUS_PARTS, k) && typeof v === 'boolean'));
     return op === 'set' && Object.keys(patch).length ? setPlusParts(patch) : { error: 'unknown operation' };
 });
+// A page opens the prompt list, the editor or the graph for the first time (page/later.js): only then they go into it.
+ipcMain.handle('plus:need', async (e, what) => {
+    if (!settings.plus) return 'not possible: SillyTavern+ is off';
+    const inst = pageInstances.get(e.sender);
+    if (!inst || inst.anyWeb) return 'not possible: not a SillyTavern page';
+    return pagekit.need(e.sender, what);
+});
 // The recorder of the Developer app (recorder.js, Batch D1). It works without SillyTavern+ too; in other versions every call says so.
 ipcMain.handle('plus:recorder', async (e, op, what) => {
     if (!recorder.available()) return { there: false };

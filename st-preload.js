@@ -28,6 +28,7 @@ if (process.isMainFrame) {
         promptmgr: (op, ...args) => ipcRenderer.invoke('plus:promptmgr', String(op), args),
         ide: (op, ...args) => ipcRenderer.invoke('plus:ide', String(op), args),
         studio: (op, ...args) => ipcRenderer.invoke('plus:studio', String(op), args),
+        need: what => ipcRenderer.invoke('plus:need', String(what)),
         addons: (op, arg) => ipcRenderer.invoke('plus:addons', String(op), arg),
     });
     // Ask mode (Batch 16): end it, or hand a question to the co-pilot panel.
