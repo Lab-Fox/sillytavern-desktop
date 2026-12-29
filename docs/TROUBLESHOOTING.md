@@ -41,7 +41,7 @@ A new SillyTavern version might not work inside the app right away. You can alwa
 | Themes, userscripts, desktop extensions | `themes\`, `userscripts\`, `extensions\` in the same folder |
 | The installed app | The folder you chose when installing (before 1.9: `%LOCALAPPDATA%\Programs\sillytavern-desktop\`) |
 
-The log is safe to send along with a question: SillyTavern prints whole requests with your chats, and the file only keeps how long each text was. The console in the launcher still shows everything. (Logs from before 1.10 have the texts in them. Names of characters can be in both.)
+The log is safe to send along with a question: SillyTavern prints whole requests with your chats, and the file only keeps how long each text was. The console in the launcher still shows everything. (Logs from before 1.9.2 have the texts in them. Names of characters can be in both.)
 
 Uninstalling keeps your settings. To reset the app completely, quit it and delete its data folder.
 

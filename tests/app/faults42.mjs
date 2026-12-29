@@ -72,7 +72,7 @@ try {
     check('the launcher shows the request', /Zebra/.test(seen) && /quagga/.test(seen)); check('the log file only says how long its texts are', !/Zebra|quagga/.test(file) && /‹6 characters›/.test(file) && /is listening on/.test(file));
 
     // ---- A section whose prompt is gone ----
-    const PRESET = await P.ev(`await (async () => (await import('/scripts/openai.js')).oai_settings.preset_settings_openai)()`);
+    const PRESET = await P.ev(`${C}.getPresetManager('openai').getSelectedPresetName()`); // (the one that is chosen: the settings may still name one that is gone)
     const order = J([{ id: 'sec-lost', name: 'New section', color: '#2a84c2', promptIds: ['f42-gone'] }]);
     await P.ev(`await window.__stDesktopPlus.promptmgr('saveGroups', ${J(PRESET)}, { compact: false, showCheckboxes: false, sections: ${order} }).catch(() => 0); 1`).catch(() => 0);
     const S = `document.querySelector('[data-stdesk-part="nodestudio"]').shadowRoot`, LOST = `[...${S}.querySelectorAll('.frame-box')].find(b => /New section/.test(b.textContent))`;

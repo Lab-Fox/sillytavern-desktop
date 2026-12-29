@@ -1068,7 +1068,6 @@
     "On top": "置顶",
     "In background": "在后台",
     "Close tab (Ctrl+W)": "关闭标签页（Ctrl+W）",
-    "Side panel": "侧边栏",
     "SillyTavern asked for a password this app doesn't have.": "SillyTavern 要求输入本应用没有的密码。",
     "Not an https Git address: {url}": "不是 https Git 地址：{url}",
     "No folder name in {url}": "{url} 中没有文件夹名",
@@ -1496,6 +1495,19 @@
     "Reload (F5)": "重新加载（F5）",
     "Full screen (F11)": "全屏（F11）",
     "Exit full screen": "退出全屏",
-    "Menu": "菜单"
+    "Menu": "菜单",
+    "That copy is gone.": "该副本已不存在。",
+    "There is a chat with this name again.": "又有一个同名的聊天了。",
+    "SillyTavern's server keeps stopping by itself. The launcher's console says why; Start there tries again.": "SillyTavern 的服务器一直自行停止。原因见启动器的控制台；在启动器中点击“启动”可再试一次。",
+    "SillyTavern's server stopped by itself. It is starting again; what you typed stays.": "SillyTavern 的服务器自行停止了，正在重新启动；你输入的内容会保留。",
+    "SillyTavern's server is running again, but at its new address from the settings. Copy what you typed, then open SillyTavern again.": "SillyTavern 的服务器已重新运行，但使用的是设置中的新地址。请先复制你输入的内容，然后重新打开 SillyTavern。",
+    "SillyTavern's server is running again.": "SillyTavern 的服务器已重新运行。",
+    "icon must be a PNG, WebP or JPEG data URL": "图标必须是 PNG、WebP 或 JPEG 的 data URL",
+    "icon image is empty": "图标图片为空",
+    "icon image is too large (max 512 KB)": "图标图片太大（最大 512 KB）",
+    "icon bytes do not match image format": "图标数据与图片格式不符",
+    "could not save icon": "无法保存图标",
+    "Turn add-ons on or off…": "开启或关闭附加组件…",
+    "Add-ons": "附加组件"
   }
 }

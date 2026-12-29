@@ -1068,7 +1068,6 @@
     "On top": "最前面",
     "In background": "背面",
     "Close tab (Ctrl+W)": "タブを閉じる（Ctrl+W）",
-    "Side panel": "サイドパネル",
     "SillyTavern asked for a password this app doesn't have.": "SillyTavern がこのアプリの知らないパスワードを求めています。",
     "Not an https Git address: {url}": "https の Git アドレスではありません：{url}",
     "No folder name in {url}": "{url} にフォルダー名がありません",
@@ -1496,6 +1495,19 @@
     "Reload (F5)": "再読み込み（F5）",
     "Full screen (F11)": "全画面（F11）",
     "Exit full screen": "全画面を終了",
-    "Menu": "メニュー"
+    "Menu": "メニュー",
+    "That copy is gone.": "そのコピーはもうありません。",
+    "There is a chat with this name again.": "同じ名前のチャットがまたあります。",
+    "SillyTavern's server keeps stopping by itself. The launcher's console says why; Start there tries again.": "SillyTavern のサーバーが何度もひとりでに停止しています。理由はランチャーのコンソールにあります。もう一度試すには、ランチャーで「開始」をクリックしてください。",
+    "SillyTavern's server stopped by itself. It is starting again; what you typed stays.": "SillyTavern のサーバーがひとりでに停止しました。再起動しています。入力した内容は残ります。",
+    "SillyTavern's server is running again, but at its new address from the settings. Copy what you typed, then open SillyTavern again.": "SillyTavern のサーバーは再び動いていますが、設定にある新しいアドレスに変わりました。入力した内容をコピーしてから、SillyTavern を開き直してください。",
+    "SillyTavern's server is running again.": "SillyTavern のサーバーが再び動いています。",
+    "icon must be a PNG, WebP or JPEG data URL": "アイコンは PNG、WebP、JPEG のデータ URL でなければなりません",
+    "icon image is empty": "アイコン画像が空です",
+    "icon image is too large (max 512 KB)": "アイコン画像が大きすぎます（最大 512 KB）",
+    "icon bytes do not match image format": "アイコンのデータが画像形式と一致しません",
+    "could not save icon": "アイコンを保存できませんでした",
+    "Turn add-ons on or off…": "アドオンのオン/オフ…",
+    "Add-ons": "アドオン"
   }
 }

@@ -69,7 +69,9 @@
     // SillyTavern scrolls to the end after opening a chat, and again when its
     // pictures are there. The user's own scrolling goes first.
     function stayAt(el) {
-        const to = () => el.scrollIntoView({ block: 'center' });
+        // (only the chat: scrollIntoView moves the page itself too, and nobody can scroll that back)
+        const box = el.closest('#chat');
+        const to = () => { const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); box.scrollTop += r.top - b.top - Math.max(0, (box.clientHeight - r.height) / 2); };
         const end = Date.now() + 1800;
         const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
         const timer = setInterval(() => { if (Date.now() < end && el.isConnected) to(); else stop(); }, 100);

@@ -434,7 +434,8 @@ if (ONLY !== 'requests') {
     let cs = (await call('page', 'chatState', { indexes: [3, 4] })).ok;
     const chatFile = cs?.file ? path.join(CLONE, 'data', 'default-user', cs.file) : '';
     check('chatState names the open chat, its file and messages', !!cs?.chatId && fs.existsSync(chatFile) && cs.busy === null && cs.messages.length === 2 && cs.messages[0].index === 3 && cs.length === CHAT_LEN, JSON.stringify(cs).slice(0, 240));
-    const fileSha = () => (chatFile ? crypto.createHash('sha256').update(fs.readFileSync(chatFile)).digest('hex') : '');
+    // (SillyTavern counts its saves in the head of a chat since 1.20.2: that number is new after every save)
+    const fileSha = () => (chatFile ? crypto.createHash('sha256').update(fs.readFileSync(chatFile, 'utf8').replace(/"save_sequence":\d+,?/, '')).digest('hex') : '');
     const fileLine = i => JSON.parse(fs.readFileSync(chatFile, 'utf8').split('\n').filter(Boolean)[i + 1]);
     // (a first save: SillyTavern's own additions, like token counts, are in the file from here on)
     await call('page', 'chatApply', { chatId: cs.chatId, ops: [] });

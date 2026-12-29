@@ -32,7 +32,7 @@
     const readMode = () => { try { return localStorage.getItem(MODE_KEY) === 'list' ? 'list' : 'own'; } catch { return 'own'; } };
     let on = false, api = {}, offs = [], hearing = false;
     let host = null, root = null, ui = null, start = null;
-    let mode = readMode(), view = mode, panelObs = null, chatObs = null, wasOpen = false, lastMenu = '';
+    let mode = readMode(), view = mode, panelObs = null, chatObs = null, wasOpen = false, lastMenu = '', asked = '';
     let query = '', only = '';                // the search, the filter
     let people = [], rows = [], drawn = new Map(), at = 0;   // at: the row the keyboard is on
     let folded = false, all = false;          // the open one's chats
@@ -650,6 +650,7 @@
     function show(next, opts = {}) {
         if (!on) return false;
         if (next === 'card' && !currentKey() && !/create/.test($(PANEL)?.dataset.menuType || '')) next = 'list';
+        if (!wasOpen) asked = next; // (onPanel hears of the opening later: it keeps what was asked for)
         api.openPanel?.('characters');
         toPanel();
         const right = getCtx()?.groupId && !(opts.peek && peeking()) ? 'group_edit' : 'character_edit';
@@ -687,11 +688,13 @@
         wasOpen = isOpen;
         if (isOpen) {
             toPanel();
-            const target = view === 'card' ? 'card' : mode;
+            const target = view === 'card' ? 'card' : asked || mode;
+            asked = '';
             setView(target);
             if (target === 'own') picturesLater();
             loadSoon();
         } else {
+            asked = '';
             if (view !== mode && !/create/.test(menu)) setView(mode);
             toStart();
         }

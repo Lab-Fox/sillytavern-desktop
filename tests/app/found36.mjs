@@ -37,7 +37,8 @@ try {
     check('it is not said twice', await P.ev(`!${PL}.querySelector('.row[data-id="h0"]')`));
     const long = await P.ev(`(e => ({ cut: e.scrollWidth > e.clientWidth, dots: getComputedStyle(e).textOverflow }))(${PL}.querySelector('.row[data-id="p0-2"] .name'))`); check('a long name ends in …', long.dots === 'ellipsis', J(long));
     await P.ev(`${PL}.querySelector('.row[data-id="p3-4"]').scrollIntoView({ block: 'center' }); 'ok'`); await sleep(400);
-    const gap = await P.ev(`getComputedStyle(${PL}.querySelector('.tb')).backgroundColor`); check('nothing shines through above the filter', !/, 0(\.\d+)?\)$/.test(gap), gap); await shot('1-list');
+    // (no solid patch there since Batch 55: the rows fade out below the bar instead)
+    const gap = await P.ev(`(t => { const r = t.getBoundingClientRect(); return [...${PL}.querySelectorAll('.row, .sec')].filter(e => { const b = e.getBoundingClientRect(); return b.height && b.top < r.top + r.height / 2 && b.bottom > r.top; }).map(e => Number(getComputedStyle(e).opacity)); })(${PL}.querySelector('.tb'))`); check('no row shines through behind the filter', gap.length > 0 && gap.every(o => o < 0.5), J(gap)); await shot('1-list');
     await P.ev(`${K}.layout.openDrawer('#left-nav-panel'); [...document.querySelector('[data-stdesk-part="layout"]').shadowRoot.querySelectorAll('.ptitle .close')].forEach(b => b.click()); 'ok'`); await sleep(400);
 
     // ---- The graph ----

@@ -345,7 +345,7 @@ The history lives in `st-history.json` in the app's data folder; release notes c
 
 **Ask mode:** click the magnifier-with-question-mark button in the top bar (or press **Shift+F1**, or tick **Ask mode** in the window menu) to explain controls instead of using them. Hover frames a control and says its name; a click opens a short explanation with **More in the documentation**, and does nothing else. Controls not in the map show their own tooltip and label, the heading they stand under, their extension and **Search the documentation**; extension frames are explained as a whole. **Ask the co-pilot** appears when the co-pilot add-on is on and puts the question in its panel without sending it. **Tab** and **Enter** go through controls and explain them; **Escape** or the button ends Ask mode. It also works on the SillyTavern+ strip and the top bar's own buttons.
 
-**The tour:** the first time SillyTavern opens (after its own welcome screen), one question asks whether you are new to it. **Yes, show me around** takes about a minute, 4 steps: connect an AI, choose a character, write, find everything else. **No, I know my way** goes straight to it. It never sends anything to an AI, works with SillyTavern+ on or off, and remembers where you stopped. Later: **Show the tutorial** in the window's menu or in the launcher's Settings. Who had SillyTavern+ on before version 1.10 sees one small card once, **Things moved**, with the new places.
+**The tour:** the first time SillyTavern opens (after its own welcome screen), one question asks whether you are new to it. **Yes, show me around** takes about a minute, 4 steps: connect an AI, choose a character, write, find everything else. **No, I know my way** goes straight to it. It never sends anything to an AI, works with SillyTavern+ on or off, and remembers where you stopped. Later: **Show the tutorial** in the window's menu or in the launcher's Settings. Who had SillyTavern+ on before version 1.9.2 sees one small card once, **Things moved**, with the new places.
 
 Links to other websites open in your normal browser. Pages that SillyTavern or an extension opens (Character Library, for example) become tabs; turn that off in Settings if you prefer separate windows.
 
@@ -512,6 +512,16 @@ Tracked cards in **Card Tracker** keep the texts of the **Creator's original** b
 - It works on this PC's SillyTavern, the one the launcher uses.
 
 Details: [addons/copilot](../addons/copilot/README.md).
+
+#### More add-ons
+
+These come from the same list. Each has a side panel (the Add-ons button in the top bar, or in the left bar with SillyTavern+), stays off until you turn it on, and uses no AI.
+
+- **[Story Reader](../addons/story-reader/README.md):** searches all your chats, jumps to a message, and shows a chat like a book, with bookmarks. Exports as `.epub`, `.html` or `.md`. Only reads your chats, and never goes online.
+- **[Card Tracker](../addons/card-tracker/README.md):** checks your cards from Chub.ai for new versions, shows what changed, and updates the parts you choose, with Undo ([two versions](#card-tracker-two-versions-yours--creators-original)). It asks Chub slowly, about one card every few seconds, so many cards take a while.
+- **[Card Image Fixer](../addons/card-image-fixer/README.md):** finds cards with a missing or damaged picture and dead picture links, and helps you find a new one on Chub.ai and picture sites. Nothing is searched before you click.
+- **[Auto-Loadouts](../addons/char-loadouts/README.md):** switches connection profile, preset, persona, lorebooks and theme by itself when you open a chat, by rules for a chat, a character, a tag or everything. What was there before comes back.
+- **[Scene Atmosphere](../addons/scene-atmosphere/README.md):** fits SillyTavern's colors to the scene in the chat, by hand, as a suggestion or by itself, and finds matching wallpapers when you search for them.
 
 #### Chrome extensions
 

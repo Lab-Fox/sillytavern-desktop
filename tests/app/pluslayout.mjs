@@ -118,7 +118,7 @@ try {
     // ---- the strip: six icons ----
     const strip = await evA(`(() => {
         const root = document.querySelector('[data-stdesk-part="layout"]').shadowRoot;
-        const rows = [...root.querySelectorAll('.rail .row-btn')];
+        const rows = [...root.querySelectorAll('.rail .row-btn')].filter(r => r.getClientRects().length); // (Add-ons only shows while one with a panel is on)
         return {
             keys: rows.map(r => r.dataset.panel), names: rows.map(r => r.getAttribute('aria-label')),
             icons: rows.map(r => r.querySelector('i').getBoundingClientRect().width > 4),

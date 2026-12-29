@@ -1068,7 +1068,6 @@
     "On top": "맨 위에",
     "In background": "뒤에",
     "Close tab (Ctrl+W)": "탭 닫기(Ctrl+W)",
-    "Side panel": "사이드 패널",
     "SillyTavern asked for a password this app doesn't have.": "SillyTavern이 이 앱에 없는 비밀번호를 요구했습니다.",
     "Not an https Git address: {url}": "https Git 주소가 아닙니다: {url}",
     "No folder name in {url}": "{url}에 폴더 이름이 없습니다",
@@ -1496,6 +1495,19 @@
     "Reload (F5)": "새로 고침(F5)",
     "Full screen (F11)": "전체 화면(F11)",
     "Exit full screen": "전체 화면 종료",
-    "Menu": "메뉴"
+    "Menu": "메뉴",
+    "That copy is gone.": "그 사본은 더 이상 없습니다.",
+    "There is a chat with this name again.": "이 이름의 채팅이 다시 있습니다.",
+    "SillyTavern's server keeps stopping by itself. The launcher's console says why; Start there tries again.": "SillyTavern 서버가 계속 저절로 멈춥니다. 이유는 런처의 콘솔에 나와 있습니다. 런처에서 '시작'을(를) 누르면 다시 시도합니다.",
+    "SillyTavern's server stopped by itself. It is starting again; what you typed stays.": "SillyTavern 서버가 저절로 멈췄습니다. 다시 시작하는 중이며, 입력한 내용은 그대로 남습니다.",
+    "SillyTavern's server is running again, but at its new address from the settings. Copy what you typed, then open SillyTavern again.": "SillyTavern 서버가 다시 실행 중이지만 설정에 있는 새 주소로 바뀌었습니다. 입력한 내용을 복사한 다음 SillyTavern을 다시 여세요.",
+    "SillyTavern's server is running again.": "SillyTavern 서버가 다시 실행 중입니다.",
+    "icon must be a PNG, WebP or JPEG data URL": "아이콘은 PNG, WebP 또는 JPEG 데이터 URL이어야 합니다",
+    "icon image is empty": "아이콘 이미지가 비어 있습니다",
+    "icon image is too large (max 512 KB)": "아이콘 이미지가 너무 큽니다(최대 512 KB)",
+    "icon bytes do not match image format": "아이콘 데이터가 이미지 형식과 맞지 않습니다",
+    "could not save icon": "아이콘을 저장할 수 없습니다",
+    "Turn add-ons on or off…": "애드온 켜기/끄기…",
+    "Add-ons": "애드온"
   }
 }

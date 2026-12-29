@@ -99,7 +99,7 @@ Like the exe, `npm start` finds your SillyTavern install by itself or shows the 
 | `extensions.js` | Desktop extensions: loading, the `api` object, menu and right-click entries, page calls, downloads, panels |
 | `addons.js` | "Get add-ons": the desktop extension catalog, SHA256-checked install and update, remove |
 | `contextmenu.js` | The right-click menu of SillyTavern pages and the launcher's text fields |
-| `addons/` | Add-ons for the "Get add-ons" list (`writing-helper`) and `build.cjs`, which zips one and prints its list entry |
+| `addons/` | Add-ons for the "Get add-ons" list (Co-pilot, Writing helper, Story Reader, Card Tracker, Card Image Fixer, Auto-Loadouts, Scene Atmosphere) and `build.cjs`, which zips one and prints its list entry |
 | `chromeext.js` | Chrome extensions: the Chrome Web Store ([electron-chrome-web-store](https://github.com/samuelmaddock/electron-browser-shell/tree/master/packages/electron-chrome-web-store)), Chrome APIs ([electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell/tree/master/packages/electron-chrome-extensions)), loading them into every SillyTavern session, on/off, remove |
 | `appupdate.js` | Self-update from GitHub releases (SHA256-checked) |
 | `lan.js` | Phone access: local networks, the server's environment variables, QR codes (`qrcode-generator`) |

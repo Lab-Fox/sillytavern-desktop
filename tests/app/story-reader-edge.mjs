@@ -24,6 +24,12 @@ try {
     check('Jump to another character\'s chat', r.ok && await until(() => seen(5), 3000) === 'SrAlpha line 5', JSON.stringify([r, await now()]));
     r = await jump('character', a, 'long story', 3);
     check('Jump to the start of a chat with 750 messages', r.ok && await until(() => seen(3), 3000) === 'SrAlpha line 3', JSON.stringify(r));
+    // The page itself is a little higher than the window on some installs: it must not slide away.
+    await st.ev(`(() => { const d = document.createElement('div'); d.id = 'sr-low'; d.style.cssText = 'position:absolute;left:0;top:0;width:1px;pointer-events:none;height:' + (innerHeight + 90) + 'px'; document.body.append(d); return 1; })()`);
+    r = await jump('character', a, 'long story', 600); await until(() => seen(600), 3000); await sleep(400);
+    const slid = await st.ev(`[document.documentElement.scrollTop, document.body.scrollTop, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - innerHeight]`);
+    check('the page itself stays where it is', r.ok && await seen(600) === 'SrAlpha line 600' && slid[0] === 0 && slid[1] === 0 && slid[2] > 50, JSON.stringify([r, slid]));
+    await st.ev(`document.querySelector('#sr-low').remove(); 1`);
     r = await jump('character', a, 'alpha story', 99);
     check('a message that isn\'t there any more is said', !r.ok && /no message #99|isn.t in the chat any more/.test(r.error || ''), JSON.stringify(r));
 

@@ -243,7 +243,8 @@ const descAfter = await P.ev(`SillyTavern.getContext().characters.find(x => x.na
 check('proposals shown, nothing changed', prop?.target === 'Card default_Seraphina.png: description' && prop.add === 'CHANGED TEXT' && prop.apply && descAfter === descBefore, JSON.stringify(prop));
 
 // ---- Applying and undoing (Batch 7) ----
-const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+// (SillyTavern counts its saves in the head of a chat since 1.20.2: that number is new after every save)
+const sha = f => crypto.createHash('sha256').update(f.endsWith('.jsonl') ? fs.readFileSync(f, 'utf8').replace(/"save_sequence":\d+,?/, '') : fs.readFileSync(f)).digest('hex');
 const cardPath = path.join(CLONE, 'data', 'default-user', 'characters', 'default_Seraphina.png');
 const lorePath = path.join(CLONE, 'data', 'default-user', 'worlds', 'Desktop test lore.json');
 const lastProp = () => Q.ev(`(() => { const c = [...document.querySelectorAll('#log .proposal')].at(-1); return c ? { cls: c.className, state: c.querySelector('.state')?.textContent || '', err: [...c.querySelectorAll('.err')].map(e => e.textContent).join(' '), buttons: [...c.querySelectorAll('button')].map(b => b.textContent), conflict: !!c.querySelector('.conflict'), del: c.querySelector('.del')?.textContent ?? null } : null; })()`);

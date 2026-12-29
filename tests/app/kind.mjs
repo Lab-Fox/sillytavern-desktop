@@ -26,7 +26,7 @@ try {
     a = await launch({ name: 'kind', settings: { ...TEST_SETTINGS, plus: true, plusNews: true, performance: { mode: 'off', custom: {} } }, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] });
     await a.launcher.ev(`await D.startServer(); 'ok'`);
     P = await a.page('localhost:8123/', 240); await ready(); await P.send('Emulation.setFocusEmulationEnabled', { enabled: true }); await P.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-    await P.ev(`localStorage.removeItem('stdesk-drafts'); 'ok'`);
+    await P.ev(`localStorage.removeItem('stdesk-drafts'); window.__stDesktopPageKit.people.setMode('list'); 'ok'`); // (our list of characters says "Draft"; SillyTavern's own is the usual one)
     { const old = await P.ev(`${C}.characters.filter(c => /^KD /.test(c.name)).map(c => c.avatar)`); if (old.length) await removePeople(P, old); await P.ev(`await ${C}.getCharacters(); 'ok'`); }
     const say = n => ['Good evening.', 'Hello, how is the sea?', n];
     const had = await P.ev(`${C}.characters.map(c => c.avatar)`);

@@ -77,7 +77,7 @@ export function list() {
 }
 
 const newer = (a, b) => {
-    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    const parts = v => String(v).split(/[.-]/).map(Number), pa = parts(a), pb = parts(b); // ("1.9.2-dev.1" is 1.9.2, as in addons.js)
     for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
     return false;
 };

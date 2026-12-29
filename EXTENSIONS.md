@@ -116,7 +116,7 @@ export function deactivate() {}
 | `api.app.relaunch()` | Restarts the app (ask the user first) |
 | `api.sidepanel.handle(channel, fn)` | Lets your side panel call `fn` with `desktopPanel.invoke(channel, ...args)`. Return a value (or a promise) to answer; a thrown error's message reaches the panel |
 | `api.sidepanel.send(message)` | Sends plain data to every open side panel of your extension, in order |
-| `api.sidepanel.open()` | Shows your side panel in the SillyTavern window in front, in place of another add-on's. For your own right-click and menu entries: call it only when the user asked for it. Returns `false` when there is no window to show it in (needs app 1.10.0: `api.sidepanel.open?.()`) |
+| `api.sidepanel.open()` | Shows your side panel in the SillyTavern window in front, in place of another add-on's. For your own right-click and menu entries: call it only when the user asked for it. Returns `false` when there is no window to show it in (needs app 1.9.2: `api.sidepanel.open?.()`) |
 | `api.sidepanel.onOpen(fn)` | `fn()` runs when a side panel of yours has loaded (opened, or its page reloaded): send it what it should show. Returns an unsubscribe function |
 | `api.handle(channel, fn)` | Lets your launcher panel call `fn` with `ext.invoke(channel, ...args)`. Return a value (or a promise) to answer |
 
@@ -232,11 +232,11 @@ The page is your own HTML, loaded from your folder, without Node access and with
 - `desktopPanel.tab()`: the SillyTavern tab beside the panel, `{ kind, url, folder }`. `kind` is `'main'`, `'readonly'`, `'port'` (a second server, same folder), `'other'` (another install), `'remote'` or `'web'`; `folder` is null for the last two.
 - `desktopPanel.onTab(fn)`: `fn()` when the window shows another tab; call `tab()` again.
 
-In your main module, `api.sidepanel.badge(count)` shows an amber count (0–9999; 0 hides it) on the top-bar and left-bar Add-ons buttons and in the menu.
+In your main module, `api.sidepanel.badge(count)` shows an amber count (0–9999; 0 hides it) on the top-bar and left-bar Add-ons buttons and in the menu (needs app 1.9.2).
 
 ## Character form buttons
 
-An add-on can add an action button (and an optional notice banner below the buttons with a `!` badge on the avatar) to SillyTavern's character edit form using `api.character.button(...)`. Everything it adds is removed automatically when the add-on turns off:
+An add-on can add an action button (and an optional notice banner below the buttons with a `!` badge on the avatar) to SillyTavern's character edit form using `api.character.button(...)` (needs app 1.9.2; `api.character?.button?.(...)` is safe on older ones). Everything it adds is removed automatically when the add-on turns off:
 
 ```js
 const btn = api.character.button({
