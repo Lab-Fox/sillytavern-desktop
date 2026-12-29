@@ -1054,9 +1054,9 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
 
 const SOURCE_LABELS = Object.freeze({
     __src_char: { name: Tx('Character'), short: Tx('Character') },
-    __src_persona: { name: Tx('You (persona)'), short: 'persona' },
-    __src_lore: { name: Tx('Lorebooks'), short: 'lorebook' },
-    __src_chat: { name: Tx('Chat'), short: 'chat' },
+    __src_persona: { name: Tx('You (persona)'), short: Tx('persona') },
+    __src_lore: { name: Tx('Lorebooks'), short: Tx('lorebook') },
+    __src_chat: { name: Tx('Chat'), short: Tx('chat') },
 });
 
 const SOCKET_SHORT = Object.freeze({
@@ -1066,13 +1066,13 @@ const SOCKET_SHORT = Object.freeze({
     scenario: Tx('Character: scenario'),
     examples: Tx('Character: examples'),
     charPrompt: Tx('Character: prompt'),
-    user: 'you',
-    persona: 'persona',
-    wiBefore: 'lorebook',
-    wiAfter: 'lorebook',
-    chatHistory: 'chat',
+    user: Tx('you'),
+    persona: Tx('persona'),
+    wiBefore: Tx('lorebook'),
+    wiAfter: Tx('lorebook'),
+    chatHistory: Tx('chat'),
     lastMessage: Tx('last msg'),
-    time: 'time',
+    time: Tx('time'),
 });
 
 const varOf = id => String(id).split(':')[1];

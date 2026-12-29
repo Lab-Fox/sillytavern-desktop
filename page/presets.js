@@ -2429,8 +2429,8 @@
                     if (isReplacingActive && k === 'openai') await waitOpenAIApplied();
                     await settlePicker(k);
                 });
-                if (wantSettings) appliedParts.push('settings');
-                if (wantPrompts) appliedParts.push('prompts');
+                if (wantSettings) appliedParts.push(Tx('settings'));
+                if (wantPrompts) appliedParts.push(Tx('prompts'));
             }
         }
 
@@ -2443,7 +2443,7 @@
                 }
             } catch { /* use as-is */ }
             const ok = await setPresetIconFromDataUrl(cleanName, iconUrl, k);
-            if (ok) appliedParts.push('icon');
+            if (ok) appliedParts.push(Tx('icon'));
         }
 
         if (include.meta && info.hasMeta && info.meta) {
@@ -2464,7 +2464,7 @@
             if (Object.keys(patch).length) {
                 const mr = await storeOp('meta', k, cleanName, patch);
                 takeLib(mr, k);
-                appliedParts.push('note/folder');
+                appliedParts.push(Tx('note/folder'));
             }
         }
 
@@ -2478,7 +2478,7 @@
                     sections: info.sections,
                 });
                 try { await (kit.parts.promptmgr?.reloadGroups?.() || kit.parts.promptmgr?.sync?.()); } catch { /* ignore */ }
-                appliedParts.push('sections');
+                appliedParts.push(Tx('sections'));
             } catch { /* optional */ }
         }
 
@@ -2720,7 +2720,7 @@
                 targetKind: k,
                 include,
             });
-            notify(Tx('Imported “{name}” ({parts})', { name: out.name, parts: out.appliedParts.join(', ') || 'done' }));
+            notify(Tx('Imported “{name}” ({parts})', { name: out.name, parts: out.appliedParts.join(', ') || Tx('done') }));
         } catch (e) {
             notify(Tx('Import failed: {reason}', { reason: cleanErr(e) }));
         }

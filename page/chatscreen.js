@@ -163,7 +163,7 @@
         if (wandHas()) last.push(foldRow('extensions', Tx('Extensions'), 'fa-solid fa-puzzle-piece'));
         if (more) last.push(foldRow('more', Tx('More'), 'fa-solid fa-ellipsis'), ...(folds.has('more') ? more.rows : []));
         if (last.length) groups.push({ name: '', rows: last });
-        if (offline) for (const g of groups) if (g.name === 'Write') for (const r of g.rows) r.off = true;
+        if (offline) for (const g of groups) if (g.name === Tx('Write')) for (const r of g.rows) r.off = true;
         return groups;
     }
     const wandHas = () => [...document.querySelectorAll(`${WAND} .list-group-item, ${WAND} .interactable`)].some(e => e.id !== 'attachFile' && shown(e));

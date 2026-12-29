@@ -22,7 +22,7 @@ export function groupOptions(rows, { header = false } = {}) {
     }
     const out = GROUPS.map(([name, ids]) => ({ name, rows: ids.map(id => byId.get(id)).filter(Boolean) }));
     for (const g of out) g.rows = g.rows.map(r => (r.id === 'option_impersonate' ? { ...r, label: WRITE_FOR_ME } : r));
-    const more = out.at(-1), chat = out.find(g => g.name === 'Chat');
+    const more = out.at(-1), chat = out.find(g => g.name === Tx('Chat'));
     if (header) more.rows.unshift(...chat.rows.splice(0));
     more.fold = true;
     more.rows.push(...rest);

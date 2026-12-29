@@ -33,7 +33,7 @@ export const KNOWN = {
     kept: { says: Tx("The settings couldn't be saved."), step: { label: Tx('Save again'), act: 'saveSettings' } },
 };
 // SillyTavern's own words for errors about the connection to an AI
-const API_TITLES = [Tx('Chat Completion API'), Tx('Text Completion API'), Tx('API returned an error'), Tx('API Error'), Tx('Text generation error')];
+const API_TITLES = ['Chat Completion API', 'Text Completion API', 'API returned an error', 'API Error', 'Text generation error'];
 const TITLES = { 'ST Server cannot be reached': 'server', 'Chat could not be saved': 'chat', 'Settings could not be saved': 'kept' };
 const TEXTS = { 'Mandatory prompts exceed the context size.': 'big', 'Could not get a reply from API. Check your connection settings / API key and try again.': 'test' };
 // The first that fits. (A bare number counts only at the start or after "status", "code", "error".) Providers' words: OpenAI, Anthropic, Google, OpenRouter, DeepSeek and those that speak like them.

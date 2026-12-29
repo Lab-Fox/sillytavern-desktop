@@ -372,14 +372,14 @@
                 if (kinds.has('ai') || kinds.has('both')) kids.push(el('span', '', (r.later.ai ? Tx('What the AI gets, later') : Tx('What the AI gets'))), el('pre', 'shown', calm(r.ai)));
                 if (kinds.has('chat')) kids.push(el('span', '', (r.later.chat ? Tx('The message, later, for good') : Tx('The message, for good'))), el('pre', 'shown', calm(r.chat)));
                 right.replaceChildren(...kids);
-                const missing = job.mine.map(M.missesGroup).find(Boolean), what = n => (job.place === 2 ? (n === 1 ? 'reply' : 'replies') : n === 1 ? 'message' : 'messages'), times = Tx('{found} of the last {of} {what}', { found: r.found, of: r.of, what: what(r.of) });
+                const missing = job.mine.map(M.missesGroup).find(Boolean), reply = job.place === 2, seen = { found: r.found, of: r.of }, times = reply ? Tx('{found} of the last {of} replies', seen) : Tx('{found} of the last {of} messages', seen);
                 if (wrong === 'broken') tell(Tx('This pattern is broken, so it does nothing.'), true);
                 else if (wrong === 'nothing') tell(Tx('This pattern also fits where nothing stands, so its text comes between all letters.'), true);
                 else if (wrong === 'empty') tell(Tx('It looks for nothing yet.'));
                 else if (missing) tell(Tx('“${missing}” needs its own ( ) in the pattern.', { missing }), true);
                 else if (r.blocked) tell(Tx('“{blocked}” changes it before, so there is nothing left to find.', { blocked: r.blocked }), true);
                 else if (r.wide) tell(Tx('It takes almost all of it. Found in {times}.', { times }), true);
-                else tell(!r.of ? '' : r.found ? Tx('Found in {times}.', { times }) : Tx('Not in the last {what}.', { what: r.of === 1 ? what(1) : `${r.of} ${what(r.of)}` }));
+                else tell(!r.of ? '' : r.found ? Tx('Found in {times}.', { times }) : reply ? Tx('Not in the last reply.|Not in the last {n} replies.', { n: r.of }) : Tx('Not in the last message.|Not in the last {n} messages.', { n: r.of }));
             }
             return me;
         }

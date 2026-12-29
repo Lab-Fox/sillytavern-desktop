@@ -558,6 +558,8 @@ Want to make a desktop extension? See **[EXTENSIONS.md](../EXTENSIONS.md)** and 
 
 The app follows Windows' language the first time it starts (English when Windows uses a language the app doesn't have yet). To change it, click the **globe** in the top right of the launcher (also on the welcome screen), the **Language** entry in the SillyTavern window's ☰ menu or the tray menu, or **Settings → Appearance → Language**. The launcher and the SillyTavern window's top bar switch at once; menus and dialogs use the new language from then on.
 
+**SillyTavern+ and Ask mode** follow the same choice. They are in Indonesian so far; the other languages show English there. Open SillyTavern pages change when they reload. The buttons and settings of SillyTavern itself keep SillyTavern's own language, and Ask mode names them the way you see them.
+
 **Also switch SillyTavern's own language** (on by default) sets SillyTavern's language too, where SillyTavern has it (Chinese, Japanese and Korean do; Indonesian doesn't yet). It is set once for each SillyTavern after a change, so you can still pick another language inside SillyTavern afterwards. Open SillyTavern pages switch when they reload: the launcher offers **Reload SillyTavern now**.
 
 The translations were made with the help of AI and are waiting for native speakers to polish them. The Console keeps its log lines in English (they're meant for bug reports), and add-ons such as the Writing helper have their own text. To translate the app into another language or fix a translation, see [locales/README.md](../locales/README.md).

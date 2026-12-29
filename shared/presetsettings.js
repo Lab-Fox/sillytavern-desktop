@@ -511,7 +511,7 @@ export function makeSetting(text, from, to, spec, { taken = null, labels = null,
     } else if (kind === 'choice') {
         const list = [...new Set([value, ...String(spec.choices ?? '').split(/[,\n]/).map(s => s.trim()).filter(Boolean)])];
         if (!g.kinds.choice) return { error: Tx('Select one short word or name for a list, without a comma.') };
-        if (list.some(c => /[{}|]/.test(c))) return { error: Tx("A choice can't have {, } or | in it.") };
+        if (list.some(c => /[{}|]/.test(c))) return { error: Tx("A choice can't have {signs} in it.", { signs: '{ } |' }) };
         if (list.length < 2) return { error: Tx('A list needs at least two choices.') };
         parts.push(`choice ${list.join(', ')}`);
     } else if (kind === 'switch') { parts.push('switch'); start = 'on'; }

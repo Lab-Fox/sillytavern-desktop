@@ -73,13 +73,14 @@ Like the exe, `npm start` finds your SillyTavern install by itself or shows the 
 | `keptready.js` | Quiet guard for the hidden kept-ready SillyTavern page (no sounds, pop-ups or questions while hidden) |
 | `stbar.html`, `bar-preload.js`, `bar-guide.js` | The top bar's page, its bridge to `shell.js`, and Ask mode on the bar (hover frame, clicks do not press, live region, Ask button off) |
 | `launcher.html`, `preload.js` | The launcher UI (one file, no external dependencies) and its bridge (`window.desktop.*`) |
-| `i18n.js`, `i18n-dom.js`, `locales/` | Languages: `t()` for the main process, the page translator and `T()` for the launcher and top bar, one JSON file per language (English text is the key; see `locales/README.md`) |
+| `i18n.js`, `i18n-dom.js`, `locales/` | Languages: `t()` for the main process, the page translator and `T()` for the launcher and top bar, one JSON file per language (English text is the key; see `locales/README.md`). `locales/page/` and `locales/guide/` hold the texts of SillyTavern+ and of Ask mode |
+| `shared/say.js` | `Tx()` and `Nx()`: the same for `page/` and `shared/`. `pagekit.js` puts it into SillyTavern's page as `window.__stDesktopSay` with the translations. Ask mode's map is translated by `i18n.translateMap` before the page (`pagekit.js`) and the top bar (`main.js`) get it |
 | `serveropts.js` | SillyTavern options passed as `SILLYTAVERN_*` variables (reads `config.yaml` without writing it) and the HTTPS certificate (made with Node's crypto) |
 | `tunnel.js` | Remote link (downloads and runs `cloudflared`, reads its address) and Tailscale (status, addresses) |
 | `aiapps.js` | AI apps: the text apps (KoboldCpp, llama.cpp, Text generation web UI, TabbyAPI), install/update from GitHub releases (SHA256-checked) or git + uv, start/stop/logs, options, models (Hugging Face search, files, resumable checked downloads), picture models (shared folder, suggestions, Hugging Face and Civitai links) |
 | `aiapps-media.js` | The picture and voice apps (ComfyUI, Forge Neo, Forge, AUTOMATIC1111, Fooocus, InvokeAI, SwarmUI, AllTalk v2, XTTS) and the helper tools installed with winget |
 | `pccheck.js` | Graphics cards and memory, model-size advice, which program holds a port, VPN adapters, the system report |
-| `tools/i18n-check.mjs` | `npm run i18n`: finds every translatable string and checks each language file (missing, broken placeholders or markup, plural forms); `--new` and `--fill` for translators |
+| `tools/i18n-check.mjs`, `tools/i18n-keys.mjs` | `npm run i18n`: finds every translatable string of the launcher, SillyTavern+ and Ask mode and checks each language file (missing, broken placeholders or markup, plural forms); `--new` and `--fill` for translators |
 | `setup.js` | Finding SillyTavern, installing Node.js and Git, moving an install |
 | `runtime.js` | The app's own Node.js and Git: download from nodejs.org / Git for Windows, SHA256 check, unpack, put in front of `PATH` |
 | `importer.js` | Import: telling cards, lorebooks and presets apart, and sending them to SillyTavern's own import endpoints |
