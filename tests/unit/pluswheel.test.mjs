@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import * as pluswheel from '../../pluswheel.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const TMP_BASE = process.env.ST_TEST_DATA || os.tmpdir();
@@ -15,6 +16,7 @@ function loadHelpers() {
     const src = fs.readFileSync(path.join(ROOT, 'page', 'wheel.js'), 'utf8');
     const win = { __stDesktopPageKit: { parts: {} } };
     vm.runInNewContext(src, {
+        Tx, Nx,
         window: win,
         document: { body: null, documentElement: { classList: { contains: () => false } } },
         structuredClone,

@@ -1,6 +1,7 @@
 // Making a regex without knowing regex (R2; page/promptregex.js): the formats a prompt tells the AI to write, what
 // finds them, and what to do with them on screen and for the AI. Without a page, so the unit tests can ask it.
 // Goes into the page in one bundle with shared/promptregex.js (pagekit.js), as window.__stDesktopRegexMaker.
+import { Tx } from './say.js';
 import { PAGE_TAGS } from './promptregex.js';
 
 // Tags that name somebody or are read by SillyTavern itself: no format of a reply.
@@ -149,7 +150,7 @@ export function tryOut({ list, mine, text, replies, example, prompts = [], depth
             if (waits.includes(s) && !hit(s, t) && by) out.blocked ||= by;
             let next = t;
             try { next = runOne(s, t); } catch { /* SillyTavern stops here too */ }
-            if (!by && !mine.includes(s.id) && waits.some(w => hit(w, t) && !hit(w, next))) by = String(s.scriptName || 'No name');
+            if (!by && !mine.includes(s.id) && waits.some(w => hit(w, t) && !hit(w, next))) by = String(s.scriptName || Tx('No name'));
             t = next;
         }
         out[on] = t;

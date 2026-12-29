@@ -8,7 +8,7 @@
     const kit = window.__stDesktopPageKit, P = window.__stDesktopParams;
     if (!kit || kit.params || !P) return;
 
-    const GUIDE = 'ui-plus-params', SAMPLE = 'thinking:\n  type: enabled';
+    const GUIDE = 'ui-plus-params', SAMPLE = Tx('thinking:\n  type: enabled');
     const COLORS = '--fg: var(--SmartThemeBodyColor, #e8ebf0); --hi: var(--SmartThemeQuoteColor, #e18a24); --line: var(--SmartThemeBorderColor, #444); --soft: color-mix(in srgb, var(--fg) 9%, transparent);';
     const ROW_CSS = `
         :host { ${COLORS} display: block; width: 100%; margin: 12px 0 4px; color: var(--fg); font-size: var(--mainFontSize, 15px); }
@@ -125,12 +125,12 @@
                 if (source !== sourceNow() || P.print(v) === P.print(was)) { later(); return; }
                 if (set && d === D() && d.sets.includes(set) && !P.empty(v)) {
                     const old = P.texts(set); Object.assign(set, v); d.wrote[source] = { id: set.id, print: P.print(set) }; save(); later();
-                    line(`Kept in “${set.name}”.`, () => { Object.assign(set, old); save(); later(); });
+                    line(Tx('Kept in “{name}”.', { name: set.name }), () => { Object.assign(set, old); save(); later(); });
                     return;
                 }
                 if (P.empty(v)) { if (set) choose(''); later(); return; }
                 later();
-                if (model) line(`Keep these parameters for ${P.shortName(model)}?`, keepTyped, 'Keep');
+                if (model) line(Tx('Keep these parameters for {name}?', { name: P.shortName(model) }), keepTyped, Tx('Keep'));
             }, 150);
         }
         function keepTyped() {
@@ -141,8 +141,8 @@
 
         // ---- The row ----
         const button = (text, run, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = GUIDE; b.addEventListener('click', run); return b; };
-        const usedWith = t => (t.is ? P.shortName(t.is) : `all that begin with ${t.from}`);
-        const mistake = s => { const e = yaml && P.bodyError(yaml, s.include_body); return e ? `${e.line ? `Line ${e.line} isn't right` : 'Write it as name: value'}, so this isn't sent.` : ''; };
+        const usedWith = t => (t.is ? P.shortName(t.is) : Tx('all that begin with {from}', { from: t.from }));
+        const mistake = s => { const e = yaml && P.bodyError(yaml, s.include_body); return e ? (e.line ? Tx("Line {line} isn't right, so this isn't sent.", { line: e.line }) : Tx("Write it as name: value, so this isn't sent.")) : ''; };
         function build() {
             const at = document.querySelector('#prompt_post_processing_form');
             if (!at || host?.isConnected) return;
@@ -155,19 +155,19 @@
             const d = D(), source = sourceNow(), model = modelNow(), sets = d.sets.filter(s => !s.source || s.source === source), cur = now.by === 'set' ? now.set : null, foreign = now.by === 'own' || now.by === 'profile';
             const bad = cur ? mistake(cur) : '', sign = JSON.stringify([source, model, sets.map(s => [s.id, s.name]), cur?.id, now.by, now.profile, now.tie, bad]);
             host.hidden = !model; if (sign === drawn) return; drawn = sign;
-            const row = el('div', 'row'), label = el('label', '', 'Extra parameters'), select = el('select'), opt = (v, text, chosen) => { const o = el('option', '', text); o.value = v; o.selected = !!chosen; return o; };
-            if (foreign) select.append(opt('own', now.by === 'profile' ? `From “${now.profile}”` : 'Typed in SillyTavern', true));
-            select.append(opt('', 'None', !cur && !foreign), ...sets.map(s => opt(`s:${s.id}`, s.name, s === cur)));
-            const more = el('optgroup'); more.label = '────'; more.append(opt('new', 'New …'), opt('import', 'Import …')); select.append(more);
+            const row = el('div', 'row'), label = el('label', '', Tx('Extra parameters')), select = el('select'), opt = (v, text, chosen) => { const o = el('option', '', text); o.value = v; o.selected = !!chosen; return o; };
+            if (foreign) select.append(opt('own', now.by === 'profile' ? Tx('From “{profile}”', { profile: now.profile }) : Tx('Typed in SillyTavern'), true));
+            select.append(opt('', Tx('None'), !cur && !foreign), ...sets.map(s => opt(`s:${s.id}`, s.name, s === cur)));
+            const more = el('optgroup'); more.label = '────'; more.append(opt('new', Tx('New …')), opt('import', Tx('Import …'))); select.append(more);
             select.id = label.htmlFor = 'params'; select.dataset.guide = GUIDE;
             select.addEventListener('change', () => {
                 const v = select.value; drawn = '';
                 if (v === 'new') { draw(); make(); } else if (v === 'import') { draw(); bringIn(); } else if (v === 'own') draw(); else choose(v.replace(/^s:/, ''));
             });
             row.append(label, select);
-            const under = el('div', 'under'), says = bad || (cur ? (now.tie.is ? `Belongs to ${P.shortName(model)}` : `Comes with ${usedWith(now.tie)}`) : now.by === 'profile' ? 'Kept in this connection' : now.by === 'own' ? 'For every model of this service' : '');
+            const under = el('div', 'under'), says = bad || (cur ? (now.tie.is ? Tx('Belongs to {name}', { name: P.shortName(model) }) : Tx('Comes with {name}', { name: usedWith(now.tie) })) : now.by === 'profile' ? Tx('Kept in this connection') : now.by === 'own' ? Tx('For every model of this service') : '');
             if (says) under.append(el('span', bad ? 'bad' : '', says));
-            if (cur) under.append(button('Edit', () => open(cur.id))); else if (now.by === 'own') under.append(button(`Keep for ${P.shortName(model)}`, keepTyped));
+            if (cur) under.append(button(Tx('Edit'), () => open(cur.id))); else if (now.by === 'own') under.append(button(Tx('Keep for {name}', { name: P.shortName(model) }), keepTyped));
             const had = root.activeElement?.tagName === 'SELECT';
             root.querySelector('.all')?.remove(); const box = el('div', 'all'); box.append(row, ...(under.childNodes.length ? [under] : [])); root.append(box);
             if (had) root.querySelector('select').focus({ preventScroll: true });
@@ -186,7 +186,7 @@
             i.addEventListener('change', async () => {
                 const f = i.files?.[0]; if (!f) return;
                 const got = f.size < 1e6 ? P.fromFile(D(), await f.text().catch(() => ''), newId) : null;
-                if (!got) { window.toastr?.warning?.('This file holds no extra parameters.'); return; }
+                if (!got) { window.toastr?.warning?.(Tx('This file holds no extra parameters.')); return; }
                 save(); sync(); draw(); open(got[0].id);
             });
             i.click();
@@ -194,7 +194,7 @@
         const setOf = () => D().sets.find(s => s.id === win?.id);
         let typing = 0;
         // (each letter is kept at once; SillyTavern gets it when one stops for a moment)
-        function touched() { save(); const s = win?.root.querySelector('.state'); if (s) s.textContent = 'Saving …'; clearTimeout(typing); typing = setTimeout(() => { sync(); drawn = ''; draw(); const e = win?.root.querySelector('.state'); if (e) e.textContent = 'Saved'; drawSent(); }, 350); }
+        function touched() { save(); const s = win?.root.querySelector('.state'); if (s) s.textContent = Tx('Saving …'); clearTimeout(typing); typing = setTimeout(() => { sync(); drawn = ''; draw(); const e = win?.root.querySelector('.state'); if (e) e.textContent = Tx('Saved'); drawSent(); }, 350); }
         function close() {
             if (!win) return;
             if (win.half?.()) save();
@@ -221,19 +221,19 @@
             const s = setOf(); if (!s) { close(); return; }
             if (!always) return; // (what one is typing is never drawn anew)
             const r = win.root, at = r.querySelector('.body')?.scrollTop || 0, w = el('div', 'win'), head = el('div', 'head'), body = el('div', 'body'), foot = el('div', 'foot');
-            w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-label', 'Extra parameters');
+            w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-label', Tx('Extra parameters'));
             const input = (cls, value, name) => { const i = el('input', cls); i.type = 'text'; i.value = value; i.setAttribute('aria-label', name); i.dataset.guide = GUIDE; i.spellcheck = false; return i; };
             const area = (cls, value, name, hint) => { const i = el('textarea', cls); i.value = value; i.placeholder = hint; i.setAttribute('aria-label', name); i.dataset.guide = GUIDE; i.spellcheck = false; return i; };
             const title = (text, ...rest) => { const l = el('div', 'label'); l.append(el('span', '', text), ...rest); return l; };
             const again = () => { touched(); drawWin(true); };
 
-            const name = input('name', s.name, 'Name'); name.maxLength = 80; name.addEventListener('input', () => { s.name = name.value.trim() || 'No name'; touched(); });
-            const x = button('×', close, 'x close'); x.setAttribute('aria-label', 'Close'); head.append(name, x);
+            const name = input('name', s.name, Tx('Name')); name.maxLength = 80; name.addEventListener('input', () => { s.name = name.value.trim() || 'No name'; touched(); });
+            const x = button('×', close, 'x close'); x.setAttribute('aria-label', Tx('Close')); head.append(name, x);
 
             // Used with
             const used = el('div', 'used'), chips = el('div', 'chips'), known = models();
-            s.ties.forEach((t, i) => { const c = el('span', 'chip', t.is ? P.shortName(t.is) : usedWith(t)), b = button('×', () => { s.ties.splice(i, 1); again(); win.root.querySelector('.chips input').focus(); }); if (t.is) c.title = t.is; b.setAttribute('aria-label', 'Take away'); c.append(b); chips.append(c); });
-            const add = input('', '', 'Add a model'), list = el('datalist'); add.placeholder = s.ties.length ? 'add a model' : 'a model, or how its name begins'; list.id = 'models'; add.setAttribute('list', 'models');
+            s.ties.forEach((t, i) => { const c = el('span', 'chip', t.is ? P.shortName(t.is) : usedWith(t)), b = button('×', () => { s.ties.splice(i, 1); again(); win.root.querySelector('.chips input').focus(); }); if (t.is) c.title = t.is; b.setAttribute('aria-label', Tx('Take away')); c.append(b); chips.append(c); });
+            const add = input('', '', Tx('Add a model')), list = el('datalist'); add.placeholder = s.ties.length ? Tx('add a model') : Tx('a model, or how its name begins'); list.id = 'models'; add.setAttribute('list', 'models');
             for (const m of known.slice(0, 1500)) { const o = el('option'); o.value = m; list.append(o); }
             const putTie = () => {
                 const v = add.value.trim().replace(/\*$/, ''); if (!v) return false;
@@ -249,34 +249,34 @@
             win.half = putTie; // (typed and not added yet: kept when the window closes)
             add.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTie(); } }); add.addEventListener('change', () => { if (known.includes(add.value.trim())) addTie(); }); add.addEventListener('blur', () => setTimeout(() => { if (win && add.isConnected && !r.activeElement?.closest?.('.chips') && putTie()) again(); }, 250)); // (after the click that took the focus)
             chips.append(add, list);
-            const where = el('select'); where.setAttribute('aria-label', 'Service'); where.dataset.guide = GUIDE;
-            const mine = s.source || sourceNow(); for (const [v, text] of [[mine, `Only ${mine === sourceNow() ? sourceName() : mine}`], ['', 'Every service']]) { const o = el('option', '', text); o.value = v; o.selected = s.source === v; where.append(o); }
+            const where = el('select'); where.setAttribute('aria-label', Tx('Service')); where.dataset.guide = GUIDE;
+            const mine = s.source || sourceNow(); for (const [v, text] of [[mine, Tx('Only {name}', { name: mine === sourceNow() ? sourceName() : mine })], ['', Tx('Every service')]]) { const o = el('option', '', text); o.value = v; o.selected = s.source === v; where.append(o); }
             where.addEventListener('change', () => { s.source = where.value; touched(); });
-            used.append(chips, where); body.append(title('Used with'), used);
+            used.append(chips, where); body.append(title(Tx('Used with')), used);
 
             // Added
             const all = yaml ? P.fields(yaml, s.include_body) : null, asText = tab === 'text' || !all, tabs = el('div', 'tabs');
-            for (const [id, text] of [['fields', 'Fields'], ['text', 'As text']]) { const b = button(text, () => { tab = id; drawWin(true); win.root.querySelector(`.tabs [data-tab="${id}"]`)?.focus(); }); b.dataset.tab = id; b.setAttribute('aria-pressed', String(asText === (id === 'text'))); b.disabled = id === 'fields' && !all; tabs.append(b); }
-            body.append(title('Added to the request', tabs));
+            for (const [id, text] of [['fields', Tx('Fields')], ['text', Tx('As text')]]) { const b = button(text, () => { tab = id; drawWin(true); win.root.querySelector(`.tabs [data-tab="${id}"]`)?.focus(); }); b.dataset.tab = id; b.setAttribute('aria-pressed', String(asText === (id === 'text'))); b.disabled = id === 'fields' && !all; tabs.append(b); }
+            body.append(title(Tx('Added to the request'), tabs));
             const says = el('div'), warn = () => { says.replaceChildren(...warnings(s, again)); };
             if (asText) {
-                const t = area('added', s.include_body, 'Added to the request', SAMPLE);
+                const t = area('added', s.include_body, Tx('Added to the request'), SAMPLE);
                 t.addEventListener('input', () => { s.include_body = t.value; touched(); warn(); const b = tabs.querySelector('[data-tab="fields"]'); if (b) b.disabled = !P.fields(yaml, t.value); }); body.append(t);
             } else body.append(...fieldRows(s, all, again, warn));
             warn(); body.append(says);
 
             // Taken out
-            const out = input('out', yaml ? P.names(yaml, s.exclude_body).join(', ') : '', 'Taken out of the request'); out.placeholder = 'for example frequency_penalty'; out.addEventListener('input', () => { s.exclude_body = P.nameList(out.value); touched(); });
-            body.append(title('Taken out of the request'), out);
+            const out = input('out', yaml ? P.names(yaml, s.exclude_body).join(', ') : '', Tx('Taken out of the request')); out.placeholder = Tx('for example frequency_penalty'); out.addEventListener('input', () => { s.exclude_body = P.nameList(out.value); touched(); });
+            body.append(title(Tx('Taken out of the request')), out);
 
             // Headers
-            const headers = area('small headers', s.include_headers, 'Headers', 'X-Title: value'); headers.addEventListener('input', () => { s.include_headers = headers.value; touched(); });
+            const headers = area('small headers', s.include_headers, Tx('Headers'), Tx('X-Title: value')); headers.addEventListener('input', () => { s.include_headers = headers.value; touched(); });
             const shown = win.headers || !!s.include_headers.trim();
-            if (shown) body.append(title('Headers'), headers);
+            if (shown) body.append(title(Tx('Headers')), headers);
             const sentBox = el('div', 'sent'); sentBox.hidden = !win.sent; body.append(sentBox);
 
-            const look = button('What is sent', () => { win.sent = !win.sent; look.setAttribute('aria-expanded', String(win.sent)); sentBox.hidden = !win.sent; if (win.sent) { clearTimeout(typing); sync(); drawSent().then(() => sentBox.scrollIntoView({ block: 'nearest' })); } }, 'btn look'); look.setAttribute('aria-expanded', String(win.sent));
-            foot.append(look, ...(shown ? [] : [button('Headers', () => { win.headers = true; drawWin(true); win.root.querySelector('.headers').focus(); }, 'btn')]), button('Copy', () => make(s), 'btn'), button('Export', () => exportSet(s), 'btn'), button('Delete', () => remove(s), 'btn'), el('span', 'state', 'Saved'));
+            const look = button(Tx('What is sent'), () => { win.sent = !win.sent; look.setAttribute('aria-expanded', String(win.sent)); sentBox.hidden = !win.sent; if (win.sent) { clearTimeout(typing); sync(); drawSent().then(() => sentBox.scrollIntoView({ block: 'nearest' })); } }, 'btn look'); look.setAttribute('aria-expanded', String(win.sent));
+            foot.append(look, ...(shown ? [] : [button(Tx('Headers'), () => { win.headers = true; drawWin(true); win.root.querySelector('.headers').focus(); }, 'btn')]), button(Tx('Copy'), () => make(s), 'btn'), button(Tx('Export'), () => exportSet(s), 'btn'), button(Tx('Delete'), () => remove(s), 'btn'), el('span', 'state', Tx('Saved')));
             w.append(head, body, foot); r.querySelector('.win')?.remove(); r.append(w); body.scrollTop = at; if (win.sent) drawSent();
         }
         function models() {
@@ -287,7 +287,7 @@
             const out = [], box = (text, label, run) => { const b = el('div', 'say'); b.append(el('span', '', text)); if (label) b.append(button(label, run, 'btn main')); out.push(b); };
             const e = mistake(s), q = P.quoted(s.include_body);
             if (e) box(e);
-            if (q.length) box(q.some(x => x.word) ? 'In quotes this is a word, not on or off. Many services refuse it.' : 'In quotes this is a word, not a number. Many services refuse it.', 'Take the quotes away', () => { s.include_body = P.unquote(s.include_body); again(); });
+            if (q.length) box(q.some(x => x.word) ? Tx('In quotes this is a word, not on or off. Many services refuse it.') : Tx('In quotes this is a word, not a number. Many services refuse it.'), Tx('Take the quotes away'), () => { s.include_body = P.unquote(s.include_body); again(); });
             return out;
         }
         function fieldRows(s, all, again, warn) {
@@ -301,17 +301,17 @@
                 else if (f.kind === 'word') { c = el('input'); c.type = 'text'; c.value = f.value; c.addEventListener('input', () => write(f.path, c.value)); }
                 else c = el('code', '', JSON.stringify(f.value));
                 c.setAttribute('aria-label', u?.name || at); c.dataset.guide = GUIDE; tell(f.value);
-                const x = button('×', () => write(f.path, undefined, true), 'x'); x.setAttribute('aria-label', `Take ${u?.name || at} away`);
+                const x = button('×', () => write(f.path, undefined, true), 'x'); x.setAttribute('aria-label', Tx('Take {name} away', { name: u?.name || at }));
                 row.append(n, c, x, note); rows.push(row);
             }
-            const line = el('div', 'add'), pick = el('select'), have = new Set(all.map(f => f.path.join('.'))); pick.setAttribute('aria-label', 'Add'); pick.dataset.guide = GUIDE;
-            for (const [v, text] of [['', 'Add …'], ...P.usualFor(s.source || sourceNow(), modelNow()).filter(u => !have.has(u.path)).map(u => [u.path, u.name]), ['own', 'Another …']]) { const o = el('option', '', text); o.value = v; pick.append(o); }
+            const line = el('div', 'add'), pick = el('select'), have = new Set(all.map(f => f.path.join('.'))); pick.setAttribute('aria-label', Tx('Add')); pick.dataset.guide = GUIDE;
+            for (const [v, text] of [['', Tx('Add …')], ...P.usualFor(s.source || sourceNow(), modelNow()).filter(u => !have.has(u.path)).map(u => [u.path, u.name]), ['own', Tx('Another …')]]) { const o = el('option', '', text); o.value = v; pick.append(o); }
             pick.addEventListener('change', () => {
                 if (pick.value === 'own') {
-                    const [a, b] = [['Name', 'name'], ['Value', 'value']].map(([h, k]) => { const i = el('input', k); i.type = 'text'; i.placeholder = h; i.setAttribute('aria-label', h); i.dataset.guide = GUIDE; i.spellcheck = false; return i; });
+                    const [a, b] = [[Tx('Name'), 'name'], [Tx('Value'), 'value']].map(([h, k]) => { const i = el('input', k); i.type = 'text'; i.placeholder = h; i.setAttribute('aria-label', h); i.dataset.guide = GUIDE; i.spellcheck = false; return i; });
                     const done = () => { const path = a.value.split('.').map(y => y.trim()).filter(Boolean); if (path.length && b.value.trim()) write(path, P.typed(b.value), true); else (path.length ? b : a).focus(); };
                     a.className = 'field-name'; for (const i of [a, b]) i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } });
-                    line.replaceChildren(a, b, button('Add', done, 'btn main')); a.focus(); return;
+                    line.replaceChildren(a, b, button(Tx('Add'), done, 'btn main')); a.focus(); return;
                 }
                 const u = P.usualOf(pick.value.split('.')); if (!u) return;
                 write(u.path.split('.'), u.first, true); [...win.root.querySelectorAll('.f')].find(y => y.querySelector('small')?.textContent === u.path)?.querySelector('input, select')?.focus();
@@ -325,20 +325,20 @@
             // (put together as for a reply, with an empty chat; nothing leaves the page)
             let base = null; try { base = P.baseOf((await api.createGenerationParameters(settings(), model, 'quiet', [])).generate_data); } catch { base = null; }
             if (!box.isConnected) return;
-            const rows = P.sent(yaml, base, { include_body: fill(s.include_body), exclude_body: fill(s.exclude_body) }), list = [el('p', '', base ? `To ${P.shortName(model)} with your settings now, without the chat` : "Without SillyTavern's own settings: this service has its own names for them")];
+            const rows = P.sent(yaml, base, { include_body: fill(s.include_body), exclude_body: fill(s.exclude_body) }), list = [el('p', '', base ? Tx('To {name} with your settings now, without the chat', { name: P.shortName(model) }) : Tx("Without SillyTavern's own settings: this service has its own names for them"))];
             const show = v => (typeof v === 'string' ? v : JSON.stringify(v));
-            for (const f of [...rows.filter(y => y.how), ...rows.filter(y => !y.how)]) { const d = el('div', f.how ? '' : 'plain'); const v = el('span', f.how === 'out' ? 'out' : '', show(f.value)); d.append(el('span', f.how === 'out' ? 'out' : '', f.name), v, el('i', '', { added: 'added', changed: `was ${show(f.was)}`, out: 'taken out' }[f.how] || '')); list.push(d); }
+            for (const f of [...rows.filter(y => y.how), ...rows.filter(y => !y.how)]) { const d = el('div', f.how ? '' : 'plain'); const v = el('span', f.how === 'out' ? 'out' : '', show(f.value)); d.append(el('span', f.how === 'out' ? 'out' : '', f.name), v, el('i', '', { added: Tx('added'), changed: Tx('was {show}', { show: show(f.was) }), out: Tx('taken out') }[f.how] || '')); list.push(d); }
             box.replaceChildren(...list);
         }
         async function exportSet(s) {
             const text = P.toFile(s), file = P.fileName(s.name), u = await import('/scripts/utils.js').catch(() => null);
             u?.download?.(text, file, 'application/json');
-            if (s.include_headers.trim()) window.toastr?.info?.('The headers stayed here: they can hold keys.');
+            if (s.include_headers.trim()) window.toastr?.info?.(Tx('The headers stayed here: they can hold keys.'));
         }
         function remove(s) {
             const d = D(), i = d.sets.indexOf(s); if (i < 0) return;
             d.sets.splice(i, 1); save(); close();
-            line(`“${s.name}” deleted.`, () => { const e = D(); if (e.sets.some(y => y.id === s.id)) return; e.sets.splice(Math.min(i, e.sets.length), 0, s); save(); sync(); drawn = ''; draw(); });
+            line(Tx('“{name}” deleted.', { name: s.name }), () => { const e = D(); if (e.sets.some(y => y.id === s.id)) return; e.sets.splice(Math.min(i, e.sets.length), 0, s); save(); sync(); drawn = ''; draw(); });
         }
 
         // ---- Requests ----

@@ -29,29 +29,29 @@
         function number(text, { min = 0, max = 1e6, title = '', late = false }, get, put) {
             const i = el('input'); i.type = 'number'; i.min = min; i.max = max; if (title) i.title = title;
             const write = () => { const v = i.value.trim() === '' ? NaN : Number(i.value); if (Number.isFinite(v) && v !== get()) put(Math.min(max, Math.max(min, v))); };
-            const sync = () => { const v = get(); if (i.getRootNode().activeElement === i && i.value !== '') return; i.value = v ?? ''; i.placeholder = v === undefined ? 'Different' : ''; };
+            const sync = () => { const v = get(); if (i.getRootNode().activeElement === i && i.value !== '') return; i.value = v ?? ''; i.placeholder = v === undefined ? Tx('Different') : ''; };
             i.addEventListener(late ? 'change' : 'input', write); i.addEventListener('blur', () => setTimeout(sync, 0)); sync();
             return { node: labelled(text, i), sync };
         }
         function place(get, put) {
-            const s = el('select'), sync = () => { const v = get(), all = v === undefined ? [['', 'Different'], ...L.PLACES] : L.PLACES; s.replaceChildren(...all.map(([id, text]) => { const o = el('option', '', text); o.value = id; o.selected = id === (v ?? ''); return o; })); };
+            const s = el('select'), sync = () => { const v = get(), all = v === undefined ? [['', Tx('Different')], ...L.PLACES] : L.PLACES; s.replaceChildren(...all.map(([id, text]) => { const o = el('option', '', text); o.value = id; o.selected = id === (v ?? ''); return o; })); };
             s.addEventListener('change', () => { if (s.value) put(s.value); }); sync();
             // (a picture of where that is: page/settingpics.js)
-            const node = labelled('Place', s), pic = () => { node.dataset.picAt = s.value; node.dataset.picDepth = String(x.entry()?.depth ?? 4); }; node.dataset.stdeskPic = 'lore-place'; for (const t of ['pointerenter', 'focusin', 'change', 'input']) node.addEventListener(t, pic, true); pic();
+            const node = labelled(Tx('Place'), s), pic = () => { node.dataset.picAt = s.value; node.dataset.picDepth = String(x.entry()?.depth ?? 4); }; node.dataset.stdeskPic = 'lore-place'; for (const t of ['pointerenter', 'focusin', 'change', 'input']) node.addEventListener(t, pic, true); pic();
             return { node, sync };
         }
         function kind(get, put) {
-            const box = el('div', 'seg'), sync = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === get())); }; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'When it comes');
+            const box = el('div', 'seg'), sync = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === get())); }; box.setAttribute('role', 'group'); box.setAttribute('aria-label', Tx('When it comes'));
             for (const [id, text] of Object.entries(L.KINDS)) { const b = button('', '', () => put(id)); b.dataset.id = id; b.append(el('i', `dot ${id}`), el('span', '', text)); box.append(b); }
             sync(); return { node: box, sync };
         }
         // Keywords as chips: Enter or a comma makes one, a click changes one, Backspace takes the last one back
         function keywords(get, put) {
             const wrap = el('div'), box = el('div', 'kbox'), i = mark(el('input', 'kin')); let slot = null, busy = false, shown = '';
-            i.type = 'text'; i.setAttribute('aria-label', 'New keyword'); i.autocomplete = 'off'; i.spellcheck = false; wrap.append(el('div', 'lab', 'Keywords'), box);
+            i.type = 'text'; i.setAttribute('aria-label', Tx('New keyword')); i.autocomplete = 'off'; i.spellcheck = false; wrap.append(el('div', 'lab', Tx('Keywords')), box);
             function draw(focus = false) {
-                busy = true; const l = get(); shown = JSON.stringify(l); i.placeholder = l.length ? '' : 'Words that bring it';
-                const chips = l.map((k, n) => { if (n === slot) return i; const c = el('span', 'key'); c.append(button('kt', k, () => take(n), 'Change it'), button('kx', '×', () => { done(); put(get().filter(y => y !== k)); draw(true); }, `Remove “${k}”`)); return c; });
+                busy = true; const l = get(); shown = JSON.stringify(l); i.placeholder = l.length ? '' : Tx('Words that bring it');
+                const chips = l.map((k, n) => { if (n === slot) return i; const c = el('span', 'key'); c.append(button('kt', k, () => take(n), Tx('Change it')), button('kx', '×', () => { done(); put(get().filter(y => y !== k)); draw(true); }, Tx('Remove “{k}”', { k }))); return c; });
                 box.replaceChildren(...(slot === null ? [...chips, i] : chips)); busy = false; if (focus) i.focus({ preventScroll: true });
             }
             // What stands in the field becomes keywords, at the place it came from
@@ -74,41 +74,41 @@
 
         // ---- One entry ----
         function one(box) {
-            const uid = x.entry()?.uid, e = () => { const y = x.entry(); return y && y.uid === uid ? y : null; }, set = patch => { if (e()) x.apply([e()], patch); }, f = el('div', 'form'), ttl = el('div', 'ttl'), sw = mark(el('input', 'sw')), title = mark(el('textarea', 'title')), size = el('span'), words = el('label', 'words'), lab = el('span', '', 'Text'), text = mark(el('textarea', 'text')), row = el('div', 'row'), also = el('div', 'also');
-            sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'On'); sw.addEventListener('change', () => { set({ disable: !sw.checked }); look(); });
-            title.rows = 1; title.setAttribute('aria-label', 'Title'); title.addEventListener('input', () => { if (/[\r\n]/.test(title.value)) title.value = title.value.replace(/\s*[\r\n]+\s*/g, ' '); set({ comment: title.value }); }); title.addEventListener('keydown', k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); text.focus(); } });
+            const uid = x.entry()?.uid, e = () => { const y = x.entry(); return y && y.uid === uid ? y : null; }, set = patch => { if (e()) x.apply([e()], patch); }, f = el('div', 'form'), ttl = el('div', 'ttl'), sw = mark(el('input', 'sw')), title = mark(el('textarea', 'title')), size = el('span'), words = el('label', 'words'), lab = el('span', '', Tx('Text')), text = mark(el('textarea', 'text')), row = el('div', 'row'), also = el('div', 'also');
+            sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', Tx('On')); sw.addEventListener('change', () => { set({ disable: !sw.checked }); look(); });
+            title.rows = 1; title.setAttribute('aria-label', Tx('Title')); title.addEventListener('input', () => { if (/[\r\n]/.test(title.value)) title.value = title.value.replace(/\s*[\r\n]+\s*/g, ' '); set({ comment: title.value }); }); title.addEventListener('keydown', k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); text.focus(); } });
             text.addEventListener('input', () => { set({ content: text.value }); look(); }); lab.append(size); words.append(lab, text);
             const k = kind(() => L.kindOf(e() || {}), v => { set({ constant: v === 'always', vectorized: v === 'meaning' }); sync(); }), keys = keywords(() => e()?.key || [], l => { set({ key: l }); look(); });
             const stand = x.order?.stand(e, () => x.arrange(e())); // (where it stands there, in words: page/loreorder.js)
-            const where = place(() => L.placeOf(e()), v => { set(L.placed(v)); sync(); }), deep = number('Messages from the end', { max: 1000, title: '0: after the last message' }, () => Number(e()?.depth ?? 4), v => { set({ depth: v }); stand?.sync(); }), order = number('Order', { min: -1e6, title: 'Higher numbers stand further down' }, () => Number(e()?.order) || 0, v => { set({ order: v }); stand?.sync(); }), chance = number('Chance %', { max: 100, title: 'How often it comes when it could' }, () => L.chanceOf(e()), v => set({ probability: v, useProbability: true }));
+            const where = place(() => L.placeOf(e()), v => { set(L.placed(v)); sync(); }), deep = number(Tx('Messages from the end'), { max: 1000, title: Tx('0: after the last message') }, () => Number(e()?.depth ?? 4), v => { set({ depth: v }); stand?.sync(); }), order = number(Tx('Order'), { min: -1e6, title: Tx('Higher numbers stand further down') }, () => Number(e()?.order) || 0, v => { set({ order: v }); stand?.sync(); }), chance = number(Tx('Chance %'), { max: 100, title: Tx('How often it comes when it could') }, () => L.chanceOf(e()), v => set({ probability: v, useProbability: true }));
             function look() {
-                const y = e(); if (!y) return; f.classList.toggle('off', !!y.disable); sw.checked = !y.disable; title.placeholder = y.key?.join(', ') || 'Title'; size.textContent = `about ${L.sizeOf(y)} tokens`;
-                keys.node.hidden = L.kindOf(y) === 'always' && !y.key?.length; deep.node.hidden = Number(y.position) !== 4; const l = L.extras(y); also.textContent = l.length ? `Also set: ${l.join('; ')}.` : ''; also.hidden = !l.length; stand?.sync();
+                const y = e(); if (!y) return; f.classList.toggle('off', !!y.disable); sw.checked = !y.disable; title.placeholder = y.key?.join(', ') || Tx('Title'); size.textContent = Tx('about {size} tokens', { size: L.sizeOf(y) });
+                keys.node.hidden = L.kindOf(y) === 'always' && !y.key?.length; deep.node.hidden = Number(y.position) !== 4; const l = L.extras(y); also.textContent = l.length ? Tx('Also set: {l}.', { l: l.join('; ') }) : ''; also.hidden = !l.length; stand?.sync();
             }
             // Written by another hand: what is new comes in, the cursor stays
             function sync() { const y = e(); if (!y) return; for (const [i, v] of [[title, y.comment], [text, y.content]]) if (i.value !== String(v ?? '')) { const at = [i.selectionStart, i.selectionEnd]; i.value = String(v ?? ''); if (i.getRootNode().activeElement === i) i.setSelectionRange(...at); } for (const p of [k, keys, where, deep, order, chance]) p.sync(); look(); }
-            ttl.append(sw, title); row.append(where.node, deep.node, order.node, chance.node); f.append(ttl, k.node, keys.node, words, row, ...(stand ? [stand.node] : []), button('btn whole', 'More for this entry', x.whole), also); box.append(f); sync();
+            ttl.append(sw, title); row.append(where.node, deep.node, order.node, chance.node); f.append(ttl, k.node, keys.node, words, row, ...(stand ? [stand.node] : []), button('btn whole', Tx('More for this entry'), x.whole), also); box.append(f); sync();
             return { sync, escape: () => !!f.getRootNode().activeElement?.matches?.('.kin') && keys.leave(), leave: keys.done, focus(what) { const i = what === 'title' ? title : text; i.focus({ preventScroll: true }); if (what === 'title') i.select(); } };
         }
 
         // ---- Several at once ---- o: { list(): the entries, one word for each thing one can do }
         function several(box, o) {
             const l = o.list(), f = el('div', 'form'), n = l.length, acts = el('div', 'acts'), more = el('div', 'acts'), row = el('div', 'row'), act = (text, run, cls = '') => { const b = button(`btn ${cls}`, text, run); b.disabled = !n; return b; };
-            f.append(el('h3', '', n === 1 ? '1 entry chosen' : `${n || 'No'} entries chosen`)); if (n < 2) f.append(el('p', '', 'Click the entries to choose. Shift+click takes all in between.'));
+            f.append(el('h3', '', n === 1 ? Tx('1 entry chosen') : Tx('{count} entries chosen', { count: n || Tx('No') }))); if (n < 2) f.append(el('p', '', Tx('Click the entries to choose. Shift+click takes all in between.')));
             const same = get => () => L.common(o.list(), get), set = (patch, says) => { o.set(patch, says); sync(); };
-            const k = kind(same(L.kindOf), v => set({ constant: v === 'always', vectorized: v === 'meaning' }, L.KINDS[v])), where = place(same(L.placeOf), v => set(L.placed(v), L.PLACES.find(p => p[0] === v)[1])), deep = number('Messages from the end', { max: 1000, late: true }, same(e => Number(e.depth ?? 4)), v => set({ depth: v }, `${v} messages from the end`)), order = number('Order', { min: -1e6, late: true, title: 'Higher numbers stand further down' }, same(e => Number(e.order) || 0), v => set({ order: v }, `order ${v}`)), chance = number('Chance %', { max: 100, late: true }, same(L.chanceOf), v => set({ probability: v, useProbability: true }, `${v} of 100 times`));
+            const k = kind(same(L.kindOf), v => set({ constant: v === 'always', vectorized: v === 'meaning' }, L.KINDS[v])), where = place(same(L.placeOf), v => set(L.placed(v), L.PLACES.find(p => p[0] === v)[1])), deep = number(Tx('Messages from the end'), { max: 1000, late: true }, same(e => Number(e.depth ?? 4)), v => set({ depth: v }, Tx('{count} messages from the end', { count: v }))), order = number(Tx('Order'), { min: -1e6, late: true, title: Tx('Higher numbers stand further down') }, same(e => Number(e.order) || 0), v => set({ order: v }, Tx('order {v}', { v }))), chance = number(Tx('Chance %'), { max: 100, late: true }, same(L.chanceOf), v => set({ probability: v, useProbability: true }, Tx('{v} of 100 times', { v })));
             function sync() { for (const p of [k, where, deep, order, chance]) p.sync(); deep.node.hidden = !String(L.common(o.list(), L.placeOf) ?? '').startsWith('4'); }
-            acts.append(act('Switch on', () => set({ disable: false }, 'switched on')), act('Switch off', () => set({ disable: true }, 'switched off')));
-            more.append(act('Duplicate', o.copy), act('Copy to …', b => o.send(b.currentTarget, false)), act('Move to …', b => o.send(b.currentTarget, true))); if (l.some(e => !String(e.comment || '').trim())) more.append(act('Give titles …', o.titles)); more.append(act('Delete', o.remove, 'danger'));
+            acts.append(act(Tx('Switch on'), () => set({ disable: false })), act(Tx('Switch off'), () => set({ disable: true })));
+            more.append(act(Tx('Duplicate'), o.copy), act(Tx('Copy to …'), b => o.send(b.currentTarget, false)), act(Tx('Move to …'), b => o.send(b.currentTarget, true))); if (l.some(e => !String(e.comment || '').trim())) more.append(act(Tx('Give titles …'), o.titles)); more.append(act(Tx('Delete'), o.remove, 'danger'));
             row.append(where.node, deep.node, order.node, chance.node); f.append(acts); if (n) f.append(k.node, row); f.append(more); box.append(f); sync(); return { sync };
         }
 
         // ---- Titles for those without: a look before ---- all: [{ uid, title, text }]
         function titles(box, all, give) {
             const f = el('div', 'form'), go = el('div', 'go'), rows = all.map(t => {
-                const r = el('div', 'tl'), c = mark(el('input')), i = mark(el('input')); c.type = 'checkbox'; c.checked = true; c.setAttribute('aria-label', `Give it: ${t.title}`); i.type = 'text'; i.value = t.title; i.setAttribute('aria-label', 'Title'); r.append(c, i, el('small', '', t.text)); return { r, c, i, uid: t.uid };
-            }), take = () => rows.filter(r => r.c.checked && r.i.value.trim()), b = button('btn', '', () => give(take().map(r => ({ uid: r.uid, title: r.i.value.trim() })))), count = () => { const n = take().length; b.textContent = n === 1 ? 'Give 1 title' : `Give ${n} titles`; b.disabled = !n; };
-            f.append(el('h3', '', 'Give titles'), el('p', '', all.length ? 'Made from the first keyword, or from the text. Change them here, or take the tick away.' : 'All entries have a title, or nothing to make one from.')); const l = el('div'); l.append(...rows.map(r => r.r)); f.append(l); if (rows.length) { go.append(b); f.append(go); }
+                const r = el('div', 'tl'), c = mark(el('input')), i = mark(el('input')); c.type = 'checkbox'; c.checked = true; c.setAttribute('aria-label', Tx('Give it: {t}', { t: t.title })); i.type = 'text'; i.value = t.title; i.setAttribute('aria-label', Tx('Title')); r.append(c, i, el('small', '', t.text)); return { r, c, i, uid: t.uid };
+            }), take = () => rows.filter(r => r.c.checked && r.i.value.trim()), b = button('btn', '', () => give(take().map(r => ({ uid: r.uid, title: r.i.value.trim() })))), count = () => { const n = take().length; b.textContent = n === 1 ? Tx('Give 1 title') : Tx('Give {count} titles', { count: n }); b.disabled = !n; };
+            f.append(el('h3', '', Tx('Give titles')), el('p', '', all.length ? Tx('Made from the first keyword, or from the text. Change them here, or take the tick away.') : Tx('All entries have a title, or nothing to make one from.'))); const l = el('div'); l.append(...rows.map(r => r.r)); f.append(l); if (rows.length) { go.append(b); f.append(go); }
             f.addEventListener('input', count); f.addEventListener('change', count); count(); box.append(f); return { sync() {} };
         }
         return { one, several, titles };

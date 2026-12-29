@@ -3,6 +3,7 @@
 // any website can put something into the clipboard, and a regex decides what is shown in a chat. Without it, it is only text.
 // bring: also for the copy dialog (page/promptmgr.js). Without a page, so the unit tests can ask it.
 // Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptClip.
+import { Tx } from './say.js';
 import { asMeant, copyLinks, copyRegexes, linksIn, placeFor, sameRegex, ties, tiesOfEach, withLinks } from './promptregex.js';
 import { versionsIn } from './promptversions.js';
 import { arrive, regexesOf } from './versionregex.js';
@@ -11,7 +12,7 @@ export const TYPE = 'application/x-stdesk-prompts';
 const isObject = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const copy = x => JSON.parse(JSON.stringify(x));
 const listIn = ext => (Array.isArray(ext?.regex_scripts) ? ext.regex_scripts : []);
-const label = p => String(p?.name ?? '').trim() || 'No name';
+const label = p => String(p?.name ?? '').trim() || Tx('No name');
 
 // { text, data: for our own type, n: how many }, or null: nothing to copy (what SillyTavern fills in has no text).
 // text(prompt): its text, where that isn't in .content

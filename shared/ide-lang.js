@@ -7,6 +7,7 @@
 //   - safeDryRunPreview: strictly read-only preview (NEVER runs setvar/addvar/incvar/decvar!)
 //   - computeFoldRange: folding for XML <blocks>, Markdown headings, and {{if}}...{{/if}}
 
+import { Tx } from './say.js';
 const WRITE_LOCAL_MACROS = new Set(['setvar', 'addvar', 'incvar', 'decvar', 'setvarkey']);
 const WRITE_GLOBAL_MACROS = new Set(['setglobalvar', 'addglobalvar', 'incglobalvar', 'decglobalvar', 'setglobalvarkey']);
 const READ_LOCAL_MACROS = new Set(['getvar', 'hasvar', 'getvarkey']);
@@ -158,7 +159,7 @@ export function analyzePromptText(text, opts = {}) {
                 from: scanPos + stray,
                 to: scanPos + stray + 2,
                 severity: 'error',
-                message: 'Unmatched closing macro braces "}}" without an opening "{{".',
+                message: Tx('Unmatched closing macro braces "}}" without an opening "{{".'),
             });
         }
         scanPos = m.to;
@@ -168,14 +169,14 @@ export function analyzePromptText(text, opts = {}) {
                 from: m.from,
                 to: Math.min(str.length, m.from + 12),
                 severity: 'error',
-                message: 'Unclosed macro: missing closing "}}".',
+                message: Tx('Unclosed macro: missing closing "}}".'),
             });
             continue;
         }
 
         const inner = m.inner.trim();
         if (!inner) {
-            diags.push({ from: m.from, to: m.to, severity: 'warning', message: 'Empty macro "{{}}".' });
+            diags.push({ from: m.from, to: m.to, severity: 'warning', message: Tx('Empty macro "{{}}".') });
             continue;
         }
         if (inner.startsWith('//')) continue; // macro comment
@@ -197,7 +198,7 @@ export function analyzePromptText(text, opts = {}) {
                     from: m.from,
                     to: m.to,
                     severity: 'warning',
-                    message: `${isG ? 'Global' : 'Local'} variable "${vName}" is not set in this preset or chat.`,
+                    message: (isG ? Tx('Global variable "{name}" is not set in this preset or chat.', { name: vName }) : Tx('Local variable "{name}" is not set in this preset or chat.', { name: vName })),
                 });
             }
             continue;
@@ -210,7 +211,7 @@ export function analyzePromptText(text, opts = {}) {
         }
         if (/^\/if$/i.test(inner)) {
             if (!ifStack.length) {
-                diags.push({ from: m.from, to: m.to, severity: 'error', message: 'Closing "{{/if}}" has no matching "{{if}}".' });
+                diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('Closing "{{/if}}" has no matching "{{if}}".') });
             } else {
                 ifStack.pop();
             }
@@ -218,7 +219,7 @@ export function analyzePromptText(text, opts = {}) {
         }
         if (/^else(?:if)?(?:\s|::|$)/i.test(inner)) {
             if (!ifStack.length) {
-                diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${inner.split(/\s|::/)[0]}}}" used outside an "{{if}}" block.` });
+                diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('"{{{split}}}" used outside an "{{if}}" block.', { split: inner.split(/\s|::/)[0] }) });
             }
             continue;
         }
@@ -231,31 +232,31 @@ export function analyzePromptText(text, opts = {}) {
 
         if (WRITE_LOCAL_MACROS.has(headLow)) {
             const v = (parts[1] || '').trim();
-            if (!v) diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${headRaw}}}" requires a variable name.` });
+            if (!v) diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('"{{{name}}}" requires a variable name.', { name: headRaw }) });
             else localInText.add(v);
             continue;
         }
         if (WRITE_GLOBAL_MACROS.has(headLow)) {
             const v = (parts[1] || '').trim();
-            if (!v) diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${headRaw}}}" requires a variable name.` });
+            if (!v) diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('"{{{name}}}" requires a variable name.', { name: headRaw }) });
             else globalInText.add(v);
             continue;
         }
         if (READ_LOCAL_MACROS.has(headLow)) {
             const v = (parts[1] || '').trim();
             if (!v) {
-                diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${headRaw}}}" requires a variable name.` });
+                diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('"{{{name}}}" requires a variable name.', { name: headRaw }) });
             } else if (opts.checkVars && !localInText.has(v)) {
-                diags.push({ from: m.from, to: m.to, severity: 'warning', message: `Local variable "${v}" is read before being set in this preset or chat.` });
+                diags.push({ from: m.from, to: m.to, severity: 'warning', message: Tx('Local variable "{v}" is read before being set in this preset or chat.', { v }) });
             }
             continue;
         }
         if (READ_GLOBAL_MACROS.has(headLow)) {
             const v = (parts[1] || '').trim();
             if (!v) {
-                diags.push({ from: m.from, to: m.to, severity: 'error', message: `"{{${headRaw}}}" requires a variable name.` });
+                diags.push({ from: m.from, to: m.to, severity: 'error', message: Tx('"{{{name}}}" requires a variable name.', { name: headRaw }) });
             } else if (opts.checkVars && !globalInText.has(v)) {
-                diags.push({ from: m.from, to: m.to, severity: 'warning', message: `Global variable "${v}" is not set in this preset or chat.` });
+                diags.push({ from: m.from, to: m.to, severity: 'warning', message: Tx('Global variable "{v}" is not set in this preset or chat.', { v }) });
             }
             continue;
         }
@@ -272,8 +273,8 @@ export function analyzePromptText(text, opts = {}) {
                     to: m.to,
                     severity: 'warning',
                     message: hint
-                        ? `Unknown macro "{{${head}}}". Did you mean "{{${hint}}}"?`
-                        : `Unknown macro "{{${head}}}".`,
+                        ? Tx('Unknown macro "{{{head}}}". Did you mean "{{{hint}}}"?', { head, hint })
+                        : Tx('Unknown macro "{{{head}}}".', { head }),
                 });
             }
         }
@@ -285,7 +286,7 @@ export function analyzePromptText(text, opts = {}) {
             from: tailStray,
             to: tailStray + 2,
             severity: 'error',
-            message: 'Unmatched closing macro braces "}}" without an opening "{{".',
+            message: Tx('Unmatched closing macro braces "}}" without an opening "{{".'),
         });
     }
     for (const unclosedIf of ifStack) {
@@ -293,7 +294,7 @@ export function analyzePromptText(text, opts = {}) {
             from: unclosedIf.from,
             to: unclosedIf.to,
             severity: 'error',
-            message: 'Unclosed "{{if}}" block: missing "{{/if}}".',
+            message: Tx('Unclosed "{{if}}" block: missing "{{/if}}".'),
         });
     }
 
@@ -318,7 +319,7 @@ export function analyzePromptText(text, opts = {}) {
                     from: tm.index,
                     to: tm.index + tm[0].length,
                     severity: 'warning',
-                    message: `Closing tag "</${tagName}>" has no matching "<${tagName}>".`,
+                    message: Tx('Closing tag "</{name}>" has no matching "<{name}>".', { name: tagName }),
                 });
             } else {
                 // Any skipped unclosed inner tags
@@ -328,7 +329,7 @@ export function analyzePromptText(text, opts = {}) {
                         from: orphan.from,
                         to: orphan.to,
                         severity: 'warning',
-                        message: `Unclosed XML tag "<${orphan.name}>" before "</${tagName}>".`,
+                        message: Tx('Unclosed XML tag "<{name}>" before "</{name2}>".', { name: orphan.name, name2: tagName }),
                     });
                 }
                 tagStack.pop();
@@ -340,7 +341,7 @@ export function analyzePromptText(text, opts = {}) {
             from: openTag.from,
             to: openTag.to,
             severity: 'warning',
-            message: `Unclosed XML tag "<${openTag.name}>".`,
+            message: Tx('Unclosed XML tag "<{name}>".', { name: openTag.name }),
         });
     }
 
@@ -357,7 +358,7 @@ export function analyzePromptText(text, opts = {}) {
                 from: 0,
                 to: str.length,
                 severity: 'error',
-                message: `Invalid regex: ${String(err && err.message || err)}`,
+                message: Tx('Invalid regex: {err}', { err: String(err && err.message || err) }),
             });
         }
     }

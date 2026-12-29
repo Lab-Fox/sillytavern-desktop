@@ -2,36 +2,37 @@
 // Zero external dependencies. Used by Node unit tests and injected into page/nodestudio.js
 // by pagekit.js as window.__stDesktopPromptGraph.
 
+import { Tx } from './say.js';
 export const CONTEXT_SOURCE_MAP = Object.freeze({
     char: { sourceId: '__src_char', socket: 'char', label: '{{char}}', macro: '{{char}}' },
-    chardescription: { sourceId: '__src_char', socket: 'description', label: 'Description', macro: '{{description}}' },
-    char_description: { sourceId: '__src_char', socket: 'description', label: 'Description', macro: '{{description}}' },
-    description: { sourceId: '__src_char', socket: 'description', label: 'Description', macro: '{{description}}' },
-    charpersonality: { sourceId: '__src_char', socket: 'personality', label: 'Personality', macro: '{{personality}}' },
-    char_personality: { sourceId: '__src_char', socket: 'personality', label: 'Personality', macro: '{{personality}}' },
-    personality: { sourceId: '__src_char', socket: 'personality', label: 'Personality', macro: '{{personality}}' },
-    scenario: { sourceId: '__src_char', socket: 'scenario', label: 'Scenario', macro: '{{scenario}}' },
-    mesexamples: { sourceId: '__src_char', socket: 'examples', label: 'Examples', macro: '{{mesExamples}}' },
-    mesexamplesraw: { sourceId: '__src_char', socket: 'examples', label: 'Examples', macro: '{{mesExamplesRaw}}' },
-    example_dialogue: { sourceId: '__src_char', socket: 'examples', label: 'Examples', macro: '{{mesExamples}}' },
-    charprompt: { sourceId: '__src_char', socket: 'charPrompt', label: 'Char Prompt', macro: '{{charPrompt}}' },
-    charinstruction: { sourceId: '__src_char', socket: 'charPrompt', label: 'Char Prompt', macro: '{{charPrompt}}' },
+    chardescription: { sourceId: '__src_char', socket: 'description', label: Tx('Description'), macro: '{{description}}' },
+    char_description: { sourceId: '__src_char', socket: 'description', label: Tx('Description'), macro: '{{description}}' },
+    description: { sourceId: '__src_char', socket: 'description', label: Tx('Description'), macro: '{{description}}' },
+    charpersonality: { sourceId: '__src_char', socket: 'personality', label: Tx('Personality'), macro: '{{personality}}' },
+    char_personality: { sourceId: '__src_char', socket: 'personality', label: Tx('Personality'), macro: '{{personality}}' },
+    personality: { sourceId: '__src_char', socket: 'personality', label: Tx('Personality'), macro: '{{personality}}' },
+    scenario: { sourceId: '__src_char', socket: 'scenario', label: Tx('Scenario'), macro: '{{scenario}}' },
+    mesexamples: { sourceId: '__src_char', socket: 'examples', label: Tx('Examples'), macro: '{{mesExamples}}' },
+    mesexamplesraw: { sourceId: '__src_char', socket: 'examples', label: Tx('Examples'), macro: '{{mesExamplesRaw}}' },
+    example_dialogue: { sourceId: '__src_char', socket: 'examples', label: Tx('Examples'), macro: '{{mesExamples}}' },
+    charprompt: { sourceId: '__src_char', socket: 'charPrompt', label: Tx('Char Prompt'), macro: '{{charPrompt}}' },
+    charinstruction: { sourceId: '__src_char', socket: 'charPrompt', label: Tx('Char Prompt'), macro: '{{charPrompt}}' },
     user: { sourceId: '__src_persona', socket: 'user', label: '{{user}}', macro: '{{user}}' },
-    persona: { sourceId: '__src_persona', socket: 'persona', label: 'Persona', macro: '{{persona}}' },
-    personadescription: { sourceId: '__src_persona', socket: 'persona', label: 'Persona', macro: '{{persona}}' },
-    wibefore: { sourceId: '__src_lore', socket: 'wiBefore', label: 'WI Before', macro: '{{wiBefore}}' },
-    worldinfobefore: { sourceId: '__src_lore', socket: 'wiBefore', label: 'WI Before', macro: '{{wiBefore}}' },
-    lorebefore: { sourceId: '__src_lore', socket: 'wiBefore', label: 'WI Before', macro: '{{wiBefore}}' },
-    wiafter: { sourceId: '__src_lore', socket: 'wiAfter', label: 'WI After', macro: '{{wiAfter}}' },
-    worldinfoafter: { sourceId: '__src_lore', socket: 'wiAfter', label: 'WI After', macro: '{{wiAfter}}' },
-    loreafter: { sourceId: '__src_lore', socket: 'wiAfter', label: 'WI After', macro: '{{wiAfter}}' },
-    lastmessage: { sourceId: '__src_chat', socket: 'lastMessage', label: 'Last Msg', macro: '{{lastMessage}}' },
-    lastusermessage: { sourceId: '__src_chat', socket: 'lastMessage', label: 'Last Msg', macro: '{{lastUserMessage}}' },
-    lastcharmessage: { sourceId: '__src_chat', socket: 'lastMessage', label: 'Last Msg', macro: '{{lastCharMessage}}' },
-    chathistory: { sourceId: '__src_chat', socket: 'chatHistory', label: 'Chat History', macro: '{{chatHistory}}' },
-    time: { sourceId: '__src_chat', socket: 'time', label: 'Time / Date', macro: '{{time}}' },
-    date: { sourceId: '__src_chat', socket: 'time', label: 'Time / Date', macro: '{{date}}' },
-    idle_duration: { sourceId: '__src_chat', socket: 'time', label: 'Time / Date', macro: '{{idle_duration}}' },
+    persona: { sourceId: '__src_persona', socket: 'persona', label: Tx('Persona'), macro: '{{persona}}' },
+    personadescription: { sourceId: '__src_persona', socket: 'persona', label: Tx('Persona'), macro: '{{persona}}' },
+    wibefore: { sourceId: '__src_lore', socket: 'wiBefore', label: Tx('WI Before'), macro: '{{wiBefore}}' },
+    worldinfobefore: { sourceId: '__src_lore', socket: 'wiBefore', label: Tx('WI Before'), macro: '{{wiBefore}}' },
+    lorebefore: { sourceId: '__src_lore', socket: 'wiBefore', label: Tx('WI Before'), macro: '{{wiBefore}}' },
+    wiafter: { sourceId: '__src_lore', socket: 'wiAfter', label: Tx('WI After'), macro: '{{wiAfter}}' },
+    worldinfoafter: { sourceId: '__src_lore', socket: 'wiAfter', label: Tx('WI After'), macro: '{{wiAfter}}' },
+    loreafter: { sourceId: '__src_lore', socket: 'wiAfter', label: Tx('WI After'), macro: '{{wiAfter}}' },
+    lastmessage: { sourceId: '__src_chat', socket: 'lastMessage', label: Tx('Last Msg'), macro: '{{lastMessage}}' },
+    lastusermessage: { sourceId: '__src_chat', socket: 'lastMessage', label: Tx('Last Msg'), macro: '{{lastUserMessage}}' },
+    lastcharmessage: { sourceId: '__src_chat', socket: 'lastMessage', label: Tx('Last Msg'), macro: '{{lastCharMessage}}' },
+    chathistory: { sourceId: '__src_chat', socket: 'chatHistory', label: Tx('Chat History'), macro: '{{chatHistory}}' },
+    time: { sourceId: '__src_chat', socket: 'time', label: Tx('Time / Date'), macro: '{{time}}' },
+    date: { sourceId: '__src_chat', socket: 'time', label: Tx('Time / Date'), macro: '{{date}}' },
+    idle_duration: { sourceId: '__src_chat', socket: 'time', label: Tx('Time / Date'), macro: '{{idle_duration}}' },
 });
 
 export const MARKER_CONTEXT_LINK = Object.freeze({
@@ -48,14 +49,14 @@ export const MARKER_CONTEXT_LINK = Object.freeze({
 // Core SillyTavern built-in context slots that can be delivered EITHER by ST's default
 // marker prompt OR replaced by a user's custom prompt using macros like {{persona}}, {{description}}, etc.
 export const CONTEXT_SLOTS = Object.freeze([
-    { socket: 'description', sourceId: '__src_char', markerId: 'charDescription', label: 'Char Description', macro: '{{description}}' },
-    { socket: 'personality', sourceId: '__src_char', markerId: 'charPersonality', label: 'Char Personality', macro: '{{personality}}' },
-    { socket: 'scenario', sourceId: '__src_char', markerId: 'scenario', label: 'Scenario', macro: '{{scenario}}' },
-    { socket: 'examples', sourceId: '__src_char', markerId: 'dialogueExamples', label: 'Chat Examples', macro: '{{mesExamples}}' },
-    { socket: 'persona', sourceId: '__src_persona', markerId: 'personaDescription', label: 'User Persona', macro: '{{persona}}' },
-    { socket: 'wiBefore', sourceId: '__src_lore', markerId: 'worldInfoBefore', label: 'World Info (before)', macro: '{{wiBefore}}' },
-    { socket: 'wiAfter', sourceId: '__src_lore', markerId: 'worldInfoAfter', label: 'World Info (after)', macro: '{{wiAfter}}' },
-    { socket: 'chatHistory', sourceId: '__src_chat', markerId: 'chatHistory', label: 'Chat History', macro: '{{chatHistory}}' },
+    { socket: 'description', sourceId: '__src_char', markerId: 'charDescription', label: Tx('Char Description'), macro: '{{description}}' },
+    { socket: 'personality', sourceId: '__src_char', markerId: 'charPersonality', label: Tx('Char Personality'), macro: '{{personality}}' },
+    { socket: 'scenario', sourceId: '__src_char', markerId: 'scenario', label: Tx('Scenario'), macro: '{{scenario}}' },
+    { socket: 'examples', sourceId: '__src_char', markerId: 'dialogueExamples', label: Tx('Chat Examples'), macro: '{{mesExamples}}' },
+    { socket: 'persona', sourceId: '__src_persona', markerId: 'personaDescription', label: Tx('User Persona'), macro: '{{persona}}' },
+    { socket: 'wiBefore', sourceId: '__src_lore', markerId: 'worldInfoBefore', label: Tx('World Info (before)'), macro: '{{wiBefore}}' },
+    { socket: 'wiAfter', sourceId: '__src_lore', markerId: 'worldInfoAfter', label: Tx('World Info (after)'), macro: '{{wiAfter}}' },
+    { socket: 'chatHistory', sourceId: '__src_chat', markerId: 'chatHistory', label: Tx('Chat History'), macro: '{{chatHistory}}' },
 ]);
 
 const LOCAL_WRITE_OPS = new Set(['setvar', 'addvar', 'incvar', 'decvar', 'setvarkey']);
@@ -263,65 +264,65 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             id: '__src_char',
             kind: 'source',
             nodeKind: 'source',
-            name: 'Character Card',
+            name: Tx('Character Card'),
             enabled: true,
             orderIndex: -4,
             tokensEst: 0,
-            snippet: 'Character identity, description, personality & scenario',
+            snippet: Tx('Character identity, description, personality & scenario'),
             inputs: [],
             outputs: [
                 { id: 'ctx:char', type: 'context', name: 'char', macro: '{{char}}', label: '{{char}}' },
-                { id: 'ctx:description', type: 'context', name: 'description', macro: '{{description}}', label: 'Description' },
-                { id: 'ctx:personality', type: 'context', name: 'personality', macro: '{{personality}}', label: 'Personality' },
-                { id: 'ctx:scenario', type: 'context', name: 'scenario', macro: '{{scenario}}', label: 'Scenario' },
-                { id: 'ctx:examples', type: 'context', name: 'examples', macro: '{{mesExamples}}', label: 'Examples' },
-                { id: 'ctx:charPrompt', type: 'context', name: 'charPrompt', macro: '{{charPrompt}}', label: 'Char Prompt' },
+                { id: 'ctx:description', type: 'context', name: 'description', macro: '{{description}}', label: Tx('Description') },
+                { id: 'ctx:personality', type: 'context', name: 'personality', macro: '{{personality}}', label: Tx('Personality') },
+                { id: 'ctx:scenario', type: 'context', name: 'scenario', macro: '{{scenario}}', label: Tx('Scenario') },
+                { id: 'ctx:examples', type: 'context', name: 'examples', macro: '{{mesExamples}}', label: Tx('Examples') },
+                { id: 'ctx:charPrompt', type: 'context', name: 'charPrompt', macro: '{{charPrompt}}', label: Tx('Char Prompt') },
             ],
         },
         {
             id: '__src_persona',
             kind: 'source',
             nodeKind: 'source',
-            name: 'User Persona',
+            name: Tx('User Persona'),
             enabled: true,
             orderIndex: -3,
             tokensEst: 0,
-            snippet: 'Active {{user}} name and persona description',
+            snippet: Tx('Active {{user}} name and persona description'),
             inputs: [],
             outputs: [
                 { id: 'ctx:user', type: 'context', name: 'user', macro: '{{user}}', label: '{{user}}' },
-                { id: 'ctx:persona', type: 'context', name: 'persona', macro: '{{persona}}', label: 'Persona' },
+                { id: 'ctx:persona', type: 'context', name: 'persona', macro: '{{persona}}', label: Tx('Persona') },
             ],
         },
         {
             id: '__src_lore',
             kind: 'source',
             nodeKind: 'source',
-            name: 'World Info / Lorebooks',
+            name: Tx('World Info / Lorebooks'),
             enabled: true,
             orderIndex: -2,
             tokensEst: 0,
-            snippet: 'Active lorebook entries & outlets',
+            snippet: Tx('Active lorebook entries & outlets'),
             inputs: [],
             outputs: [
-                { id: 'ctx:wiBefore', type: 'context', name: 'wiBefore', macro: '{{wiBefore}}', label: 'WI Before' },
-                { id: 'ctx:wiAfter', type: 'context', name: 'wiAfter', macro: '{{wiAfter}}', label: 'WI After' },
+                { id: 'ctx:wiBefore', type: 'context', name: 'wiBefore', macro: '{{wiBefore}}', label: Tx('WI Before') },
+                { id: 'ctx:wiAfter', type: 'context', name: 'wiAfter', macro: '{{wiAfter}}', label: Tx('WI After') },
             ],
         },
         {
             id: '__src_chat',
             kind: 'source',
             nodeKind: 'source',
-            name: 'Chat State',
+            name: Tx('Chat State'),
             enabled: true,
             orderIndex: -1,
             tokensEst: 0,
-            snippet: 'Chat history, last message, time/date & live vars',
+            snippet: Tx('Chat history, last message, time/date & live vars'),
             inputs: [],
             outputs: [
-                { id: 'ctx:chatHistory', type: 'context', name: 'chatHistory', macro: '{{chatHistory}}', label: 'Chat History' },
-                { id: 'ctx:lastMessage', type: 'context', name: 'lastMessage', macro: '{{lastMessage}}', label: 'Last Msg' },
-                { id: 'ctx:time', type: 'context', name: 'time', macro: '{{time}}', label: 'Time / Date' },
+                { id: 'ctx:chatHistory', type: 'context', name: 'chatHistory', macro: '{{chatHistory}}', label: Tx('Chat History') },
+                { id: 'ctx:lastMessage', type: 'context', name: 'lastMessage', macro: '{{lastMessage}}', label: Tx('Last Msg') },
+                { id: 'ctx:time', type: 'context', name: 'time', macro: '{{time}}', label: Tx('Time / Date') },
             ],
         },
     ];
@@ -356,7 +357,7 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             });
         }
 
-        const inputs = [{ id: 'flow-in', type: 'flow', name: 'flow', label: 'Order' }];
+        const inputs = [{ id: 'flow-in', type: 'flow', name: 'flow', label: Tx('Order') }];
         for (const inp of parsed.inputs) {
             if (inp.kind === 'context') {
                 inputs.push({
@@ -379,7 +380,7 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             }
         }
 
-        const outputs = [{ id: 'flow-out', type: 'flow', name: 'flow', label: 'Next' }];
+        const outputs = [{ id: 'flow-out', type: 'flow', name: 'flow', label: Tx('Next') }];
         for (const out of parsed.outputs) {
             outputs.push({
                 id: `out:${out.kind}:${out.name}`,
@@ -426,11 +427,11 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             out.coverageStatus = cov.status;
             out.coverage = cov;
             if (cov.status === 'macro') {
-                out.diag = `Default "${cov.label}" marker is off — cleanly injected via ${cov.macro} in ${cov.macroConsumers.map(c => `#${c.orderNum} ${c.name}`).join(', ')}`;
+                out.diag = Tx('Default "{marker}" marker is off — cleanly injected via {macro} in {prompts}', { marker: cov.label, macro: cov.macro, prompts: cov.macroConsumers.map(c => `#${c.orderNum} ${c.name}`).join(', ') });
             } else if (cov.status === 'duplicate') {
-                out.diag = `Duplicated! Both default "${cov.label}" marker AND ${cov.macro} in ${cov.macroConsumers.map(c => `#${c.orderNum} ${c.name}`).join(', ')} are active`;
+                out.diag = Tx('Duplicated! Both default "{marker}" marker AND {macro} in {prompts} are active', { marker: cov.label, macro: cov.macro, prompts: cov.macroConsumers.map(c => `#${c.orderNum} ${c.name}`).join(', ') });
             } else if (cov.status === 'missing') {
-                out.diag = `Not injected: default "${cov.label}" marker is off and no enabled prompt uses ${cov.macro}. Drag this socket onto any prompt to insert ${cov.macro}.`;
+                out.diag = Tx('Not injected: default "{marker}" marker is off and no enabled prompt uses {macro}. Drag this socket onto any prompt to insert {macro}.', { marker: cov.label, macro: cov.macro });
             }
         }
     }
@@ -451,13 +452,13 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
         id: '__sink_output',
         kind: 'sink',
         nodeKind: 'sink',
-        name: 'Final Prompt Output',
+        name: Tx('Final Prompt Output'),
         enabled: true,
         orderIndex: promptNodes.length,
         orderNum: promptNodes.length + 1,
         tokensEst: activeTokens,
-        snippet: `${activeCount}/${promptNodes.length} active · ~${activeTokens} tokens`,
-        inputs: [{ id: 'flow-in', type: 'flow', name: 'flow', label: 'Prompt Stack' }],
+        snippet: Tx('{on}/{total} active · ~{tokens} tokens', { on: activeCount, total: promptNodes.length, tokens: activeTokens }),
+        inputs: [{ id: 'flow-in', type: 'flow', name: 'flow', label: Tx('Prompt Stack') }],
         outputs: [],
     };
 
@@ -553,7 +554,7 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             if (downstream.length) {
                 const chosen = downstream[0];
                 inp.readBeforeWrite = true;
-                inp.diag = `Read before write: "${inp.name}" is only set later in #${chosen.node.orderNum} "${chosen.node.name}"`;
+                inp.diag = Tx('Read before write: "{name}" is only set later in #{number} "{name2}"', { name: inp.name, number: chosen.node.orderNum, name2: chosen.node.name });
                 readBeforeWriteCount++;
                 edges.push({
                     id: `rbw:${chosen.node.id}:${chosen.socket.id}->${node.id}:${inp.id}`,
@@ -621,7 +622,7 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
                 usedInputs.add(`${node.id}::${inp.id}`);
             } else {
                 inp.undefinedVar = true;
-                inp.diag = `Never set in this preset or active chat ("${inp.name}")`;
+                inp.diag = Tx('Never set in this preset or active chat ("{name}")', { name: inp.name });
                 undefinedVarCount++;
             }
         }
@@ -634,7 +635,7 @@ export function buildPromptGraph({ prompts = [], order = [], chatVars = null, gl
             if (out.type === 'flow') continue;
             if (!usedOutputs.has(`${node.id}::${out.id}`)) {
                 out.deadWrite = true;
-                out.diag = `Unused variable ("${out.name}" is never read in this preset)`;
+                out.diag = Tx('Unused variable ("{name}" is never read in this preset)', { name: out.name });
                 deadWriteCount++;
             }
         }
@@ -998,7 +999,7 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
         }
         const col = f.color || '#64748b';
         parts.push(`<rect x="${fx1}" y="${fy1}" width="${fx2 - fx1}" height="${fy2 - fy1}" rx="12" fill="${escXml(col)}" fill-opacity="0.12" stroke="${escXml(col)}" stroke-opacity="0.6" stroke-width="1.5"/>`);
-        parts.push(`<text x="${fx1 + 12}" y="${fy1 + 20}" fill="#e2e8f0" font-size="12" font-weight="700">${escXml(f.name || 'Frame')}</text>`);
+        parts.push(`<text x="${fx1 + 12}" y="${fy1 + 20}" fill="#e2e8f0" font-size="12" font-weight="700">${escXml(f.name || Tx('Frame'))}</text>`);
     }
 
     // Wires & flow bubbles
@@ -1035,8 +1036,8 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
         const title = String(n.name || n.id).slice(0, 26);
         parts.push(`<text x="${tx}" y="${r.y + 18}" fill="#ffffff" font-size="12" font-weight="700">${escXml(title)}</text>`);
         const meta = n.kind === 'prompt'
-            ? `${n.nodeKind || 'system'} · ~${n.tokensEst || 0} tok${n.enabled === false ? ' · muted' : ''}`
-            : (n.kind === 'source' ? 'Context source' : 'Compiled prompt output');
+            ? (n.enabled === false ? Tx('{role} · ~{tokens} tok · muted', { role: n.nodeKind || 'system', tokens: n.tokensEst || 0 }) : Tx('{role} · ~{tokens} tok', { role: n.nodeKind || 'system', tokens: n.tokensEst || 0 }))
+            : (n.kind === 'source' ? Tx('Context source') : Tx('Compiled prompt output'));
         parts.push(`<text x="${r.x + 10}" y="${r.y + 48}" fill="#94a3b8" font-size="11">${escXml(meta)}</text>`);
         const snip = String(n.snippet || '').replace(/\s+/g, ' ').slice(0, 38);
         if (snip) parts.push(`<text x="${r.x + 10}" y="${r.y + 70}" fill="#cbd5e1" font-size="11">${escXml(snip)}</text>`);
@@ -1052,34 +1053,34 @@ export function exportGraphSvg({ graph, positions = {}, frames = [], presetName 
 // ============================================================================
 
 const SOURCE_LABELS = Object.freeze({
-    __src_char: { name: 'Character', short: 'Character' },
-    __src_persona: { name: 'You (persona)', short: 'persona' },
-    __src_lore: { name: 'Lorebooks', short: 'lorebook' },
-    __src_chat: { name: 'Chat', short: 'chat' },
+    __src_char: { name: Tx('Character'), short: Tx('Character') },
+    __src_persona: { name: Tx('You (persona)'), short: Tx('persona') },
+    __src_lore: { name: Tx('Lorebooks'), short: Tx('lorebook') },
+    __src_chat: { name: Tx('Chat'), short: Tx('chat') },
 });
 
 const SOCKET_SHORT = Object.freeze({
-    char: 'Character: name',
-    description: 'Character: description',
-    personality: 'Character: personality',
-    scenario: 'Character: scenario',
-    examples: 'Character: examples',
-    charPrompt: 'Character: prompt',
-    user: 'you',
-    persona: 'persona',
-    wiBefore: 'lorebook',
-    wiAfter: 'lorebook',
-    chatHistory: 'chat',
-    lastMessage: 'last msg',
-    time: 'time',
+    char: Tx('Character: name'),
+    description: Tx('Character: description'),
+    personality: Tx('Character: personality'),
+    scenario: Tx('Character: scenario'),
+    examples: Tx('Character: examples'),
+    charPrompt: Tx('Character: prompt'),
+    user: Tx('you'),
+    persona: Tx('persona'),
+    wiBefore: Tx('lorebook'),
+    wiAfter: Tx('lorebook'),
+    chatHistory: Tx('chat'),
+    lastMessage: Tx('last msg'),
+    time: Tx('time'),
 });
 
 const varOf = id => String(id).split(':')[1];
 const depthText = depth => {
     const d = Number(depth);
-    if (!Number.isFinite(d) || d <= 0) return 'at end of chat';
-    if (d === 1) return 'before your last message';
-    return `at depth ${d}`;
+    if (!Number.isFinite(d) || d <= 0) return Tx('at end of chat');
+    if (d === 1) return Tx('before your last message');
+    return Tx('at depth {d}', { d });
 };
 
 // Reorders one prompt ID or a whole section's member IDs before/after targetId in prompt_order.
@@ -1178,8 +1179,8 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                     v.readers.push(n.id);
                 }
                 if (n.orderIndex < v.firstReadIndex) v.firstReadIndex = n.orderIndex;
-                addBadge(n.id, `reads ${inp.name}`, inp.readBeforeWrite ? 'rbw' : 'var', v.id);
-                addConn(v.id, n.id, inp.readBeforeWrite ? 'rbw' : 'var', `reads ${inp.name}`, Boolean(inp.readBeforeWrite));
+                addBadge(n.id, Tx('reads {name}', { name: inp.name }), inp.readBeforeWrite ? 'rbw' : 'var', v.id);
+                addConn(v.id, n.id, inp.readBeforeWrite ? 'rbw' : 'var', Tx('reads {name}', { name: inp.name }), Boolean(inp.readBeforeWrite));
             }
         }
         for (const out of n.outputs || []) {
@@ -1190,7 +1191,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                     v.writers.push(n.id);
                 }
                 if (n.orderIndex < v.firstWriteIndex) v.firstWriteIndex = n.orderIndex;
-                addConn(v.id, n.id, 'var', `sets ${out.name}`, false);
+                addConn(v.id, n.id, 'var', Tx('sets {name}', { name: out.name }), false);
             }
         }
     }
@@ -1209,8 +1210,8 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
             || (v.kind === 'global' && g.edges?.some(e => e.id.startsWith('ext:') && e.varName === v.name && e.type === 'global'));
         const undef = !hasWriters && hasReaders && !isExt;
         const summary = rbw
-            ? 'read before it is set'
-            : (undef ? 'never set' : `set in ${v.writers.length}, read in ${v.readers.length}`);
+            ? Tx('read before it is set')
+            : (undef ? Tx('never set') : Tx('set in {writers}, read in {readers}', { writers: v.writers.length, readers: v.readers.length }));
         return {
             id: v.id,
             kind: v.kind,
@@ -1230,11 +1231,11 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
         const promptIds = [...srcMap.get(id)];
         let subtitle = '';
         if (id === '__src_chat') {
-            subtitle = chatMsgCount > 0 ? `${chatMsgCount} message${chatMsgCount === 1 ? '' : 's'}` : (promptIds.length ? `used in ${promptIds.length} prompt${promptIds.length === 1 ? '' : 's'}` : 'chat history');
+            subtitle = chatMsgCount > 0 ? Tx('{n} message|{n} messages', { n: chatMsgCount }) : (promptIds.length ? Tx('used in {n} prompt|used in {n} prompts', { n: promptIds.length }) : Tx('chat history'));
         } else if (id === '__src_lore') {
-            subtitle = `${promptIds.length} place${promptIds.length === 1 ? '' : 's'} active`;
+            subtitle = Tx('{n} place active|{n} places active', { n: promptIds.length });
         } else {
-            subtitle = promptIds.length ? `used in ${promptIds.length} prompt${promptIds.length === 1 ? '' : 's'}` : 'not used yet';
+            subtitle = promptIds.length ? Tx('used in {n} prompt|used in {n} prompts', { n: promptIds.length }) : Tx('not used yet');
         }
         return {
             id,
@@ -1253,7 +1254,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
         const ids = Array.isArray(f?.nodeIds) ? f.nodeIds.map(String) : [];
         const live = ids.filter(id => byId.has(id));
         if (ids.length && !live.length) {
-            orphanFrames.push({ kind: 'orphan-section', frame: f, title: f.name || 'Section' });
+            orphanFrames.push({ kind: 'orphan-section', frame: f, title: f.name || Tx('Section') });
             continue;
         }
         for (const id of live) {
@@ -1332,7 +1333,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                         kind: 'section',
                         id: `sec-${f.id}`,
                         frame: f,
-                        title: f.name || 'Section',
+                        title: f.name || Tx('Section'),
                         subtitle: '',
                         memberIds: members.map(m => m.id),
                         activeCount: active.length,
@@ -1368,7 +1369,7 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
                     id: 'sec-in-chat',
                     frame: null,
                     virtual: true,
-                    title: 'Put into the chat',
+                    title: Tx('Put into the chat'),
                     subtitle: '',
                     memberIds: inChat.map(n => n.id),
                     activeCount,
@@ -1387,9 +1388,9 @@ export function buildCalmGraphModel(graph, frames = [], opts = {}) {
     const sAfter = buildStageBlocks(stageBuckets.after, 'after');
 
     const stages = [
-        { id: 'before', title: '1 · Before the chat', tokensEst: sBefore.tokensEst, blocks: [...sBefore.blocks, ...orphanFrames] },
-        { id: 'chat', title: '2 · The chat', tokensEst: sChat.tokensEst, blocks: sChat.blocks },
-        { id: 'after', title: '3 · After the chat', tokensEst: sAfter.tokensEst, blocks: sAfter.blocks },
+        { id: 'before', title: Tx('1 · Before the chat'), tokensEst: sBefore.tokensEst, blocks: [...sBefore.blocks, ...orphanFrames] },
+        { id: 'chat', title: Tx('2 · The chat'), tokensEst: sChat.tokensEst, blocks: sChat.blocks },
+        { id: 'after', title: Tx('3 · After the chat'), tokensEst: sAfter.tokensEst, blocks: sAfter.blocks },
     ];
 
     const foldedOffCount = promptNodes.filter(n => n.enabled === false).length;
@@ -1414,20 +1415,20 @@ export function analyzeGraphProblems(graph, calmModel) {
             id: `rbw:${v.kind}:${v.name}`,
             kind: 'read-before-write',
             severity: 'error',
-            title: `"${v.name}" is read before it is set`,
-            detail: `"${firstReader.name}" reads it before "${firstWriter.name}" sets it: in this chat it is empty there.`,
+            title: Tx('"{name}" is read before it is set', { name: v.name }),
+            detail: Tx('"{name}" reads it before "{name2}" sets it: in this chat it is empty there.', { name: firstReader.name, name2: firstWriter.name }),
             targetIds: [v.id, firstReader.id, firstWriter.id],
-            repairLabel: 'Move setter above',
+            repairLabel: Tx('Move setter above'),
             repair: { action: 'move-before', moveId: firstWriter.id, beforeId: firstReader.id },
         });
     }
 
     // 2. Missing core context slots (scenario, description, persona, chatHistory)
     const CORE_MISSING = new Map([
-        ['scenario', { title: "Scenario isn't used anywhere", detail: 'The AI never reads the scenario of your characters with this preset.' }],
-        ['description', { title: "Character description isn't used", detail: 'The AI never reads the character description with this preset.' }],
-        ['persona', { title: "Persona isn't used anywhere", detail: 'The AI never reads your persona description with this preset.' }],
-        ['chatHistory', { title: "Chat history isn't sent", detail: 'The AI never sees the conversation history with this preset.' }],
+        ['scenario', { title: Tx("Scenario isn't used anywhere"), detail: Tx('The AI never reads the scenario of your characters with this preset.') }],
+        ['description', { title: Tx("Character description isn't used"), detail: Tx('The AI never reads the character description with this preset.') }],
+        ['persona', { title: Tx("Persona isn't used anywhere"), detail: Tx('The AI never reads your persona description with this preset.') }],
+        ['chatHistory', { title: Tx("Chat history isn't sent"), detail: Tx('The AI never sees the conversation history with this preset.') }],
     ]);
     for (const cov of g.contextCoverage || []) {
         if (cov.status !== 'missing') continue;
@@ -1440,7 +1441,7 @@ export function analyzeGraphProblems(graph, calmModel) {
             title: copy.title,
             detail: copy.detail,
             targetIds: [cov.sourceId, cov.markerId].filter(Boolean),
-            repairLabel: 'Add it',
+            repairLabel: Tx('Add it'),
             repair: { action: 'enable-or-add-slot', slot: cov.socket, markerId: cov.markerId },
         });
     }
@@ -1457,10 +1458,10 @@ export function analyzeGraphProblems(graph, calmModel) {
             id: `dup-slot:${cov.socket}`,
             kind: 'duplicate-slot',
             severity: 'warn',
-            title: `${cov.label} is sent twice`,
-            detail: `Sent by "${keep.name}" and "${markerNode.name}".`,
+            title: Tx('{marker} is sent twice', { marker: cov.label }),
+            detail: Tx('Sent by "{name}" and "{name2}".', { name: keep.name, name2: markerNode.name }),
             targetIds: [markerNode.id, ...consumers.map(c => c.id)],
-            repairLabel: 'Turn off extra',
+            repairLabel: Tx('Turn off extra'),
             repair: { action: 'mute-prompt', promptId: markerNode.id },
         });
     }
@@ -1478,10 +1479,10 @@ export function analyzeGraphProblems(graph, calmModel) {
                 id: `dup-body:${n.id}`,
                 kind: 'duplicate-prompt',
                 severity: 'warn',
-                title: `"${n.name}" repeats "${first.name}"`,
-                detail: 'Both prompts send the exact same text.',
+                title: Tx('"{name}" repeats "{name2}"', { name: n.name, name2: first.name }),
+                detail: Tx('Both prompts send the exact same text.'),
                 targetIds: [first.id, n.id],
-                repairLabel: 'Turn off copy',
+                repairLabel: Tx('Turn off copy'),
                 repair: { action: 'mute-prompt', promptId: n.id },
             });
         } else {

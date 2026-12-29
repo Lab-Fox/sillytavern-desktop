@@ -59,14 +59,14 @@
         if (!at || row?.host.isConnected) return;
         const host = el('div'); host.setAttribute('data-stdesk-part', 'backdrop');
         const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
-        const seg = el('div', 'seg'), sides = el('div', 'r'), clear = el('div', 'r'), range = el('input'), v = el('span', 'v'), back = el('button', 'back', 'As my theme has it'), label = el('label', '', 'Behind the text');
+        const seg = el('div', 'seg'), sides = el('div', 'r'), clear = el('div', 'r'), range = el('input'), v = el('span', 'v'), back = el('button', 'back', Tx('As my theme has it')), label = el('label', '', Tx('Behind the text'));
         const pick = (text, value) => { const b = el('button', '', text); b.type = 'button'; b.dataset.guide = GUIDE; b.addEventListener('click', () => set({ sides: value })); seg.append(b); return b; };
-        const yes = pick('Picture', 'on'), no = pick('Chat colour', 'off');
-        seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Beside the text');
+        const yes = pick(Tx('Picture'), 'on'), no = pick(Tx('Chat colour'), 'off');
+        seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', Tx('Beside the text'));
         Object.assign(range, { type: 'range', min: 0, max: C.MOST_CLEAR, step: 1, id: 'clear' }); label.htmlFor = 'clear'; range.dataset.guide = back.dataset.guide = GUIDE; back.type = 'button';
         range.addEventListener('input', () => set({ clear: Number(range.value) }));
         back.addEventListener('click', () => set({ sides: '', clear: null }));
-        sides.append(el('span', '', 'Beside the text'), seg); clear.append(label, range, v); root.append(el('style', '', CSS), sides, clear, back);
+        sides.append(el('span', '', Tx('Beside the text')), seg); clear.append(label, range, v); root.append(el('style', '', CSS), sides, clear, back);
         at.before(host); row = { host, yes, no, range, v, back };
     }
     function draw() {
@@ -76,7 +76,7 @@
         if (!s.picture) return;
         row.yes.setAttribute('aria-pressed', String(!!b?.sides)); row.no.setAttribute('aria-pressed', String(!b?.sides));
         if (Number(row.range.value) !== clear) row.range.value = String(clear);
-        row.v.textContent = `${clear}%`; row.range.setAttribute('aria-valuetext', `${clear}% of the picture`);
+        row.v.textContent = `${clear}%`; row.range.setAttribute('aria-valuetext', Tx('{clear}% of the picture', { clear }));
         row.back.hidden = !choice.sides && choice.clear === null;
     }
 

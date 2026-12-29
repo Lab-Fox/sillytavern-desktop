@@ -290,7 +290,7 @@
         const share = (node, name, v) => { if (v > 0 && v < 1) node.style.setProperty(name, `${(v * 100).toFixed(2)}%`); else node.style.removeProperty(name); };
         ui.win.classList.toggle('big', !!fit.big);
         share(ui.pane, '--rxh', fit.regex);
-        ui.full.title = fit.big ? 'As wide as before' : 'As wide as it gets';
+        ui.full.title = fit.big ? Tx('As wide as before') : Tx('As wide as it gets');
         ui.full.setAttribute('aria-label', ui.full.title);
         ui.full.firstChild.className = `fa-solid ${fit.big ? 'fa-compress' : 'fa-expand'}`;
         if (isOpen) placePane();
@@ -300,8 +300,8 @@
         const n = el('div', 'split edge');
         let from = null;
         n.tabIndex = 0; n.dataset.guide = 'ui-plus-pe-split';
-        n.title = 'Width of the text: drag it, double-click for the usual size';
-        for (const [k, v] of [['role', 'separator'], ['aria-label', 'Width of the text'], ['aria-orientation', 'vertical'], ['aria-valuemin', '340'], ['aria-valuemax', '1200']]) n.setAttribute(k, v);
+        n.title = Tx('Width of the text: drag it, double-click for the usual size');
+        for (const [k, v] of [['role', 'separator'], ['aria-label', Tx('Width of the text')], ['aria-orientation', 'vertical'], ['aria-valuemin', '340'], ['aria-valuemax', '1200']]) n.setAttribute(k, v);
         const setW = w => {
             const pl = placePane();
             const min = pl?.minW ?? 340, max = pl?.maxW ?? Math.max(340, window.innerWidth - 200);
@@ -374,7 +374,7 @@
         const n = el('div', `split ${cls}`), side = cls === 'side', long = r => (side ? r.width : r.height), all = () => long(inside().getBoundingClientRect()) || 1, now = () => long(part().getBoundingClientRect()) / all();
         const to = v => { fit[key] = v === null ? undefined : top(Math.min(most, Math.max(least, v))); fitNow(); tell(); }, tell = () => { n.setAttribute('aria-valuenow', String(Math.round(now() * 100))); }, keep = () => keepFit({});
         let from = null;
-        n.tabIndex = 0; n.dataset.guide = 'ui-plus-pe-split'; n.title = `${words}: drag it, double-click for the usual size`;
+        n.tabIndex = 0; n.dataset.guide = 'ui-plus-pe-split'; n.title = Tx('{words}: drag it, double-click for the usual size', { words });
         for (const [k, v] of [['role', 'separator'], ['aria-label', words], ['aria-orientation', side ? 'vertical' : 'horizontal'], ['aria-valuemin', least * 100], ['aria-valuemax', most * 100]]) n.setAttribute(k, String(v));
         n.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); n.focus({ preventScroll: true }); from = { at: side ? e.clientX : e.clientY, was: now(), all: all(), id: e.pointerId }; n.classList.add('on'); try { n.setPointerCapture(e.pointerId); } catch { /* it goes on without */ } });
         n.addEventListener('pointermove', e => { if (!from || e.pointerId !== from.id) return; const by = (side ? e.clientX : e.clientY) - from.at; if (from.moved || Math.abs(by) > 2) { from.moved = true; to(from.was + by / from.all); } });
@@ -532,7 +532,7 @@
     function noUndo() { undo = []; redo = []; typedFor = ''; }
     function remember(from = shotNow()) { undo.push(from); if (undo.length > MAX_UNDO) undo.shift(); redo = []; typedFor = ''; hideToast(); }
     async function goBack(from, to) {
-        if (elsewhere()) { say('Something else was changed since, so this stays.'); return false; }
+        if (elsewhere()) { say(Tx('Something else was changed since, so this stays.')); return false; }
         const was = from.pop();
         if (!was || was.preset !== presetName || readOnly) return false;
         to.push(shotNow());
@@ -568,7 +568,7 @@
     const undoLast = () => goBack(undo, redo), redoLast = () => goBack(redo, undo);
     // One change with its own undo step. what: the words of the notice (none: no notice); more: its buttons (none: Undo).
     function act(run, what, more = true) {
-        if (readOnly) { say('This SillyTavern can only be read here.'); return false; }
+        if (readOnly) { say(Tx('This SillyTavern can only be read here.')); return false; }
         elsewhere();
         const was = shotNow();
         if (run() === false) return false;
@@ -602,7 +602,7 @@
     const idsFor = id => { const pk = pickedSet(); return (pk.size > 1 && pk.has(id) ? order().map(o => o.identifier).filter(x => pk.has(x)) : [id]); };
     // For a key: those that are chosen, else the one with the cursor
     const forKeys = at => { const pk = pickedSet(), all = order().map(o => o.identifier).filter(x => pk.has(x)); return all.length ? all : [at]; };
-    const some = ids => (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}”` : `${ids.length} prompts`);
+    const some = ids => (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}”` : Tx('{count} prompts', { count: ids.length }));
     // from: the switch that was clicked, for the question whether another one should go off (page/promptrivals.js)
     function toggle(ids, to, from = null) {
         // Respect extension-owned locks (e.g. SillyTavern-WhiteLotus) in panel list
@@ -667,11 +667,18 @@
         const list = order(), i = list.findIndex(o => o.identifier === after);
         list.splice(i < 0 ? list.length : i + 1, 0, { identifier: id, enabled });
     }
-    function takeOut(ids, forGood, word = 'deleted') {
+    function takeOut(ids, forGood, cut = false) {
         ids = ids.filter(id => promptOf(id) && can.remove(promptOf(id)));
-        if (!ids.length) { say('SillyTavern needs these. They can be switched off.'); return; }
-        const pk = pickedSet(), cur = curId(), stay = forGood ? rx?.staying(ids) || 0 : 0, its = ids.length === 1 ? 'Its' : 'Their', along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0, theirs = forGood ? vs?.deleted(ids) : null;
-        const what = `${some(ids)} ${n ? `and ${its.toLowerCase()} ${n === 1 ? 'regex' : `${n} regexes`} ` : ''}${forGood ? word : 'taken out'}.${stay ? ` ${n ? `${stay} more ${stay === 1 ? 'stays, old messages may need it' : 'stay, old messages may need them'}` : `${its} ${stay === 1 ? 'regex stays, old messages need it' : `${stay} regexes stay, old messages need them`}`}.` : ''}${theirs?.words || ''}`, visible = panelVisibleIds(), at = visible.indexOf(ids[0]);
+        if (!ids.length) { say(Tx('SillyTavern needs these. They can be switched off.')); return; }
+        const pk = pickedSet(), cur = curId(), stay = forGood ? rx?.staying(ids) || 0 : 0, one = ids.length === 1, along = forGood ? rx?.deleting(ids) : null, n = along?.count || 0, theirs = forGood ? vs?.deleted(ids) : null;
+        // (whole sentences: other languages put the words in another order)
+        const it = { what: some(ids), n }, gone = !forGood ? Tx('{what} taken out.', it)
+            : !n ? (cut ? Tx('{what} cut.', it) : Tx('{what} deleted.', it))
+                : cut ? (one ? Tx('{what} and its regex cut.|{what} and its {n} regexes cut.', it) : Tx('{what} and their regex cut.|{what} and their {n} regexes cut.', it))
+                    : one ? Tx('{what} and its regex deleted.|{what} and its {n} regexes deleted.', it) : Tx('{what} and their regex deleted.|{what} and their {n} regexes deleted.', it);
+        const left = !stay ? '' : n ? Tx('{n} more stays, old messages may need it.|{n} more stay, old messages may need them.', { n: stay })
+            : one ? Tx('Its regex stays, old messages need it.|Its {n} regexes stay, old messages need them.', { n: stay }) : Tx('Their regex stays, old messages need it.|Their {n} regexes stay, old messages need them.', { n: stay });
+        const what = `${gone}${left && ` ${left}`}${theirs?.words || ''}`, visible = panelVisibleIds(), at = visible.indexOf(ids[0]);
         act(() => {
             theirs?.run();
             for (const id of ids) {
@@ -682,7 +689,7 @@
             }
             if (ids.includes(cur)) setCurId(visible.slice(at).find(id => !ids.includes(id)) || visible.slice(0, at).pop() || 'main');
             along?.run();
-        }, what, n ? [['Undo', undoLast], ['Keep regexes', () => { if (along.keep()) { changed(); if (isOpen) draw(); else drawPanel(); say(`${its} ${n === 1 ? 'regex stays' : `${n} regexes stay`}.`, true); } }]] : true);
+        }, what, n ? [[Tx('Undo'), undoLast], [Tx('Keep regexes'), () => { if (along.keep()) { changed(); if (isOpen) draw(); else drawPanel(); say(one ? Tx('Its regex stays.|Its {n} regexes stay.', { n }) : Tx('Their regex stays.|Their {n} regexes stay.', { n }), true); } }]] : true);
     }
     // Each below its own, or all of them before another one (dragged with Ctrl)
     function duplicate(which, before) {
@@ -696,7 +703,7 @@
             }
             if (before !== undefined) setOrder(R.moveIds(order(), made, before));
             intoSections(made);
-        }, (outside || !isOpen) && (ids.length === 1 ? `“${R.plainName(promptOf(ids[0]))}” duplicated.` : `${ids.length} prompts duplicated.`), ids.length === 1 && rv && !outside ? [['Undo', undoLast], ['Only one at a time', () => rv.mark([ids[0], made[0]], order().find(o => o.identifier === ids[0])?.enabled ? [made[0]] : [])]] : true)) return;
+        }, (outside || !isOpen) && (ids.length === 1 ? Tx('“{name}” duplicated.', { name: R.plainName(promptOf(ids[0])) }) : Tx('{count} prompts duplicated.', { count: ids.length })), ids.length === 1 && rv && !outside ? [[Tx('Undo'), undoLast], [Tx('Only one at a time'), () => rv.mark([ids[0], made[0]], order().find(o => o.identifier === ids[0])?.enabled ? [made[0]] : [])]] : true)) return;
         chosenNow(made);
     }
     // (new ones between two of a section belong to it)
@@ -753,20 +760,21 @@
         // (marked text is copied as text)
         if (!copying && (!at || !(document.getSelection()?.isCollapsed ?? true))) return;
         const cut = e.type === 'cut' && !readOnly; let ids = copying || forKeys(at);
-        if (cut) { ids = ids.filter(id => can.remove(promptOf(id)) && !promptOf(id).marker); if (!ids.length) { e.preventDefault(); say('SillyTavern needs these. They can be switched off.'); return; } }
+        if (cut) { ids = ids.filter(id => can.remove(promptOf(id)) && !promptOf(id).marker); if (!ids.length) { e.preventDefault(); say(Tx('SillyTavern needs these. They can be switched off.')); return; } }
         e.preventDefault(); e.stopImmediatePropagation();
         if (ids.some(id => promptOf(id)?.nemoPromptBody)) { vs?.withText(ids, () => { copying = ids; try { document.execCommand(cut ? 'cut' : 'copy'); } finally { copying = null; } }); return; } // (its text is fetched first)
         const c = PC.toClip(stateNow(), ids, { mark: clipMark(), text: bodyOf, nameOf: R.plainName, allowed: !!rx?.allowed() });
-        if (!c) { say('SillyTavern fills this in: there is nothing to copy.'); return; }
+        if (!c) { say(Tx('SillyTavern fills this in: there is nothing to copy.')); return; }
         e.clipboardData.setData('text/plain', c.text); e.clipboardData.setData(PC.TYPE, held = c.data);
-        if (cut) { takeOut(ids, true, 'cut'); toList(); } else say(c.n === 1 ? `“${R.plainName(promptOf(ids.find(id => !promptOf(id).marker)))}” copied.` : `${c.n} prompts copied.`);
+        if (cut) { takeOut(ids, true, true); toList(); } else say(c.n === 1 ? Tx('“{name}” copied.', { name: R.plainName(promptOf(ids.find(id => !promptOf(id).marker))) }) : Tx('{count} prompts copied.', { count: c.n }));
     }
     function copyFromMenu(ids) { copying = ids; try { document.execCommand('copy'); } finally { copying = null; } }
     function paste(clip, text) {
         const pk = pickedSet(), chosen = order().map(o => o.identifier).filter(id => pk.has(id)), after = pk.size > 1 ? chosen.at(-1) : curId(), more = { after, newId: () => mgr.getUuidv4() };
         const quiet = !!clip && !clip.allowed && !!rx?.allowed(), r = clip ? PC.pastePrompts(stateNow(), clip, { ...more, quiet, fixed: p => !!window.__stDesktopPresetCame?.FIXED.has(p.identifier) }) : PC.pasteText(stateNow(), text, more);
         if (!r) return;
-        const n = r.ids.length, says = !clip ? '' : `${n === 1 ? `“${R.plainName(r.prompts.find(p => p?.identifier === r.ids[0]))}” pasted` : `${n} prompts pasted`}${r.regexes ? `, with ${r.regexes === 1 ? 'a regex' : `${r.regexes} regexes`}` : ''}.${quiet && r.regexes ? ` ${r.regexes === 1 ? 'It is' : 'They are'} off, as where ${r.regexes === 1 ? 'it comes' : 'they come'} from.` : ''}`;
+        const n = r.ids.length, of = { what: n === 1 ? `“${R.plainName(r.prompts.find(p => p?.identifier === r.ids[0]))}”` : Tx('{count} prompts', { count: n }), n: r.regexes || 0 };
+        const says = !clip ? '' : !r.regexes ? Tx('{what} pasted.', of) : `${Tx('{what} pasted, with a regex.|{what} pasted, with {n} regexes.', of)}${quiet ? ` ${Tx('It is off, as where it comes from.|They are off, as where they come from.', of)}` : ''}`;
         if (!act(() => { prompts().splice(0, Infinity, ...r.prompts); setOrder(r.order); if (r.extensions !== mgr.serviceSettings.extensions) mgr.serviceSettings.extensions = r.extensions; intoSections(r.ids); }, says)) return;
         if (r.first && clip.allowed && rx && !rx.allowed()) { rx.allow(); undo.at(-1).gave = true; } // (it had none, so nobody said no to them: they work here as they did there; Undo takes that back)
         chosenNow(r.ids);
@@ -775,7 +783,7 @@
     function startNaming(id) {
         const p = promptOf(id);
         if (readOnly || !p) return;
-        if (p.marker || !can.edit(p)) { say('SillyTavern fills this in, so its name stays.'); return; }
+        if (p.marker || !can.edit(p)) { say(Tx('SillyTavern fills this in, so its name stays.')); return; }
         panelPicked.clear(); revealPanel(id);
         if (panelActive && panelUi && panelRowEl(id)) {
             panelNaming = `p:${id}`; drawPanel();
@@ -804,7 +812,7 @@
     let toastOurs = false;
     function say(text, withUndo = false) {
         toastOurs = withUndo === true; // (a notice with an Undo of its own, such as a move to another preset, checks for itself)
-        const more = Array.isArray(withUndo) ? withUndo : withUndo ? [['Undo', typeof withUndo === 'function' ? withUndo : undoLast]] : [];
+        const more = Array.isArray(withUndo) ? withUndo : withUndo ? [[Tx('Undo'), typeof withUndo === 'function' ? withUndo : undoLast]] : [];
         if (outside && !isOpen && !panelActive) { const step = undo.at(-1); saidThere = true; kit.parts.promptmgr?.say?.(text, more.map(([words, run]) => [words, () => fromOutside(run, step)])); return; }
         const target = uiCur();
         if (!target) return;
@@ -832,7 +840,7 @@
             if (x === '-') return el('hr');
             if (x.note) return el('p', '', x.note);
             if (x.field !== undefined) {
-                const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', 'Name');
+                const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', Tx('Name'));
                 const end = (v, on) => { if (!menuBack) return; menuBack = null; closeMenu(); x.done(v, on); };
                 i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(i.value, true); } }); // (or the same key press clicks the menu that comes)
                 menuBack = () => end(null, true); i.keep = () => end(i.value, false);
@@ -846,7 +854,7 @@
             const see = () => peek(look ?? null);
             b.addEventListener('focus', see); b.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') see(); });
             if (!more) return b;
-            const line = el('div', 'line'), dots = btn('ico imore', undefined, 'ui-plus-pe-menu', () => { closeMenu(); more(); }, `More for ${text}`);
+            const line = el('div', 'line'), dots = btn('ico imore', undefined, 'ui-plus-pe-menu', () => { closeMenu(); more(); }, Tx('More for {text}', { text }));
             dots.append(icon('fa-ellipsis')); line.append(b, dots); b.more = more;
             return line;
         }));
@@ -879,7 +887,7 @@
     function peek(text) {
         if (peeked === text) return;
         peeked = text;
-        if (text !== null) { ui.peek.textContent = text.length > 20000 ? `${text.slice(0, 20000)}…` : text || 'Empty.'; ui.peek.scrollTop = 0; }
+        if (text !== null) { ui.peek.textContent = text.length > 20000 ? `${text.slice(0, 20000)}…` : text || Tx('Empty.'); ui.peek.scrollTop = 0; }
         const yes = text !== null && view === 'list' && side === 'text' && !!promptOf(current) && !promptOf(current).marker;
         ui.peek.hidden = !yes; if (yes) ui.text.hidden = true; else drawPane();
     }
@@ -894,10 +902,10 @@
     function quickItem(what) {
         if (!what.length || !kit.ai?.quick?.can() || !PS?.withQuick) return [];
         const s = mgr.serviceSettings, all = what.every(w => PS.inQuick(s.extensions, w));
-        return [[all ? 'Take out of Quick settings' : 'Show in Quick settings', () => { if (act(() => { s.extensions = what.reduce((e, w) => (PS.inQuick(e, w) === !all ? e : PS.withQuick(e, w, !all)), s.extensions || {}); }, all ? 'Taken out of the Quick settings.' : 'It is in the Quick settings of the preset panel now.')) kit.ai.refresh(); }, { off: readOnly }]];
+        return [[all ? Tx('Take out of Quick settings') : Tx('Show in Quick settings'), () => { if (act(() => { s.extensions = what.reduce((e, w) => (PS.inQuick(e, w) === !all ? e : PS.withQuick(e, w, !all)), s.extensions || {}); }, all ? Tx('Taken out of the Quick settings.') : Tx('It is in the Quick settings of the preset panel now.'))) kit.ai.refresh(); }, { off: readOnly }]];
     }
     function moveLandmark(ids, where) {
-        const sayWords = { top: 'Moved to the top.', 'before:chatHistory': 'Moved before the chat.', 'after:chatHistory': 'Moved after the chat.', bottom: 'Moved to the bottom.' }[where] || '';
+        const sayWords = { top: Tx('Moved to the top.'), 'before:chatHistory': Tx('Moved before the chat.'), 'after:chatHistory': Tx('Moved after the chat.'), bottom: Tx('Moved to the bottom.') }[where] || '';
         moveTo(ids, R.landmarkTarget(order(), where), sayWords);
     }
     function promptItems(ids, { inPanel = false } = {}) {
@@ -905,60 +913,60 @@
         const curOn = one && order().some(o => o.identifier === ids[0] && o.enabled !== false);
         const canTog = ids.some(id => promptOf(id) && can.toggle(promptOf(id)));
         const moveSub = () => [
-            ['Move to top', () => moveLandmark(ids, 'top'), { off: readOnly }],
-            ['Move before the chat', () => moveLandmark(ids, 'before:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
-            ['Move after the chat', () => moveLandmark(ids, 'after:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
-            ['Move to the bottom', () => moveLandmark(ids, 'bottom'), { off: readOnly }],
+            [Tx('Move to top'), () => moveLandmark(ids, 'top'), { off: readOnly }],
+            [Tx('Move before the chat'), () => moveLandmark(ids, 'before:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
+            [Tx('Move after the chat'), () => moveLandmark(ids, 'after:chatHistory'), { off: readOnly || !order().some(o => o.identifier === 'chatHistory') }],
+            [Tx('Move to the bottom'), () => moveLandmark(ids, 'bottom'), { off: readOnly }],
         ];
         const openSub = inPanel ? (items => openPanelMenuItems(items, panelMenuAt)) : (items => openMenu(items, menuAt));
         return [
-            inPanel && one && ['Edit', () => open({ id: ids[0] }), { off: !p || !can.edit(p) }],
+            inPanel && one && [Tx('Edit'), () => open({ id: ids[0] }), { off: !p || !can.edit(p) }],
             inPanel && canTog && (one
-                ? [curOn ? 'Disable' : 'Enable', () => toggle(ids, !curOn), { off: readOnly }]
-                : [`Enable all (${ids.length})`, () => toggle(ids, true), { off: readOnly }]),
-            inPanel && canTog && !one && [`Disable all (${ids.length})`, () => toggle(ids, false), { off: readOnly }],
-            vs && ids.some(id => !promptOf(id)?.marker) && [one ? 'New version' : 'New versions', () => vs.add(ids), { off: readOnly }],
-            vs && !one && ['Make one with versions', () => vs.join(ids), { off: readOnly }],
+                ? [curOn ? Tx('Disable') : Tx('Enable'), () => toggle(ids, !curOn), { off: readOnly }]
+                : [Tx('Enable all ({count})', { count: ids.length }), () => toggle(ids, true), { off: readOnly }]),
+            inPanel && canTog && !one && [Tx('Disable all ({count})', { count: ids.length }), () => toggle(ids, false), { off: readOnly }],
+            vs && ids.some(id => !promptOf(id)?.marker) && [one ? Tx('New version') : Tx('New versions'), () => vs.add(ids), { off: readOnly }],
+            vs && !one && [Tx('Make one with versions'), () => vs.join(ids), { off: readOnly }],
             one && vs?.cameItem(ids[0]),
-            ids.some(id => !promptOf(id)?.marker) && ['Duplicate', () => duplicate(ids), { small: hint('duplicate'), off: readOnly }],
-            one && !p?.marker && (inPanel || view === 'list') && ['Rename', () => startNaming(ids[0]), { small: hint('rename'), off: readOnly }],
-            PC && ids.some(id => !promptOf(id)?.marker) && ['Copy', () => copyFromMenu(ids), { small: hint('copy') }],
-            one && p && ['Copy prompt as JSON', () => {
+            ids.some(id => !promptOf(id)?.marker) && [Tx('Duplicate'), () => duplicate(ids), { small: hint('duplicate'), off: readOnly }],
+            one && !p?.marker && (inPanel || view === 'list') && [Tx('Rename'), () => startNaming(ids[0]), { small: hint('rename'), off: readOnly }],
+            PC && ids.some(id => !promptOf(id)?.marker) && [Tx('Copy'), () => copyFromMenu(ids), { small: hint('copy') }],
+            one && p && [Tx('Copy prompt as JSON'), () => {
                 try {
                     navigator.clipboard?.writeText?.(JSON.stringify(p, null, 2));
-                    say(`Copied JSON for “${R.plainName(p)}”.`);
-                } catch { say('Clipboard unavailable.'); }
+                    say(Tx('Copied JSON for “{name}”.', { name: R.plainName(p) }));
+                } catch { say(Tx('Clipboard unavailable.')); }
             }],
-            PC && held && ['Paste', () => paste(PC.readClip(held, clipMark())), { small: 'Ctrl+V', off: readOnly }],
-            at >= 0 && ['Up', () => step(ids, -1), { small: 'Alt+↑', off: at === 0 || readOnly }],
-            at >= 0 && ['Down', () => step(ids, 1), { small: 'Alt+↓', off: readOnly }],
-            ['Move to…', () => openSub(moveSub()), { off: readOnly }],
-            ['Copy to another preset…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
-            ['New section', () => newSection(ids), { off: readOnly }],
-            ['Group into a section…', () => kit.parts.promptmgr?.openGroupDialog?.(ids), { off: readOnly }],
+            PC && held && [Tx('Paste'), () => paste(PC.readClip(held, clipMark())), { small: 'Ctrl+V', off: readOnly }],
+            at >= 0 && [Tx('Up'), () => step(ids, -1), { small: 'Alt+↑', off: at === 0 || readOnly }],
+            at >= 0 && [Tx('Down'), () => step(ids, 1), { small: 'Alt+↓', off: readOnly }],
+            [Tx('Move to…'), () => openSub(moveSub()), { off: readOnly }],
+            [Tx('Copy to another preset…'), () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }],
+            [Tx('New section'), () => newSection(ids), { off: readOnly }],
+            [Tx('Group into a section…'), () => kit.parts.promptmgr?.openGroupDialog?.(ids), { off: readOnly }],
             ...quickItem(ids.filter(id => rowsNow().find(r => r.id === id)?.canToggle).map(x => ({ p: x }))),
             ...(inPanel ? rv?.items(ids, panelRowEl(ids[0])?.querySelector('.act-more')) || [] : []),
             mine && '-',
-            mine && ['Take out of the list', () => takeOut(ids, false), { off: readOnly }],
-            mine && ['Delete', () => takeOut(ids, true), { small: hint('delete'), off: readOnly }],
+            mine && [Tx('Take out of the list'), () => takeOut(ids, false), { off: readOnly }],
+            mine && [Tx('Delete'), () => takeOut(ids, true), { small: hint('delete'), off: readOnly }],
         ];
     }
     function ownMenu(e) {
         const p = promptOf(current), own = p && !p.marker && mgr.configuration?.defaultPrompts?.[current];
         const text = ed && !p?.marker ? ed.tools() : [];
-        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && ["SillyTavern's own text", () => { act(() => { p.content = own; edFor = null; }, 'The text is as SillyTavern has it.'); }], rx?.canMake(p) && ['New regex', () => rx.make(current)], ...promptItems([current])], null, e.currentTarget);
+        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && [Tx("SillyTavern's own text"), () => { act(() => { p.content = own; edFor = null; }, Tx('The text is as SillyTavern has it.')); }], rx?.canMake(p) && [Tx('New regex'), () => rx.make(current)], ...promptItems([current])], null, e.currentTarget);
     }
     function moreMenu(e) {
         const list = view === 'list', graph = view === 'graph' ? kit.parts.nodestudio?.tools?.() || [] : [];
         openMenu([
             ...graph, graph.length && '-',
-            !graph.length && ['Choose several', () => { panelMany = true; panelPicked = new Set(); setSide('text'); drawPanelList(); }, { small: 'Ctrl+click' }],
-            list && ['What changed since saving', () => { setSide('changes'); drawPane(); }],
-            list && rx?.total() > 0 && ['All regexes', () => { rx.show(); setSide('regex'); drawPane(); }, { small: String(rx.total()) }],
-            view === 'sent' && ['Copy all of it', () => { navigator.clipboard?.writeText((sentNow()?.final || []).map(m => SN().textOf(m)).join('\n\n')).then(() => say('Copied.'), () => say('Copying did not work.')); }],
-            view !== 'graph' && vs?.others().length > 0 && ['All to their original', () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }], view !== 'graph' && vs?.compared().length > 0 && ['Back to mine', () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
-            undo.length > 0 && view !== 'graph' && ['Undo', undoLast, { small: 'Ctrl+Z' }], redo.length > 0 && view !== 'graph' && ['Redo', redoLast, { small: 'Ctrl+Y' }],
-            kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
+            !graph.length && [Tx('Choose several'), () => { panelMany = true; panelPicked = new Set(); setSide('text'); drawPanelList(); }, { small: 'Ctrl+click' }],
+            list && [Tx('What changed since saving'), () => { setSide('changes'); drawPane(); }],
+            list && rx?.total() > 0 && [Tx('All regexes'), () => { rx.show(); setSide('regex'); drawPane(); }, { small: String(rx.total()) }],
+            view === 'sent' && [Tx('Copy all of it'), () => { navigator.clipboard?.writeText((sentNow()?.final || []).map(m => SN().textOf(m)).join('\n\n')).then(() => say(Tx('Copied.')), () => say(Tx('Copying did not work.'))); }],
+            view !== 'graph' && vs?.others().length > 0 && [Tx('All to their original'), () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }], view !== 'graph' && vs?.compared().length > 0 && [Tx('Back to mine'), () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
+            undo.length > 0 && view !== 'graph' && [Tx('Undo'), undoLast, { small: 'Ctrl+Z' }], redo.length > 0 && view !== 'graph' && [Tx('Redo'), redoLast, { small: 'Ctrl+Y' }],
+            kit.parts.presets?.isOn?.() && [Tx('Export the preset…'), () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
         ], null, e.currentTarget);
     }
 
@@ -995,8 +1003,8 @@
         ui.preset.textContent = presetName; ui.preset.title = presetName;
         for (const b of ui.seg.children) { const yes = b.dataset.view === view; b.classList.toggle('on', yes); b.setAttribute('aria-pressed', String(yes)); }
         const { used, max, full } = totals();
-        ui.size.textContent = max ? `${R.sizeText(used)} of ${R.sizeText(max)}` : R.sizeText(used);
-        ui.size.title = `${used.toLocaleString()} of ${max.toLocaleString()} tokens`;
+        ui.size.textContent = max ? Tx('{used} of {max}', { used: R.sizeText(used), max: R.sizeText(max) }) : R.sizeText(used);
+        ui.size.title = Tx('{used} of {max} tokens', { used: used.toLocaleString(Tx.locale), max: max.toLocaleString(Tx.locale) });
         ui.size.classList.toggle('full', full);
         const p = promptOf(current), at = root.activeElement, isNaming = !!p && !p.marker && ((at === ui.title && at.value.trim() !== String(p.name ?? '')) || (at?.matches?.('.vname') && at.value.trim() !== vs?.of(current)?.list.find(v => v.id === vs.of(current).on).name));
         ui.save.disabled = readOnly || !(isNaming || isDirty());
@@ -1044,7 +1052,7 @@
         if (howOpen && can.edit(p)) drawWhere(p);
         if (p.marker) drawFilled(p); else showText(p);
     }
-    const WHO = { system: 'System', user: 'User', assistant: 'Assistant' };
+    const WHO = { system: Tx('System'), user: Tx('User'), assistant: Tx('Assistant') };
     const inChat = p => Number(p.injection_position) === 1, triggers = p => (Array.isArray(p.injection_trigger) ? p.injection_trigger : []);
     const kindsOf = () => [...document.querySelectorAll('#completion_prompt_manager_popup_entry_form_injection_trigger option')].map(o => [o.value, o.textContent.trim()]);
     // (the prompt of now: Undo puts new ones in place)
@@ -1052,19 +1060,19 @@
     function drawRegexes(p) { ui.regex.hidden = !p || !rx?.drawAt(ui.regex, p); ui.level.hidden = ui.regex.hidden || !rx.state().atPrompt; }
     // Who says it and where it stands, one click each. What is rare stands behind "More", which says what is set there.
     function drawWho(p) {
-        const id = p.identifier, chat = inChat(p), depth = p.injection_depth ?? 4, names = new Map(kindsOf()), set = [chat && Number(p.injection_order ?? 100) !== 100 && `Order ${p.injection_order}`, triggers(p).length && `Only for ${triggers(p).map(t => names.get(t) || t).join(', ')}`].filter(Boolean).join(' · ');
+        const id = p.identifier, chat = inChat(p), depth = p.injection_depth ?? 4, names = new Map(kindsOf()), set = [chat && Number(p.injection_order ?? 100) !== 100 && Tx('Order {order}', { order: p.injection_order }), triggers(p).length && Tx('Only for {names}', { names: triggers(p).map(t => names.get(t) || t).join(', ') })].filter(Boolean).join(' · ');
         const sign = JSON.stringify([id, p.role || 'system', chat, depth, set, howOpen, readOnly]);
         if (ui.who.dataset.sign === sign) return;
         ui.who.dataset.sign = sign;
         const had = ui.who.contains(root.activeElement) && root.activeElement.dataset.at;
         const seg = (words, options, now, run) => { const box = el('div', 'seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', words); for (const [v, text] of options) { const b = btn(v === now ? 'on' : '', text, 'ui-plus-pe-where', () => { if (v !== now) run(v); }); b.setAttribute('aria-pressed', String(v === now)); b.dataset.at = `${words} ${v}`; b.disabled = readOnly; box.append(b); } return box; };
-        const kids = [seg('Sent as', Object.entries(WHO), p.role || 'system', v => changeAt(id, { role: v })),
-            seg('Place', [['0', 'In this order'], ['1', 'In the chat']], chat ? '1' : '0', v => changeAt(id, now => ({ injection_position: Number(v), injection_depth: now.injection_depth ?? 4, injection_order: now.injection_order ?? 100 })))];
+        const kids = [seg(Tx('Sent as'), Object.entries(WHO), p.role || 'system', v => changeAt(id, { role: v })),
+            seg(Tx('Place'), [['0', Tx('In this order')], ['1', Tx('In the chat')]], chat ? '1' : '0', v => changeAt(id, now => ({ injection_position: Number(v), injection_depth: now.injection_depth ?? 4, injection_order: now.injection_order ?? 100 })))];
         // (a picture of where that is: page/settingpics.js)
         for (const [i, b] of [...kids[1].children].entries()) Object.assign(b.dataset, { stdeskPic: 'prompt-place', picAt: String(i), picDepth: String(depth), picRole: p.role || 'system', picName: R.plainName(p) });
-        if (chat) kids.push(numberField('messages from the end', depth, v => changeAt(id, { injection_depth: v }), true));
+        if (chat) kids.push(numberField(Tx('messages from the end'), depth, v => changeAt(id, { injection_depth: v }), true));
         if (chat) Object.assign(kids.at(-1).dataset, { stdeskPic: 'prompt-place', picAt: '1', picDepth: String(depth), picRole: p.role || 'system', picName: R.plainName(p) });
-        const how = btn(`how${howOpen ? ' on' : ''}`, set || 'More', 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, set ? `More: ${set}` : 'More: order, only for some replies'); how.dataset.at = 'how'; how.setAttribute('aria-expanded', String(howOpen));
+        const how = btn(`how${howOpen ? ' on' : ''}`, set || Tx('More'), 'ui-plus-pe-where', () => { howOpen = !howOpen; drawPane(); }, set ? Tx('More: {set}', { set }) : Tx('More: order, only for some replies')); how.dataset.at = 'how'; how.setAttribute('aria-expanded', String(howOpen));
         kids.push(how); swap(ui.who, ...kids); ui.how = how;
         if (had) ui.who.querySelector(`[data-at="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
     }
@@ -1081,23 +1089,23 @@
         ui.where.dataset.id = p.identifier; ui.where.dataset.how = mark;
         const id = p.identifier, change = more => changeAt(id, more), only = triggers(p), out = [];
         const tick = (text, value, set) => { const i = el('input'), l = el('label'); i.type = 'checkbox'; i.checked = value; i.dataset.guide = 'ui-plus-pe-where'; i.disabled = readOnly; i.addEventListener('change', () => set(i.checked)); l.append(i, el('span', '', text)); return l; };
-        if (inChat(p)) out.push(numberField('Order', p.injection_order ?? 100, v => change({ injection_order: v })));
-        if (mgr.overridablePrompts?.includes(p.identifier)) out.push(tick('A character may bring its own', !p.forbid_overrides, v => change({ forbid_overrides: !v })));
+        if (inChat(p)) out.push(numberField(Tx('Order'), p.injection_order ?? 100, v => change({ injection_order: v })));
+        if (mgr.overridablePrompts?.includes(p.identifier)) out.push(tick(Tx('A character may bring its own'), !p.forbid_overrides, v => change({ forbid_overrides: !v })));
         const kinds = kindsOf();
         if (kinds.length) {
             const box = el('div', 'kinds');
-            box.append(el('span', '', 'Only for'), ...kinds.map(([value, text]) => tick(text, only.includes(value), v => change(now => { const rest = triggers(now).filter(x => x !== value); return { injection_trigger: v ? [...rest, value] : rest }; }))));
+            box.append(el('span', '', Tx('Only for')), ...kinds.map(([value, text]) => tick(text, only.includes(value), v => change(now => { const rest = triggers(now).filter(x => x !== value); return { injection_trigger: v ? [...rest, value] : rest }; }))));
             out.push(box);
         }
         swap(ui.where, ...out);
     }
     function drawNote(p) {
         const says = [];
-        if (Array.isArray(mgr?.overriddenPrompts) && mgr.overriddenPrompts.includes(p.identifier)) says.push(el('div', '', 'This character brings its own text for this. Yours is not sent now.'));
+        if (Array.isArray(mgr?.overriddenPrompts) && mgr.overriddenPrompts.includes(p.identifier)) says.push(el('div', '', Tx('This character brings its own text for this. Yours is not sent now.')));
         const T = kit.parts.plus?.think?.(), t = !p.marker && order().some(o => o.identifier === p.identifier && o.enabled !== false) ? T?.at({ ...p, content: bodyOf(p) }) : null;
         if (t) {
-            const line = el('div', '', t.apart ? `Thoughts come as ${t.words}. They are kept apart from the reply.` : `Thoughts come as ${t.words}. They stand in the reply.`);
-            if (!t.apart) { const b = btn('', 'Keep them apart', 'ui-preset-thinking', async () => { b.disabled = true; if (await T.keep(t.format)) say('Kept apart from the next reply on. It is saved in the preset.'); draw(); }); b.disabled = readOnly; line.append(b); }
+            const line = el('div', '', t.apart ? Tx('Thoughts come as {words}. They are kept apart from the reply.', { words: t.words }) : Tx('Thoughts come as {words}. They stand in the reply.', { words: t.words }));
+            if (!t.apart) { const b = btn('', Tx('Keep them apart'), 'ui-preset-thinking', async () => { b.disabled = true; if (await T.keep(t.format)) say(Tx('Kept apart from the next reply on. It is saved in the preset.')); draw(); }); b.disabled = readOnly; line.append(b); }
             says.push(line);
         }
         ui.note.replaceChildren(...says);
@@ -1105,17 +1113,17 @@
     }
     // An entry SillyTavern fills in: what it became, and where that comes from.
     const FROM = { charDescription: ['characters', '#right-nav-panel', '#rightNavHolder'], charPersonality: ['characters', '#right-nav-panel', '#rightNavHolder'], scenario: ['characters', '#right-nav-panel', '#rightNavHolder'], dialogueExamples: ['characters', '#right-nav-panel', '#rightNavHolder'], personaDescription: ['persona', '#PersonaManagement', '#persona-management-button'], worldInfoBefore: ['lorebooks', '#WorldInfo', '#WI-SP-button'], worldInfoAfter: ['lorebooks', '#WorldInfo', '#WI-SP-button'] };
-    const FROM_TEXT = { characters: 'Open the character', persona: 'Open your persona', lorebooks: 'Open the lorebooks' };
+    const FROM_TEXT = { characters: Tx('Open the character'), persona: Tx('Open your persona'), lorebooks: Tx('Open the lorebooks') };
     function drawFilled(p) {
         const block = R.readSent(mgr?.messages).find(b => b.id === p.identifier), from = FROM[p.identifier], off = !rowsNow().find(r => r.id === p.identifier)?.on;
-        const line = el('div', 'note', p.identifier === 'chatHistory' ? 'The messages of the chat go here. ' : 'SillyTavern fills this in. ');
+        const line = el('div', 'note', p.identifier === 'chatHistory' ? (Tx('The messages of the chat go here.') + ' ') : (Tx('SillyTavern fills this in.') + ' '));
         line.style.padding = '0 0 12px';
         if (from) line.append(btn('', FROM_TEXT[from[0]], 'ui-plus-pe-from', () => {
             close();
             // Our own strip of panels, or (when that is off) SillyTavern's icon.
             if (!kit.parts.layout?.openDrawer?.(from[1]) && !document.querySelector(from[1])?.classList.contains('openDrawer')) document.querySelector(`${from[2]} .drawer-toggle`)?.click();
         }));
-        ui.read.replaceChildren(line, block && !off ? partsOf(block) : el('div', 'empty', off ? 'Switched off: nothing is sent.' : 'Empty now.'));
+        ui.read.replaceChildren(line, block && !off ? partsOf(block) : el('div', 'empty', off ? Tx('Switched off: nothing is sent.') : Tx('Empty now.')));
     }
     const places = new Map(); // where each text was read, while the window is open
     let writeSoon = null; // the cursor is to go into the text as soon as there is one
@@ -1132,7 +1140,7 @@
             onChange: text => typed(text),
         }).catch(() => null);
         if (job !== edJob || !isOpen) { made?.destroy(); return; }
-        if (!made) { ui.text.replaceChildren(el('div', 'empty', 'The text editor did not load.')); return; }
+        if (!made) { ui.text.replaceChildren(el('div', 'empty', Tx('The text editor did not load.'))); return; }
         ed = made;
         // (somebody wanted to write while it loaded, and has gone nowhere else since)
         const soon = writeSoon; writeSoon = null;
@@ -1157,11 +1165,11 @@
     function partsOf(block, open = false) {
         const pre = p => el('pre', '', p.text), text = p => { const m = el('div', 'msg'); m.append(el('small', '', p.name || WHO[p.role] || p.role), pre(p)); return m; };
         if (block.parts.length === 1) return pre(block.parts[0]);
-        const many = el('details'), sum = el('summary', '', `${block.parts.length} messages `);
+        const many = el('details'), sum = el('summary', '', (Tx('{parts} messages', { parts: block.parts.length }) + ' '));
         many.open = open; sum.append(el('small', '', R.sizeText(block.tokens))); sum.dataset.guide = 'ui-plus-pe-sent';
         many.append(sum);
         // (a long chat is only built when it is looked at, the newest first of all)
-        const fill = () => { if (!many.open || many.children.length > 1) return; const last = block.parts.slice(-60); if (last.length < block.parts.length) many.append(el('div', 'note', `The last ${last.length}:`)); many.append(...last.map(text)); };
+        const fill = () => { if (!many.open || many.children.length > 1) return; const last = block.parts.slice(-60); if (last.length < block.parts.length) many.append(el('div', 'note', Tx('The last {last}:', { last: last.length }))); many.append(...last.map(text)); };
         many.addEventListener('toggle', fill); fill();
         return many;
     }
@@ -1171,24 +1179,24 @@
     const sentNow = () => { const s = kit.sent; if (!s || !messagesFit()) return null; const real = s.real(); if (!real) sentLast = false; return sentLast ? real : s.now(); };
     function sentPart(m, p) {
         const S = SN(), n = el('div', 'snt-p'), h = el('div', 'snt-n'), pre = el('pre', '', (p.pre || '') + p.text), piece = p.piece, long = p.text.length > 420;
-        const words = piece.kind === 'chat' && piece.mes >= 0 ? `${piece.name} #${piece.mes}` : piece.name || 'Prompt', nums = sm?.numbers(piece);
+        const words = piece.kind === 'chat' && piece.mes >= 0 ? `${piece.name} #${piece.mes}` : piece.name || Tx('Prompt'), nums = sm?.numbers(piece);
         n.dataset.id = piece.id; h.append(sm?.row(n, words, piece) || el('span', '', words));
-        if (piece.changed) h.append(el('em', '', 'changed by an extension'));
-        if (S.turned(m, p)) h.append(el('em', '', `${WHO[p.was] || p.was}, but goes as ${WHO[m.role] || m.role}`));
-        const more = [piece.several?.join(', '), piece.entries?.length && `${piece.entries.length} entr${piece.entries.length > 1 ? 'ies' : 'y'}: ${piece.entries.map(e => e.name).join(', ')}`].filter(Boolean).join('. ');
+        if (piece.changed) h.append(el('em', '', Tx('changed by an extension')));
+        if (S.turned(m, p)) h.append(el('em', '', Tx('{role}, but goes as {role2}', { role: WHO[p.was] || p.was, role2: WHO[m.role] || m.role })));
+        const more = [piece.several?.join(', '), piece.entries?.length && (piece.entries.length > 1 ? Tx('{entries} entries: {names}', { entries: piece.entries.length, names: piece.entries.map(e => e.name).join(', ') }) : Tx('{entries} entry: {names}', { entries: piece.entries.length, names: piece.entries.map(e => e.name).join(', ') }))].filter(Boolean).join('. ');
         if (nums) h.append(nums);
         h.append(el('small', '', R.sizeText(piece.tokens))); n.append(h); if (more) n.append(el('div', 'snt-more', more));
-        if (long) { pre.classList.add('cut'); const b = btn('snt-all', 'Show all', 'ui-plus-pe-sent', () => { const open = pre.classList.toggle('cut'); b.textContent = open ? 'Show all' : 'Show less'; }); n.append(pre, b); } else n.append(pre);
+        if (long) { pre.classList.add('cut'); const b = btn('snt-all', Tx('Show all'), 'ui-plus-pe-sent', () => { const open = pre.classList.toggle('cut'); b.textContent = open ? Tx('Show all') : Tx('Show less'); }); n.append(pre, b); } else n.append(pre);
         return n;
     }
     // Many messages of the chat in a row are folded: built when they are looked at, the newest first of all
     function sentChat(list, build, count, tokens, ends) {
-        const d = el('details', 'snt-chat'), s = el('summary', '', `Chat: ${count} messages `), box = el('div'); box.dataset.id = 'chatHistory'; s.append(el('small', '', R.sizeText(tokens))); s.dataset.guide = 'ui-plus-pe-sent'; d.append(s);
-        d.addEventListener('toggle', () => { if (!d.open || d.children.length > 1) return; const last = list.slice(-60); if (last.length < list.length) d.append(el('div', 'note', `The last ${last.length}:`)); d.append(...last.map(build)); });
+        const d = el('details', 'snt-chat'), s = el('summary', '', (Tx('Chat: {count} messages', { count }) + ' ')), box = el('div'); box.dataset.id = 'chatHistory'; s.append(el('small', '', R.sizeText(tokens))); s.dataset.guide = 'ui-plus-pe-sent'; d.append(s);
+        d.addEventListener('toggle', () => { if (!d.open || d.children.length > 1) return; const last = list.slice(-60); if (last.length < list.length) d.append(el('div', 'note', Tx('The last {last}:', { last: last.length }))); d.append(...last.map(build)); });
         box.classList.add('snt-fold'); sm?.mark(box, ...ends.map(p => p.piece)); box.append(d); return box;
     }
     function sentMessage(m) {
-        const n = el('div', 'snt-m'), h = el('b', '', WHO[m.role] || m.role), rows = []; n.dataset.role = m.role; h.append(el('small', '', [m.parts.length > 1 && `${m.parts.length} parts go as 1 message`, R.sizeText(m.tokens)].filter(Boolean).join(' · ')));
+        const n = el('div', 'snt-m'), h = el('b', '', WHO[m.role] || m.role), rows = []; n.dataset.role = m.role; h.append(el('small', '', [m.parts.length > 1 && Tx('{parts} parts go as 1 message', { parts: m.parts.length }), R.sizeText(m.tokens)].filter(Boolean).join(' · ')));
         for (let i = 0; i < m.parts.length;) {
             let k = i; while (k < m.parts.length && m.parts[k].piece.kind === 'chat') k++;
             if (k - i > 3) { const run = m.parts.slice(i, k); rows.push(sentChat(run, p => sentPart(m, p), run.length, run.reduce((s, p) => s + p.piece.tokens, 0), [run[0], run.at(-1)])); i = k; } else { rows.push(sentPart(m, m.parts[i])); i++; }
@@ -1202,19 +1210,19 @@
         const top = ui.sent.scrollTop, out = [];
         if (w) {
             const head = el('div', 'snt-top'), kind = S.kindOf(w.type), joined = w.final.length !== w.messages.length;
-            if (kit.sent.real()) { const seg = el('span', 'snt-seg'); for (const [v, t] of [[false, 'Next message'], [true, 'Last sent']]) { const b = btn('', t, 'ui-plus-pe-sent', () => { sentLast = v; drawSent(); }); b.setAttribute('aria-pressed', String(sentLast === v)); seg.append(b); } head.append(seg); }
-            head.append(el('span', '', [kind[0] && kind[2], w.squashed && 'System messages squashed', joined ? `${w.messages.length} messages go out as ${w.final.length}` : `${w.final.length} messages`, `about ${R.sizeText(w.meter.used)}`].filter(Boolean).join(' · ')));
+            if (kit.sent.real()) { const seg = el('span', 'snt-seg'); for (const [v, t] of [[false, Tx('Next message')], [true, Tx('Last sent')]]) { const b = btn('', t, 'ui-plus-pe-sent', () => { sentLast = v; drawSent(); }); b.setAttribute('aria-pressed', String(sentLast === v)); seg.append(b); } head.append(seg); }
+            head.append(el('span', '', [kind[0] && kind[2], w.squashed && Tx('System messages squashed'), joined ? Tx('{messages} messages go out as {final}', { messages: w.messages.length, final: w.final.length }) : Tx('{final} messages', { final: w.final.length }), Tx('about {size}', { size: R.sizeText(w.meter.used) })].filter(Boolean).join(' · ')));
             out.push(head);
-            if (w.changed || w.gone > 0) out.push(el('div', 'snt-note', 'Extensions changed this at the last moment.'));
-            else if (!sentLast && w.meter.cut) out.push(el('div', 'snt-note', `No room for the ${w.meter.cut} oldest messages of the chat.`));
+            if (w.changed || w.gone > 0) out.push(el('div', 'snt-note', Tx('Extensions changed this at the last moment.')));
+            else if (!sentLast && w.meter.cut) out.push(el('div', 'snt-note', Tx('No room for the {cut} oldest messages of the chat.', { cut: w.meter.cut })));
             const own = kit.sent.settings?.() || {}, other = S.renamed?.(own.chat_completion_source, !!own.use_sysprompt, w.final.map(m => m.role)); if (other) out.push(el('div', 'snt-note', other));
             sm?.begin(w); const plain = m => m.parts.every(p => p.piece.kind === 'chat'), notes = sm?.notes() || new Map(), end = w.final.at(-1);
             for (let i = 0; i < w.final.length;) {
                 let k = i; while (k < w.final.length && plain(w.final[k])) k++;
                 if (k - i > 3) { const run = w.final.slice(i, k); out.push(sentChat(run, sentMessage, run.reduce((s, m) => s + m.parts.length, 0), run.reduce((s, m) => s + m.tokens, 0), [run[0].parts[0], run.at(-1).parts.at(-1)])); i = k; } else { const said = w.final[i].parts.map(p => notes.get(p.piece)).filter(Boolean); out.push(...said, sentMessage(w.final[i])); i++; }
             }
-            if (end?.role === 'assistant' && end.parts.at(-1).piece.kind === 'prompt') out.push(el('div', 'snt-note', 'The AI has the last word here. Some models go on writing it, others refuse it.'));
-        } else out.push(el('div', 'empty', messagesFit() ? (ctx()?.groupId ? 'In a group this is known after the next reply.' : 'One moment…') : 'Open a chat to see what is sent.'));
+            if (end?.role === 'assistant' && end.parts.at(-1).piece.kind === 'prompt') out.push(el('div', 'snt-note', Tx('The AI has the last word here. Some models go on writing it, others refuse it.')));
+        } else out.push(el('div', 'empty', messagesFit() ? (ctx()?.groupId ? Tx('In a group this is known after the next reply.') : Tx('One moment…')) : Tx('Open a chat to see what is sent.')));
         ui.sent.replaceChildren(...out); ui.sent.scrollTop = top; markSent(); sm?.drawn(fresh);
     }
     const markSent = () => { for (const b of ui.sent.querySelectorAll('[data-id]')) b.classList.toggle('cur', b.dataset.id === current); };
@@ -1239,13 +1247,13 @@
         return [...lines, ...Object.entries(others).map(([id, what]) => ({ id, name: R.plainName(promptOf(id)), what }))];
     }
     function drawChanges() {
-        const list = changesNow(), regex = rx?.changes() || [], head = el('div', 'note', list.length || regex.length ? 'Not in the saved preset yet:' : 'Nothing changed since the preset was saved.');
+        const list = changesNow(), regex = rx?.changes() || [], head = el('div', 'note', list.length || regex.length ? Tx('Not in the saved preset yet:') : Tx('Nothing changed since the preset was saved.'));
         head.style.paddingLeft = '10px';
         ui.changes.replaceChildren(head, ...list.map(c => {
             const p = promptOf(c.id), b = btn('change', undefined, 'ui-plus-pe-change', () => select(c.id));
             b.append(el('span', '', p ? R.plainName(p) : c.name), el('small', '', c.what)); b.disabled = !p;
             return b;
-        }), ...(regex.length ? [Object.assign(el('div', 'note', 'Regexes:'), { style: 'padding-left: 10px; padding-top: 12px' })] : []), ...regex.map(c => {
+        }), ...(regex.length ? [Object.assign(el('div', 'note', Tx('Regexes:')), { style: 'padding-left: 10px; padding-top: 12px' })] : []), ...regex.map(c => {
             const b = btn('change', undefined, 'ui-plus-pe-change', () => { rx.show(c.id); setSide('regex'); drawPane(); ui.rxall.querySelector('.rx.open')?.scrollIntoView({ block: 'nearest' }); });
             b.append(el('span', '', c.name), el('small', '', c.what)); b.disabled = c.what === 'removed';
             return b;
@@ -1429,7 +1437,7 @@
         if (view === 'graph' || typing(e)) return; // (the graph has its own)
         if (view === 'sent' && ui.menu.hidden && sm?.keys(e)) { stop(); return; }
         if (e.repeat && ((ctrl && (k === 'x' || k === 'v')) || (e.shiftKey && (e.key === 'Delete' || e.key === 'Insert')))) { stop(); return; } // (held down: once)
-        if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say('Nothing to undo.'); return; }
+        if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say(Tx('Nothing to undo.')); return; }
         if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { stop(); if (redo.length) redoLast(); return; }
         if (ctrl && k === 'f') { stop(); panelUi?.find.focus(); panelUi?.find.select(); return; }
     }
@@ -1470,7 +1478,7 @@
                 if (!id) continue;
                 const tog = li.querySelector('.prompt-manager-toggle-action');
                 const owned = li.classList.contains('wl-prompt-owned') || tog?.getAttribute('aria-disabled') === 'true';
-                if (owned) next.set(id, { locked: true, title: tog?.title || 'Controlled by an extension' });
+                if (owned) next.set(id, { locked: true, title: tog?.title || Tx('Controlled by an extension') });
             }
         }
         const changedLocks = next.size !== panelExtLocks.size || [...next].some(([k, v]) => panelExtLocks.get(k)?.title !== v.title);
@@ -1528,8 +1536,8 @@
         const link = href => Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
         const tb = el('div', 'tb');
         const find = el('input', 'find');
-        find.type = 'text'; find.placeholder = 'Find a prompt'; find.dataset.guide = 'ui-plus-pe-find';
-        find.setAttribute('aria-label', 'Find a prompt by its name or text');
+        find.type = 'text'; find.placeholder = Tx('Find a prompt'); find.dataset.guide = 'ui-plus-pe-find';
+        find.setAttribute('aria-label', Tx('Find a prompt by its name or text'));
         find.addEventListener('input', () => { panelQuery = find.value; drawPanelList(); });
         const chip = (what, text, title) => {
             const b = btn('only', text, 'ui-plus-pe-only', () => {
@@ -1541,11 +1549,11 @@
             b.dataset.only = what; b.setAttribute('aria-label', text); b.setAttribute('aria-pressed', 'false');
             return b;
         };
-        const add = btn('add', '+ Add', 'ui-plus-pe-add', e => { if (!closePanelMenu()) openPanelAddMenu(e); });
+        const add = btn('add', Tx('+ Add'), 'ui-plus-pe-add', e => { if (!closePanelMenu()) openPanelAddMenu(e); });
         add.disabled = readOnly;
-        const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closePanelMenu()) openPanelMoreMenu(e); }, 'More for the prompt list');
+        const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closePanelMenu()) openPanelMoreMenu(e); }, Tx('More for the prompt list'));
         more.append(icon('fa-ellipsis'));
-        tb.append(find, chip('on', 'On', 'Only those that are on'), chip('changed', 'Changed', 'Only what changed since the preset was saved'), add, more);
+        tb.append(find, chip('on', Tx('On'), Tx('Only those that are on')), chip('changed', Tx('Changed'), Tx('Only what changed since the preset was saved')), add, more);
 
         const list = el('div', 'list');
         // (choosing a row brings its icons: the second click of a double click on the name must not hit one)
@@ -1570,7 +1578,7 @@
             openPanelMenu(id, byKey ? null : e.clientX, byKey ? null : e.clientY, anchor);
         });
         const manyBar = el('div', 'many'); manyBar.hidden = true;
-        const head = el('div', 'head'), sum = el('span', 'sum'); head.append(el('b', '', 'Prompts'), sum);
+        const head = el('div', 'head'), sum = el('span', 'sum'); head.append(el('b', '', Tx('Prompts')), sum);
         panelRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), Object.assign(el('style'), { textContent: PANEL_LOOK }), head, tb, list, manyBar);
         panelRoot.addEventListener('pointerdown', e => { panelByMenuKey = false; if (e.button === 0) panelPressed = true; }, true);
         panelRoot.addEventListener('keydown', e => { if (e.key !== 'Shift') panelByMenuKey = LK.menuKey(e); }, true);
@@ -1615,7 +1623,7 @@
             if (x.note) return el('p', '', x.note);
             if (x.node) return x.node;
             if (x.field !== undefined) {
-                const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', 'Name');
+                const i = el('input'); i.value = x.field; i.dataset.guide = 'ui-plus-pe-versions'; i.setAttribute('aria-label', Tx('Name'));
                 const end = (v, keepOpen) => { if (!panelMenuBack) return; panelMenuBack = null; closePanelMenu(); x.done(v, keepOpen); };
                 i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); end(i.value, true); } });
                 panelMenuBack = () => end(null, true); i.keep = () => end(i.value, false);
@@ -1633,7 +1641,7 @@
                 b.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') see(); });
             }
             if (!more) return b;
-            const line = el('div', 'line'), dots = btn('ico imore', undefined, 'ui-plus-pe-menu', () => { closePanelMenu(); more(); }, `More for ${text}`);
+            const line = el('div', 'line'), dots = btn('ico imore', undefined, 'ui-plus-pe-menu', () => { closePanelMenu(); more(); }, Tx('More for {text}', { text }));
             dots.append(icon('fa-ellipsis')); line.append(b, dots); b.more = more;
             return line;
         }));
@@ -1668,7 +1676,7 @@
         const items = rec
             ? vs.items(id, list => openPanelMenuItems(list, panelMenuAt, from, id))
             : [
-                ['New version', () => vs.add([id]), { off: readOnly || !p || !!p.marker }],
+                [Tx('New version'), () => vs.add([id]), { off: readOnly || !p || !!p.marker }],
                 vs.cameItem(id),
             ].filter(Boolean);
         if (!items.length) return;
@@ -1677,9 +1685,9 @@
     function openPanelAddMenu(e) {
         const rest = R.notInList(prompts(), order());
         openPanelMenuItems([
-            ['New prompt', newPrompt, { off: readOnly }],
+            [Tx('New prompt'), newPrompt, { off: readOnly }],
             rest.length > 0 && '-',
-            rest.length > 0 && { note: 'Not linked, never sent:' },
+            rest.length > 0 && { note: Tx('Not linked, never sent:') },
             ...rest.map(p => [R.plainName(p), () => { act(() => { insert(p.identifier); }); revealPanel(p.identifier); select(p.identifier); }, { off: readOnly }]),
         ], null, e.currentTarget);
     }
@@ -1689,9 +1697,9 @@
         const jumpItems = () => {
             const ord = order();
             const out = [
-                ['Top', () => { const id = ord[0]?.identifier; if (id) revealPanel(id, true); }],
-                ord.some(o => o.identifier === 'chatHistory') && ['Chat History', () => revealPanel('chatHistory', true)],
-                ['Bottom', () => { const id = ord.at(-1)?.identifier; if (id) revealPanel(id, true); }],
+                [Tx('Top'), () => { const id = ord[0]?.identifier; if (id) revealPanel(id, true); }],
+                ord.some(o => o.identifier === 'chatHistory') && [Tx('Chat History'), () => revealPanel('chatHistory', true)],
+                [Tx('Bottom'), () => { const id = ord.at(-1)?.identifier; if (id) revealPanel(id, true); }],
             ];
             if (secs.length) {
                 out.push('-');
@@ -1706,29 +1714,29 @@
         };
         const rxTotal = rx?.total?.() || 0;
         openPanelMenuItems([
-            ['Choose several', () => { panelMany = true; panelPicked = new Set(); drawPanelList(); }, { small: 'Ctrl+click' }],
-            ['Jump to…', () => openPanelMenuItems(jumpItems(), panelMenuAt, e.currentTarget)],
-            ['Compact list', async () => {
+            [Tx('Choose several'), () => { panelMany = true; panelPicked = new Set(); drawPanelList(); }, { small: 'Ctrl+click' }],
+            [Tx('Jump to…'), () => openPanelMenuItems(jumpItems(), panelMenuAt, e.currentTarget)],
+            [Tx('Compact list'), async () => {
                 groupState = { ...(groupState || { showCheckboxes: false, sections }), compact: !groupState?.compact };
                 await store('saveGroups', presetName, groupState);
                 drawPanel();
             }, { on: !!groupState?.compact }],
-            secs.length > 0 && [anyOpen ? 'Fold all sections' : 'Unfold all sections', async () => {
+            secs.length > 0 && [anyOpen ? Tx('Fold all sections') : Tx('Unfold all sections'), async () => {
                 const fold = anyOpen;
                 for (const s of autoSections()) { if (fold) folded.add(s.id); else folded.delete(s.id); }
                 if (sections.length) await keepSections(sections.map(s => ({ ...s, collapsed: fold })));
                 drawPanel();
             }],
             '-',
-            ['Graph', () => open({ view: 'graph', id: panelCur || current })],
-            ['What is sent', () => open({ view: 'sent', id: panelCur || current })],
-            ['What changed since saving', () => open({ view: 'list', side: 'changes' })],
-            rxTotal > 0 && ['All regexes', () => open({ view: 'list', side: 'regex' }), { small: String(rxTotal) }],
-            vs?.others().length > 0 && ['All to their original', () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }],
-            vs?.compared().length > 0 && ['Back to mine', () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
-            undo.length > 0 && ['Undo', undoLast, { small: 'Ctrl+Z' }],
-            redo.length > 0 && ['Redo', redoLast, { small: 'Ctrl+Y' }],
-            kit.parts.presets?.isOn?.() && ['Export the preset…', () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
+            [Tx('Graph'), () => open({ view: 'graph', id: panelCur || current })],
+            [Tx('What is sent'), () => open({ view: 'sent', id: panelCur || current })],
+            [Tx('What changed since saving'), () => open({ view: 'list', side: 'changes' })],
+            rxTotal > 0 && [Tx('All regexes'), () => open({ view: 'list', side: 'regex' }), { small: String(rxTotal) }],
+            vs?.others().length > 0 && [Tx('All to their original'), () => vs.toOriginals(), { small: String(vs.others().length), off: readOnly }],
+            vs?.compared().length > 0 && [Tx('Back to mine'), () => vs.toMine(), { small: String(vs.compared().length), off: readOnly }],
+            undo.length > 0 && [Tx('Undo'), undoLast, { small: 'Ctrl+Z' }],
+            redo.length > 0 && [Tx('Redo'), redoLast, { small: 'Ctrl+Y' }],
+            kit.parts.presets?.isOn?.() && [Tx('Export the preset…'), () => { flush(); kit.parts.presets.openExportDialog(presetName); }],
         ], null, e.currentTarget);
     }
     function drawPanelSoon(ms = 60) {
@@ -1770,7 +1778,7 @@
         panelItems = R.groupRows(panelRows, sections, { auto: autoSections(), open: panelNarrowed() });
         const next = panelItems.map(it => (it.section ? panelSectionRow(it) : keptPanelRow(it.row, it.inside, rxCounts[it.row.id] || 0)));
         if (!panelItems.length) {
-            next.push(el('div', 'empty', panelQuery.trim() ? 'Nothing found.' : panelOnly === 'changed' ? 'Nothing changed since the preset was saved.' : panelOnly ? 'All are off.' : 'No prompts here.'));
+            next.push(el('div', 'empty', panelQuery.trim() ? Tx('Nothing found.') : panelOnly === 'changed' ? Tx('Nothing changed since the preset was saved.') : panelOnly ? Tx('All are off.') : Tx('No prompts here.')));
         }
         const loose = panelLoose(); if (loose) next.push(loose);
         drawPanelHead(); looseLook();
@@ -1792,8 +1800,8 @@
     }
     // Its name as SillyTavern writes the others in this panel, and what all prompts take together
     function drawPanelHead() {
-        const t = totals(); panelUi.sum.textContent = t.max ? `${R.sizeText(t.used)} of ${R.sizeText(t.max)}` : R.sizeText(t.used);
-        panelUi.sum.classList.toggle('full', t.full); panelUi.sum.title = `${t.used.toLocaleString()} tokens are sent with the next message`;
+        const t = totals(); panelUi.sum.textContent = t.max ? Tx('{used} of {max}', { used: R.sizeText(t.used), max: R.sizeText(t.max) }) : R.sizeText(t.used);
+        panelUi.sum.classList.toggle('full', t.full); panelUi.sum.title = Tx('{used} tokens are sent with the next message', { used: t.used.toLocaleString(Tx.locale) });
     }
     function keptPanelRow(r, inside, rxCount) {
         const lock = panelExtLocks.get(r.id);
@@ -1815,7 +1823,7 @@
     function panelPromptRow(r, inside, rxCount, lock) {
         const row = el('div', `row${r.on ? '' : ' off'}${inside ? ' in' : ''}${r.id === panelCur ? ' cur' : ''}${panelPicked.has(r.id) ? ' sel' : ''}`);
         row.dataset.id = r.id; row.dataset.guide = 'ui-plus-pe-row';
-        const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move';
+        const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = Tx('Drag to move');
         const sw = btn('sw', undefined, 'ui-plus-pe-switch', e => {
             e.stopPropagation();
             const liveLock = panelExtLocks.get(r.id);
@@ -1840,7 +1848,7 @@
                 if (panelMenuFrom === verBtn && closePanelMenu()) return;
                 panelCur = r.id; drawPanelList();
                 openPanelVersionsMenu(r.id, panelRowEl(r.id)?.querySelector('.act-ver') || verBtn);
-            }, verRec ? `Versions of ${r.name} (${vs.place(verRec)})` : `Versions of ${r.name}`);
+            }, verRec ? Tx('Versions of {name} ({place})', { name: r.name, place: vs.place(verRec) }) : Tx('Versions of {name}', { name: r.name }));
             verBtn.setAttribute('aria-haspopup', 'menu');
             verBtn.append(icon('fa-code-branch'));
             if (verRec) verBtn.append(el('span', '', vs.place(verRec)));
@@ -1850,14 +1858,14 @@
             e.stopPropagation();
             if (rxCount > 0) open({ id: r.id, expandRegex: true });
             else open({ id: r.id, makeRegex: true });
-        }, rxCount > 0 ? `${rxCount} regex${rxCount === 1 ? '' : 'es'} for ${r.name}` : `Regexes for ${r.name}`);
+        }, rxCount > 0 ? Tx('{n} regex for {name}|{n} regexes for {name}', { n: rxCount, name: r.name }) : Tx('Regexes for {name}', { name: r.name }));
         rxBtn.append(el('span', '', rxCount > 0 ? `.* ${rxCount}` : '.*'));
         acts.append(rxBtn);
         if (!r.filled) {
             const dupBtn = btn('act act-dup', undefined, 'ui-plus-pe-own', e => {
                 e.stopPropagation();
                 duplicate([r.id]);
-            }, `Duplicate ${r.name}`);
+            }, Tx('Duplicate {name}', { name: r.name }));
             dupBtn.disabled = readOnly;
             dupBtn.append(icon('fa-clone'));
             acts.append(dupBtn);
@@ -1867,13 +1875,13 @@
             if (panelMenuFrom === moreBtn && closePanelMenu()) return;
             if (!panelPicked.has(r.id)) { panelPicked.clear(); panelCur = r.id; drawPanelList(); }
             openPanelMenu(r.id, null, null, panelRowEl(r.id)?.querySelector('.act-more') || moreBtn);
-        }, `More for ${r.name}`);
+        }, Tx('More for {name}', { name: r.name }));
         moreBtn.setAttribute('aria-haspopup', 'menu');
         moreBtn.append(icon('fa-ellipsis'));
         acts.append(moreBtn);
 
         const tok = el('span', 'tok', r.on && r.tokens ? (r.about ? '~' : '') + R.sizeText(r.tokens) : '—');
-        if (r.tokens && r.on) tok.title = `${r.about ? 'about ' : ''}${r.tokens.toLocaleString()} tokens`;
+        if (r.tokens && r.on) tok.title = (r.about ? Tx('about {tokens} tokens', { tokens: r.tokens.toLocaleString(Tx.locale) }) : Tx('{tokens} tokens', { tokens: r.tokens.toLocaleString(Tx.locale) }));
 
         row.append(grip, sw, role, name);
         const warn = rv?.sign(r.id); if (warn) name.before(warn);
@@ -1890,16 +1898,16 @@
     const ROLE_ICON = { system: 'fa-gear', user: 'fa-user', assistant: 'fa-robot' };
     function panelRole(r) {
         const how = WHO[r.role] || WHO.system;
-        if (r.filled) { const n = el('span', 'role'); n.append(icon('fa-thumbtack')); n.title = 'SillyTavern fills this in'; return n; }
+        if (r.filled) { const n = el('span', 'role'); n.append(icon('fa-thumbtack')); n.title = Tx('SillyTavern fills this in'); return n; }
         const b = btn(`role ${r.role}`, undefined, 'ui-plus-pe-role', e => {
             e.stopPropagation();
             if (panelMenuFrom === b && closePanelMenu()) return;
             const ids = (panelPicked.size > 1 && panelPicked.has(r.id) ? [...panelPicked] : [r.id]).filter(id => { const p = promptOf(id); return p && !p.marker && can.edit(p); });
-            openPanelMenuItems([{ note: ids.length > 1 ? `Send ${ids.length} prompts as` : 'Sent as' }, ...Object.entries(WHO).map(([key, word]) => [word, () => {
+            openPanelMenuItems([{ note: ids.length > 1 ? Tx('Send {count} prompts as', { count: ids.length }) : Tx('Sent as') }, ...Object.entries(WHO).map(([key, word]) => [word, () => {
                 if (ids.every(id => (promptOf(id)?.role || 'system') === key)) return;
-                act(() => { for (const id of ids) promptOf(id).role = key; }, `${some(ids)} ${ids.length === 1 ? 'is' : 'are'} sent as ${word} now.`);
+                act(() => { for (const id of ids) promptOf(id).role = key; }, Tx('{some} is sent as {word} now.|{some} are sent as {word} now.', { n: ids.length, some: some(ids), word }));
             }, { on: ids.length === 1 && r.role === key }])], null, b, r.id);
-        }, `Sent as ${how}, ${r.depth === null ? 'in this order' : R.placeWords(r)}`);
+        }, Tx('Sent as {how}, {x}', { how, x: r.depth === null ? Tx('in this order') : R.placeWords(r) }));
         b.disabled = readOnly || !r.canEdit; b.setAttribute('aria-haspopup', 'menu'); b.append(icon(ROLE_ICON[r.role] || ROLE_ICON.system));
         return b;
     }
@@ -1910,16 +1918,16 @@
         const rest = q ? all.filter(p => R.matches({ name: R.plainName(p), stName: p.name, text: p.content }, q)) : all;
         if (!rest.length || panelOnly) return null;
         const box = el('div', 'loose'), openNow = looseOpen || !!q;
-        const fold = btn('fold', undefined, 'ui-plus-pe-loose', () => { looseOpen = !looseOpen; drawPanelList(); panelUi.list.querySelector('.loose .fold')?.focus({ preventScroll: true }); }, 'These prompts are in the preset, but not linked to the list');
-        const words = el('span', '', rest.length === 1 ? '1 prompt is not linked' : `${rest.length} prompts are not linked`);
-        fold.append(icon('fa-link-slash'), words, el('small', '', 'never sent'), icon(`${openNow ? 'fa-chevron-up' : 'fa-chevron-down'} way`)); fold.setAttribute('aria-expanded', String(openNow));
+        const fold = btn('fold', undefined, 'ui-plus-pe-loose', () => { looseOpen = !looseOpen; drawPanelList(); panelUi.list.querySelector('.loose .fold')?.focus({ preventScroll: true }); }, Tx('These prompts are in the preset, but not linked to the list'));
+        const words = el('span', '', rest.length === 1 ? Tx('1 prompt is not linked') : Tx('{count} prompts are not linked', { count: rest.length }));
+        fold.append(icon('fa-link-slash'), words, el('small', '', Tx('never sent')), icon(`${openNow ? 'fa-chevron-up' : 'fa-chevron-down'} way`)); fold.setAttribute('aria-expanded', String(openNow));
         box.append(fold);
         if (openNow) for (const p of rest) {
             const row = el('div', 'lone'), name = el('span', '', R.plainName(p)), text = String(p.content ?? '');
-            name.title = text ? text.slice(0, 600) + (text.length > 600 ? '…' : '') : 'Empty';
-            const link = btn('', 'Link', 'ui-plus-pe-loose', () => linkIn([p.identifier]), `Put ${R.plainName(p)} into the list`), bin = btn('ico', undefined, 'ui-plus-pe-loose', () => {
-                act(() => { const i = prompts().indexOf(p); if (i < 0) return false; prompts().splice(i, 1); return true; }, `“${R.plainName(p)}” deleted.`);
-            }, `Delete ${R.plainName(p)}`);
+            name.title = text ? text.slice(0, 600) + (text.length > 600 ? '…' : '') : Tx('Empty');
+            const link = btn('', Tx('Link'), 'ui-plus-pe-loose', () => linkIn([p.identifier]), Tx('Put {name} into the list', { name: R.plainName(p) })), bin = btn('ico', undefined, 'ui-plus-pe-loose', () => {
+                act(() => { const i = prompts().indexOf(p); if (i < 0) return false; prompts().splice(i, 1); return true; }, Tx('“{name}” deleted.', { name: R.plainName(p) }));
+            }, Tx('Delete {name}', { name: R.plainName(p) }));
             bin.append(icon('fa-trash-can')); link.disabled = readOnly; bin.disabled = readOnly || !can.remove(p);
             row.append(name, link, bin); box.append(row);
         }
@@ -1928,7 +1936,7 @@
     function linkIn(ids) {
         const list = ids.filter(id => promptOf(id) && !order().some(o => o.identifier === id));
         if (!list.length) return;
-        act(() => { for (const id of [...list].reverse()) insert(id); }, `${some(list)} ${list.length === 1 ? 'is' : 'are'} linked and switched on.`);
+        act(() => { for (const id of [...list].reverse()) insert(id); }, Tx('{some} is linked and switched on.|{some} are linked and switched on.', { n: list.length, some: some(list) }));
         revealPanel(list[0]); if (isOpen) select(list[0]);
     }
     // Somebody else made a prompt (SillyTavern's own form, an extension) and it isn't linked a moment later: say it.
@@ -1943,12 +1951,12 @@
         looseTimer = setTimeout(() => {
             if (!panelActive || !mgr || nameNow() !== name || readOnly) return;
             const list = fresh.filter(id => promptOf(id) && !order().some(o => o.identifier === id));
-            if (list.length) say(`${some(list)} ${list.length === 1 ? 'is new but not linked, so it is' : 'are new but not linked, so they are'} never sent.`, [['Link', () => linkIn(list)]]);
+            if (list.length) say(Tx('{some} is new but not linked, so it is never sent.|{some} are new but not linked, so they are never sent.', { n: list.length, some: some(list) }), [[Tx('Link'), () => linkIn(list)]]);
         }, 1500);
     }
     function panelRowName(r) {
         const i = el('input', 'rowname'); let done = false;
-        i.value = r.name; i.dataset.guide = 'ui-plus-pe-name'; i.setAttribute('aria-label', 'Name');
+        i.value = r.name; i.dataset.guide = 'ui-plus-pe-name'; i.setAttribute('aria-label', Tx('Name'));
         const end = (keep, back) => {
             if (done) return; done = true; panelNaming = '';
             const v = i.value.trim(), p = promptOf(r.id);
@@ -1966,7 +1974,7 @@
         const line = el('div', 'sec');
         line.dataset.section = s.id;
         if (panelNaming === s.id) {
-            const i = el('input'); i.value = s.name; i.dataset.guide = 'ui-plus-pe-section'; i.setAttribute('aria-label', 'Name of the section');
+            const i = el('input'); i.value = s.name; i.dataset.guide = 'ui-plus-pe-section'; i.setAttribute('aria-label', Tx('Name of the section'));
             let done = false;
             const end = keep => { if (done) return; done = true; panelNaming = ''; const v = i.value.trim(); if (keep && v && v !== s.name) editSection(s.id, { name: v }); else drawPanel(); };
             i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) end(true); });
@@ -1986,17 +1994,17 @@
         const more = btn('ico', undefined, 'ui-plus-pe-section', e => {
             const ids = s.promptIds.filter(id => id !== s.dividerId);
             openPanelMenuItems([
-                ['All on', () => toggle(ids, true)],
-                ['All off', () => toggle(ids, false)],
-                ['Choose all', () => { panelPicked = new Set(ids); drawPanelList(); }],
+                [Tx('All on'), () => toggle(ids, true)],
+                [Tx('All off'), () => toggle(ids, false)],
+                [Tx('Choose all'), () => { panelPicked = new Set(ids); drawPanelList(); }],
                 ...quickItem(ids.length ? [{ s: s.name, ids }] : []),
                 !s.auto && '-',
-                !s.auto && ['Rename', () => { panelNaming = s.id; drawPanelList(); }],
-                !s.auto && ['Remove the heading', () => { remember(); keepSections(sections.filter(x => x.id !== s.id)).then(drawPanel); say('The heading is gone, the prompts stay.', true); }],
+                !s.auto && [Tx('Rename'), () => { panelNaming = s.id; drawPanelList(); }],
+                !s.auto && [Tx('Remove the heading'), () => { remember(); keepSections(sections.filter(x => x.id !== s.id)).then(drawPanel); say(Tx('The heading is gone, the prompts stay.'), true); }],
                 s.auto && row && '-',
-                s.auto && row && ['Edit this line', () => open({ id: row.id })],
+                s.auto && row && [Tx('Edit this line'), () => open({ id: row.id })],
             ], null, e.currentTarget);
-        }, 'More for this section');
+        }, Tx('More for this section'));
         more.append(icon('fa-ellipsis'));
         line.append(fold, more);
         return line;
@@ -2008,15 +2016,15 @@
         if (!yes) return;
         const ids = order().map(o => o.identifier).filter(id => panelPicked.has(id));
         const b = (text, run) => { const x = btn('', text, 'ui-plus-pe-many', run); x.disabled = !ids.length; return x; };
-        const done = btn('ico', undefined, 'ui-plus-pe-many', panelLetGo, 'Choose none (Esc)'); done.append(icon('fa-xmark'));
+        const done = btn('ico', undefined, 'ui-plus-pe-many', panelLetGo, Tx('Choose none (Esc)')); done.append(icon('fa-xmark'));
         panelUi.many.replaceChildren(
-            el('span', '', `${ids.length} chosen`),
-            b('On', () => toggle(ids, true)),
-            b('Off', () => toggle(ids, false)),
-            b('Section', () => newSection(ids)),
-            b('Copy to…', () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }),
-            b('Take out', () => takeOut(ids, false)),
-            b('Delete', () => takeOut(ids, true)),
+            el('span', '', Tx('{count} chosen', { count: ids.length })),
+            b(Tx('On'), () => toggle(ids, true)),
+            b(Tx('Off'), () => toggle(ids, false)),
+            b(Tx('Section'), () => newSection(ids)),
+            b(Tx('Copy to…'), () => { flush(); kit.parts.promptmgr?.openMigrateDialog?.(ids); }),
+            b(Tx('Take out'), () => takeOut(ids, false)),
+            b(Tx('Delete'), () => takeOut(ids, true)),
             done,
         );
     }
@@ -2140,7 +2148,7 @@
         if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isOpen && view === 'list' && side === 'text' && panelUi.menu.hidden && vs?.of(current)) { stop(); vs.step(e.key === 'ArrowLeft' ? -1 : 1); return; }
         if (typing(e)) return;
         if (e.repeat && ((ctrl && (k === 'x' || k === 'v')) || (e.shiftKey && (e.key === 'Delete' || e.key === 'Insert')))) { stop(); return; }
-        if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say('Nothing to undo.'); return; }
+        if (ctrl && k === 'z' && !e.shiftKey) { stop(); if (!undoLastSync()) say(Tx('Nothing to undo.')); return; }
         if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { stop(); if (redo.length) redoLast(); return; }
         if (ctrl && k === 'f') { stop(); panelUi.find.focus(); panelUi.find.select(); return; }
         if (!panelUi.menu.hidden) return;
@@ -2175,12 +2183,12 @@
             else open({ id: at, focusEditor: true });
             return;
         }
-        if (readOnly) { say('This SillyTavern can only be read here.'); return; }
+        if (readOnly) { say(Tx('This SillyTavern can only be read here.')); return; }
         const ids = forKeys(at), first = ids.includes(at) ? at : ids[0];
         if (what === 'toggle') {
             if (panelExtLocks.has(first)) triggerExtLocked(first);
             else if (can.toggle(promptOf(first))) toggle(ids, !order().find(o => o.identifier === first)?.enabled);
-            else say('SillyTavern needs this one: it is always on.');
+            else say(Tx('SillyTavern needs this one: it is always on.'));
         } else if (what === 'delete') { takeOut(ids, true); toList(); }
         else if (what === 'duplicate') duplicate(ids);
         else if (what === 'rename') startNaming(at);
@@ -2362,7 +2370,7 @@
         await loadSections();
         if (isOpen) return false;
         outside = true; rx?.start();
-        try { if (back && undo.at(-1) !== back) say('Something else was changed since, so this stays.'); else await run(); } finally { outside = false; if (!isOpen) ours(); }
+        try { if (back && undo.at(-1) !== back) say(Tx('Something else was changed since, so this stays.')); else await run(); } finally { outside = false; if (!isOpen) ours(); }
         if (!isOpen) await rx?.end(); // (SillyTavern's list of regexes writes by place: an old one would overwrite another; messages may look different)
         return true;
     }
@@ -2398,25 +2406,25 @@
         const link = href => Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
         const win = el('div', 'win'), head = el('div', 'head'), body = el('div', 'body');
         win.hidden = true;
-        win.tabIndex = -1; win.setAttribute('role', 'region'); win.setAttribute('aria-label', 'Prompt editor');
+        win.tabIndex = -1; win.setAttribute('role', 'region'); win.setAttribute('aria-label', Tx('Prompt editor'));
         const preset = el('span', 'preset'), seg = el('div', 'seg');
-        for (const [v, text] of [['list', 'Text'], ['graph', 'Graph'], ['sent', 'What is sent']]) { const b = btn('', text, 'ui-plus-pe-view', () => { if (view !== v) setView(v); }); b.dataset.view = v; seg.append(b); }
-        const size = el('span', 'size'), saveBtn = btn('save', 'Save', 'ui-plus-pe-save', save, 'Save the preset (Ctrl+S)');
-        const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closeMenu()) moreMenu(e); }, 'More'), x = btn('ico x', undefined, 'ui-plus-pe-close', close, 'Close (Esc)');
+        for (const [v, text] of [['list', Tx('Text')], ['graph', Tx('Graph')], ['sent', Tx('What is sent')]]) { const b = btn('', text, 'ui-plus-pe-view', () => { if (view !== v) setView(v); }); b.dataset.view = v; seg.append(b); }
+        const size = el('span', 'size'), saveBtn = btn('save', Tx('Save'), 'ui-plus-pe-save', save, Tx('Save the preset (Ctrl+S)'));
+        const more = btn('ico more', undefined, 'ui-plus-pe-more', e => { if (!closeMenu()) moreMenu(e); }, Tx('More')), x = btn('ico x', undefined, 'ui-plus-pe-close', close, Tx('Close (Esc)'));
         more.append(icon('fa-ellipsis')); x.append(icon('fa-xmark'));
-        const full = btn('ico full', undefined, 'ui-plus-pe-full', () => { keepFit({ big: !fit.big }); full.focus({ preventScroll: true }); }, 'The whole page'); full.append(icon('fa-expand'));
+        const full = btn('ico full', undefined, 'ui-plus-pe-full', () => { keepFit({ big: !fit.big }); full.focus({ preventScroll: true }); }, Tx('The whole page')); full.append(icon('fa-expand'));
         head.append(preset, el('span', 'gap'), seg, el('span', 'gap'), size, saveBtn, more, full, x);
 
         const pane = el('div', 'pane'), ptop = el('div', 'ptop'), title = el('input', 'title'), who = el('div', 'who');
-        title.type = 'text'; title.dataset.guide = 'ui-plus-pe-name'; title.setAttribute('aria-label', 'Name');
+        title.type = 'text'; title.dataset.guide = 'ui-plus-pe-name'; title.setAttribute('aria-label', Tx('Name'));
         title.addEventListener('change', () => { const p = promptOf(current), v = title.value.trim(); if (!p || p.marker || readOnly) return; if (!v) { title.value = p.name ?? ''; return; } if (v !== p.name) act(() => { p.name = v; }); });
         title.addEventListener('input', () => { ui.save.disabled = readOnly; });
         title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); ed?.view.focus(); } });
-        const own = btn('ico own', undefined, 'ui-plus-pe-own', e => { if (!closeMenu()) ownMenu(e); }, 'More for this prompt'); own.append(icon('fa-ellipsis'));
+        const own = btn('ico own', undefined, 'ui-plus-pe-own', e => { if (!closeMenu()) ownMenu(e); }, Tx('More for this prompt')); own.append(icon('fa-ellipsis'));
         ptop.append(title, own);
         const vers = vs?.bar(from => { if (menuFrom !== from || !closeMenu()) versionsMenu(current, from); }) || Object.assign(el('div'), { hidden: true, draw: () => false }), peekAt = el('pre', 'peek'); peekAt.hidden = true;
-        const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', 'Choose a prompt.');
-        const level = splitter('level', 'regex', 'Height of the regexes', () => ui.regex, () => ui.pane, [0.08, 0.7], v => (v * ui.pane.clientHeight >= ui.regex.scrollHeight - 1 ? 0.7 : v));
+        const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', Tx('Choose a prompt.'));
+        const level = splitter('level', 'regex', Tx('Height of the regexes'), () => ui.regex, () => ui.pane, [0.08, 0.7], v => (v * ui.pane.clientHeight >= ui.regex.scrollHeight - 1 ? 0.7 : v));
         level.hidden = true; sm?.listen(sent);
         pane.append(ptop, who, vers, where, note, regex, level, text, peekAt, read, sent, changes, rxall, none);
         regex.addEventListener('keydown', e => rx?.onKeys(e));
@@ -2486,7 +2494,7 @@
             vs = kit.promptVersions?.({
                 el, btn, icon, act, say, select, prompts, promptOf, order, setOrder, body: bodyOf, plainName: R.plainName, canEdit: can.edit, canRemove: can.remove, letGo: () => { panelPicked.clear(); panelMany = false; }, readOnly: () => readOnly,
                 settings: () => mgr?.serviceSettings, preset: nameNow, newId: () => mgr.getUuidv4(), at: () => current, closed: () => !isOpen, isOn: id => order().some(o => o.identifier === id && o.enabled !== false),
-                fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else if (ed) ed.view.focus(); else writeSoon = { id: current, at: document.activeElement }; }, undo: () => { if (!undoLastSync()) say('Nothing to undo.'); },
+                fresh: () => { edFor = null; if (ui) delete ui.where.dataset.id; }, typed: () => { if (ui) ui.save.disabled = readOnly; }, write: name => { if (name) { ui.title.focus(); ui.title.select(); } else if (ed) ed.view.focus(); else writeSoon = { id: current, at: document.activeElement }; }, undo: () => { if (!undoLastSync()) say(Tx('Nothing to undo.')); },
             }) || null;
             kit.came?.use('prompteditor', true); kit.sent?.use('prompteditor', true); window.addEventListener('stdesk:sent', onSent);
             window.addEventListener('click', fromList, true);

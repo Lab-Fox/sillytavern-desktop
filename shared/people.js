@@ -1,5 +1,6 @@
 // The list of characters and chats in SillyTavern+: its rules, without a page. Used by
 // page/people.js (put into the page by pagekit.js, after shared/chatscreen.js) and by the unit tests.
+import { Tx } from './say.js';
 import { chatTitle, dayLabel } from './chatscreen.js';
 
 export const HEIGHTS = { person: 58, chat: 32, more: 32, new: 32, gone: 32, back: 32 };
@@ -122,7 +123,7 @@ export function chatLabels(list, charName, now = new Date(), locale) {
         if (own) return { own };
         const ts = c.ts || nameDate(c.file);
         if (!ts) return { own: String(c.file || '') };
-        return { ts, day: dayLabel(new Date(ts), now, loc), count: c.count > 0 ? `${c.count} ${c.count === 1 ? 'message' : 'messages'}` : '' };
+        return { ts, day: dayLabel(new Date(ts), now, loc), count: c.count > 0 ? Tx('{n} message|{n} messages', { n: c.count }) : '' };
     });
     const text = (m, time) => [time ? `${m.day} ${new Date(m.ts).toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ')}` : m.day, m.count].filter(Boolean).join(', ');
     const seen = new Map();

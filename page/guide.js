@@ -264,25 +264,25 @@
 
     function frameInfo(iframe) {
         const fallback = fallbackInfo(iframe);
-        const title = attr(iframe, 'title') || attr(iframe, 'aria-label') || clean(iframe.name) || fallback.label || 'Embedded frame';
+        const title = attr(iframe, 'title') || attr(iframe, 'aria-label') || clean(iframe.name) || fallback.label || Tx('Embedded frame');
         return {
             entry: null, el: iframe, kind: 'frame', fallback, name: title.slice(0, 100),
-            text: 'An embedded frame inside SillyTavern. Its contents belong to the extension or page that loaded it, so it is explained here as a whole.',
+            text: Tx('An embedded frame inside SillyTavern. Its contents belong to the extension or page that loaded it, so it is explained here as a whole.'),
         };
     }
 
     function shortName(info) {
-        if (info.entry) return info.entry.name || 'Control';
-        if (info.kind === 'frame') return info.name || 'Embedded frame';
+        if (info.entry) return info.entry.name || Tx('Control');
+        if (info.kind === 'frame') return info.name || Tx('Embedded frame');
         const f = info.fallback || {};
-        return f.tooltip || f.label || f.heading || 'Not in the map yet';
+        return f.tooltip || f.label || f.heading || Tx('Not in the map yet');
     }
 
     function questionFor(info) {
-        if (info.entry) return `What does "${info.entry.name}" do in SillyTavern? ${info.entry.text || ''}`.trim();
-        if (info.kind === 'frame') return `What is the "${info.name}" frame for in SillyTavern?`;
+        if (info.entry) return `${Tx('What does "{f}" do in SillyTavern?', { f: info.entry.name })} ${info.entry.text || ''}`.trim();
+        if (info.kind === 'frame') return Tx('What is the "{name}" frame for in SillyTavern?', { name: info.name });
         const f = info.fallback || {};
-        return `What does the "${f.label || f.tooltip || 'control'}" control do in SillyTavern?`;
+        return Tx('What does the "{f}" control do in SillyTavern?', { f: f.label || f.tooltip || 'control' });
     }
 
     function live() { return state && state.live; }
@@ -383,7 +383,7 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'link copilot';
-            btn.textContent = 'Ask the co-pilot';
+            btn.textContent = Tx('Ask the co-pilot');
             btn.addEventListener('click', ev => {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -411,32 +411,32 @@
         let full;
         if (info.entry) {
             const e = info.entry;
-            title.textContent = e.name || 'Control';
+            title.textContent = e.name || Tx('Control');
             text.textContent = e.text || '';
-            links.appendChild(e.doc ? linkEl('More in the documentation', e.doc) : linkEl('Search the documentation', docsUrl(e.name)));
+            links.appendChild(e.doc ? linkEl(Tx('More in the documentation'), e.doc) : linkEl(Tx('Search the documentation'), docsUrl(e.en || e.name)));
             full = `${title.textContent}. ${text.textContent}`;
         } else if (info.kind === 'frame') {
             const f = info.fallback || {};
-            title.textContent = info.name || 'Embedded frame';
+            title.textContent = info.name || Tx('Embedded frame');
             const rows = [info.text || ''];
-            if (f.tooltip && f.tooltip !== title.textContent) rows.push('Tooltip: ' + f.tooltip);
-            if (f.label && f.label !== title.textContent) rows.push('Label: ' + f.label);
-            if (f.heading) rows.push('Under: ' + f.heading);
-            if (f.extension) rows.push('Extension: ' + f.extension);
+            if (f.tooltip && f.tooltip !== title.textContent) rows.push(Tx('Tooltip: {tooltip}', { tooltip: f.tooltip }));
+            if (f.label && f.label !== title.textContent) rows.push(Tx('Label: {f}', { f: f.label }));
+            if (f.heading) rows.push(Tx('Under: {heading}', { heading: f.heading }));
+            if (f.extension) rows.push(Tx('Extension: {extension}', { extension: f.extension }));
             text.textContent = rows.filter(Boolean).join('\n');
-            links.appendChild(linkEl('Search the documentation', docsUrl(title.textContent)));
+            links.appendChild(linkEl(Tx('Search the documentation'), docsUrl(title.textContent)));
             full = `${title.textContent}. ${text.textContent}`;
         } else {
             const f = info.fallback || {};
-            title.textContent = 'Not in the map yet';
-            const rows = ['This control is not in the map yet.'];
-            if (f.tooltip) rows.push('Tooltip: ' + f.tooltip);
-            if (f.label) rows.push('Label: ' + f.label);
-            if (f.heading) rows.push('Under: ' + f.heading);
-            if (f.extension) rows.push('Extension: ' + f.extension);
+            title.textContent = Tx('Not in the map yet');
+            const rows = [Tx('This control is not in the map yet.')];
+            if (f.tooltip) rows.push(Tx('Tooltip: {tooltip}', { tooltip: f.tooltip }));
+            if (f.label) rows.push(Tx('Label: {f}', { f: f.label }));
+            if (f.heading) rows.push(Tx('Under: {heading}', { heading: f.heading }));
+            if (f.extension) rows.push(Tx('Extension: {extension}', { extension: f.extension }));
             text.textContent = rows.join('\n');
-            links.appendChild(linkEl('Search the documentation', docsUrl(f.label || f.tooltip || '')));
-            full = 'Not in the map yet. ' + rows.slice(1).join('. ');
+            links.appendChild(linkEl(Tx('Search the documentation'), docsUrl(f.label || f.tooltip || '')));
+            full = Tx('Not in the map yet. {rows}', { rows: rows.slice(1).join('. ') });
         }
         state.bubble.append(title, text, links);
         try {
@@ -726,13 +726,13 @@
         frame.hidden = true;
         const note = document.createElement('div');
         note.className = 'note';
-        note.textContent = 'Click what you want to know about. Esc ends it.';
+        note.textContent = Tx('Click what you want to know about. Esc ends it.');
         const bubble = document.createElement('div');
         bubble.className = 'bubble';
         bubble.hidden = true;
         bubble.setAttribute('role', 'dialog');
         bubble.setAttribute('aria-modal', 'false');
-        bubble.setAttribute('aria-label', 'Control explanation');
+        bubble.setAttribute('aria-label', Tx('Control explanation'));
         bubble.tabIndex = -1;
         // Clicks, keys and pointers in the bubble work (links, the co-pilot
         // button) and go no further into SillyTavern's page.

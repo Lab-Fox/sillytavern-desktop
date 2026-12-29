@@ -13,10 +13,10 @@
         p { margin: 4px 0; } p.bad { color: #ff9c8f; font-weight: 600; }
         button { font: inherit; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; padding: 4px 10px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
         button:hover, button:focus-visible { background: color-mix(in srgb, currentColor 24%, transparent); } [hidden] { display: none; }`;
-    const SAYS = { long: 'This name is too long for a file: SillyTavern couldn\'t save its chats. Please shorten it.', empty: 'Windows can\'t have a file with this name. It needs a letter or a number.' };
+    const SAYS = { long: Tx("This name is too long for a file: SillyTavern couldn't save its chats. Please shorten it."), empty: Tx("Windows can't have a file with this name. It needs a letter or a number.") };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    const tell = (kind, text, title = 'Rename Character') => window.toastr?.[kind]?.(text, title, { timeOut: 12000, extendedTimeOut: 6000 });
+    const tell = (kind, text, title = Tx('Rename Character')) => window.toastr?.[kind]?.(text, title, { timeOut: 12000, extendedTimeOut: 6000 });
 
     kit.rename = () => {
         let on = false, asked = false, look = 0;
@@ -43,7 +43,7 @@
             const show = () => {
                 const bad = input.value.trim() ? N.problem(input.value) : '', better = N.tidy(input.value);
                 warn.hidden = !bad; warn.textContent = SAYS[bad] || '';
-                take.hidden = !better || better === input.value.trim(); take.textContent = `Use "${better}"`; take.value = better;
+                take.hidden = !better || better === input.value.trim(); take.textContent = Tx('Use "{better}"', { better }); take.value = better;
                 return bad;
             };
             take.addEventListener('click', () => { input.value = take.value; input.dispatchEvent(new Event('input', { bubbles: true })); show(); input.focus(); });
@@ -66,10 +66,10 @@
                 try { const r = await post('/api/characters/all', {}); if (r.ok) list = await json(r); else if (r.status === 403) break; } catch { /* not there yet */ }
                 if (!list) await wait(1500);
             }
-            if (!Array.isArray(list)) throw new Error('SillyTavern doesn\'t answer. Look at the name when it runs again.');
+            if (!Array.isArray(list)) throw new Error(Tx("SillyTavern doesn't answer. Look at the name when it runs again."));
             const old = list.find(c => c.avatar === avatar), second = N.leftover(before, list, avatar, name, since);
             if (second && !old) return second.avatar;                      // it was done, only the answer got lost
-            if (!old) throw new Error('The card isn\'t in SillyTavern\'s list any more. Look into the folders "characters" and "chats".');
+            if (!old) throw new Error(Tx('The card isn\'t in SillyTavern\'s list any more. Look into the folders "characters" and "chats".'));
 
             // The files of a card's chats, or null: not known, then nothing is deleted.
             const chatsOf = async who => {
@@ -86,21 +86,21 @@
             let left = '';
             if (second) {
                 const a = await chatsOf(avatar).catch(() => null), b = await chatsOf(second.avatar).catch(() => null), known = !!a && !!b;
-                left = ` A second card, ${second.avatar}, was left behind. Look at its chats before you delete it.`;
+                left = (' ' + Tx('A second card, {avatar}, was left behind. Look at its chats before you delete it.', { avatar: second.avatar }));
                 if (N.sameFolder(avatar, second.avatar)) { if (await remove(second.avatar, false)) left = ''; }
                 else if (known && await allIn(b, second.avatar, a, avatar).catch(() => false)) { if (await remove(second.avatar, true)) left = ''; }
                 else if (known && await allIn(a, avatar, b, second.avatar).catch(() => false)) {
                     // The new card has them all, the old one lost some or all: SillyTavern was nearly through.
-                    if (a.length || !await remove(avatar, false)) tell('warning', `The card has its new name and all of its chats. Something is using its old files, so the old card (${avatar}) is still in the list. ${a.length ? 'Its chats are in the new one too' : 'It has no chats any more'}: you can delete it.`);
+                    if (a.length || !await remove(avatar, false)) tell('warning', (a.length ? Tx('The card has its new name and all of its chats. Something is using its old files, so the old card ({avatar}) is still in the list. Its chats are in the new one too: you can delete it.', { avatar }) : Tx('The card has its new name and all of its chats. Something is using its old files, so the old card ({avatar}) is still in the list. It has no chats any more: you can delete it.', { avatar })));
                     return second.avatar;
                 }
             }
             const wanted = N.fileName(name).trim() || name, r = await post('/api/characters/merge-attributes', { avatar, name: wanted, data: { name: wanted } });
-            if (!r.ok) throw new Error(`The name couldn't be changed.${left || ' The card and its chats are as they were.'}`);
+            if (!r.ok) throw new Error(Tx("The name couldn't be changed.{left}", { left: left || (' ' + Tx('The card and its chats are as they were.')) }));
             await S.getCharacters();
             const id = S.characters.findIndex(c => c.avatar === avatar);
             if (id >= 0 && String(S.this_chid) === String(id) && document.body.dataset.generating !== 'true') await S.reloadCurrentChat();
-            tell('success', `It is called "${wanted}" now. SillyTavern couldn't rename its file, so that keeps the old name.${left || ' Its chats are all there.'}`);
+            tell('success', Tx('It is called "{wanted}" now. SillyTavern couldn\'t rename its file, so that keeps the old name.{left}', { wanted, left: left || (' ' + Tx('Its chats are all there.')) }));
             return '';
         }
         // next: the fetch there was before ours

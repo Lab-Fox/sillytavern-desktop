@@ -10,6 +10,7 @@ import * as C from '../../shared/presetcame.js';
 import * as X from '../../shared/promptregex.js';
 import * as U from '../../shared/presetupdate.js';
 import * as O from '../../presetorigins.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const HERE = path.join(import.meta.dirname, '..', '..'), code = ['presetcame', 'presetupdate'].map(f => fs.readFileSync(path.join(HERE, 'page', `${f}.js`), 'utf8').replace("import('/scripts/openai.js')", 'window.oai')), copy = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o))), dirs = [], FOLDER = 'F:/x';
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -25,7 +26,7 @@ function stand() {
     const w = { SillyTavern: { getContext: () => ({ mainApi: s.api, eventSource: es, eventTypes: T, uuidv4: () => crypto.randomUUID(), getPresetManager: () => pm }) }, __stDesktopPageKit: {}, __stDesktopPresetCame: C, __stDesktopPromptRegex: X, __stDesktopPresetUpdate: U, setTimeout, clearTimeout, console: { ...console, warn() {} }, crypto, structuredClone, TextEncoder, localStorage: { getItem: () => null, removeItem() {} }, requestIdleCallback: f => setTimeout(f, 2),
         __stDesktopPlus: { came: async (op, ...a) => (s.fail[op] ? { error: 'busy' } : O[op](FOLDER, ...copy(a))) } };
     w.window = w; w.oai = Promise.resolve({ oai_settings: s.live, getChatCompletionPreset: () => copy(s.live), promptManager: { activeCharacter: { id: 1 }, serviceSettings: s.live, getPromptOrderForCharacter: () => s.live.prompt_order?.[0]?.order || [] } });
-    vm.createContext(w); for (const c of code) vm.runInContext(c, w);
+    vm.createContext(Object.assign(w, { Tx, Nx })); for (const c of code) vm.runInContext(c, w);
     const kit = w.__stDesktopPageKit, choose = async n => { const before = s.sel; s.sel = n; await emit('OAI_PRESET_CHANGED_BEFORE', { presetNameBefore: before }); for (const k of Object.keys(s.live)) delete s.live[k]; Object.assign(s.live, { extensions: {} }, copy(s.list[n])); await emit('OAI_PRESET_CHANGED_AFTER'); };
     const store = { loadGroups: n => ({ state: { sections: s.beside.groups[n] || [] } }), saveGroups: (n, x) => { s.beside.groups[n] = x.sections; return {}; }, loadStudio: n => ({ state: { positions: s.beside.studio[n] || {} } }), saveStudio: (n, x) => { s.beside.studio[n] = x.positions; return {}; } };
     const api = {

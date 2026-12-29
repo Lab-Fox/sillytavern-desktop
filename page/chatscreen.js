@@ -22,7 +22,7 @@
     const STAR_KEY = 'stdesk-chat.star';
     const FOLD_KEY = 'stdesk-chat.plus';     // what is folded out in +: 'more', 'extensions'
     const WRITING = 'data-stdesk-writing';
-    const REMEMBERS = 'The AI remembers from here';
+    const REMEMBERS = Tx('The AI remembers from here');
     const PLUS = '#options_button', WAND = '#extensionsMenu';
     const $ = s => document.querySelector(s);
     const getCtx = () => { try { return window.SillyTavern?.getContext?.() || null; } catch { return null; } };
@@ -127,7 +127,7 @@
                 if (r.star) {
                     const s = el('button', 'star' + (r.star === star ? ' set' : ''));
                     s.type = 'button';
-                    s.title = r.star === star ? 'Only in this menu' : 'Show on every message';
+                    s.title = r.star === star ? Tx('Only in this menu') : Tx('Show on every message');
                     s.setAttribute('aria-label', s.title);
                     s.setAttribute('aria-pressed', String(r.star === star));
                     s.setAttribute('data-guide', 'chat-star');
@@ -159,11 +159,11 @@
         const groups = C.groupOptions(rows, { header: !!kit.chatbar?.state?.().on }), at = groups.findIndex(g => g.fold), more = at < 0 ? null : groups.splice(at, 1)[0];
         const foldRow = (id, label, icon) => ({ id, label, icon, fold: true, run: () => fold(id) });
         const last = [];
-        if (api.focus) { const now = api.focus(); last.push({ id: 'focus', label: now ? 'Leave Focus' : 'Focus', icon: `fa-solid ${now ? 'fa-compress' : 'fa-expand'}`, key: 'Alt+Z', run: () => api.focus(!now) }); }
-        if (wandHas()) last.push(foldRow('extensions', 'Extensions', 'fa-solid fa-puzzle-piece'));
-        if (more) last.push(foldRow('more', 'More', 'fa-solid fa-ellipsis'), ...(folds.has('more') ? more.rows : []));
+        if (api.focus) { const now = api.focus(); last.push({ id: 'focus', label: now ? Tx('Leave Focus') : Tx('Focus'), icon: `fa-solid ${now ? 'fa-compress' : 'fa-expand'}`, key: 'Alt+Z', run: () => api.focus(!now) }); }
+        if (wandHas()) last.push(foldRow('extensions', Tx('Extensions'), 'fa-solid fa-puzzle-piece'));
+        if (more) last.push(foldRow('more', Tx('More'), 'fa-solid fa-ellipsis'), ...(folds.has('more') ? more.rows : []));
         if (last.length) groups.push({ name: '', rows: last });
-        if (offline) for (const g of groups) if (g.name === 'Write') for (const r of g.rows) r.off = true;
+        if (offline) for (const g of groups) if (g.name === Tx('Write')) for (const r of g.rows) r.off = true;
         return groups;
     }
     const wandHas = () => [...document.querySelectorAll(`${WAND} .list-group-item, ${WAND} .interactable`)].some(e => e.id !== 'attachFile' && shown(e));
@@ -207,7 +207,7 @@
         try { (bookmarks ||= await import('/scripts/bookmarks.js')).showBookmarksButtons?.(); } catch { /* as they are */ }
         if (!on) return false;
         open = { kind: 'plus' };
-        pop.setAttribute('aria-label', 'Write, add, chat');
+        pop.setAttribute('aria-label', Tx('Write, add, chat'));
         pop.hidden = false;
         $(PLUS)?.setAttribute('data-stdesk-open', '');
         showPlus();
@@ -229,15 +229,15 @@
         // (SillyTavern's own bin in the message editor asks. Of several swipes one can go alone, as there.)
         const drop = swipe => () => { deleteWithUndo(message, swipe).catch(() => {}); };
         const last = message && !busy && typeof ctx.deleteMessage === 'function' ? [
-            ...(!message.is_user && message.swipes?.length > 1 && id === ctx.chat.length - 1 ? [{ id: 'delete-swipe', label: 'Delete this swipe', icon: 'fa-solid fa-delete-left', danger: true, run: drop(message.swipe_id ?? 0) }] : []),
-            { id: 'delete', label: 'Delete', icon: 'fa-solid fa-trash-can', danger: true, run: drop(undefined) },
+            ...(!message.is_user && message.swipes?.length > 1 && id === ctx.chat.length - 1 ? [{ id: 'delete-swipe', label: Tx('Delete this swipe'), icon: 'fa-solid fa-delete-left', danger: true, run: drop(message.swipe_id ?? 0) }] : []),
+            { id: 'delete', label: Tx('Delete'), icon: 'fa-solid fa-trash-can', danger: true, run: drop(undefined) },
         ] : [];
         return [{ name: '', rows: [...first, ...rows] }, { name: '', rows: last }].filter(g => g.rows.length);
     }
     // Deleted at once, with Undo beside the text box instead of a question.
     let undoBox = null, undoTimer = 0, undoing = false;
     function noUndo() { clearTimeout(undoTimer); undoBox?.remove(); undoBox = null; }
-    function sayUndo(text, run, label = 'Undo') {
+    function sayUndo(text, run, label = Tx('Undo')) {
         noUndo();
         const box = $('#form_sheld')?.getBoundingClientRect();
         undoBox = el('div', 'undo');
@@ -257,11 +257,11 @@
         const state = m => JSON.stringify([m?.mes, m?.swipes, m?.swipe_id]), left = state(message);
         const gone = was.filter(m => !c.chat.includes(m)), at = was.indexOf(gone[0]); // (with a message go the tool calls that belong to it)
         if (!on || (swipe === undefined && !gone.length)) return;
-        const words = swipe === undefined ? 'Message deleted.' : 'Swipe deleted.', putBack = async () => {
-            const now = getCtx(), no = () => { if (on) sayUndo('This chat has changed since: it can\'t be put back.'); };
+        const words = swipe === undefined ? Tx('Message deleted.') : Tx('Swipe deleted.'), putBack = async () => {
+            const now = getCtx(), no = () => { if (on) sayUndo(Tx("This chat has changed since: it can't be put back.")); };
             if (undoing || now?.getCurrentChatId?.() !== chatId || document.body.dataset.generating === 'true') { no(); return; }
             // (putting it back draws the chat anew: a message being edited would lose its text)
-            if (document.querySelector('#curEditTextarea')) { sayUndo('Finish editing the message first.', putBack); return; }
+            if (document.querySelector('#curEditTextarea')) { sayUndo(Tx('Finish editing the message first.'), putBack); return; }
             const place = swipe === undefined ? C.undoPlace(now.chat, was[at - 1] || null, was[at + gone.length] || null) : now.chat.indexOf(message);
             if (place < 0 || (swipe !== undefined && state(message) !== left)) { no(); return; }
             undoing = true;
@@ -289,7 +289,7 @@
         if (!groups.length) return false;
         open = { kind: 'message', id, free: x != null };
         fill(groups, 'chat-message-item');
-        pop.setAttribute('aria-label', 'Message');
+        pop.setAttribute('aria-label', Tx('Message'));
         pop.hidden = false;
         let left = x, top = y, above = y;
         if (x == null) { const r = mes.querySelector('.extraMesButtonsHint')?.getBoundingClientRect() || mes.getBoundingClientRect(); left = r.left; top = r.bottom + 6; above = r.top - 6; }
@@ -324,7 +324,7 @@
     function applyStar() {
         if (!starSheet) { try { starSheet = new CSSStyleSheet(); } catch { return; } }
         // (and the words at the line SillyTavern draws where the AI's memory starts)
-        starSheet.replaceSync(!on ? '' : `body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext:not([mesid="0"])::after { content: "${REMEMBERS}"; }` + (!star ? '' : `body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons > ${star} { position: static !important; visibility: visible !important; width: auto !important; height: auto !important; overflow: visible !important; pointer-events: auto !important; order: 3; }`));
+        starSheet.replaceSync(!on ? '' : `body.stdesk-plus-layout.stdesk-plus-strip #chat .mes.lastInContext:not([mesid="0"])::after { content: ${JSON.stringify(REMEMBERS)}; }` + (!star ? '' : `body.stdesk-plus-layout.stdesk-plus-strip #chat .mes .extraMesButtons > ${star} { position: static !important; visibility: visible !important; width: auto !important; height: auto !important; overflow: visible !important; pointer-events: auto !important; order: 3; }`));
         const list = document.adoptedStyleSheets || [];
         if (on && !list.includes(starSheet)) document.adoptedStyleSheets = [...list, starSheet];
         if (!on) document.adoptedStyleSheets = list.filter(s => s !== starSheet);
@@ -352,7 +352,7 @@
         if (!on || !ctx || !chat) return;
         const list = [...chat.children].filter(e => e.classList.contains('mes'));
         let locale; try { locale = ctx.getCurrentLocale?.(); } catch { /* the PC's */ }
-        const marks = C.dayMarks(list.map(e => dateOf(ctx.chat?.[Number(e.getAttribute('mesid'))], ctx)), new Date(), locale || navigator.language);
+        const marks = C.dayMarks(list.map(e => dateOf(ctx.chat?.[Number(e.getAttribute('mesid'))], ctx)), new Date(), Tx.locale || locale || navigator.language);
         list.forEach((e, i) => {
             const now = e.getAttribute('data-stdesk-day') || '';
             if (now === marks[i]) return;
@@ -411,7 +411,7 @@
         // (SillyTavern translates its page after our first look: what isn't from us is its own word)
         texts ||= { on: null, off: null, ours: {} };
         for (const [k, name] of [['on', 'connected_text'], ['off', 'no_connection_text']]) { const v = t.getAttribute(name); if (v !== texts.ours[name]) texts[k] = v; }
-        const who = partner(ctx), text = who ? `Message ${who}` : '';
+        const who = partner(ctx), text = who ? Tx('Message {who}', { who }) : '';
         const set = (k, v) => { if (v != null && t.getAttribute(k) !== v) t.setAttribute(k, v); };
         const old = [texts.on, texts.off, t.getAttribute('connected_text'), t.getAttribute('no_connection_text')];
         for (const name of ['connected_text', 'no_connection_text']) { set(name, text || texts.on); texts.ours[name] = t.getAttribute(name); }
@@ -441,7 +441,7 @@
         if (!row || !form || connectHost?.isConnected) return;
         connectHost?.remove(); lineHost?.remove();
         connectHost = formHost('chat-connect', CONNECT_CSS, row);
-        const b = el('button', '', 'Connect an AI');
+        const b = el('button', '', Tx('Connect an AI'));
         b.type = 'button';
         b.setAttribute('data-guide', 'chat-connect');
         b.addEventListener('click', () => api.openPanel?.('connection'));
@@ -463,7 +463,7 @@
         if (!level) return;
         line.className = level;
         line.style.setProperty('--full', `${pct}%`);
-        line.title = `Context ${pct}% full: ${used.toLocaleString()} of ${maxCtx.toLocaleString()} tokens`;
+        line.title = Tx('Context {pct}% full: {used} of {max} tokens', { pct, used: used.toLocaleString(Tx.locale), max: maxCtx.toLocaleString(Tx.locale) });
         line.setAttribute('aria-label', line.title);
     }
 

@@ -1082,12 +1082,13 @@ function stLanguageTo(wc, instance, reload) {
 }
 function setAppLanguage(id) {
     if (id && !i18n.byId(id)) return false;
+    const before = i18n.current().id;
     settings.language = id;
     i18n.setLanguage(id || systemLanguage());
-    const code = i18n.current().st;
+    const code = i18n.current().st, other = i18n.current().id !== before;
     settings.stLanguage = settings.syncStLanguage && code ? { code, done: [] } : null;
     let open = 0;
-    for (const w of stWins) for (const tab of w.tabs) if (!tab.instance.anyWeb && stLanguageTo(tab.view.webContents, tab.instance, false)) open++;
+    for (const w of stWins) for (const tab of w.tabs) if (!tab.instance.anyWeb && (stLanguageTo(tab.view.webContents, tab.instance, false) || (other && /^https?:/.test(tab.view.webContents.getURL())))) open++; // (SillyTavern+ and Ask mode change with the next load, too)
     stLangReload = open > 0;
     saveSettings(settings);
     logLine(`Language: ${i18n.current().english}.`);
@@ -1551,11 +1552,12 @@ function openSillyTavernWindow() {
 // extra: { tab, x, y } for a tab dragged out of another window; also
 // { hidden, keptReady, onReveal } for the hidden kept-ready window (Batch 13.3).
 // The top bar's entries of the Ask mode map (guide/map.json, Batch 16).
-let guideBarCache = null;
+let guideBarCache = null, guideBarLang = '';
 function guideBarMap() {
-    if (!guideBarCache) {
+    if (!guideBarCache || guideBarLang !== i18n.current().id) {
+        guideBarLang = i18n.current().id;
         try {
-            const map = JSON.parse(fs.readFileSync(path.join(__dirname, 'guide', 'map.json'), 'utf8'));
+            const map = i18n.translateMap(JSON.parse(fs.readFileSync(path.join(__dirname, 'guide', 'map.json'), 'utf8')));
             guideBarCache = Array.isArray(map?.bar) ? map.bar : [];
         } catch { guideBarCache = []; }
     }

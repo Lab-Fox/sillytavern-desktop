@@ -15,14 +15,14 @@
     const HOST_ATTR = 'data-stdesk-part';
     const SELECTOR = 'select[data-preset-manager-for]';
     const KIND_LABEL = {
-        openai: 'Chat completion presets',
-        textgenerationwebui: 'Text completion presets',
-        kobold: 'KoboldAI presets',
-        novel: 'NovelAI presets',
-        context: 'Context templates',
-        instruct: 'Instruct templates',
-        sysprompt: 'System prompts',
-        reasoning: 'Reasoning templates',
+        openai: Tx('Chat completion presets'),
+        textgenerationwebui: Tx('Text completion presets'),
+        kobold: Tx('KoboldAI presets'),
+        novel: Tx('NovelAI presets'),
+        context: Tx('Context templates'),
+        instruct: Tx('Instruct templates'),
+        sysprompt: Tx('System prompts'),
+        reasoning: Tx('Reasoning templates'),
     };
     const COLORS = ['#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd', '#d19a66', '#abb2bf'];
     const CANCEL = Symbol('cancel');
@@ -136,7 +136,7 @@
     function tell(text, undo = null) {
         if (open) { notify(text, undo ? 15000 : 6000, undo); return; }
         const t = window.toastr;
-        if (undo) t?.success('Click here to undo.', text, { timeOut: 15000, extendedTimeOut: 8000, onclick: undo, escapeHtml: true }); else t?.info(text, '', { escapeHtml: true });
+        if (undo) t?.success(Tx('Click here to undo.'), text, { timeOut: 15000, extendedTimeOut: 8000, onclick: undo, escapeHtml: true }); else t?.info(text, '', { escapeHtml: true });
     }
     function warnBridge(reason) {
         bridgeBroken = true;
@@ -144,7 +144,7 @@
             bridgeWarned = true;
             console.warn('[SillyTavern+] preset library bridge unavailable:', reason);
         }
-        notify('The preset library could not be reached. Changes here are not saved.', 0);
+        notify(Tx('The preset library could not be reached. Changes here are not saved.'), 0);
     }
     async function storeOp(op, ...args) {
         const b = window.__stDesktopPlus;
@@ -456,39 +456,39 @@
         overlay.hidden = true;
         const panel = el('div', 'panel');
         panel.setAttribute('role', 'dialog');
-        panel.setAttribute('aria-label', 'Preset library');
+        panel.setAttribute('aria-label', Tx('Preset library'));
 
         const top = el('div', 'top');
         const search = el('input', 'search');
         search.type = 'search';
-        search.placeholder = 'Search';
+        search.placeholder = Tx('Search');
         search.autocomplete = 'off';
         search.spellcheck = false;
-        search.setAttribute('aria-label', 'Search presets or notes');
+        search.setAttribute('aria-label', Tx('Search presets or notes'));
         search.setAttribute('data-guide', 'ui-preset-search');
         const more = el('button', 'more', '⋯');
         more.type = 'button';
-        more.title = 'Import, sort, folders, details';
+        more.title = Tx('Import, sort, folders, details');
         more.setAttribute('aria-label', more.title);
         more.setAttribute('data-guide', 'ui-preset-more');
         const closeBtn = el('button', 'close', '✕');
         closeBtn.type = 'button';
-        closeBtn.title = 'Close (Esc)';
+        closeBtn.title = Tx('Close (Esc)');
         closeBtn.setAttribute('data-guide', 'ui-preset-close');
         top.append(search, more, closeBtn);
 
         const kindTabs = el('div', 'kind-tabs');
         kindTabs.hidden = true;
         kindTabs.setAttribute('role', 'tablist');
-        kindTabs.setAttribute('aria-label', 'Preset kind');
+        kindTabs.setAttribute('aria-label', Tx('Preset kind'));
 
         const bulk = el('div', 'bulk');
         bulk.hidden = true;
         const bulkText = el('span', 'bulk-text');
-        const bulkStar = el('button', '', 'Star');
-        const bulkUnstar = el('button', '', 'Unstar');
-        const bulkMove = el('button', '', 'Move to folder…');
-        const bulkClear = el('button', '', 'Clear');
+        const bulkStar = el('button', '', Tx('Star'));
+        const bulkUnstar = el('button', '', Tx('Unstar'));
+        const bulkMove = el('button', '', Tx('Move to folder…'));
+        const bulkClear = el('button', '', Tx('Clear'));
         for (const b of [bulkStar, bulkUnstar, bulkMove, bulkClear]) b.type = 'button';
         bulkStar.setAttribute('data-guide', 'ui-preset-star');
         bulkUnstar.setAttribute('data-guide', 'ui-preset-unstar');
@@ -500,46 +500,46 @@
         const list = el('div', 'list');
         list.tabIndex = -1;
         list.setAttribute('role', 'listbox');
-        list.setAttribute('aria-label', 'Presets');
+        list.setAttribute('aria-label', Tx('Presets'));
         list.setAttribute('aria-multiselectable', 'true');
 
         const details = el('aside', 'details');
         details.hidden = true;
         details.tabIndex = -1;
-        const dEmpty = el('div', 'd-empty', 'Hover or pick a preset to see its details here.');
+        const dEmpty = el('div', 'd-empty', Tx('Hover or pick a preset to see its details here.'));
         const dBody = el('div', 'd-body');
         dBody.hidden = true;
         const dHero = el('div', 'd-hero');
         const dIcoSlot = el('button', 'd-ico-slot');
         dIcoSlot.type = 'button';
-        dIcoSlot.title = 'Click or drop an image to set preset icon';
-        dIcoSlot.setAttribute('aria-label', 'Set preset icon picture');
+        dIcoSlot.title = Tx('Click or drop an image to set preset icon');
+        dIcoSlot.setAttribute('aria-label', Tx('Set preset icon picture'));
         dIcoSlot.setAttribute('data-guide', 'ui-preset-icon');
         const dIcoImg = el('img');
         dIcoImg.alt = '';
         dIcoImg.hidden = true;
-        const dIcoPh = el('span', 'd-ico-placeholder', 'Add\npicture');
+        const dIcoPh = el('span', 'd-ico-placeholder', Tx('Add\npicture'));
         dIcoSlot.append(dIcoImg, dIcoPh);
         const dHeroMeta = el('div', 'd-hero-meta');
         const dHead = el('div', 'd-head');
         const dTitle = el('div', 'd-title');
         const dDot = el('span', 'dot');
-        dDot.title = 'Unsaved changes';
+        dDot.title = Tx('Unsaved changes');
         dDot.hidden = true;
-        const dSave = el('button', 'd-save', 'Save');
+        const dSave = el('button', 'd-save', Tx('Save'));
         dSave.type = 'button';
-        dSave.title = 'Save changes to this preset';
+        dSave.title = Tx('Save changes to this preset');
         dSave.setAttribute('data-guide', 'ui-preset-save');
         dSave.hidden = true;
         dHead.append(dTitle, dDot, dSave);
         const dIcoBtns = el('div', 'd-ico-btns');
-        const dSetIco = el('button', 'd-ico-btn', 'Set picture…');
+        const dSetIco = el('button', 'd-ico-btn', Tx('Set picture…'));
         dSetIco.type = 'button';
-        dSetIco.title = 'Pick a picture icon for this preset';
+        dSetIco.title = Tx('Pick a picture icon for this preset');
         dSetIco.setAttribute('data-guide', 'ui-preset-icon');
-        const dClearIco = el('button', 'd-ico-btn', 'Remove picture');
+        const dClearIco = el('button', 'd-ico-btn', Tx('Remove picture'));
         dClearIco.type = 'button';
-        dClearIco.title = 'Remove this preset\'s picture icon';
+        dClearIco.title = Tx("Remove this preset's picture icon");
         dClearIco.setAttribute('data-guide', 'ui-preset-icon');
         dClearIco.hidden = true;
         dIcoBtns.append(dSetIco, dClearIco);
@@ -551,28 +551,28 @@
         const dPrompts = el('div', 'd-prompts');
         const dPreview = el('div', 'd-preview');
         dPreview.hidden = true;
-        const dNoteLabel = el('label', 'd-note-label', 'Note');
+        const dNoteLabel = el('label', 'd-note-label', Tx('Note'));
         const dNote = el('textarea', 'd-note');
         dNote.rows = 2;
-        dNote.placeholder = 'Add a note for yourself…';
-        dNote.setAttribute('aria-label', 'Preset note');
+        dNote.placeholder = Tx('Add a note for yourself…');
+        dNote.setAttribute('aria-label', Tx('Preset note'));
         dNote.setAttribute('data-guide', 'ui-preset-note');
         dNoteLabel.append(dNote);
         const dActions = el('div', 'd-actions');
-        const dUse = el('button', 'd-use', 'Use this preset');
+        const dUse = el('button', 'd-use', Tx('Use this preset'));
         dUse.type = 'button';
         dUse.setAttribute('data-guide', 'ui-preset-use');
-        const dCompare = el('button', 'd-use d-compare', 'Compare…');
+        const dCompare = el('button', 'd-use d-compare', Tx('Compare…'));
         dCompare.type = 'button';
-        dCompare.title = 'Compare this preset with another preset';
+        dCompare.title = Tx('Compare this preset with another preset');
         dCompare.setAttribute('data-guide', 'ui-preset-compare');
-        const dStudio = el('button', 'd-use d-compare', 'Edit prompts');
+        const dStudio = el('button', 'd-use d-compare', Tx('Edit prompts'));
         dStudio.type = 'button';
-        dStudio.title = 'Open this preset in the prompt editor';
+        dStudio.title = Tx('Open this preset in the prompt editor');
         dStudio.setAttribute('data-guide', 'ui-preset-studio');
-        const dExport = el('button', 'd-use d-compare', 'Export…');
+        const dExport = el('button', 'd-use d-compare', Tx('Export…'));
         dExport.type = 'button';
-        dExport.title = 'Export as .json preset or .png Preset Card with checkboxes';
+        dExport.title = Tx('Export as .json preset or .png Preset Card with checkboxes');
         dExport.setAttribute('data-guide', 'ui-preset-export');
         dActions.append(dUse, dCompare, dStudio, dExport);
         dBody.append(dHero, dFolder, dUsage, dStats, dPrompts, dPreview, dNoteLabel, dActions);
@@ -583,13 +583,13 @@
         const warn = el('div', 'warn');
         warn.hidden = true;
         warn.setAttribute('role', 'status');
-        const warnUndo = el('button', 'warn-undo', 'Undo');
+        const warnUndo = el('button', 'warn-undo', Tx('Undo'));
         warnUndo.type = 'button';
         warnUndo.setAttribute('data-guide', 'ui-preset-update');
 
         const dropVeil = el('div', 'drop-veil');
         dropVeil.hidden = true;
-        dropVeil.append(el('div', '', 'Drop preset file to import'), el('small', '', 'Supports standard .json presets and visual .png Preset Cards'));
+        dropVeil.append(el('div', '', Tx('Drop preset file to import')), el('small', '', Tx('Supports standard .json presets and visual .png Preset Cards')));
 
         const iconInput = el('input');
         iconInput.type = 'file';
@@ -699,8 +699,8 @@
             body: wrap,
             initialFocus: input,
             buttons: [
-                { label: ok, value: 'ok', primary: true, validate: () => { const v = input.value.trim(); return validate ? validate(v) : (v ? null : 'Please enter a name.'); } },
-                { label: 'Cancel', value: CANCEL, cancel: true },
+                { label: ok, value: 'ok', primary: true, validate: () => { const v = input.value.trim(); return validate ? validate(v) : (v ? null : Tx('Please enter a name.')); } },
+                { label: Tx('Cancel'), value: CANCEL, cancel: true },
             ],
         });
         return res === 'ok' ? input.value.trim() : null;
@@ -711,12 +711,12 @@
             body: text,
             buttons: [
                 { label: ok, value: true, primary: !danger, danger },
-                { label: 'Cancel', value: false, cancel: true },
+                { label: Tx('Cancel'), value: false, cancel: true },
             ],
         }).then(v => v === true);
     }
     function pickFolderDialog(title, opts = {}) {
-        const { exclude = null, allowNew = true, noneLabel = 'Not in a folder' } = opts;
+        const { exclude = null, allowNew = true, noneLabel = Tx('Not in a folder') } = opts;
         const wrap = el('div');
         const listBox = el('div', 'pick-list');
         wrap.append(listBox);
@@ -740,12 +740,12 @@
         }
         if (allowNew) {
             listBox.append(el('div', 'menu-sep'));
-            const nb = el('button', 'pick-item', '+ New folder…');
+            const nb = el('button', 'pick-item', Tx('+ New folder…'));
             nb.type = 'button';
             nb.addEventListener('click', () => closeDialog('__new__'));
             listBox.append(nb);
         }
-        return showDialog({ title, body: wrap, buttons: [{ label: 'Cancel', value: CANCEL, cancel: true }] });
+        return showDialog({ title, body: wrap, buttons: [{ label: Tx('Cancel'), value: CANCEL, cancel: true }] });
     }
 
     // ---- context menu ----
@@ -855,7 +855,7 @@
         const star = el('button', 'star' + (meta?.star ? ' on' : ''), meta?.star ? '★' : '☆');
         star.type = 'button';
         star.tabIndex = -1;
-        star.title = meta?.star ? 'Unstar' : 'Star';
+        star.title = meta?.star ? Tx('Unstar') : Tx('Star');
         star.dataset.star = name;
         star.setAttribute('data-guide', 'ui-preset-fav');
         const nm = el('span', 'rname', name);
@@ -876,8 +876,8 @@
         const more = el('button', 'more', '⋯');
         more.type = 'button';
         more.tabIndex = -1;
-        more.title = 'More';
-        more.setAttribute('aria-label', `More for ${name}`);
+        more.title = Tx('More');
+        more.setAttribute('aria-label', Tx('More for {name}', { name }));
         more.setAttribute('data-guide', 'ui-preset-row-more');
         row.append(more);
         row._star = star;
@@ -896,7 +896,7 @@
         b.setAttribute('data-guide', 'ui-preset-section');
         b.setAttribute('aria-expanded', isCollapsed(key) ? 'false' : 'true');
         b.append(el('span', 'chev', isCollapsed(key) ? '▸' : '▾'), el('span', 'sec-title', title), el('span', 'sec-count', String(count)));
-        b.title = isCollapsed(key) ? 'Show' : 'Hide';
+        b.title = isCollapsed(key) ? Tx('Show') : Tx('Hide');
         return b;
     }
 
@@ -926,7 +926,7 @@
         };
 
         if (!names.length) {
-            list.append(el('div', 'empty', 'No presets of this kind yet. They show up here when SillyTavern has them.'));
+            list.append(el('div', 'empty', Tx('No presets of this kind yet. They show up here when SillyTavern has them.')));
             return;
         }
 
@@ -934,8 +934,8 @@
             const q = query.toLowerCase();
             const hits = orderedNames.filter(n => n.toLowerCase().includes(q)
                 || String(metaOf(n)?.note || '').toLowerCase().includes(q));
-            section('search', 'Search results', hits.length, body => {
-                if (!hits.length) body.append(el('div', 'empty', `No presets match “${query}”.`));
+            section('search', Tx('Search results'), hits.length, body => {
+                if (!hits.length) body.append(el('div', 'empty', Tx('No presets match “{query}”.', { query })));
                 addRows(body, hits, { chip: true });
             });
             return;
@@ -944,14 +944,14 @@
         const starred = names.filter(n => metaOf(n)?.star);
         if (starred.length) {
             const inOrder = orderedNames.filter(n => metaOf(n)?.star);
-            section('starred', 'Starred', inOrder.length, body => addRows(body, inOrder, { chip: true }));
+            section('starred', Tx('Starred'), inOrder.length, body => addRows(body, inOrder, { chip: true }));
         }
 
         const recent = names.filter(n => (metaOf(n)?.lastUsed || 0) > 0)
             .sort((a, b) => (metaOf(b)?.lastUsed || 0) - (metaOf(a)?.lastUsed || 0))
             .slice(0, 6);
         if (recent.length && names.length > 10) { // (fewer: all are in sight, "Recent" would say them twice)
-            section('recent', 'Recent', recent.length, body => addRows(body, recent, { chip: true }));
+            section('recent', Tx('Recent'), recent.length, body => addRows(body, recent, { chip: true }));
         }
 
         const folders = Array.isArray(lib.folders) ? lib.folders : [];
@@ -971,7 +971,7 @@
             for (const kid of kids) appendFolder(parent, kid, 1);
             const inside = orderedNames.filter(n => metaOf(n)?.folder === folder.id);
             if (!inside.length) {
-                if (!kids.length) parent.append(el('div', 'sec-empty', 'Empty folder — drag presets here'));
+                if (!kids.length) parent.append(el('div', 'sec-empty', Tx('Empty folder — drag presets here')));
             } else {
                 addRows(parent, inside, depth ? { childIndent: true } : { indent: true });
             }
@@ -987,24 +987,24 @@
             const noOpen = !isCollapsed(noKey);
             const nrow = el('div', 'folder-row nofolder');
             nrow.dataset.nofolder = '1';
-            nrow.title = 'Presets that are not in a folder';
-            nrow.append(el('span', 'chev', noOpen ? '▾' : '▸'), el('span', 'fname', 'No folder'), el('span', 'fcount', String(unsorted.length)));
+            nrow.title = Tx('Presets that are not in a folder');
+            nrow.append(el('span', 'chev', noOpen ? '▾' : '▸'), el('span', 'fname', Tx('No folder')), el('span', 'fcount', String(unsorted.length)));
             box.append(nrow);
             if (noOpen) {
                 const inOrder = orderedNames.filter(n => !metaOf(n)?.folder);
                 if (inOrder.length) addRows(box, inOrder, { indent: true });
-                else box.append(el('div', 'sec-empty', 'Presets outside folders show here'));
+                else box.append(el('div', 'sec-empty', Tx('Presets outside folders show here')));
             }
             list.append(box);
         }
 
-        section('all', 'All presets', names.length, body => addRows(body, orderedNames, {}));
+        section('all', Tx('All presets'), names.length, body => addRows(body, orderedNames, {}));
     }
 
     function refreshBulk() {
         const n = selection.size;
         ui.bulk.hidden = n < 2;
-        if (n >= 2) setText(ui.bulkText, `${n} selected`);
+        if (n >= 2) setText(ui.bulkText, Tx('{count} selected', { count: n }));
     }
 
     function refreshRowStates() {
@@ -1029,7 +1029,7 @@
                     const ch = starOn ? '★' : '☆';
                     if (row._star.textContent !== ch) row._star.textContent = ch;
                     row._star.classList.toggle('on', starOn);
-                    row._star.title = starOn ? 'Unstar' : 'Star';
+                    row._star.title = starOn ? Tx('Unstar') : Tx('Star');
                 }
                 if (row._dot) row._dot.hidden = !dotShown;
             }
@@ -1190,12 +1190,12 @@
         return (h >>> 0).toString(36);
     };
     function formatWhen(ms) {
-        try { return new Date(Number(ms)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); }
+        try { return new Date(Number(ms)).toLocaleDateString(Tx.locale, { year: 'numeric', month: 'short', day: 'numeric' }); }
         catch { return ''; }
     }
     function fmtNum(v) {
         const n = Number(v);
-        return Number.isFinite(n) ? n.toLocaleString() : String(v);
+        return Number.isFinite(n) ? n.toLocaleString(Tx.locale) : String(v);
     }
     // (k: also asked for while the window is closed, from the prompt editor)
     function settingsFor(name, selected, k = kind) {
@@ -1275,13 +1275,13 @@
         if (f) {
             const sw = el('span', 'fdot');
             sw.style.background = f.color;
-            ui.dFolder.append(sw, el('span', '', `Folder: ${f.name}`));
+            ui.dFolder.append(sw, el('span', '', Tx('Folder: {name}', { name: f.name })));
         } else {
-            ui.dFolder.append(el('span', '', 'Not in a folder'));
+            ui.dFolder.append(el('span', '', Tx('Not in a folder')));
         }
         const bits = [];
-        if (meta?.lastUsed) bits.push(`Last used ${formatWhen(meta.lastUsed)}`);
-        if (meta?.count) bits.push(`${meta.count} use${meta.count === 1 ? '' : 's'}`);
+        if (meta?.lastUsed) bits.push(Tx('Last used {when}', { when: formatWhen(meta.lastUsed) }));
+        if (meta?.count) bits.push(Tx('{n} use|{n} uses', { n: meta.count }));
         ui.dUsage.textContent = bits.join(' · ');
         ui.dUsage.hidden = !bits.length;
 
@@ -1294,7 +1294,7 @@
             ui.dNote.value = meta?.note || '';
             ui.dNote.dataset.name = name;
         }
-        ui.dUse.textContent = sel ? 'This preset is in use' : 'Use this preset';
+        ui.dUse.textContent = sel ? Tx('This preset is in use') : Tx('Use this preset');
         ui.dUse.disabled = sel;
         ui.dUse.dataset.name = name;
         ui.dCompare.hidden = kind !== 'openai';
@@ -1303,7 +1303,7 @@
         ui.dStudio.hidden = kind !== 'openai' || !kit.parts.prompteditor?.canOpen?.();
         ui.dStudio.dataset.name = name;
         ui.dExport.dataset.name = name;
-        ui.dSave.title = sel ? `Save changes to “${name}”` : '';
+        ui.dSave.title = sel ? Tx('Save changes to “{name}”', { name }) : '';
     }
     function renderStats(settings, name) {
         const rows = [];
@@ -1311,19 +1311,19 @@
         const add = (k, v) => rows.push([k, String(v)]);
         if (settings && typeof settings === 'object') {
             if (kind === 'openai') {
-                if (num(settings.openai_max_context)) add('Context size', fmtNum(settings.openai_max_context));
-                if (num(settings.openai_max_tokens)) add('Reply length', fmtNum(settings.openai_max_tokens));
-                if (num(settings.temperature)) add('Temperature', String(settings.temperature));
+                if (num(settings.openai_max_context)) add(Tx('Context size'), fmtNum(settings.openai_max_context));
+                if (num(settings.openai_max_tokens)) add(Tx('Reply length'), fmtNum(settings.openai_max_tokens));
+                if (num(settings.temperature)) add(Tx('Temperature'), String(settings.temperature));
             } else if (kind === 'textgenerationwebui' || kind === 'kobold') {
                 // Context and reply length are global settings for these APIs,
                 // not saved in the preset; only the selected preset knows them.
-                if (num(settings.max_length)) add('Context size', fmtNum(settings.max_length));
-                if (num(settings.genamt)) add('Reply length', fmtNum(settings.genamt));
-                if (num(settings.temp)) add('Temperature', String(settings.temp));
+                if (num(settings.max_length)) add(Tx('Context size'), fmtNum(settings.max_length));
+                if (num(settings.genamt)) add(Tx('Reply length'), fmtNum(settings.genamt));
+                if (num(settings.temp)) add(Tx('Temperature'), String(settings.temp));
             } else if (kind === 'novel') {
-                if (num(settings.max_context)) add('Context size', fmtNum(settings.max_context));
-                if (num(settings.max_length)) add('Reply length', fmtNum(settings.max_length));
-                if (num(settings.temperature)) add('Temperature', String(settings.temperature));
+                if (num(settings.max_context)) add(Tx('Context size'), fmtNum(settings.max_context));
+                if (num(settings.max_length)) add(Tx('Reply length'), fmtNum(settings.max_length));
+                if (num(settings.temperature)) add(Tx('Temperature'), String(settings.temperature));
             }
         }
         ui.dStats.replaceChildren();
@@ -1338,7 +1338,7 @@
         if (!prompts.length) { box.hidden = true; return; }
         box.hidden = false;
         const enabledCount = prompts.filter(p => flags.get(p.identifier) !== false).length;
-        box.append(el('h4', '', `Prompts (${enabledCount} of ${prompts.length} on)`));
+        box.append(el('h4', '', Tx('Prompts ({on} of {total} on)', { on: enabledCount, total: prompts.length })));
         const entries = [];
         for (const p of prompts) {
             const on = flags.get(p.identifier) !== false;
@@ -1351,7 +1351,7 @@
             cb.disabled = !sel;
             cb.dataset.prompt = p.identifier;
             cb.setAttribute('data-guide', 'ui-preset-prompt');
-            cb.title = sel ? 'Include this prompt when generating' : 'Use this preset to change its prompts';
+            cb.title = sel ? Tx('Include this prompt when generating') : Tx('Use this preset to change its prompts');
             cb.setAttribute('aria-label', p.name || p.identifier);
             const nm = el('span', 'pname', p.name || p.identifier);
             const tok = el('span', 'ptok', '');
@@ -1388,8 +1388,8 @@
         for (const e of entries) {
             countOne(e.p).then(n => {
                 if (job !== tokenJob || detailsName !== name) return;
-                e.tok.textContent = n ? `~${n} tok` : '0 tok';
-                e.tok.title = n ? `About ${n} tokens` : 'No tokens';
+                e.tok.textContent = n ? Tx('~{count} tok', { count: n }) : Tx('0 tok');
+                e.tok.title = n ? Tx('About {count} tokens', { count: n }) : Tx('No tokens');
                 done++;
             });
         }
@@ -1400,7 +1400,7 @@
         const m = await ensureOpenAI();
         const pmgr = m.promptManager;
         const oai = m.oai_settings || ctx()?.chatCompletionSettings;
-        if (!pmgr) throw new Error('Prompt manager is not ready');
+        if (!pmgr) throw new Error(Tx('Prompt manager is not ready'));
         let entry = null;
         const character = pmgr.activeCharacter || null;
         if (character && typeof pmgr.getPromptOrderEntry === 'function') {
@@ -1413,7 +1413,7 @@
                 entry = (list?.order || []).find(o => o && o.identifier === identifier) || null;
             }
         }
-        if (!entry) throw new Error('Prompt not found in this preset');
+        if (!entry) throw new Error(Tx('Prompt not found in this preset'));
         entry.enabled = enabled === true;
         // render(false): redraw SillyTavern's prompt list only; no dry-run.
         try { pmgr.render?.(false); } catch { /* UI only */ }
@@ -1430,7 +1430,7 @@
             else if (kind === 'context' && typeof settings.story_string === 'string') text = settings.story_string;
             else if (kind === 'instruct') {
                 const a = settings.input_sequence, b = settings.output_sequence;
-                if (typeof a === 'string' || typeof b === 'string') text = `Input sequence: ${typeof a === 'string' ? a : ''}\nOutput sequence: ${typeof b === 'string' ? b : ''}`;
+                if (typeof a === 'string' || typeof b === 'string') text = Tx('Input sequence: {a}\nOutput sequence: {b}', { a: typeof a === 'string' ? a : '', b: typeof b === 'string' ? b : '' });
             } else if (kind === 'reasoning') {
                 const p = typeof settings.prefix === 'string' ? settings.prefix : '';
                 const s = typeof settings.suffix === 'string' ? settings.suffix : '';
@@ -1479,10 +1479,10 @@
     async function switchTo(name) {
         const k = kind;
         const p = pm(k);
-        if (!p) throw new Error('SillyTavern preset manager not found');
+        if (!p) throw new Error(Tx('SillyTavern preset manager not found'));
         if (name === selectedNameOf(k)) return;
         const value = p.findPreset(name);
-        if (value === undefined || value === null) throw new Error(`Preset “${name}” was not found`);
+        if (value === undefined || value === null) throw new Error(Tx('Preset “{name}” was not found', { name }));
         await internal(async () => {
             await p.selectPreset(value);
             if (k === 'openai') await waitOpenAIApplied();
@@ -1503,7 +1503,7 @@
             const done = await internal(async () => {
                 if (k === 'openai') {
                     const btn = document.querySelector('#update_oai_preset');
-                    if (!btn) { notify('SillyTavern has no update button for this preset kind.'); return false; }
+                    if (!btn) { notify(Tx('SillyTavern has no update button for this preset kind.')); return false; }
                     btn.click();
                     const okay = await waitUntil(() => {
                         const raw = p.getCompletionPresetByName?.(name);
@@ -1537,12 +1537,12 @@
             const k = kind;
             const cur = selectedNameOf(k);
             const choice = await showDialog({
-                title: 'Save changes?',
-                body: `“${cur}” has unsaved changes. Save them before switching to “${name}”?`,
+                title: Tx('Save changes?'),
+                body: Tx('“{cur}” has unsaved changes. Save them before switching to “{name}”?', { cur, name }),
                 buttons: [
-                    { label: 'Save', value: 'save', primary: true },
-                    { label: 'Switch without saving', value: 'discard' },
-                    { label: 'Cancel', value: CANCEL, cancel: true },
+                    { label: Tx('Save'), value: 'save', primary: true },
+                    { label: Tx('Switch without saving'), value: 'discard' },
+                    { label: Tx('Cancel'), value: CANCEL, cancel: true },
                 ],
             });
             if (choice === CANCEL) return;
@@ -1576,18 +1576,18 @@
         if (takeLib(r, k)) {
             if (folderId) expandFolder(folderId);
             render();
-        } else notify('Could not move the presets.');
+        } else notify(Tx('Could not move the presets.'));
     }
     async function createFolder(parent = null, color = null) {
         const name = await promptDialog({
-            title: parent ? 'New folder inside' : 'New folder',
-            label: 'Folder name',
+            title: parent ? Tx('New folder inside') : Tx('New folder'),
+            label: Tx('Folder name'),
             value: '',
-            ok: 'Create',
+            ok: Tx('Create'),
             validate: v => {
-                if (!v) return 'Please enter a folder name.';
-                if (v.length > 60) return 'Keep it to 60 characters or fewer.';
-                if ((lib?.folders || []).some(f => f.name.toLowerCase() === v.toLowerCase() && (f.parent || null) === (parent || null))) return 'A folder with that name already exists here.';
+                if (!v) return Tx('Please enter a folder name.');
+                if (v.length > 60) return Tx('Keep it to 60 characters or fewer.');
+                if ((lib?.folders || []).some(f => f.name.toLowerCase() === v.toLowerCase() && (f.parent || null) === (parent || null))) return Tx('A folder with that name already exists here.');
                 return null;
             },
         });
@@ -1600,51 +1600,51 @@
             render();
             return r.id;
         }
-        notify('Could not create the folder.');
+        notify(Tx('Could not create the folder.'));
         return null;
     }
     async function renameFolder(id) {
         const f = folderById(id);
         if (!f) return;
         const name = await promptDialog({
-            title: 'Rename folder',
-            label: 'Folder name',
+            title: Tx('Rename folder'),
+            label: Tx('Folder name'),
             value: f.name,
-            ok: 'Rename',
+            ok: Tx('Rename'),
             validate: v => {
-                if (!v) return 'Please enter a folder name.';
-                if (v.length > 60) return 'Keep it to 60 characters or fewer.';
-                if ((lib?.folders || []).some(x => x.id !== id && x.name.toLowerCase() === v.toLowerCase() && (x.parent || null) === (f.parent || null))) return 'A folder with that name already exists here.';
+                if (!v) return Tx('Please enter a folder name.');
+                if (v.length > 60) return Tx('Keep it to 60 characters or fewer.');
+                if ((lib?.folders || []).some(x => x.id !== id && x.name.toLowerCase() === v.toLowerCase() && (x.parent || null) === (f.parent || null))) return Tx('A folder with that name already exists here.');
                 return null;
             },
         });
         if (!name || name === f.name) return;
         const r = await storeOp('updateFolder', kind, id, { name: name.slice(0, 60) });
-        if (takeLib(r)) render(); else notify('Could not rename the folder.');
+        if (takeLib(r)) render(); else notify(Tx('Could not rename the folder.'));
     }
     async function applyFolderColor(id, color) {
         const r = await storeOp('updateFolder', kind, id, { color });
-        if (takeLib(r)) render(); else notify('Could not change the colour.');
+        if (takeLib(r)) render(); else notify(Tx('Could not change the colour.'));
     }
     async function moveFolderTo(id, parentId) {
         const r = await storeOp('updateFolder', kind, id, { parent: parentId || null });
         if (takeLib(r)) {
             if (parentId) expandFolder(parentId);
             render();
-        } else notify('Could not move the folder.');
+        } else notify(Tx('Could not move the folder.'));
     }
     async function deleteFolderFlow(id) {
         const f = folderById(id);
         if (!f) return;
         const ok = await confirmDialog({
-            title: 'Delete folder?',
-            text: `Delete the folder “${f.name}”? Presets in it stay, but move to No folder.`,
-            ok: 'Delete folder',
+            title: Tx('Delete folder?'),
+            text: Tx('Delete the folder “{name}”? Presets in it stay, but move to No folder.', { name: f.name }),
+            ok: Tx('Delete folder'),
             danger: true,
         });
         if (!ok) return;
         const r = await storeOp('deleteFolder', kind, id);
-        if (takeLib(r)) render(); else notify('Could not delete the folder.');
+        if (takeLib(r)) render(); else notify(Tx('Could not delete the folder.'));
     }
     async function settlePicker(k) {
         if (k === 'openai') await waitOpenAIApplied();
@@ -1681,7 +1681,7 @@
     async function renamePresetFlow(oldName, inputName) {
         const k = kind;
         const p = pm(k);
-        if (!p) throw new Error('SillyTavern preset manager not found');
+        if (!p) throw new Error(Tx('SillyTavern preset manager not found'));
         let newName = sanitizeName(inputName);
         if (!newName || newName === oldName) return null;
         try {
@@ -1690,9 +1690,9 @@
         } catch { /* keep local sanitizing */ }
         newName = sanitizeName(newName);
         if (!newName || newName === oldName) return null;
-        if (names.includes(newName)) { notify('A preset with that name already exists.'); return null; }
+        if (names.includes(newName)) { notify(Tx('A preset with that name already exists.')); return null; }
         // (one file for Windows: the new one would be deleted with the old one)
-        if (names.some(n => sameFile(n, newName))) { notify(sameFile(oldName, newName) ? 'Windows can\'t tell these two names apart. Choose one that differs in more than capitals.' : 'A preset with that name already exists.'); return null; }
+        if (names.some(n => sameFile(n, newName))) { notify(sameFile(oldName, newName) ? Tx("Windows can't tell these two names apart. Choose one that differs in more than capitals.") : Tx('A preset with that name already exists.')); return null; }
         const before = p.getSelectedPresetName();
         const selected = before === oldName;
         const prevValue = p.getSelectedPreset();
@@ -1721,7 +1721,7 @@
                 }
             } else {
                 const raw = p.getCompletionPresetByName(oldName);
-                if (!raw) throw new Error('Preset not found');
+                if (!raw) throw new Error(Tx('Preset not found'));
                 const body = structuredClone(raw);
                 if (body && typeof body === 'object' && 'name' in body) body.name = newName;
                 await p.savePreset(newName, body, { skipUpdate: true });
@@ -1768,7 +1768,7 @@
     const openaiSelect = () => document.querySelector('select[data-preset-manager-for="openai"]');
     let updater = null;
     const update = () => {
-        const k = 'openai', p = () => { const x = pm(k); if (!x) throw new Error('SillyTavern preset manager not found'); return x; };
+        const k = 'openai', p = () => { const x = pm(k); if (!x) throw new Error(Tx('SillyTavern preset manager not found')); return x; };
         return updater ??= kit.presetUpdate?.({
             el, showDialog, CANCEL, tell, parse: parseImportFile, store: plusStore, internal,
             sanitize: sanitizeName, same: sameFile, names: () => readNames(openaiSelect()), body: n => pm(k)?.getCompletionPresetByName?.(n), selected: () => pm(k)?.getSelectedPresetName?.() || '',
@@ -1793,24 +1793,24 @@
     async function promptRenamePreset(oldName) {
         if (!names.includes(oldName)) return;
         const input = await promptDialog({
-            title: 'Rename preset',
-            label: `New name for “${oldName}”`,
+            title: Tx('Rename preset'),
+            label: Tx('New name for “{name}”', { name: oldName }),
             value: oldName,
-            ok: 'Rename',
+            ok: Tx('Rename'),
             validate: v => {
-                if (!v) return 'Please enter a name.';
+                if (!v) return Tx('Please enter a name.');
                 const clean = sanitizeName(v);
-                if (!clean) return 'That name is not allowed.';
-                if (clean === oldName) return 'The name is the same.';
-                if (names.includes(clean)) return 'A preset with that name already exists.';
+                if (!clean) return Tx('That name is not allowed.');
+                if (clean === oldName) return Tx('The name is the same.');
+                if (names.includes(clean)) return Tx('A preset with that name already exists.');
                 return null;
             },
         });
         if (!input) return;
         try {
             const done = await renamePresetFlow(oldName, input);
-            if (done) notify(`Renamed to “${done}”`);
-        } catch (e) { notify(`Could not rename: ${cleanErr(e)}`); }
+            if (done) notify(Tx('Renamed to “{done}”', { done }));
+        } catch (e) { notify(Tx('Could not rename: {reason}', { reason: cleanErr(e) })); }
     }
     async function duplicatePreset(name) {
         const k = kind;
@@ -1833,7 +1833,7 @@
         } else {
             body = p.getCompletionPresetByName(name);
         }
-        if (!body) throw new Error('Preset not found');
+        if (!body) throw new Error(Tx('Preset not found'));
         body = structuredClone(body);
         if (k !== 'openai' && body && typeof body === 'object' && 'name' in body) body.name = copyName;
         let made = copyName;
@@ -1857,7 +1857,7 @@
         if (k === 'openai') kit.came?.copied(name, made);
         captureBaselineFor(k);
         if (open && kind === k) scheduleRefresh(10);
-        notify(`Created “${made}”`);
+        notify(Tx('Created “{made}”', { made }));
     }
     // ---- Preset picture icons & Portable Preset Cards (.png / .json, Batch 18E) ----
     function iconMapOf(k) {
@@ -1912,7 +1912,7 @@
             const img = await new Promise((resolve, reject) => {
                 const im = new Image();
                 im.onload = () => resolve(im);
-                im.onerror = () => reject(new Error('Could not decode image file.'));
+                im.onerror = () => reject(new Error(Tx('Could not decode image file.')));
                 im.src = url;
             });
             const sw = img.naturalWidth || img.width || 1;
@@ -1985,7 +1985,7 @@
         const key = normalizeKind(k);
         if (!key || !name || !dataUrl) return false;
         const r = await storeOp('setIcon', key, name, dataUrl);
-        if (!r || r.error) { notify(r?.error || 'Could not save preset icon.'); return false; }
+        if (!r || r.error) { notify(r?.error || Tx('Could not save preset icon.')); return false; }
         takeLib(r, key);
         iconMapOf(key).set(name, r.dataUrl || dataUrl);
         iconsLoaded.add(key);
@@ -2003,10 +2003,10 @@
         try {
             const dataUrl = await resizeImageToPngDataUrl(file);
             const ok = await setPresetIconFromDataUrl(name, dataUrl, k);
-            if (ok) notify(`Updated icon for “${name}”`);
+            if (ok) notify(Tx('Updated icon for “{name}”', { name }));
             return ok;
         } catch (e) {
-            notify(`Could not read icon image: ${cleanErr(e)}`);
+            notify(Tx('Could not read icon image: {reason}', { reason: cleanErr(e) }));
             return false;
         }
     }
@@ -2015,7 +2015,7 @@
         const key = normalizeKind(k);
         if (!key || !name) return false;
         const r = await storeOp('clearIcon', key, name);
-        if (!r || r.error) { notify(r?.error || 'Could not remove preset icon.'); return false; }
+        if (!r || r.error) { notify(r?.error || Tx('Could not remove preset icon.')); return false; }
         takeLib(r, key);
         iconMapOf(key).delete(name);
         notifyIconChanged(key, name, null);
@@ -2024,7 +2024,7 @@
             refreshRowStates();
             if (detailsName === name) showDetails(name);
         }
-        notify(`Removed icon for “${name}”`);
+        notify(Tx('Removed icon for “{name}”', { name }));
         return true;
     }
 
@@ -2051,7 +2051,7 @@
         }
         let data = p.getCompletionPresetByName(name);
         if (name === selected && k !== 'openai') data = p.getPresetSettings(name);
-        if (!data) { notify('Preset not found.'); return; }
+        if (!data) { notify(Tx('Preset not found.')); return; }
         const text = JSON.stringify(data, null, 4);
         const file = `${sanitizeName(name).slice(0, 120) || 'preset'}.json`;
         const u = await getUtils();
@@ -2071,7 +2071,7 @@
         let btn = k === 'openai' ? document.querySelector('#import_oai_preset') : null;
         if (!btn) btn = document.querySelector(`[data-preset-manager-import="${k}"]`);
         if (btn) btn.click();
-        else notify('SillyTavern has no import button for this preset kind.');
+        else notify(Tx('SillyTavern has no import button for this preset kind.'));
     }
 
     async function loadPresetExtrasForExport(name, k) {
@@ -2104,13 +2104,13 @@
 
     async function buildExportArtifact(name, k, opts = {}) {
         const PC = window.__stDesktopPresetCard;
-        if (!PC) throw new Error('Preset card codec unavailable.');
+        if (!PC) throw new Error(Tx('Preset card codec unavailable.'));
         const p = pm(k);
-        if (!p) throw new Error('SillyTavern preset manager not found.');
+        if (!p) throw new Error(Tx('SillyTavern preset manager not found.'));
         const sel = p.getSelectedPresetName() === name;
         if (k === 'openai') { try { await ensureOpenAI(); } catch { /* the saved one */ } }
         const presetData = settingsFor(name, sel, k);
-        if (!presetData) throw new Error('Preset data not found.');
+        if (!presetData) throw new Error(Tx('Preset data not found.'));
         const extras = await loadPresetExtrasForExport(name, k);
         const format = opts.format === 'png' ? 'png' : 'json';
         const coverDataUrl = opts.coverDataUrl || extras.iconDataUrl || null;
@@ -2134,7 +2134,7 @@
                 const pngUrl = await resizeImageToPngDataUrl(new Blob([parsed.bytes], { type: parsed.mime || 'image/png' }));
                 parsed = PC.dataUrlToBytes(pngUrl);
             }
-            if (!parsed || !PC.isPngBytes(parsed.bytes)) throw new Error('Cover image could not be encoded as PNG.');
+            if (!parsed || !PC.isPngBytes(parsed.bytes)) throw new Error(Tx('Cover image could not be encoded as PNG.'));
             const pngBytes = PC.encodePresetPng(parsed.bytes, pkg.data);
             return { format: 'png', filename: `${baseFile}.png`, bytes: pngBytes, pkg };
         }
@@ -2159,7 +2159,7 @@
         const sel = p.getSelectedPresetName() === name;
         if (k === 'openai') { try { await ensureOpenAI(); } catch { /* ok */ } }
         const presetData = settingsFor(name, sel, k);
-        if (!presetData) { notify('Preset not found.'); return; }
+        if (!presetData) { notify(Tx('Preset not found.')); return; }
         const extras = await loadPresetExtrasForExport(name, k);
         const promptCount = k === 'openai' ? promptLists(presetData).prompts.length : 0;
 
@@ -2176,7 +2176,7 @@
         metaBox.append(el('div', 'pkg-title', name));
         const sub = el('div', 'pkg-sub');
         sub.append(el('span', 'pkg-pill', KIND_SHORT[k] || k));
-        const pickCoverBtn = el('button', 'd-ico-btn', customCoverUrl ? 'Change cover…' : 'Pick cover…');
+        const pickCoverBtn = el('button', 'd-ico-btn', customCoverUrl ? Tx('Change cover…') : Tx('Pick cover…'));
         pickCoverBtn.type = 'button';
         pickCoverBtn.setAttribute('data-guide', 'ui-preset-icon');
         sub.append(pickCoverBtn);
@@ -2197,8 +2197,8 @@
                 chkIcon.cb.disabled = false;
                 chkIcon.row.classList.remove('dis');
                 chkIcon.cb.checked = true;
-                chkIcon.hint.textContent = 'Custom picture';
-                pickCoverBtn.textContent = 'Change cover…';
+                chkIcon.hint.textContent = Tx('Custom picture');
+                pickCoverBtn.textContent = Tx('Change cover…');
                 syncNote();
             } catch (e) { ui.dlgErr.textContent = cleanErr(e); }
         });
@@ -2212,8 +2212,8 @@
             b.append(el('b', '', title), el('span', '', desc));
             return b;
         };
-        const btnPng = mkFmt('png', '.png Preset Card', 'Picture card with embedded JSON');
-        const btnJson = mkFmt('json', '.json Standard Preset', 'Works in regular SillyTavern too');
+        const btnPng = mkFmt('png', '.png Preset Card', Tx('Picture card with embedded JSON'));
+        const btnJson = mkFmt('json', '.json Standard Preset', Tx('Works in regular SillyTavern too'));
         fmtRow.append(btnPng, btnJson);
 
         const checksBox = el('div', 'pkg-checks');
@@ -2232,39 +2232,39 @@
             return { row, cb, hint: h };
         };
 
-        const chkSettings = mkChk('settings', k === 'openai' ? 'Sampler & generation settings' : 'Preset settings', '', { checked: true });
+        const chkSettings = mkChk('settings', k === 'openai' ? Tx('Sampler & generation settings') : Tx('Preset settings'), '', { checked: true });
         const chkPrompts = k === 'openai'
-            ? mkChk('prompts', 'Prompt list & order', `${promptCount} prompts`, { checked: true, disabled: promptCount === 0 })
+            ? mkChk('prompts', Tx('Prompt list & order'), Tx('{count} prompts', { count: promptCount }), { checked: true, disabled: promptCount === 0 })
             : null;
         const waiting = k === 'openai' ? window.__stDesktopVersionRegex?.countWaiting(presetData.extensions, presetData.prompts) || 0 : 0;
-        const chkVersions = waiting ? mkChk('versions', 'Other versions of prompts', String(waiting), { checked: true }) : null;
-        const chkIcon = mkChk('icon', 'Icon picture', customCoverUrl ? 'Custom picture' : (chosenFormat === 'png' ? 'Auto monogram cover' : 'None set'), {
+        const chkVersions = waiting ? mkChk('versions', Tx('Other versions of prompts'), String(waiting), { checked: true }) : null;
+        const chkIcon = mkChk('icon', Tx('Icon picture'), customCoverUrl ? Tx('Custom picture') : (chosenFormat === 'png' ? Tx('Auto monogram cover') : Tx('None set')), {
             checked: !!customCoverUrl || chosenFormat === 'png',
             disabled: !customCoverUrl && chosenFormat === 'json',
         });
         const metaParts = [];
-        if (extras.meta?.star) metaParts.push('Starred');
-        if (extras.meta?.folderName) metaParts.push(`Folder “${extras.meta.folderName}”`);
-        if (extras.meta?.note) metaParts.push('Note');
-        const chkMeta = mkChk('meta', 'Note, star & folder', metaParts.length ? metaParts.join(' · ') : 'None', {
+        if (extras.meta?.star) metaParts.push(Tx('Starred'));
+        if (extras.meta?.folderName) metaParts.push(Tx('Folder “{name}”', { name: extras.meta.folderName }));
+        if (extras.meta?.note) metaParts.push(Tx('Note'));
+        const chkMeta = mkChk('meta', Tx('Note, star & folder'), metaParts.length ? metaParts.join(' · ') : Tx('None'), {
             checked: metaParts.length > 0,
             disabled: metaParts.length === 0,
         });
         const chkSections = k === 'openai'
-            ? mkChk('sections', 'Prompt Manager Pro sections', extras.sections ? `${extras.sections.length} section${extras.sections.length === 1 ? '' : 's'}` : 'None', {
+            ? mkChk('sections', Tx('Prompt Manager Pro sections'), extras.sections ? Tx('{n} section|{n} sections', { n: extras.sections.length }) : Tx('None'), {
                 checked: !!extras.sections,
                 disabled: !extras.sections,
             })
             : null;
         const chkStudio = k === 'openai'
-            ? mkChk('studio', 'Node Studio layout & frames', extras.studio ? `${Object.keys(extras.studio.positions || {}).length} nodes` : 'None', {
+            ? mkChk('studio', Tx('Node Studio layout & frames'), extras.studio ? Tx('{count} nodes', { count: Object.keys(extras.studio.positions || {}).length }) : Tx('None'), {
                 checked: !!extras.studio,
                 disabled: !extras.studio,
             })
             : null;
         const presentSensitive = (PC.SENSITIVE_FIELDS || []).filter(sf => Boolean(presetData && presetData[sf]));
         const chkSensitive = presentSensitive.length
-            ? mkChk('sensitive', 'Proxy / custom endpoint fields', 'Stripped by default for safety', { checked: false })
+            ? mkChk('sensitive', Tx('Proxy / custom endpoint fields'), Tx('Stripped by default for safety'), { checked: false })
             : null;
 
         const noteEl = el('div', 'pkg-note');
@@ -2284,27 +2284,27 @@
             if (chosenFormat === 'png') {
                 chkIcon.cb.disabled = false;
                 chkIcon.row.classList.remove('dis');
-                chkIcon.hint.textContent = customCoverUrl ? 'Card image (custom)' : 'Auto monogram cover';
+                chkIcon.hint.textContent = customCoverUrl ? Tx('Card image (custom)') : Tx('Auto monogram cover');
             } else {
                 const hasCustom = !!customCoverUrl;
                 chkIcon.cb.disabled = !hasCustom;
                 chkIcon.row.classList.toggle('dis', !hasCustom);
                 if (!hasCustom) chkIcon.cb.checked = false;
-                chkIcon.hint.textContent = hasCustom ? 'Embedded in JSON' : 'None set';
+                chkIcon.hint.textContent = hasCustom ? Tx('Embedded in JSON') : Tx('None set');
             }
             const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
-            if (pri) pri.textContent = chosenFormat === 'png' ? 'Export .png Card' : 'Export .json';
+            if (pri) pri.textContent = chosenFormat === 'png' ? Tx('Export .png Card') : Tx('Export .json');
             syncNote();
         };
         const syncNote = () => {
             const inc = readInclude();
             const anyExtras = inc.icon || inc.meta || inc.sections || inc.studio || (inc.prompts && !!chkVersions?.cb.checked);
             if (chosenFormat === 'png') {
-                noteEl.textContent = 'Saves a standard PNG image with your preset JSON embedded in a stpreset chunk (same method as Character Cards). Drop it back onto SillyTavern+ to import.';
+                noteEl.textContent = Tx('Saves a standard PNG image with your preset JSON embedded in a stpreset chunk (same method as Character Cards). Drop it back onto SillyTavern+ to import.');
             } else if (anyExtras) {
-                noteEl.textContent = '100% compatible with regular SillyTavern: SillyTavern imports all settings & prompts normally and safely ignores the inert SillyTavern+ extras field.';
+                noteEl.textContent = Tx('100% compatible with regular SillyTavern: SillyTavern imports all settings & prompts normally and safely ignores the inert SillyTavern+ extras field.');
             } else {
-                noteEl.textContent = 'Pure vanilla SillyTavern JSON with zero extra fields.';
+                noteEl.textContent = Tx('Pure vanilla SillyTavern JSON with zero extra fields.');
             }
         };
         btnPng.addEventListener('click', () => { chosenFormat = 'png'; if (!chkIcon.cb.checked) chkIcon.cb.checked = true; syncFormatUi(); });
@@ -2313,14 +2313,14 @@
 
         wrap.append(head, fmtRow, checksBox, noteEl, coverInp);
 
-        const rawLink = el('button', 'pkg-raw-link', 'Raw ST export');
+        const rawLink = el('button', 'pkg-raw-link', Tx('Raw ST export'));
         rawLink.type = 'button';
-        rawLink.title = 'Trigger SillyTavern\'s built-in export button directly';
+        rawLink.title = Tx("Trigger SillyTavern's built-in export button directly");
         rawLink.setAttribute('data-guide', 'ui-preset-export');
         rawLink.addEventListener('click', () => closeDialog('raw'));
 
         const res = await showDialog({
-            title: 'Export preset',
+            title: Tx('Export preset'),
             body: wrap,
             onOpen: () => {
                 ui.dlgButtons.prepend(rawLink);
@@ -2328,18 +2328,18 @@
             },
             buttons: [
                 {
-                    label: chosenFormat === 'png' ? 'Export .png Card' : 'Export .json',
+                    label: chosenFormat === 'png' ? Tx('Export .png Card') : Tx('Export .json'),
                     value: 'export',
                     primary: true,
                     validate: () => {
                         const inc = readInclude();
                         if (!inc.settings && !inc.prompts && !inc.icon && !inc.meta && !inc.sections && !inc.studio) {
-                            return 'Select at least one item to export.';
+                            return Tx('Select at least one item to export.');
                         }
                         return null;
                     },
                 },
-                { label: 'Cancel', value: CANCEL, cancel: true },
+                { label: Tx('Cancel'), value: CANCEL, cancel: true },
             ],
         });
         if (res === 'raw') { await rawExportPreset(name, k); return; }
@@ -2358,22 +2358,22 @@
                 if (typeof u?.download === 'function') u.download(art.jsonText, art.filename, 'application/json');
                 else triggerBlobDownload(new Blob([art.jsonText], { type: 'application/json' }), art.filename);
             }
-            notify(`Exported “${art.filename}”`);
+            notify(Tx('Exported “{file}”', { file: art.filename }));
         } catch (e) {
-            notify(`Export failed: ${cleanErr(e)}`);
+            notify(Tx('Export failed: {reason}', { reason: cleanErr(e) }));
         }
     }
 
     async function parseImportFile(file) {
         const PC = window.__stDesktopPresetCard;
-        if (!PC) return { ok: false, error: 'Preset card codec unavailable.' };
+        if (!PC) return { ok: false, error: Tx('Preset card codec unavailable.') };
         const filename = String(file?.name || 'preset.json');
         const buf = new Uint8Array(await file.arrayBuffer());
         if (PC.isPngBytes(buf) || /\.png$/i.test(filename)) {
             const dec = PC.decodePresetPng(buf);
             if (!dec.ok) {
-                const hint = !dec.hasChunk ? ' (Tip: to use any image as the picture of a preset, choose Set picture… behind ⋯.)' : '';
-                return { ok: false, error: (dec.error || 'Invalid PNG preset card.') + hint };
+                const hint = !dec.hasChunk ? (' ' + Tx('(Tip: to use any image as the picture of a preset, choose Set picture… behind ⋯.)')) : '';
+                return { ok: false, error: (dec.error || Tx('Invalid PNG preset card.')) + hint };
             }
             let imageDataUrl = null;
             try {
@@ -2388,7 +2388,7 @@
             const obj = JSON.parse(text);
             return PC.inspectImportPackage(obj, { filename, sourceFormat: 'json' });
         } catch {
-            return { ok: false, error: 'File is not a valid .json preset or .png Preset Card.' };
+            return { ok: false, error: Tx('File is not a valid .json preset or .png Preset Card.') };
         }
     }
 
@@ -2398,9 +2398,9 @@
         const PC = window.__stDesktopPresetCard;
         const k = normalizeKind(targetKind);
         const p = pm(k);
-        if (!PC || !p) throw new Error('SillyTavern preset manager not found.');
+        if (!PC || !p) throw new Error(Tx('SillyTavern preset manager not found.'));
         const cleanName = sanitizeName(targetName);
-        if (!cleanName) throw new Error('Please enter a preset name.');
+        if (!cleanName) throw new Error(Tx('Please enter a preset name.'));
 
         const appliedParts = [];
         const existingNames = readNames(document.querySelector(`select[data-preset-manager-for="${k}"]`) || selectEl);
@@ -2429,8 +2429,8 @@
                     if (isReplacingActive && k === 'openai') await waitOpenAIApplied();
                     await settlePicker(k);
                 });
-                if (wantSettings) appliedParts.push('settings');
-                if (wantPrompts) appliedParts.push('prompts');
+                if (wantSettings) appliedParts.push(Tx('settings'));
+                if (wantPrompts) appliedParts.push(Tx('prompts'));
             }
         }
 
@@ -2443,7 +2443,7 @@
                 }
             } catch { /* use as-is */ }
             const ok = await setPresetIconFromDataUrl(cleanName, iconUrl, k);
-            if (ok) appliedParts.push('icon');
+            if (ok) appliedParts.push(Tx('icon'));
         }
 
         if (include.meta && info.hasMeta && info.meta) {
@@ -2464,7 +2464,7 @@
             if (Object.keys(patch).length) {
                 const mr = await storeOp('meta', k, cleanName, patch);
                 takeLib(mr, k);
-                appliedParts.push('note/folder');
+                appliedParts.push(Tx('note/folder'));
             }
         }
 
@@ -2478,14 +2478,14 @@
                     sections: info.sections,
                 });
                 try { await (kit.parts.promptmgr?.reloadGroups?.() || kit.parts.promptmgr?.sync?.()); } catch { /* ignore */ }
-                appliedParts.push('sections');
+                appliedParts.push(Tx('sections'));
             } catch { /* optional */ }
         }
 
         if (k === 'openai' && include.studio && info.hasStudio && info.studio) {
             try {
                 await window.__stDesktopPlus?.studio?.('saveStudio', cleanName, info.studio);
-                appliedParts.push('studio layout');
+                appliedParts.push(Tx('studio layout'));
             } catch { /* optional */ }
         }
 
@@ -2519,7 +2519,7 @@
             const pri = ui.dlgButtons.querySelector('.dlg-btn.primary');
             if (!pri) return;
             const upd = either?.mode === 'update';
-            pri.textContent = !either ? 'Import' : upd ? 'Update' : names.some(n => sameFile(n, sanitizeName(nameInp?.value || ''))) ? 'Replace' : 'Add';
+            pri.textContent = !either ? Tx('Import') : upd ? Tx('Update') : names.some(n => sameFile(n, sanitizeName(nameInp?.value || ''))) ? Tx('Replace') : Tx('Add');
             pri.disabled = !inspected || (upd && (!either.view.target || either.view.busy || !!either.view.error));
         };
         const renderInspectView = info => {
@@ -2534,7 +2534,7 @@
             thumb.alt = '';
             thumb.src = info.iconDataUrl || generateFallbackCardPngDataUrl(info.name, info.detectedKind || k);
             const metaBox = el('div', 'pkg-meta');
-            const nLabel = el('label', 'prompt-label', 'Import as preset name');
+            const nLabel = el('label', 'prompt-label', Tx('Import as preset name'));
             nLabel.style.marginBottom = '3px';
             nLabel.style.fontSize = '.82em';
             nameInp = el('input', 'prompt-input');
@@ -2545,11 +2545,11 @@
             nameInp.setAttribute('data-guide', 'ui-preset-import');
             const sub = el('div', 'pkg-sub');
             const statusPill = el('span', 'pkg-pill');
-            const kindPill = el('span', 'pkg-pill', info.detectedKind ? (KIND_SHORT[info.detectedKind] || info.detectedKind) : 'Unknown kind');
+            const kindPill = el('span', 'pkg-pill', info.detectedKind ? (KIND_SHORT[info.detectedKind] || info.detectedKind) : Tx('Unknown kind'));
             const syncStatus = () => {
                 const nm = sanitizeName(nameInp.value);
                 const exists = !!nm && names.includes(nm);
-                statusPill.textContent = exists ? (canUpdate ? 'Replaces the one there' : 'Updates existing preset') : 'New preset';
+                statusPill.textContent = exists ? (canUpdate ? Tx('Replaces the one there') : Tx('Updates existing preset')) : Tx('New preset');
                 statusPill.className = 'pkg-pill ' + (exists ? 'upd' : 'new');
                 syncKeep();
                 if (either) { either.as(nm && nm !== sanitizeName(info.name) && !exists ? nm : ''); syncButton(); }
@@ -2561,7 +2561,7 @@
             let keepTouched = false;
             keepBox.addEventListener('change', () => { keepTouched = true; });
             const keepRow = el('label', 'pkg-chk'), keepHint = el('span', 'chk-hint');
-            keepRow.append(keepBox, el('span', '', 'Keep my settings'), keepHint);
+            keepRow.append(keepBox, el('span', '', Tx('Keep my settings')), keepHint);
             keepRow.hidden = true;
             const syncKeep = () => {
                 const nm = sanitizeName(nameInp.value), r = nm && k === 'openai' && info.hasPrompts ? kit.ai?.keep?.(nm, structuredClone(info.cleanPreset)) : null;
@@ -2569,14 +2569,14 @@
                 // (nobody chose this other preset yet: only for the same name it is ticked by itself)
                 keepBox.disabled = !!r && !r.any;
                 if (!keepTouched || !r?.any) keepBox.checked = !!r?.any && r.sure;
-                keepHint.textContent = r ? (r.from === nm ? r.said : `from ${r.from}: ${r.said}`) : '';
+                keepHint.textContent = r ? (r.from === nm ? r.said : Tx('from {from}: {said}', { from: r.from, said: r.said })) : '';
                 keepRow.title = keepHint.textContent;
             };
             nameInp.addEventListener('input', syncStatus);
             syncStatus();
             sub.append(statusPill, kindPill);
             if (info.detectedKind && info.detectedKind !== k) {
-                const warnPill = el('span', 'pkg-pill warn', `Looks like ${KIND_SHORT[info.detectedKind] || info.detectedKind}`);
+                const warnPill = el('span', 'pkg-pill warn', Tx('Looks like {kind}', { kind: KIND_SHORT[info.detectedKind] || info.detectedKind }));
                 sub.append(warnPill);
             }
             metaBox.append(nLabel, nameInp, sub);
@@ -2597,16 +2597,16 @@
                 checksBox.append(row);
                 checks[key] = cb;
             };
-            addChk('settings', k === 'openai' ? 'Sampler & generation settings' : 'Preset settings', info.samplerKeyCount ? `${info.samplerKeyCount} fields` : '', info.hasSettings, true);
-            addChk('prompts', 'Prompt list & order', `${info.promptCount} prompts`, k === 'openai' && info.hasPrompts, true);
-            addChk('icon', 'Icon picture', info.sourceFormat === 'png' ? 'From card image' : 'Embedded in JSON', info.hasIcon, true);
+            addChk('settings', k === 'openai' ? Tx('Sampler & generation settings') : Tx('Preset settings'), info.samplerKeyCount ? Tx('{count} fields', { count: info.samplerKeyCount }) : '', info.hasSettings, true);
+            addChk('prompts', Tx('Prompt list & order'), Tx('{count} prompts', { count: info.promptCount }), k === 'openai' && info.hasPrompts, true);
+            addChk('icon', Tx('Icon picture'), info.sourceFormat === 'png' ? Tx('From card image') : Tx('Embedded in JSON'), info.hasIcon, true);
             const mBits = [];
-            if (info.meta?.star) mBits.push('Starred');
-            if (info.meta?.folderName) mBits.push(`Folder “${info.meta.folderName}”`);
-            if (info.meta?.note) mBits.push('Note');
-            addChk('meta', 'Note, star & folder', mBits.join(' · '), info.hasMeta, true);
-            addChk('sections', 'Prompt Manager Pro sections', `${info.sectionCount} section${info.sectionCount === 1 ? '' : 's'}`, k === 'openai' && info.hasSections, true);
-            addChk('studio', 'Node Studio layout & frames', `${info.studioNodeCount} nodes`, k === 'openai' && info.hasStudio, true);
+            if (info.meta?.star) mBits.push(Tx('Starred'));
+            if (info.meta?.folderName) mBits.push(Tx('Folder “{name}”', { name: info.meta.folderName }));
+            if (info.meta?.note) mBits.push(Tx('Note'));
+            addChk('meta', Tx('Note, star & folder'), mBits.join(' · '), info.hasMeta, true);
+            addChk('sections', Tx('Prompt Manager Pro sections'), Tx('{n} section|{n} sections', { n: info.sectionCount }), k === 'openai' && info.hasSections, true);
+            addChk('studio', Tx('Node Studio layout & frames'), Tx('{count} nodes', { count: info.studioNodeCount }), k === 'openai' && info.hasStudio, true);
             checksBox.append(keepRow);
             form.append(checksBox);
             either = null;
@@ -2624,7 +2624,7 @@
             if (!file) return;
             const parsed = await parseImportFile(file);
             if (!parsed.ok) {
-                ui.dlgErr.textContent = parsed.error || 'Could not read preset file.';
+                ui.dlgErr.textContent = parsed.error || Tx('Could not read preset file.');
                 return;
             }
             renderInspectView(parsed);
@@ -2636,8 +2636,8 @@
             const drop = el('div', 'imp-drop');
             drop.setAttribute('data-guide', 'ui-preset-import');
             drop.append(
-                el('b', '', 'Choose or drop a .json preset or .png Preset Card'),
-                el('span', '', 'Preview contents and pick exactly what to import with checkboxes.'),
+                el('b', '', Tx('Choose or drop a .json preset or .png Preset Card')),
+                el('span', '', Tx('Preview contents and pick exactly what to import with checkboxes.')),
             );
             drop.addEventListener('click', () => { ui.importInput.value = ''; ui.importInput.click(); });
             drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag-over'); });
@@ -2657,9 +2657,9 @@
         };
         ui.importInput.addEventListener('change', onFilePicked);
 
-        const rawLink = el('button', 'pkg-raw-link', 'Raw ST import');
+        const rawLink = el('button', 'pkg-raw-link', Tx('Raw ST import'));
         rawLink.type = 'button';
-        rawLink.title = 'Open SillyTavern\'s built-in file importer directly';
+        rawLink.title = Tx("Open SillyTavern's built-in file importer directly");
         rawLink.setAttribute('data-guide', 'ui-preset-import');
         rawLink.addEventListener('click', () => closeDialog('raw'));
 
@@ -2667,7 +2667,7 @@
             const parsed = await parseImportFile(preloadedFile);
             if (!parsed.ok) {
                 ui.importInput.removeEventListener('change', onFilePicked);
-                notify(parsed.error || 'Could not read preset file.');
+                notify(parsed.error || Tx('Could not read preset file.'));
                 return;
             }
             renderInspectView(parsed);
@@ -2676,7 +2676,7 @@
         }
 
         const res = await showDialog({
-            title: 'Import preset',
+            title: Tx('Import preset'),
             body: wrap,
             onOpen: () => {
                 ui.dlgButtons.prepend(rawLink);
@@ -2684,23 +2684,23 @@
             },
             buttons: [
                 {
-                    label: 'Import',
+                    label: Tx('Import'),
                     value: 'import',
                     primary: true,
                     validate: () => {
-                        if (!inspected) return 'Choose a .json or .png file first.';
+                        if (!inspected) return Tx('Choose a .json or .png file first.');
                         if (either?.mode === 'update') return either.view.problem();
                         const nm = sanitizeName(nameInp?.value || '');
-                        if (!nm) return 'Please enter a preset name.';
+                        if (!nm) return Tx('Please enter a preset name.');
                         const any = Object.values(checks).some(cb => cb && cb.checked);
-                        if (!any) return 'Select at least one item to import.';
+                        if (!any) return Tx('Select at least one item to import.');
                         const exists = names.includes(nm);
                         const wantBody = (checks.settings?.checked) || (checks.prompts?.checked);
-                        if (!exists && !wantBody) return 'Preset does not exist yet — also tick settings or prompts, or enter an existing preset name.';
+                        if (!exists && !wantBody) return Tx('Preset does not exist yet — also tick settings or prompts, or enter an existing preset name.');
                         return null;
                     },
                 },
-                { label: 'Cancel', value: CANCEL, cancel: true },
+                { label: Tx('Cancel'), value: CANCEL, cancel: true },
             ],
         });
         ui.importInput.removeEventListener('change', onFilePicked);
@@ -2720,9 +2720,9 @@
                 targetKind: k,
                 include,
             });
-            notify(`Imported “${out.name}” (${out.appliedParts.join(', ') || 'done'})`);
+            notify(Tx('Imported “{name}” ({parts})', { name: out.name, parts: out.appliedParts.join(', ') || Tx('done') }));
         } catch (e) {
-            notify(`Import failed: ${cleanErr(e)}`);
+            notify(Tx('Import failed: {reason}', { reason: cleanErr(e) }));
         }
     }
 
@@ -2737,11 +2737,11 @@
         if (!p) return;
         // (its unsaved changes would be gone for good: that asks)
         const cur = p.getSelectedPresetName();
-        if (list.includes(cur) && isDirtyKind(k) && !await confirmDialog({ title: 'Delete with unsaved changes?', text: `“${cur}” has changes that aren't saved. Undo brings back the saved one only.`, ok: 'Delete', danger: true })) return;
+        if (list.includes(cur) && isDirtyKind(k) && !await confirmDialog({ title: Tx('Delete with unsaved changes?'), text: Tx("“{cur}” has changes that aren't saved. Undo brings back the saved one only.", { cur }), ok: Tx('Delete'), danger: true })) return;
         // Whole, with its connection fields: only in this page's memory, for Undo. (One that can't be read asks first.)
         const was = p.getSelectedPresetName(), copies = list.map(name => { const b = p.getCompletionPresetByName(name); return b && typeof b === 'object' ? { name, body: structuredClone(b) } : null; });
         if (copies.includes(null)) {
-            const ok = await confirmDialog({ title: list.length === 1 ? 'Delete preset?' : `Delete ${list.length} presets?`, text: `${list.slice(0, 8).join('\n')}${list.length > 8 ? '\n…' : ''}\nThis cannot be undone.`, ok: 'Delete', danger: true });
+            const ok = await confirmDialog({ title: list.length === 1 ? Tx('Delete preset?') : Tx('Delete {count} presets?', { count: list.length }), text: (list.length > 8 ? Tx('{list}\n…\nThis cannot be undone.', { list: list.slice(0, 8).join('\n') }) : Tx('{list}\nThis cannot be undone.', { list: list.slice(0, 8).join('\n') })), ok: Tx('Delete'), danger: true });
             if (!ok) return;
         }
         const went = [];
@@ -2756,7 +2756,7 @@
                     await p.deletePreset(current ? undefined : name);
                     went.push(name);
                 }
-                catch (e) { notify(`Could not delete “${name}”: ${cleanErr(e)}`); break; }
+                catch (e) { notify(Tx('Could not delete “{name}”: {reason}', { name, reason: cleanErr(e) })); break; }
                 await emitEvent('PRESET_DELETED', { apiId: k, name });
                 const r = await storeOp('deleted', k, name);
                 if (takeLib(r, k)) { /* lib updated */ }
@@ -2781,14 +2781,14 @@
         // (one after the other: Undo is for all of them since the window opened)
         const since = deletedHere.filter(x => x.k === k && (x.at === undefined || x.at === opened));
         for (const x of since) x.at = opened;
-        tell(since.length === 1 ? `“${since[0].name}” deleted.` : `${since.length} presets deleted.`, () => undoDeleted(k, since.filter(x => deletedHere.includes(x))));
+        tell(since.length === 1 ? Tx('“{name}” deleted.', { name: since[0].name }) : Tx('{count} presets deleted.', { count: since.length }), () => undoDeleted(k, since.filter(x => deletedHere.includes(x))));
     }
     // Deleted since the page began, by kind; the window's ⋯ has them once the notice is gone
     const deletedHere = [];
     let opened = 0;
     function undoDeleted(k, list = deletedHere.filter(x => x.k === k)) {
         for (const x of list) { const i = deletedHere.indexOf(x); if (i >= 0) deletedHere.splice(i, 1); }
-        return putBackPresets(k, list).catch(e => { deletedHere.push(...list); tell(`Could not put back: ${cleanErr(e)}`); });
+        return putBackPresets(k, list).catch(e => { deletedHere.push(...list); tell(Tx('Could not put back: {reason}', { reason: cleanErr(e) })); });
     }
     // list: [{ name, body, sel }], sel: { was: it was in use, now: the one SillyTavern took instead }
     async function putBackPresets(k, list) {
@@ -2797,7 +2797,7 @@
         const here = () => { const n = p.getPresetList().preset_names; return Array.isArray(n) ? n : Object.keys(n); }, done = [];
         await internal(async () => {
             for (const { name, body, sel } of list) {
-                if (here().some(n => sameFile(n, name))) { tell(`There is a preset “${name}” again: the deleted one stays away.`); continue; }
+                if (here().some(n => sameFile(n, name))) { tell(Tx('There is a preset “{name}” again: the deleted one stays away.', { name })); continue; }
                 // (the one that was in use is in use again, unless another one was chosen since)
                 const use = sel && sel.was === name && p.getSelectedPresetName() === sel.now;
                 await p.savePreset(name, body, use ? undefined : { skipUpdate: true });
@@ -2809,14 +2809,14 @@
         });
         captureBaselineFor(k);
         if (open && kind === k) { names = readNames(selectEl); if (done.length) { activeName = done[0]; followCurrent = false; } scheduleRefresh(10); }
-        if (done.length) tell(done.length === 1 ? `“${done[0]}” is back.` : `${done.length} presets are back.`);
+        if (done.length) tell(done.length === 1 ? Tx('“{done}” is back.', { done: done[0] }) : Tx('{count} presets are back.', { count: done.length }));
     }
     async function openSortDialog() {
         const k = kind;
         if (names.length < 2) return;
         const base = ordered(names, lib.order);
         const suggestion = await storeOp('suggestSort', base);
-        if (!Array.isArray(suggestion)) { notify('Could not sort the presets.'); return; }
+        if (!Array.isArray(suggestion)) { notify(Tx('Could not sort the presets.')); return; }
         const set = new Set(names);
         const seen = new Set();
         const next = [];
@@ -2824,7 +2824,7 @@
         for (const n of base) if (!seen.has(n)) { seen.add(n); next.push(n); }
         const changed = next.some((n, i) => n !== base[i]);
         const wrap = el('div', 'sort-wrap');
-        wrap.append(el('div', '', 'Groups presets by name: same maker or family together, versions and dates newest first. Only the preset names are looked at — no AI, nothing is sent.'));
+        wrap.append(el('div', '', Tx('Groups presets by name: same maker or family together, versions and dates newest first. Only the preset names are looked at — no AI, nothing is sent.')));
         const cols = el('div', 'sort-cols');
         const makeCol = (title, list, mark) => {
             const c = el('div', 'sort-col');
@@ -2835,19 +2835,19 @@
                 item.title = n;
                 box.append(item);
             });
-            if (list.length > 100) box.append(el('div', 'sort-hint', `…and ${list.length - 100} more`));
+            if (list.length > 100) box.append(el('div', 'sort-hint', Tx('…and {list} more', { list: list.length - 100 })));
             c.append(box);
             return c;
         };
-        cols.append(makeCol(`Current order (${base.length})`, base, false), makeCol(`New order (${next.length})`, next, true));
+        cols.append(makeCol(Tx('Current order ({base})', { base: base.length }), base, false), makeCol(Tx('New order ({next})', { next: next.length }), next, true));
         wrap.append(cols);
-        if (!changed) wrap.append(el('div', 'sort-hint', 'These presets are already in this order.'));
+        if (!changed) wrap.append(el('div', 'sort-hint', Tx('These presets are already in this order.')));
         const res = await showDialog({
-            title: 'Sort for me',
+            title: Tx('Sort for me'),
             body: wrap,
             buttons: [
-                { label: 'Apply', value: 'apply', primary: true },
-                { label: 'Cancel', value: CANCEL, cancel: true },
+                { label: Tx('Apply'), value: 'apply', primary: true },
+                { label: Tx('Cancel'), value: CANCEL, cancel: true },
             ],
         });
         if (res !== 'apply' || !changed) return;
@@ -2856,38 +2856,38 @@
             const set2 = collapsed.get(k);
             if (set2) set2.delete('all');
             render();
-            notify('Presets sorted. Use Undo sort to go back.');
-        } else notify('Could not save the new order.');
+            notify(Tx('Presets sorted. Use Undo sort to go back.'));
+        } else notify(Tx('Could not save the new order.'));
     }
     async function undoSort() {
         const k = kind;
         if (!lib?.orderUndo) return;
         const r = await storeOp('undoSort', k);
-        if (takeLib(r, k)) { render(); notify('Sort undone.'); }
-        else notify('Nothing to undo.');
+        if (takeLib(r, k)) { render(); notify(Tx('Sort undone.')); }
+        else notify(Tx('Nothing to undo.'));
     }
 
     const COMPARE_PARAMS = [
-        ['openai_max_context', 'Context size'],
-        ['openai_max_tokens', 'Reply length'],
-        ['temperature', 'Temperature'],
-        ['top_p', 'Top P'],
-        ['top_k', 'Top K'],
-        ['min_p', 'Min P'],
-        ['top_a', 'Top A'],
-        ['frequency_penalty', 'Frequency penalty'],
-        ['presence_penalty', 'Presence penalty'],
-        ['repetition_penalty', 'Repetition penalty'],
-        ['seed', 'Seed'],
-        ['n', 'Choices (n)'],
-        ['openai_reasoning_effort', 'Reasoning effort'],
-        ['openai_verbosity', 'Verbosity'],
-        ['stream_openai', 'Streaming'],
+        ['openai_max_context', Tx('Context size')],
+        ['openai_max_tokens', Tx('Reply length')],
+        ['temperature', Tx('Temperature')],
+        ['top_p', Tx('Top P')],
+        ['top_k', Tx('Top K')],
+        ['min_p', Tx('Min P')],
+        ['top_a', Tx('Top A')],
+        ['frequency_penalty', Tx('Frequency penalty')],
+        ['presence_penalty', Tx('Presence penalty')],
+        ['repetition_penalty', Tx('Repetition penalty')],
+        ['seed', Tx('Seed')],
+        ['n', Tx('Choices (n)')],
+        ['openai_reasoning_effort', Tx('Reasoning effort')],
+        ['openai_verbosity', Tx('Verbosity')],
+        ['stream_openai', Tx('Streaming')],
     ];
 
     function fmtCompareVal(v) {
         if (v === undefined || v === null || v === '') return '—';
-        if (typeof v === 'boolean') return v ? 'On' : 'Off';
+        if (typeof v === 'boolean') return v ? Tx('On') : Tx('Off');
         if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '—';
         return String(v);
     }
@@ -2914,7 +2914,7 @@
         const versionTag = id => {
             const a = versA[id], b = versB[id], shown = r => r.list.find(v => v.id === r.on).name, rest = r => JSON.stringify(r.list.filter(v => v.body).map(v => [v.name, v.body]));
             if (!a && !b) return null;
-            const text = a?.list.length !== b?.list.length ? `Versions: ${a?.list.length || 1} → ${b?.list.length || 1}` : shown(a) !== shown(b) ? `“${shown(a)}” → “${shown(b)}”` : rest(a) !== rest(b) ? 'Other version edited' : '';
+            const text = a?.list.length !== b?.list.length ? Tx('Versions: {list} → {list2}', { list: a?.list.length || 1, list2: b?.list.length || 1 }) : shown(a) !== shown(b) ? `“${shown(a)}” → “${shown(b)}”` : rest(a) !== rest(b) ? Tx('Other version edited') : '';
             return text && { cls: 'edited', text };
         };
         const textOf = p => typeof p?.content === 'string' ? p.content : (typeof p?.system_prompt === 'string' ? p.system_prompt : '');
@@ -2923,11 +2923,11 @@
             const pB = mapB.get(id);
             const name = pA?.name || pB?.name || id;
             if (pA && !pB) {
-                promptDiffs.push({ id, name, tags: [{ cls: 'only-a', text: 'Only in A' }] });
+                promptDiffs.push({ id, name, tags: [{ cls: 'only-a', text: Tx('Only in A') }] });
                 continue;
             }
             if (!pA && pB) {
-                promptDiffs.push({ id, name, tags: [{ cls: 'only-b', text: 'Only in B' }] });
+                promptDiffs.push({ id, name, tags: [{ cls: 'only-b', text: Tx('Only in B') }] });
                 continue;
             }
             const onA = listA.flags.get(id) !== false;
@@ -2935,11 +2935,11 @@
             const tA = textOf(pA);
             const tB = textOf(pB);
             const tags = [];
-            if (onA !== onB) tags.push({ cls: 'toggle', text: onA ? 'On → Off' : 'Off → On' });
+            if (onA !== onB) tags.push({ cls: 'toggle', text: onA ? Tx('On → Off') : Tx('Off → On') });
             if (tA !== tB) {
                 const delta = tB.length - tA.length;
                 const sign = delta > 0 ? `+${delta}` : String(delta);
-                tags.push({ cls: 'edited', text: `Edited (${sign} chars)` });
+                tags.push({ cls: 'edited', text: Tx('Edited ({count} chars)', { count: sign }) });
             }
             const vt = versionTag(id); if (vt) tags.push(vt);
             if (tags.length) promptDiffs.push({ id, name, tags });
@@ -2969,9 +2969,9 @@
         }
         aLbl.append(document.createTextNode(`A: ${presetA}`));
         aLbl.title = presetA;
-        const vs = el('span', 'cmp-vs', 'vs');
+        const vs = el('span', 'cmp-vs', Tx('vs'));
         const sel = el('select', 'cmp-select');
-        sel.setAttribute('aria-label', 'Preset to compare against');
+        sel.setAttribute('aria-label', Tx('Preset to compare against'));
         sel.setAttribute('data-guide', 'ui-preset-compare');
         for (const n of others) {
             const opt = el('option', '', `B: ${n}`);
@@ -2990,18 +2990,18 @@
             const sA = settingsFor(presetA, presetA === cur);
             const sB = settingsFor(other, other === cur);
             const { paramDiffs, promptDiffs } = diffPresets(sA, sB);
-            summary.textContent = `${paramDiffs.length} setting ${paramDiffs.length === 1 ? 'difference' : 'differences'} · ${promptDiffs.length} prompt ${promptDiffs.length === 1 ? 'difference' : 'differences'} (read-only)`;
+            summary.textContent = (promptDiffs.length === 1 ? Tx('{n} setting difference · {prompts} prompt difference (read-only)|{n} setting differences · {prompts} prompt difference (read-only)', { n: paramDiffs.length, prompts: promptDiffs.length }) : Tx('{n} setting difference · {prompts} prompt differences (read-only)|{n} setting differences · {prompts} prompt differences (read-only)', { n: paramDiffs.length, prompts: promptDiffs.length }));
             content.replaceChildren();
 
             const pSec = el('div', 'cmp-sec');
-            pSec.append(el('h5', '', 'Sampler & Generation Settings'));
+            pSec.append(el('h5', '', Tx('Sampler & Generation Settings')));
             if (!paramDiffs.length) {
-                pSec.append(el('div', 'cmp-none', 'All sampler settings are identical.'));
+                pSec.append(el('div', 'cmp-none', Tx('All sampler settings are identical.')));
             } else {
                 const tbl = el('table', 'cmp-tbl');
                 const thead = el('thead');
                 const hr = el('tr');
-                hr.append(el('th', '', 'Setting'), el('th', '', 'A'), el('th', '', 'B'));
+                hr.append(el('th', '', Tx('Setting')), el('th', '', 'A'), el('th', '', 'B'));
                 thead.append(hr);
                 const tbody = el('tbody');
                 for (const d of paramDiffs) {
@@ -3015,9 +3015,9 @@
             content.append(pSec);
 
             const mSec = el('div', 'cmp-sec');
-            mSec.append(el('h5', '', 'Prompts'));
+            mSec.append(el('h5', '', Tx('Prompts')));
             if (!promptDiffs.length) {
-                mSec.append(el('div', 'cmp-none', 'Prompts are identical.'));
+                mSec.append(el('div', 'cmp-none', Tx('Prompts are identical.')));
             } else {
                 const plist = el('div', 'cmp-plist');
                 for (const d of promptDiffs) {
@@ -3037,10 +3037,10 @@
         renderDiff();
 
         await showDialog({
-            title: 'Compare presets',
+            title: Tx('Compare presets'),
             body: wrap,
             wide: true,
-            buttons: [{ label: 'Close', value: 'close', primary: true, cancel: true }],
+            buttons: [{ label: Tx('Close'), value: 'close', primary: true, cancel: true }],
         });
     }
 
@@ -3065,7 +3065,7 @@
         if (changed) {
             const r = await storeOp('applySort', k, rest);
             if (takeLib(r, k)) render();
-            else notify('Could not save the new order.');
+            else notify(Tx('Could not save the new order.'));
         } else {
             render();
         }
@@ -3111,12 +3111,12 @@
                 }
                 drag.names = [...selection].filter(n => names.includes(n));
                 if (!drag.names.length) { cleanupDrag(); return; }
-                ui.ghost.textContent = drag.names.length === 1 ? drag.names[0] : `${drag.names.length} presets`;
+                ui.ghost.textContent = drag.names.length === 1 ? drag.names[0] : Tx('{count} presets', { count: drag.names.length });
                 for (const n of drag.names) for (const r of rowsByName.get(n) || []) r.classList.add('dragging');
             } else {
                 const f = folderById(drag.folderId);
                 if (!f) { cleanupDrag(); return; }
-                ui.ghost.textContent = `Folder: ${f.name}`;
+                ui.ghost.textContent = Tx('Folder: {name}', { name: f.name });
                 for (const r of ui.list.querySelectorAll(`.folder-row[data-folder="${drag.folderId}"]`)) r.classList.add('dragging');
             }
             drag.active = true;
@@ -3310,7 +3310,7 @@
         const items = [];
         const list = lib?.folders || [];
         const tops = list.filter(f => !f.parent);
-        items.push({ label: 'Not in a folder', run: () => moveToFolder(targets, null) });
+        items.push({ label: Tx('Not in a folder'), run: () => moveToFolder(targets, null) });
         if (tops.length) items.push('-');
         for (const f of tops) {
             items.push({ label: f.name, color: f.color, run: () => moveToFolder(targets, f.id) });
@@ -3320,7 +3320,7 @@
         }
         items.push('-');
         items.push({
-            label: '+ New folder…',
+            label: Tx('+ New folder…'),
             run: async () => {
                 const id = await createFolder(null);
                 if (id) await moveToFolder(targets, id);
@@ -3335,41 +3335,41 @@
         const cur = selectedNameOf(kind);
         const items = [];
         if (one) {
-            if (name === cur && isDirty()) items.push({ label: 'Save changes', guide: 'ui-preset-save', run: () => saveCurrentPreset().catch(e => notify(cleanErr(e))) });
-            if (!showsDetails) items.push({ label: 'Details', guide: 'ui-preset-details', run: () => { activeName = name; followCurrent = false; setDetails(true); refreshRowStates(); } });
+            if (name === cur && isDirty()) items.push({ label: Tx('Save changes'), guide: 'ui-preset-save', run: () => saveCurrentPreset().catch(e => notify(cleanErr(e))) });
+            if (!showsDetails) items.push({ label: Tx('Details'), guide: 'ui-preset-details', run: () => { activeName = name; followCurrent = false; setDetails(true); refreshRowStates(); } });
         }
         const starred = targets.filter(n => metaOf(n)?.star).length;
-        if (starred < targets.length) items.push({ label: one ? 'Star' : 'Star selected', guide: 'ui-preset-fav', run: () => setStar(targets, true) });
-        if (starred > 0) items.push({ label: one ? 'Unstar' : 'Unstar selected', guide: 'ui-preset-fav', run: () => setStar(targets, false) });
+        if (starred < targets.length) items.push({ label: one ? Tx('Star') : Tx('Star selected'), guide: 'ui-preset-fav', run: () => setStar(targets, true) });
+        if (starred > 0) items.push({ label: one ? Tx('Unstar') : Tx('Unstar selected'), guide: 'ui-preset-fav', run: () => setStar(targets, false) });
         items.push('-');
-        items.push({ label: 'Move to folder…', guide: 'ui-preset-move', submenu: () => moveSubmenu(targets) });
-        items.push({ label: 'New folder…', guide: 'ui-preset-folder', run: () => createFolder(null) });
+        items.push({ label: Tx('Move to folder…'), guide: 'ui-preset-move', submenu: () => moveSubmenu(targets) });
+        items.push({ label: Tx('New folder…'), guide: 'ui-preset-folder', run: () => createFolder(null) });
         if (one) {
             items.push('-');
             if (kind === 'openai' && names.length >= 2) {
                 items.push({
-                    label: name !== cur && cur ? 'Compare with current…' : 'Compare with…',
+                    label: name !== cur && cur ? Tx('Compare with current…') : Tx('Compare with…'),
                     guide: 'ui-preset-compare',
                     run: () => openCompareDialog(name, name !== cur && cur ? cur : undefined).catch(e => notify(cleanErr(e))),
                 });
             }
-            items.push({ label: 'Set picture…', guide: 'ui-preset-icon', run: () => pickIconFileFor(name) });
+            items.push({ label: Tx('Set picture…'), guide: 'ui-preset-icon', run: () => pickIconFileFor(name) });
             if (getIconUrl(kind, name)) {
-                items.push({ label: 'Remove picture', guide: 'ui-preset-icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
+                items.push({ label: Tx('Remove picture'), guide: 'ui-preset-icon', run: () => clearPresetIcon(name).catch(e => notify(cleanErr(e))) });
             }
-            items.push({ label: 'Rename…', key: 'F2', run: () => promptRenamePreset(name) });
-            items.push({ label: 'Duplicate', key: 'Ctrl+D', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
+            items.push({ label: Tx('Rename…'), key: 'F2', run: () => promptRenamePreset(name) });
+            items.push({ label: Tx('Duplicate'), key: 'Ctrl+D', run: () => duplicatePreset(name).catch(e => notify(cleanErr(e))) });
             if (kind === 'openai' && kit.came && update()) {
                 const was = update().before(name);
-                if (names.length >= 2) items.push({ label: 'Update from another preset…', guide: 'ui-preset-update', run: () => update().openBetween({ target: name }).catch(e => notify(cleanErr(e))) });
-                if (was) items.push({ label: `Back to “${was}”`, guide: 'ui-preset-update', run: () => update().back(name) });
+                if (names.length >= 2) items.push({ label: Tx('Update from another preset…'), guide: 'ui-preset-update', run: () => update().openBetween({ target: name }).catch(e => notify(cleanErr(e))) });
+                if (was) items.push({ label: Tx('Back to “{was}”', { was }), guide: 'ui-preset-update', run: () => update().back(name) });
             }
-            items.push({ label: 'Export…', guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
+            items.push({ label: Tx('Export…'), guide: 'ui-preset-export', run: () => exportPreset(name).catch(e => notify(cleanErr(e))) });
             items.push('-');
-            items.push({ label: 'Delete', key: 'Del', danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
+            items.push({ label: Tx('Delete'), key: Tx('Del'), danger: true, run: () => deletePresetsFlow([name]).catch(e => notify(cleanErr(e))) });
         } else {
             items.push('-');
-            items.push({ label: `Delete ${targets.length} presets`, key: 'Del', danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
+            items.push({ label: Tx('Delete {count} presets', { count: targets.length }), key: Tx('Del'), danger: true, run: () => deletePresetsFlow(targets).catch(e => notify(cleanErr(e))) });
         }
         openMenu(items, x, y, opts);
     }
@@ -3377,30 +3377,30 @@
         const f = folderById(id);
         if (!f) return;
         const items = [
-            { label: 'Rename…', run: () => renameFolder(id) },
+            { label: Tx('Rename…'), run: () => renameFolder(id) },
             {
-                label: 'Colour',
+                label: Tx('Colour'),
                 submenu: () => COLORS.map((c, i) => ({
-                    label: ['Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Orange', 'Grey'][i] || c,
+                    label: [Tx('Red'), Tx('Yellow'), Tx('Green'), Tx('Cyan'), Tx('Blue'), Tx('Purple'), Tx('Orange'), Tx('Grey')][i] || c,
                     color: c,
                     run: () => applyFolderColor(id, c),
                 })),
             },
         ];
         if (f.parent) {
-            items.push({ label: 'Move to top level', run: () => moveFolderTo(id, null) });
+            items.push({ label: Tx('Move to top level'), run: () => moveFolderTo(id, null) });
         } else {
             items.push({
-                label: 'Move into folder…',
+                label: Tx('Move into folder…'),
                 submenu: () => {
                     const tops = (lib?.folders || []).filter(x => !x.parent && x.id !== id);
-                    if (!tops.length) return [{ label: 'No other folders', disabled: true }];
+                    if (!tops.length) return [{ label: Tx('No other folders'), disabled: true }];
                     return tops.map(x => ({ label: x.name, color: x.color, run: () => moveFolderTo(id, x.id) }));
                 },
             });
         }
         items.push('-');
-        items.push({ label: 'Delete folder…', danger: true, run: () => deleteFolderFlow(id) });
+        items.push({ label: Tx('Delete folder…'), danger: true, run: () => deleteFolderFlow(id) });
         openMenu(items, x, y);
     }
 
@@ -3546,7 +3546,7 @@
         ui.bulkMove.addEventListener('click', async () => {
             const targets = [...selection].filter(n => names.includes(n));
             if (!targets.length) return;
-            const v = await pickFolderDialog(`Move ${targets.length} preset${targets.length === 1 ? '' : 's'} to…`);
+            const v = await pickFolderDialog(Tx('Move {n} preset to…|Move {n} presets to…', { n: targets.length }));
             if (v === CANCEL) return;
             if (v === '__new__') {
                 const id = await createFolder(null);
@@ -3581,14 +3581,14 @@
     let refreshTimer = null;
     let posRaf = 0;
     const KIND_SHORT = {
-        openai: 'Chat',
-        textgenerationwebui: 'Text',
-        kobold: 'Kobold',
+        openai: Tx('Chat'),
+        textgenerationwebui: Tx('Text'),
+        kobold: Tx('Kobold'),
         novel: 'NovelAI',
-        context: 'Context',
-        instruct: 'Instruct',
-        sysprompt: 'System',
-        reasoning: 'Reasoning',
+        context: Tx('Context'),
+        instruct: Tx('Instruct'),
+        sysprompt: Tx('System'),
+        reasoning: Tx('Reasoning'),
     };
 
     const OF_SERVICE = ['openai', 'textgenerationwebui', 'kobold', 'novel'];
@@ -3629,13 +3629,13 @@
     function windowItems() {
         const run = fn => () => Promise.resolve(fn()).catch(e => notify(cleanErr(e)));
         return [
-            { label: showsDetails ? 'Hide details' : 'Show details', guide: 'ui-preset-details', run: () => setDetails(!showsDetails) },
+            { label: showsDetails ? Tx('Hide details') : Tx('Show details'), guide: 'ui-preset-details', run: () => setDetails(!showsDetails) },
             '-',
-            { label: 'Import…', guide: 'ui-preset-import', run: run(importPreset) },
-            { label: 'New folder…', guide: 'ui-preset-folder', run: run(() => createFolder(null)) },
-            { label: 'Sort for me', guide: 'ui-preset-sort', disabled: names.length < 2, run: run(openSortDialog) },
-            ...(deletedHere.some(x => x.k === kind) ? [{ label: (n => (n.length === 1 ? `Put back “${n[0].name}”` : `Put back ${n.length} deleted presets`))(deletedHere.filter(x => x.k === kind)), guide: 'ui-preset-undo', run: run(() => undoDeleted(kind)) }] : []),
-            ...(lib?.orderUndo ? [{ label: 'Undo sort', guide: 'ui-preset-undo', run: run(undoSort) }] : []),
+            { label: Tx('Import…'), guide: 'ui-preset-import', run: run(importPreset) },
+            { label: Tx('New folder…'), guide: 'ui-preset-folder', run: run(() => createFolder(null)) },
+            { label: Tx('Sort for me'), guide: 'ui-preset-sort', disabled: names.length < 2, run: run(openSortDialog) },
+            ...(deletedHere.some(x => x.k === kind) ? [{ label: (n => (n.length === 1 ? Tx('Put back “{name}”', { name: n[0].name }) : Tx('Put back {count} deleted presets', { count: n.length })))(deletedHere.filter(x => x.k === kind)), guide: 'ui-preset-undo', run: run(() => undoDeleted(kind)) }] : []),
+            ...(lib?.orderUndo ? [{ label: Tx('Undo sort'), guide: 'ui-preset-undo', run: run(undoSort) }] : []),
         ];
     }
     // The details stand beside the list for those who want them; that stays until they are hidden.
@@ -3656,7 +3656,7 @@
     function renderFooter() {
         if (!built) return;
         renderKindTabs();
-        ui.panel.setAttribute('aria-label', KIND_LABEL[kind] || 'Presets');
+        ui.panel.setAttribute('aria-label', KIND_LABEL[kind] || Tx('Presets'));
     }
     function ensureSelectionValid() {
         for (const n of [...selection]) if (!names.includes(n)) selection.delete(n);
@@ -4000,7 +4000,7 @@
                 const o = on && update().imported(name);
                 if (!o) return;
                 kit.ai?.refresh?.();
-                window.toastr?.info(`Click here to update “${o.from}” with it. Your changes stay.`, `“${name}” looks like a new version`, { timeOut: 15000, extendedTimeOut: 8000, escapeHtml: true, onclick: () => update().openBetween({ source: name, target: o.from }) });
+                window.toastr?.info(Tx('Click here to update “{from}” with it. Your changes stay.', { from: o.from }), Tx('“{name}” looks like a new version', { name }), { timeOut: 15000, extendedTimeOut: 8000, escapeHtml: true, onclick: () => update().openBetween({ source: name, target: o.from }) });
             }, 300);
         });
         onEv('PRESET_CHANGED', payload => {

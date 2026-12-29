@@ -13,7 +13,7 @@
         .snt-drop { position: absolute; left: 6px; right: 6px; height: 3px; border-radius: 2px; background: var(--hot); pointer-events: none; z-index: 3; } .snt-drop.no { background: #c9584e; } .snt-drop span { position: absolute; left: 10px; top: 6px; max-width: calc(100% - 20px); padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--SmartThemeBlurTintColor, #171717); background: oklch(from var(--SmartThemeBlurTintColor, #171717) l c h / 1); font-size: 13px; }
         .snt-note.ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; } .snt-note.ask button { padding: 5px 12px; border-radius: 8px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); font-weight: 600; } .snt-note.ask button:hover:not(:disabled) { background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 20%, transparent); }
         .odd { flex: 0 0 auto; padding: 2px 5px; border-radius: 6px; font-size: 11px; opacity: 0.7; } .odd:hover, .odd:focus-visible { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 12%, transparent); }`;
-    const WHY = { between: 'Notes, extensions and lorebook entries stay together here: it can only stand before or behind them.', fills: 'SillyTavern fills this one in: it can stand before or behind the chat, not in it.' };
+    const WHY = { between: Tx('Notes, extensions and lorebook entries stay together here: it can only stand before or behind them.'), fills: Tx('SillyTavern fills this one in: it can stand before or behind the chat, not in it.') };
     const ORDER = 'ui-plus-pe-order';
 
     // api: el, btn, icon, sent(): the box, root(), promptOf, order(), readOnly(), act, put(id, before), say, soon(): count now, select, next(): the next message, now(): the same, or null when what is shown can't be moved
@@ -34,12 +34,12 @@
             mark(n, piece);
             if (!at.has(piece) || !O.canMove(piece, st)) return el('span', '', name);
             const b = btn('snt-go', name, 'ui-plus-pe-sent', () => api.select(piece.id));
-            if (!api.readOnly()) { const g = el('span', 'grip'); g.append(icon('fa-grip-vertical')); g.title = 'Drag it to where it should stand, or Alt+↑ ↓'; n.prepend(g); b.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown'); }
+            if (!api.readOnly()) { const g = el('span', 'grip'); g.append(icon('fa-grip-vertical')); g.title = Tx('Drag it to where it should stand, or Alt+↑ ↓'); n.prepend(g); b.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown'); }
             return b;
         }
         function numbers(piece) {
             const p = piece.depth !== undefined && at.has(piece) ? api.promptOf(piece.id) : null; if (!p || !O.canMove(piece, st)) return null;
-            const s = el('small', 'num', `depth ${piece.depth} · order ${p.injection_order ?? 100}`); s.title = "SillyTavern's numbers for this place. They change by themselves when you move it."; return s;
+            const s = el('small', 'num', Tx('depth {depth} · order {order}', { depth: piece.depth, order: p.injection_order ?? 100 })); s.title = Tx("SillyTavern's numbers for this place. They change by themselves when you move it."); return s;
         }
         // Before the first piece of a spot that isn't sent as it stands in the list
         function notes() {
@@ -47,15 +47,15 @@
             const out = new Map();
             for (const d of O.differs(sent())) {
                 const first = pieces.find(p => p.depth === d.depth && d.ids.includes(p.id)); if (!first) continue;
-                const n = el('div', 'snt-note ask'), b = btn('', 'Send in my order', ORDER, () => asListed(d.depth)); b.disabled = api.readOnly();
-                n.append(el('span', '', d.why === 'speaker' ? "Not in your list's order: at one spot SillyTavern sorts by who says it." : "Not in your list's order: their numbers say so."), b); out.set(first, n);
+                const n = el('div', 'snt-note ask'), b = btn('', Tx('Send in my order'), ORDER, () => asListed(d.depth)); b.disabled = api.readOnly();
+                n.append(el('span', '', d.why === 'speaker' ? Tx("Not in your list's order: at one spot SillyTavern sorts by who says it.") : Tx("Not in your list's order: their numbers say so.")), b); out.set(first, n);
             }
             return out;
         }
-        function asListed(depth) { const patch = O.asListed(on(), depth); if (patch?.size) write(patch, 'Sent in the order of your list.'); }
+        function asListed(depth) { const patch = O.asListed(on(), depth); if (patch?.size) write(patch, Tx('Sent in the order of your list.')); }
         // Which prompts of the list are sent in another order: id → why
         const odd = () => new Map(O.differs(sent()).flatMap(d => d.ids.map(id => [id, d.why])));
-        function sign(why, go) { const b = btn('odd', undefined, ORDER, e => { e.stopPropagation(); go(); }, why === 'speaker' ? 'Sent in another order: SillyTavern sorts by who says it. Click to see it.' : 'Sent in another order: its number says so. Click to see it.'); b.append(icon('fa-shuffle')); return b; }
+        function sign(why, go) { const b = btn('odd', undefined, ORDER, e => { e.stopPropagation(); go(); }, why === 'speaker' ? Tx('Sent in another order: SillyTavern sorts by who says it. Click to see it.') : Tx('Sent in another order: its number says so. Click to see it.')); b.append(icon('fa-shuffle')); return b; }
 
         // ---- Writing ----
         function write(patch, says) { const ok = api.act(() => { for (const [id, f] of patch) { const p = api.promptOf(id); if (p) Object.assign(p, f); } return true; }, says); if (ok) { busy = performance.now(); api.soon(); } return ok; }
@@ -103,7 +103,7 @@
             const b = api.root().activeElement; if (!b?.matches?.('.snt-go') || !['ArrowUp', 'ArrowDown'].includes(e.key) || e.ctrlKey || e.metaKey || e.shiftKey) return false;
             const by = e.key === 'ArrowUp' ? -1 : 1;
             if (!e.altKey) { const all = [...api.sent().querySelectorAll('.snt-go')].filter(n => n.getClientRects().length), to = all[all.indexOf(b) + by]; if (to) { to.focus({ preventScroll: true }); to.closest('.snt-p').scrollIntoView({ block: 'nearest' }); } return true; }
-            if (api.readOnly()) { api.say('This SillyTavern can only be read here.'); return true; }
+            if (api.readOnly()) { api.say(Tx('This SillyTavern can only be read here.')); return true; }
             if (!api.now()) return true;
             if (waits()) { more = Math.max(-3, Math.min(3, more + by)); return true; }
             go(pieces[b.closest('.snt-p').dataset.from]?.id, by); return true;

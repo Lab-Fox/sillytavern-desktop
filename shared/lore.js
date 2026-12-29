@@ -1,21 +1,22 @@
 // A lorebook as a list one can read (Batch 32): what stands in a row, finding, and why an entry comes up or doesn't.
 // Without a page, for the unit tests. The page: page/lore.js. Entries are SillyTavern's own (scripts/world-info.js).
+import { Tx } from './say.js';
 const str = v => (typeof v === 'string' ? v : '');
 const list = v => (Array.isArray(v) ? v.map(x => String(x ?? '').trim()).filter(Boolean) : []);
 const flat = s => str(s).replace(/\s+/g, ' ').trim();
 
 export const kindOf = e => (e?.constant ? 'always' : e?.vectorized ? 'meaning' : 'keys');
-export const KINDS = { always: 'Always there', keys: 'By keyword', meaning: 'By meaning' };
+export const KINDS = { always: Tx('Always there'), keys: Tx('By keyword'), meaning: Tx('By meaning') };
 // { text, own }: own false when it has no title: its keywords stand there, or how its text begins
 export function nameOf(e) {
     const title = flat(e?.comment); if (title) return { text: title, own: true };
-    return { text: list(e?.key).join(', ') || flat(e?.content).slice(0, 90) || 'Empty entry', own: false };
+    return { text: list(e?.key).join(', ') || flat(e?.content).slice(0, 90) || Tx('Empty entry'), own: false };
 }
 export function underOf(e) {
     const keys = list(e?.key).join(', '), kind = kindOf(e);
     if (kind === 'always') return KINDS.always;
-    if (!flat(e?.comment)) return keys ? 'No title, so its keywords stand here' : 'No title and no keywords';
-    return keys || (kind === 'meaning' ? KINDS.meaning : 'No keywords');
+    if (!flat(e?.comment)) return keys ? Tx('No title, so its keywords stand here') : Tx('No title and no keywords');
+    return keys || (kind === 'meaning' ? KINDS.meaning : Tx('No keywords'));
 }
 // SillyTavern's own guess for tokens
 export const sizeOf = e => Math.ceil(str(e?.content).length / 3.35);
@@ -34,7 +35,7 @@ export function find(entries, query) {
     }
     return out;
 }
-export const FILTERS = [['on', 'On'], ['used', 'In the last reply'], ['untitled', 'Without a title']];
+export const FILTERS = [['on', Tx('On')], ['used', Tx('In the last reply')], ['untitled', Tx('Without a title')]];
 // used: Set of uids that went out with the last reply
 export const passes = (e, filter, used) => (filter === 'on' ? !e.disable : filter === 'used' ? !!used?.has(Number(e.uid)) : filter === 'untitled' ? !flat(e.comment) : true);
 
@@ -67,35 +68,35 @@ export function hits(text, key, e = {}, settings = {}) {
 const some = l => (l.length > 4 ? `${l.slice(0, 4).join(', ')} …` : l.join(', '));
 // came: SillyTavern took it. pass: its filter lets this character in. fill: SillyTavern's macros in keywords
 export function why(e, { came, text, settings = {}, pass = true, fill = s => s }) {
-    const keys = list(e.key), other = e.selective !== false ? list(e.keysecondary) : [], has = k => hits(text, fill(k), e, settings), hit = keys.find(has), chance = came && e.useProbability && Number(e.probability) < 100 ? `, ${Number(e.probability)} of 100 times` : '';
-    if (came) return `${e.constant ? KINDS.always : hit ? `“${hit}” is in it` : 'Another entry brings it along'}${chance}`;
-    if (e.disable) return 'Switched off';
-    if (Array.isArray(e.triggers) && e.triggers.length && !e.triggers.includes('normal')) return 'Not for normal replies';
-    if (!pass) return 'Not for this character';
-    if (Number(e.delay) > 1) return `Waits until the chat has ${Number(e.delay)} messages`;
-    if (!hit && !e.constant) return kindOf(e) === 'meaning' ? "By meaning: can't be tried here" : keys.length ? 'None of its keywords' : 'It has no keywords';
-    if (e.delayUntilRecursion) return 'Only when another entry brings it along';
+    const keys = list(e.key), other = e.selective !== false ? list(e.keysecondary) : [], has = k => hits(text, fill(k), e, settings), hit = keys.find(has), chance = came && e.useProbability && Number(e.probability) < 100 ? Tx(', {probability} of 100 times', { probability: Number(e.probability) }) : '';
+    if (came) return `${e.constant ? KINDS.always : hit ? Tx('“{hit}” is in it', { hit }) : Tx('Another entry brings it along')}${chance}`;
+    if (e.disable) return Tx('Switched off');
+    if (Array.isArray(e.triggers) && e.triggers.length && !e.triggers.includes('normal')) return Tx('Not for normal replies');
+    if (!pass) return Tx('Not for this character');
+    if (Number(e.delay) > 1) return Tx('Waits until the chat has {delay} messages', { delay: Number(e.delay) });
+    if (!hit && !e.constant) return kindOf(e) === 'meaning' ? Tx("By meaning: can't be tried here") : keys.length ? Tx('None of its keywords') : Tx('It has no keywords');
+    if (e.delayUntilRecursion) return Tx('Only when another entry brings it along');
     if (other.length && !e.constant) {
         const there = other.filter(has), logic = Number(e.selectiveLogic) || 0;
-        if (logic === 0 && !there.length) return `Also needs one of: ${some(other)}`;
-        if (logic === 3 && there.length < other.length) return `Also needs: ${some(other.filter(k => !there.includes(k)))}`;
-        if (logic === 2 && there.length) return `Not together with: ${some(there)}`;
-        if (logic === 1 && there.length === other.length) return `Not when all of these are there: ${some(other)}`;
+        if (logic === 0 && !there.length) return Tx('Also needs one of: {some}', { some: some(other) });
+        if (logic === 3 && there.length < other.length) return Tx('Also needs: {some}', { some: some(other.filter(k => !there.includes(k))) });
+        if (logic === 2 && there.length) return Tx('Not together with: {some}', { some: some(there) });
+        if (logic === 1 && there.length === other.length) return Tx('Not when all of these are there: {some}', { some: some(other) });
     }
-    if (str(e.group).trim()) return 'Another entry of its group came';
-    return 'No room left for it';
+    if (str(e.group).trim()) return Tx('Another entry of its group came');
+    return Tx('No room left for it');
 }
 
 // ---- Where a lorebook is used ----
 // uses: { all, card, person, chat, you }
 export function usedWords(u, { person = '' } = {}) {
-    const l = [u.all && 'everywhere', (u.card || u.person) && `with ${person || 'this character'}`, u.chat && 'in this chat', u.you && 'with you'].filter(Boolean);
-    return l.length ? `Used ${l.join(', ')}` : 'Not in use';
+    const l = [u.all && 'everywhere', (u.card || u.person) && Tx('with {person}', { person: person || Tx('this character') }), u.chat && Tx('in this chat'), u.you && Tx('with you')].filter(Boolean);
+    return l.length ? Tx('Used {l}', { l: l.join(', ') }) : Tx('Not in use');
 }
 
 // ---- The entry beside the list (Batch 33) ----
 // Where it stands in the prompt: SillyTavern's position, in the chat with its role
-export const PLACES = [['0', 'Before the character'], ['1', 'After the character'], ['5', 'Before the example messages'], ['6', 'After the example messages'], ['2', "Above the author's note"], ['3', "Below the author's note"], ['4:0', 'In the chat, as system'], ['4:1', 'In the chat, as you'], ['4:2', 'In the chat, as the AI'], ['7', 'Where a macro asks for it']];
+export const PLACES = [['0', Tx('Before the character')], ['1', Tx('After the character')], ['5', Tx('Before the example messages')], ['6', Tx('After the example messages')], ['2', Tx("Above the author's note")], ['3', Tx("Below the author's note")], ['4:0', Tx('In the chat, as system')], ['4:1', Tx('In the chat, as you')], ['4:2', Tx('In the chat, as the AI')], ['7', Tx('Where a macro asks for it')]];
 export const placeOf = e => (Number(e?.position) === 4 ? `4:${Number(e.role) || 0}` : String(Number(e?.position) || 0));
 export function placed(id) { const [position, role] = String(id).split(':').map(Number); return { position, role: position === 4 ? role || 0 : null }; }
 export const chanceOf = e => (e?.useProbability === false || e?.probability === null || e?.probability === undefined ? 100 : Number(e.probability));
@@ -103,15 +104,15 @@ export const chanceOf = e => (e?.useProbability === false || e?.probability === 
 // What is set beyond the few fields of our form, in words
 export function extras(e) {
     const out = [], n = k => Number(e?.[k]) || 0, other = e?.selective !== false ? list(e?.keysecondary) : [];
-    if (other.length) out.push(`${['needs one of', 'not when all are there:', 'not together with', 'needs all of'][Number(e.selectiveLogic) || 0]} ${some(other)}`);
-    if (Array.isArray(e?.characterFilter) ? e.characterFilter.length : e?.characterFilter?.names?.length || e?.characterFilter?.tags?.length) out.push('only for some characters');
-    if (e?.triggers?.length) out.push('only for some kinds of replies');
-    if (n('sticky')) out.push(`stays for ${n('sticky')} messages`); if (n('cooldown')) out.push(`rests for ${n('cooldown')} messages`); if (n('delay')) out.push(`waits for ${n('delay')} messages`);
-    if (flat(e?.group)) out.push(`group “${flat(e.group)}”`);
-    if (e?.delayUntilRecursion) out.push('only when another entry brings it along'); else if (e?.excludeRecursion) out.push('no other entry brings it along'); if (e?.preventRecursion) out.push('brings no others along');
-    if (typeof e?.scanDepth === 'number') out.push(`looks at ${e.scanDepth} messages`); if (typeof e?.caseSensitive === 'boolean' || typeof e?.matchWholeWords === 'boolean') out.push('its own way to read keywords');
-    if (['matchPersonaDescription', 'matchCharacterDescription', 'matchCharacterPersonality', 'matchCharacterDepthPrompt', 'matchScenario', 'matchCreatorNotes'].some(k => e?.[k])) out.push('keywords count outside the chat too');
-    if (e?.ignoreBudget) out.push('always finds room'); if (Number(e?.position) === 7) out.push(flat(e.outletName) ? `outlet “${flat(e.outletName)}”` : 'its outlet has no name yet'); if (flat(e?.automationId)) out.push('starts a quick reply');
+    if (other.length) out.push(`${[Tx('needs one of'), Tx('not when all are there:'), Tx('not together with'), Tx('needs all of')][Number(e.selectiveLogic) || 0]} ${some(other)}`);
+    if (Array.isArray(e?.characterFilter) ? e.characterFilter.length : e?.characterFilter?.names?.length || e?.characterFilter?.tags?.length) out.push(Tx('only for some characters'));
+    if (e?.triggers?.length) out.push(Tx('only for some kinds of replies'));
+    if (n('sticky')) out.push(Tx('stays for {count} messages', { count: n('sticky') })); if (n('cooldown')) out.push(Tx('rests for {count} messages', { count: n('cooldown') })); if (n('delay')) out.push(Tx('waits for {count} messages', { count: n('delay') }));
+    if (flat(e?.group)) out.push(Tx('group “{name}”', { name: flat(e.group) }));
+    if (e?.delayUntilRecursion) out.push(Tx('only when another entry brings it along')); else if (e?.excludeRecursion) out.push(Tx('no other entry brings it along')); if (e?.preventRecursion) out.push(Tx('brings no others along'));
+    if (typeof e?.scanDepth === 'number') out.push(Tx('looks at {count} messages', { count: e.scanDepth })); if (typeof e?.caseSensitive === 'boolean' || typeof e?.matchWholeWords === 'boolean') out.push(Tx('its own way to read keywords'));
+    if (['matchPersonaDescription', 'matchCharacterDescription', 'matchCharacterPersonality', 'matchCharacterDepthPrompt', 'matchScenario', 'matchCreatorNotes'].some(k => e?.[k])) out.push(Tx('keywords count outside the chat too'));
+    if (e?.ignoreBudget) out.push(Tx('always finds room')); if (Number(e?.position) === 7) out.push(flat(e.outletName) ? Tx('outlet “{name}”', { name: flat(e.outletName) }) : Tx('its outlet has no name yet')); if (flat(e?.automationId)) out.push(Tx('starts a quick reply'));
     return out;
 }
 // What all of them have, undefined: not the same

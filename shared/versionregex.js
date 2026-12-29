@@ -4,6 +4,7 @@
 // waits "off": those of them the user had switched off. A regex that is in no version is for all of them.
 // A switch is written as SillyTavern's own on and off, so the preset is right without this app too.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopVersionRegex.
+import { Tx } from './say.js';
 import { asMeant, kindOf, linksIn, marksOf, sameRegex, withLinks } from './promptregex.js';
 import { FIRST, KEY, asPrompt, bodyOf, removeVersion, versionsIn, withBody, withVersion } from './promptversions.js';
 
@@ -161,13 +162,13 @@ function renamed({ prompts, order, extensions }, to, id, name) {
 }
 
 // ---- Several prompts into one ----
-const label = p => String(p?.name ?? '').trim() || 'No name';
+const label = p => String(p?.name ?? '').trim() || Tx('No name');
 const SEP = '[\\s:;–—|/•.,·~_-]', HEAD = new RegExp(`(?:${SEP}|[(\\[{【「])+$`, 'u'), TAIL = new RegExp(`^(?:${SEP}|[)\\]}】」])+`, 'u');
 const bare = t => { t = t.replace(TAIL, '').replace(new RegExp(`${SEP}+$`, 'u'), ''); const m = t.match(/^[(\[{【「](.*)[)\]}】」]$/su) || t.match(/^[(\[{【「]([^)\]}】」]*)$/su) || t.match(/^([^(\[{【「]*)[)\]}】」]$/su); return (m ? m[1] : t).trim(); };
 const lettersIn = t => (t.match(/\p{L}/gu) || []).length, enough = t => lettersIn(t) >= (/[^\x00-\u024f]/.test(t.replace(/[^\p{L}]/gu, '')) ? 2 : 3);
 // "Style: Short" and "Style: Long": { common: 'Style', names: ['Short', 'Long'] }; nothing in common: whole names.
 export function shortNames(all) {
-    const full = all.map(n => String(n ?? '').trim() || 'No name'), chars = full.map(n => [...n]), word = c => c !== undefined && /[\p{L}\p{N}]/u.test(c), least = Math.min(...chars.map(c => c.length));
+    const full = all.map(n => String(n ?? '').trim() || Tx('No name')), chars = full.map(n => [...n]), word = c => c !== undefined && /[\p{L}\p{N}]/u.test(c), least = Math.min(...chars.map(c => c.length));
     const run = (from, step) => { let n = 0; while (n < least && chars.every(c => c[from(c, n)] === chars[0][from(chars[0], n)])) n++; while (n && chars.some(c => word(c[from(c, n - 1)]) && word(c[from(c, n)]))) n -= step; return n; };
     const head = run((c, i) => i, 1), start = chars[0].slice(0, head).join('').replace(HEAD, '').trim();
     let common = '', names = full;
@@ -181,11 +182,11 @@ export function shortNames(all) {
 }
 // In words for the user; nothing when it can be done. fixed(prompt): SillyTavern needs it; setting(id): the name of a setting that switches it
 export function whyNotJoined(list, { fixed = () => false, setting = () => '', nameOf = label } = {}) {
-    if (list.length < 2) return 'Choose two or more prompts.';
+    if (list.length < 2) return Tx('Choose two or more prompts.');
     const filled = list.find(p => p.marker), by = list.map(p => setting(p.identifier)).find(Boolean);
-    if (filled) return `SillyTavern fills in “${nameOf(filled)}”, so it can't have versions.`;
-    if (list.filter(fixed).length > 1) return `SillyTavern needs ${list.filter(fixed).slice(0, 2).map(p => `“${nameOf(p)}”`).join(' and ')} as prompts of their own.`;
-    return by ? `The setting “${by}” of this preset switches between them.` : '';
+    if (filled) return Tx("SillyTavern fills in “{name}”, so it can't have versions.", { name: nameOf(filled) });
+    if (list.filter(fixed).length > 1) return Tx('SillyTavern needs {list} as prompts of their own.', { list: list.filter(fixed).slice(0, 2).map(p => `“${nameOf(p)}”`).join(', ') });
+    return by ? Tx('The setting “{by}” of this preset switches between them.', { by }) : '';
 }
 // Which regexes are only for some of these versions. of(prompt id): its versions here; whole: how many versions there are
 function sharedOut(list, links, among, of, whole) {

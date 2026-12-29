@@ -52,25 +52,25 @@
     // Each panel is SillyTavern's own drawer (a .drawer-content inside a
     // .drawer with a .drawer-toggle).
     const PANELS = [
-        { key: 'characters', label: 'Characters', drawer: '#right-nav-panel' },
-        { key: 'persona', label: 'You', drawer: '#PersonaManagement' },
-        { key: 'connection', label: 'Connection', drawer: '#rm_api_block' },
-        { key: 'presets', label: 'Presets', drawer: '#left-nav-panel' },
-        { key: 'formatting', label: 'Formatting', drawer: '#AdvancedFormatting' },
-        { key: 'lorebooks', label: 'Lorebooks', drawer: '#WorldInfo' },
-        { key: 'extensions', label: 'Extensions', drawer: '#rm_extensions_block' },
-        { key: 'background', label: 'Background', drawer: '#Backgrounds' },
-        { key: 'settings', label: 'Settings', drawer: '#user-settings-block' },
+        { key: 'characters', label: Tx('Characters'), drawer: '#right-nav-panel' },
+        { key: 'persona', label: Tx('You'), drawer: '#PersonaManagement' },
+        { key: 'connection', label: Tx('Connection'), drawer: '#rm_api_block' },
+        { key: 'presets', label: Tx('Presets'), drawer: '#left-nav-panel' },
+        { key: 'formatting', label: Tx('Formatting'), drawer: '#AdvancedFormatting' },
+        { key: 'lorebooks', label: Tx('Lorebooks'), drawer: '#WorldInfo' },
+        { key: 'extensions', label: Tx('Extensions'), drawer: '#rm_extensions_block' },
+        { key: 'background', label: Tx('Background'), drawer: '#Backgrounds' },
+        { key: 'settings', label: Tx('Settings'), drawer: '#user-settings-block' },
     ];
     // The strip: what one looks for, not what SillyTavern calls it. The panels
     // of one icon are tabs in the panel's title.
     const STRIP = [
-        { key: 'characters', label: 'Characters', icon: 'fa-solid fa-address-card', tabs: ['characters'] },
-        { key: 'persona', label: 'You', icon: 'fa-solid fa-face-smile', tabs: ['persona'] },
-        { key: 'lorebooks', label: 'Lorebooks', icon: 'fa-solid fa-book-atlas', tabs: ['lorebooks'] },
+        { key: 'characters', label: Tx('Characters'), icon: 'fa-solid fa-address-card', tabs: ['characters'] },
+        { key: 'persona', label: Tx('You'), icon: 'fa-solid fa-face-smile', tabs: ['persona'] },
+        { key: 'lorebooks', label: Tx('Lorebooks'), icon: 'fa-solid fa-book-atlas', tabs: ['lorebooks'] },
         { key: 'ai', label: 'AI', icon: 'fa-solid fa-wand-magic-sparkles', tabs: ['presets', 'connection', 'formatting'] },
-        { key: 'extensions', label: 'Extensions', icon: 'fa-solid fa-cubes', tabs: ['extensions'], foot: true },
-        { key: 'settings', label: 'Settings', icon: 'fa-solid fa-gear', tabs: ['settings', 'background'], foot: true },
+        { key: 'extensions', label: Tx('Extensions'), icon: 'fa-solid fa-cubes', tabs: ['extensions'], foot: true },
+        { key: 'settings', label: Tx('Settings'), icon: 'fa-solid fa-gear', tabs: ['settings', 'background'], foot: true },
     ];
     const groupOf = key => STRIP.find(g => g.tabs.includes(key)) || null;
 
@@ -1055,8 +1055,8 @@
     function syncKeep() {
         ui.keep.classList.toggle('set', keepHead);
         ui.keep.setAttribute('aria-pressed', String(keepHead));
-        ui.keep.title = keepHead ? 'Let the header hide' : 'Keep the header here';
-        ui.keep.setAttribute('aria-label', 'Keep the header here');
+        ui.keep.title = keepHead ? Tx('Let the header hide') : Tx('Keep the header here');
+        ui.keep.setAttribute('aria-label', Tx('Keep the header here'));
     }
 
     // ---- One panel over the whole page ----
@@ -1101,7 +1101,7 @@
             focusPin = pinnedKey;
             if (pinnedKey) onTitleClose('right');
             if (leftKey) openPanel(leftKey); // (closes it)
-            sayHint(HINT_KEY, 2, 'Only the chat. Alt+Z or Esc: back. The left edge brings the panels, the top edge the header.');
+            sayHint(HINT_KEY, 2, Tx('Only the chat. Alt+Z or Esc: back. The left edge brings the panels, the top edge the header.'));
         } else {
             const pin = focusPin, back = leftKey && leftKey !== pin ? leftKey : focusBack;
             focusBack = focusPin = null;
@@ -1130,8 +1130,8 @@
             const size = bar.querySelector('.size'), whole = side === 'left' && !!big;
             if (size.dataset.whole !== String(whole)) {
                 size.dataset.whole = String(whole);
-                size.title = whole ? 'Smaller (Esc)' : 'Enlarge';
-                size.setAttribute('aria-label', whole ? 'Make the panel smaller' : 'Enlarge the panel');
+                size.title = whole ? Tx('Smaller (Esc)') : Tx('Enlarge');
+                size.setAttribute('aria-label', whole ? Tx('Make the panel smaller') : Tx('Enlarge the panel'));
                 size.querySelector('i').className = whole ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
             }
             const g = key && groupOf(key);
@@ -1146,10 +1146,10 @@
             if (isPeople) {
                 const seg = el('div', 'people-seg');
                 seg.setAttribute('role', 'group');
-                seg.setAttribute('aria-label', 'Character list view');
+                seg.setAttribute('aria-label', Tx('Character list view'));
                 for (const [m, label, guide] of [
-                    ['own', "SillyTavern's list", 'people-mode-own'],
-                    ['list', 'With chats', 'people-mode-list'],
+                    ['own', Tx("SillyTavern's list"), 'people-mode-own'],
+                    ['list', Tx('With chats'), 'people-mode-list'],
                 ]) {
                     const b = el('button', 'pseg-btn', label);
                     b.type = 'button';
@@ -1158,7 +1158,7 @@
                     b.addEventListener('click', () => { kit.people?.setMode?.(m); syncTitles(); });
                     seg.append(b);
                 }
-                const titleName = el('span', 'ptitle-name', 'Characters');
+                const titleName = el('span', 'ptitle-name', Tx('Characters'));
                 titleName.setAttribute('data-guide', 'layout-tab-characters');
                 wrap.replaceChildren(titleName, seg);
                 continue;
@@ -1325,7 +1325,7 @@
             if (ui.rows[key]) continue;
             const ic = e.querySelector('.drawer-icon') || e.querySelector('[class*="fa-"]'), content = e.querySelector(':scope > .drawer-content');
             const named = [ic, e.querySelector('.drawer-toggle'), e].find(x => x?.getAttribute('title')?.trim());
-            const g = { key, extra: true, label: named?.getAttribute('title').trim().split('\n')[0] || 'Extension', icon: [...ic.classList].filter(c => /^fa-/.test(c) && c !== 'fa-fw').join(' ') || 'fa-solid fa-puzzle-piece', tabs: content ? [key] : [] };
+            const g = { key, extra: true, label: named?.getAttribute('title').trim().split('\n')[0] || Tx('Extension'), icon: [...ic.classList].filter(c => /^fa-/.test(c) && c !== 'fa-fw').join(' ') || 'fa-solid fa-puzzle-piece', tabs: content ? [key] : [] };
             const b = railButton(g);
             if (content) {
                 content.setAttribute('data-stdesk-extra', key);
@@ -1517,13 +1517,13 @@
     }
     function connectionLabel(ctx) {
         const cm = connectionManager(ctx);
-        if (!cm) return 'Connection';
+        if (!cm) return Tx('Connection');
         // SillyTavern commits selectedProfile only after it applies the profile
         // (and its connection check), so this is the connection actually in use.
         const sel = document.querySelector('#connection_profiles');
         const id = cm.selectedProfile || (sel && sel.value) || '';
         const profile = id ? cm.profiles.find(p => p.id === id) : null;
-        return profile?.name || 'No profile';
+        return profile?.name || Tx('No profile');
     }
     function loadOpenAI() {
         if (openaiMod) return Promise.resolve(openaiMod);
@@ -1625,7 +1625,7 @@
     }
     function contextText() {
         const { used, maxCtx } = ctxInfo;
-        return maxCtx > 0 ? `${fmtTok(used)} / ${fmtTok(maxCtx)}` : (used > 0 ? `${fmtTok(used)} tok` : 'Context');
+        return maxCtx > 0 ? `${fmtTok(used)} / ${fmtTok(maxCtx)}` : (used > 0 ? Tx('{tokens} tok', { tokens: fmtTok(used) }) : Tx('Context'));
     }
 
     function modelSelect(ctx) {
@@ -1663,11 +1663,11 @@
         if (opt && (opt.textContent.trim() || opt.value)) return opt.textContent.trim() || opt.value;
         if (api === 'textgenerationwebui') {
             const tg = document.querySelector('#textgen_type')?.selectedOptions?.[0]?.textContent?.trim();
-            return tg || 'Text model';
+            return tg || Tx('Text model');
         }
         if (api === 'novel') return 'NovelAI';
-        if (api === 'kobold' || api === 'koboldhorde') return 'Kobold';
-        return 'Model';
+        if (api === 'kobold' || api === 'koboldhorde') return Tx('Kobold');
+        return Tx('Model');
     }
     function presetLabel(ctx) {
         const api = activeMainApi(ctx);
@@ -1678,7 +1678,7 @@
         } catch { /* none */ }
         const sel = activePresetSelect(ctx);
         const opt = sel?.selectedOptions?.[0];
-        return opt ? (opt.textContent.trim() || opt.value) : 'Preset';
+        return opt ? (opt.textContent.trim() || opt.value) : Tx('Preset');
     }
     function updateFormHeight() {
         if (!host) return;
@@ -1729,7 +1729,7 @@
         let ts = 0, locale;
         try { const m = ctx.timestampToMoment?.(ctx.chat?.at(-1)?.send_date); ts = m?.isValid?.() ? m.valueOf() : 0; } catch { /* the date in its name */ }
         try { locale = ctx.getCurrentLocale?.(); } catch { /* the PC's */ }
-        return P.chatLabels([{ file, ts, count: ctx.chat?.length || 0 }], who, new Date(), locale || navigator.language)[0];
+        return P.chatLabels([{ file, ts, count: ctx.chat?.length || 0 }], who, new Date(), Tx.locale || locale || navigator.language)[0];
     }
     function refresh() {
         if (!on || !built) return;
@@ -1760,8 +1760,8 @@
         const activePreset = presetLabel(ctx);
         setChip('preset', activePreset);
         updatePresetChipIcon(ctx, activePreset);
-        ui.chips.preset.btn.title = `Preset: ${activePreset}`;
-        ui.chips.model.btn.title = `Model: ${modelLabel(ctx)}`;
+        ui.chips.preset.btn.title = Tx('Preset: {name}', { name: activePreset });
+        ui.chips.model.btn.title = Tx('Model: {name}', { name: modelLabel(ctx) });
         refreshAi();
         if (!openaiMod) loadOpenAI();
         refreshContext();
@@ -1777,7 +1777,7 @@
         const changed = kit.ai.unsaved().length > 0;
         box.querySelector('.ai-dot').hidden = !changed;
         ui.rows.ai?.classList.toggle('unsaved', changed && !showQuick);
-        box.title = changed ? 'AI: preset and Quick settings · the preset has changes that are not saved' : 'AI: preset and Quick settings';
+        box.title = changed ? Tx('AI: preset and Quick settings · the preset has changes that are not saved') : Tx('AI: preset and Quick settings');
     }
     // Its icon in the header, in front of the preset's name: that preset, connected or not.
     function toggleAi() {
@@ -1852,7 +1852,7 @@
         let set = null; try { set = X && d && model ? X.find(X.clean(d), apis?.[p.api]?.source || '', model)?.set : null; } catch { /* no sets */ }
         // (one without a model only changes the service: model and preset stay)
         const source = apis?.[p.api]?.source, service = model ? '' : (source && document.querySelector(`#chat_completion_source option[value="${CSS.escape(source)}"]`)?.textContent.trim()) || String(p.api || '');
-        return [service, X?.shortName?.(model) || model, p.preset, set && `Extra: ${set.name}`].filter(Boolean).join(' · ');
+        return [service, X?.shortName?.(model) || model, p.preset, set && Tx('Extra: {name}', { name: set.name })].filter(Boolean).join(' · ');
     }
     function collectMenuEntries(ctx) {
         const entries = [];
@@ -1905,7 +1905,7 @@
             filtered = [...active, ...rest];
         }
         if (!filtered.length) {
-            listEl.append(el('div', 'menu-empty', q ? 'No matches' : 'Nothing here yet'));
+            listEl.append(el('div', 'menu-empty', q ? Tx('No matches') : Tx('Nothing here yet')));
             menuKbIdx = -1;
             return;
         }
@@ -1930,7 +1930,7 @@
         ui.menu.replaceChildren();
         const ofChat = menuKind === 'chats' || menuKind === 'more';
         ui.menu.setAttribute('role', menuKind === 'meter' || ofChat ? 'dialog' : 'menu');
-        ui.menu.setAttribute('aria-label', menuKind === 'chats' ? 'Chats' : menuKind === 'more' ? 'This chat' : menuKind === 'meter' ? 'Context' : 'Choose');
+        ui.menu.setAttribute('aria-label', menuKind === 'chats' ? Tx('Chats') : menuKind === 'more' ? Tx('This chat') : menuKind === 'meter' ? Tx('Context') : Tx('Choose'));
         if (menuKind === 'meter') { menuEntries = []; kit.meter.draw(ui.menu); if (byKey) kit.meter.focus(); return; }
         if (ofChat) { menuEntries = []; kit.chatbar.draw(menuKind, ui.menu, { byKey }); return; }
         menuEntries = collectMenuEntries(ctx);
@@ -1940,9 +1940,9 @@
             const wrap = el('div', 'menu-search-wrap');
             searchInput = el('input', 'menu-search');
             searchInput.type = 'text';
-            searchInput.placeholder = 'Filter…';
+            searchInput.placeholder = Tx('Filter…');
             searchInput.value = menuFilter;
-            searchInput.setAttribute('aria-label', 'Filter list');
+            searchInput.setAttribute('aria-label', Tx('Filter list'));
             searchInput.setAttribute('data-guide', 'layout-menu-search');
             wrap.append(searchInput);
             ui.menu.append(wrap);
@@ -1951,7 +1951,7 @@
             const go = el('button', 'menu-item go', connectionLabel(ctx));
             go.type = 'button';
             go.dataset.go = 'connection';
-            go.title = 'Saved connections';
+            go.title = Tx('Saved connections');
             go.setAttribute('role', 'menuitem');
             go.setAttribute('data-guide', 'layout-chip-connection');
             ui.menu.append(go);
@@ -2047,11 +2047,11 @@
         ui.inspectorBody.replaceChildren();
 
         const barRow = el('div', 'insp-bar-row');
-        const usedStr = info.used.toLocaleString();
-        const maxStr = info.maxCtx > 0 ? info.maxCtx.toLocaleString() : '—';
+        const usedStr = info.used.toLocaleString(Tx.locale);
+        const maxStr = info.maxCtx > 0 ? info.maxCtx.toLocaleString(Tx.locale) : '—';
         barRow.append(
-            el('span', '', `Used: ${usedStr} / ${maxStr} tokens${info.maxCtx > 0 ? ` (${info.pct}%)` : ''}`),
-            el('span', '', info.maxReply > 0 ? `Max reply: ${info.maxReply.toLocaleString()} tok` : ''),
+            el('span', '', (info.maxCtx > 0 ? Tx('Used: {used} / {max} tokens ({pct}%)', { used: usedStr, max: maxStr, pct: info.pct }) : Tx('Used: {used} / {max} tokens', { used: usedStr, max: maxStr }))),
+            el('span', '', info.maxReply > 0 ? Tx('Max reply: {max} tok', { max: info.maxReply.toLocaleString(Tx.locale) }) : ''),
         );
         const bar = el('div', 'insp-bar');
         const fill = el('div', 'insp-bar-fill' + (info.pct >= 90 ? ' high' : (info.pct >= 70 ? ' warn' : '')));
@@ -2059,7 +2059,7 @@
         bar.append(fill);
 
         const controls = el('div', 'insp-controls');
-        const filterBtn = el('button', 'insp-filter' + (inspectorOnlyEnabled ? ' active' : ''), inspectorOnlyEnabled ? 'Showing enabled prompts' : 'Showing all prompts');
+        const filterBtn = el('button', 'insp-filter' + (inspectorOnlyEnabled ? ' active' : ''), inspectorOnlyEnabled ? Tx('Showing enabled prompts') : Tx('Showing all prompts'));
         filterBtn.type = 'button';
         filterBtn.setAttribute('data-guide', 'layout-chip-context');
         filterBtn.addEventListener('click', () => {
@@ -2067,7 +2067,7 @@
             renderInspector();
         });
         const activeLore = [...(document.querySelector('#world_info')?.selectedOptions || [])].map(o => o.textContent.trim());
-        controls.append(filterBtn, el('span', '', `Active lorebooks: ${activeLore.length ? activeLore.join(', ') : 'none'}`));
+        controls.append(filterBtn, el('span', '', Tx('Active lorebooks: {names}', { names: activeLore.length ? activeLore.join(', ') : Tx('none') })));
         ui.inspectorSummary.replaceChildren(barRow, bar, controls);
 
         const pmgr = mod?.promptManager || info.pmgr;
@@ -2096,8 +2096,8 @@
         }
 
         if (!rows.length) {
-            ui.inspectorBody.append(el('div', 'menu-empty', 'No Chat Completion prompts found for the current preset.'));
-            ui.inspectorFoot.textContent = 'Read-only preview — no AI request is sent.';
+            ui.inspectorBody.append(el('div', 'menu-empty', Tx('No Chat Completion prompts found for the current preset.')));
+            ui.inspectorFoot.textContent = Tx('Read-only preview — no AI request is sent.');
             return;
         }
 
@@ -2110,9 +2110,9 @@
             top.append(
                 el('span', 'insp-role', roleLabel),
                 el('span', 'insp-name', r.p.name || r.p.identifier),
-                el('span', 'insp-tok', r.tok > 0 ? `${r.tok.toLocaleString()} tok` : (r.enabled ? '—' : 'off')),
+                el('span', 'insp-tok', r.tok > 0 ? Tx('{tokens} tok', { tokens: r.tok.toLocaleString(Tx.locale) }) : (r.enabled ? '—' : Tx('off'))),
             );
-            const jump = el('button', 'insp-jump', 'Open');
+            const jump = el('button', 'insp-jump', Tx('Open'));
             jump.type = 'button';
             jump.setAttribute('data-guide', 'layout-chip-context');
             jump.addEventListener('click', () => {
@@ -2143,7 +2143,7 @@
             frag.append(row);
         }
         ui.inspectorBody.append(frag);
-        ui.inspectorFoot.textContent = `${rows.length} prompt${rows.length === 1 ? '' : 's'} shown · Read-only breakdown (zero API calls)`;
+        ui.inspectorFoot.textContent = Tx('{n} prompt shown · Read-only breakdown (zero API calls)|{n} prompts shown · Read-only breakdown (zero API calls)', { n: rows.length });
     }
 
     function ensurePanelOpen(key) {
@@ -2335,8 +2335,8 @@
         const total = list.reduce((sum, p) => sum + (Number(p.badge) || 0), 0);
         const anyOpen = list.some(p => p.open);
         ui.addonsBtn.classList.toggle('active', anyOpen);
-        ui.addonsBtn.setAttribute('aria-label', list.length === 1 ? list[0].name : 'Add-ons');
-        ui.addonsBtn.dataset.tipLabel = list.length === 1 ? list[0].name : 'Add-ons';
+        ui.addonsBtn.setAttribute('aria-label', list.length === 1 ? list[0].name : Tx('Add-ons'));
+        ui.addonsBtn.dataset.tipLabel = list.length === 1 ? list[0].name : Tx('Add-ons');
         ui.addonsBadge.hidden = total <= 0;
         ui.addonsBadge.textContent = total > 99 ? '99+' : String(total);
         if (ui.addonsPop && !ui.addonsPop.hidden) {
@@ -2346,7 +2346,7 @@
     }
     function fillAddonsPop() {
         if (!ui?.addonsPop) return;
-        const nodes = [el('div', 'addons-head', 'Add-ons')];
+        const nodes = [el('div', 'addons-head', Tx('Add-ons'))];
         for (const p of addonsList) {
             const b = el('button', 'addons-item' + (p.open ? ' open' : ''));
             b.type = 'button';
@@ -2366,7 +2366,7 @@
         manage.type = 'button';
         manage.setAttribute('role', 'menuitem');
         manage.setAttribute('data-guide', 'layout-addons-manage');
-        manage.append(icon('fa-solid fa-sliders'), el('span', 'addons-label', 'Turn add-ons on or off…'));
+        manage.append(icon('fa-solid fa-sliders'), el('span', 'addons-label', Tx('Turn add-ons on or off…')));
         manage.addEventListener('click', () => {
             closeAddonsPop(false);
             window.__stDesktopPlus?.addons?.('manage');
@@ -2447,7 +2447,7 @@
         for (const g of STRIP) {
             wireRailButton(ui.rows[g.key], g.label, () => onRowButton(g.key));
         }
-        wireRailButton(ui.addonsBtn, 'Add-ons', e => onAddonsClick(e?.detail === 0));
+        wireRailButton(ui.addonsBtn, Tx('Add-ons'), e => onAddonsClick(e?.detail === 0));
         ui.addonsPop.addEventListener('keydown', onAddonsKey);
         addDoc('mousedown', e => {
             if (!on || !ui?.addonsPop || ui.addonsPop.hidden) return;
@@ -2530,7 +2530,7 @@
             const i = el('i', icon);
             i.setAttribute('aria-hidden', 'true');
             ai = el('span', 'chip-ai');
-            ai.title = 'AI: preset and Quick settings';
+            ai.title = Tx('AI: preset and Quick settings');
             ai.setAttribute('data-guide', 'layout-chip-ai');
             const dot = el('span', 'ai-dot');
             dot.hidden = true;
@@ -2563,25 +2563,25 @@
         const rail = el('div', 'rail');
         rail.setAttribute('role', 'toolbar');
         rail.setAttribute('aria-orientation', 'vertical');
-        rail.setAttribute('aria-label', 'SillyTavern panels');
+        rail.setAttribute('aria-label', Tx('SillyTavern panels'));
         rail.setAttribute('data-guide', 'layout-rail');
         const rows = {};
         for (const g of STRIP) rail.append(rows[g.key] = railButton(g));
         const addonsBtn = el('button', 'row-btn foot addons-btn');
         addonsBtn.type = 'button';
         addonsBtn.hidden = true;
-        addonsBtn.setAttribute('aria-label', 'Add-ons');
+        addonsBtn.setAttribute('aria-label', Tx('Add-ons'));
         addonsBtn.setAttribute('aria-haspopup', 'menu');
         addonsBtn.setAttribute('aria-expanded', 'false');
         addonsBtn.setAttribute('data-guide', 'layout-addons');
         const addonsBadge = el('span', 'addons-badge');
         addonsBadge.hidden = true;
-        addonsBtn.append(icon('fa-solid fa-puzzle-piece'), el('span', 'row-name', 'Add-ons'), addonsBadge);
+        addonsBtn.append(icon('fa-solid fa-puzzle-piece'), el('span', 'row-name', Tx('Add-ons')), addonsBadge);
         rail.insertBefore(addonsBtn, rows.settings);
         const addonsPop = el('div', 'addons-pop');
         addonsPop.hidden = true;
         addonsPop.setAttribute('role', 'menu');
-        addonsPop.setAttribute('aria-label', 'Add-ons');
+        addonsPop.setAttribute('aria-label', Tx('Add-ons'));
         addonsPop.setAttribute('data-stdesk-no-wheel', '1');
         const tip = el('div', 'tip');
         tip.hidden = true;
@@ -2594,14 +2594,14 @@
             bar.hidden = true;
             const pin = el('button', 'pbtn pin' + (side === 'right' ? ' set' : ''));
             pin.type = 'button';
-            pin.title = side === 'right' ? 'Unpin' : 'Pin on the right';
+            pin.title = side === 'right' ? Tx('Unpin') : Tx('Pin on the right');
             pin.setAttribute('aria-label', pin.title);
             pin.setAttribute('data-guide', 'layout-pin');
             pin.append(icon('fa-solid fa-thumbtack'));
             const shut = el('button', 'pbtn close');
             shut.type = 'button';
-            shut.title = 'Close';
-            shut.setAttribute('aria-label', 'Close the panel');
+            shut.title = Tx('Close');
+            shut.setAttribute('aria-label', Tx('Close the panel'));
             shut.setAttribute('data-guide', 'layout-panel-close');
             shut.append(icon('fa-solid fa-xmark'));
             const size = el('button', 'pbtn size');
@@ -2618,29 +2618,29 @@
         const quickChar = el('button', 'quick-char');
         const quickChat = el('button', 'quick-chat'), quickNew = el('button', 'quick-new');
         quickChat.append(el('span'), icon('fa-solid fa-chevron-down'));
-        quickNew.append(icon('fa-solid fa-plus'), el('span', '', 'New chat'));
+        quickNew.append(icon('fa-solid fa-plus'), el('span', '', Tx('New chat')));
         for (const [b, guide, title, run] of [
-            [quickChar, 'layout-quick-char', 'Open the character', () => { if (kit.people?.show('card')) return; ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
-            [quickChat, 'layout-quick-chat', 'Chats: switch, find, rename, delete', e => { if (showStrip && kit.chatbar) openMenu('chats', quickChat, e.detail === 0); else document.querySelector('#option_select_chat')?.click(); }],
-            [quickNew, 'chat-bar-new', 'New chat', () => kit.people?.bar.add()],
+            [quickChar, 'layout-quick-char', Tx('Open the character'), () => { if (kit.people?.show('card')) return; ensurePanelOpen('characters'); document.querySelector('#rm_button_selected_ch')?.click(); }],
+            [quickChat, 'layout-quick-chat', Tx('Chats: switch, find, rename, delete'), e => { if (showStrip && kit.chatbar) openMenu('chats', quickChat, e.detail === 0); else document.querySelector('#option_select_chat')?.click(); }],
+            [quickNew, 'chat-bar-new', Tx('New chat'), () => kit.people?.bar.add()],
         ]) { b.type = 'button'; b.title = title; b.setAttribute('data-guide', guide); b.addEventListener('click', run); }
         quickWho.append(quickChar, quickChat, quickNew);
         const ai = el('div', 'ai');
         const chips = {
-            preset: makeChip('preset', 'fa-solid fa-wand-magic-sparkles', 'Preset'),
-            model: makeChip('model', '', 'Model'),
+            preset: makeChip('preset', 'fa-solid fa-wand-magic-sparkles', Tx('Preset')),
+            model: makeChip('model', '', Tx('Model')),
         };
         ai.append(chips.preset.btn, chips.model.btn);
         const find = el('button', 'find');
         find.type = 'button';
-        find.title = 'Search (Ctrl+F)';
-        find.setAttribute('aria-label', 'Search');
+        find.title = Tx('Search (Ctrl+F)');
+        find.setAttribute('aria-label', Tx('Search'));
         find.setAttribute('data-guide', 'layout-find');
         find.append(icon('fa-solid fa-magnifying-glass'));
         const moreBtn = el('button', 'find more');
         moreBtn.type = 'button';
-        moreBtn.title = 'This chat: go to a message, checkpoints, export …';
-        moreBtn.setAttribute('aria-label', 'More for this chat');
+        moreBtn.title = Tx('This chat: go to a message, checkpoints, export …');
+        moreBtn.setAttribute('aria-label', Tx('More for this chat'));
         moreBtn.setAttribute('data-guide', 'chat-bar-more');
         moreBtn.append(icon('fa-solid fa-ellipsis'));
         moreBtn.addEventListener('click', e => openMenu('more', moreBtn, e.detail === 0));
@@ -2657,7 +2657,7 @@
         const grip = el('button', 'top-grip');
         grip.type = 'button';
         grip.hidden = true;
-        grip.setAttribute('aria-label', 'Show the header');
+        grip.setAttribute('aria-label', Tx('Show the header'));
         grip.setAttribute('data-guide', 'layout-top-grip');
 
         const hint = el('div', 'hint');
@@ -2669,16 +2669,16 @@
         const inspDialog = el('div', 'inspector-dialog');
         inspDialog.setAttribute('role', 'dialog');
         inspDialog.setAttribute('aria-modal', 'true');
-        inspDialog.setAttribute('aria-label', 'Context and prompt breakdown');
+        inspDialog.setAttribute('aria-label', Tx('Context and prompt breakdown'));
         const inspHead = el('div', 'insp-head');
         const inspTitle = el('span', 'insp-title');
         const inspIc = el('i', 'fa-solid fa-gauge-high');
         inspIc.setAttribute('aria-hidden', 'true');
-        inspTitle.append(inspIc, el('span', '', 'Context & Prompt Breakdown'));
+        inspTitle.append(inspIc, el('span', '', Tx('Context & Prompt Breakdown')));
         const inspectorClose = el('button', 'insp-close');
         inspectorClose.type = 'button';
-        inspectorClose.title = 'Close (Esc)';
-        inspectorClose.setAttribute('aria-label', 'Close context breakdown');
+        inspectorClose.title = Tx('Close (Esc)');
+        inspectorClose.setAttribute('aria-label', Tx('Close context breakdown'));
         inspectorClose.setAttribute('data-guide', 'layout-chip-context');
         const closeX = el('i', 'fa-solid fa-xmark');
         closeX.setAttribute('aria-hidden', 'true');
@@ -2695,18 +2695,18 @@
         menu.setAttribute('role', 'menu');
 
         const leftHandle = el('div', 'resize-handle left');
-        leftHandle.title = 'Drag to resize the open drawer';
+        leftHandle.title = Tx('Drag to resize the open drawer');
         leftHandle.setAttribute('data-guide', 'layout-resize-left');
         leftHandle.hidden = true;
         const rightHandle = el('div', 'resize-handle right');
-        rightHandle.title = 'Drag to resize the pinned drawer';
+        rightHandle.title = Tx('Drag to resize the pinned drawer');
         rightHandle.setAttribute('data-guide', 'layout-resize-right');
         rightHandle.hidden = true;
 
         const scrollEnd = el('button', 'scroll-end');
         scrollEnd.type = 'button';
-        scrollEnd.title = 'To the end';
-        scrollEnd.setAttribute('aria-label', 'Scroll to the end of the chat');
+        scrollEnd.title = Tx('To the end');
+        scrollEnd.setAttribute('aria-label', Tx('Scroll to the end of the chat'));
         scrollEnd.setAttribute('data-guide', 'layout-scroll-end');
         scrollEnd.hidden = true;
         const down = el('i', 'fa-solid fa-arrow-down');
@@ -2741,7 +2741,7 @@
             syncKeep();
             watchEdges();
             syncChromeVisibility();
-            if (headHides()) sayHint(HEAD_HINT_KEY, 1, 'The header hides by itself. The mouse at the top edge brings it back.');
+            if (headHides()) sayHint(HEAD_HINT_KEY, 1, Tx('The header hides by itself. The mouse at the top edge brings it back.'));
         }
         ensureChat();
         if (!showQuick) { closeMenu(); closeInspector(); }

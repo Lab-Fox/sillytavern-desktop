@@ -26,15 +26,15 @@
         // (what one types beside it is known at once)
         function fresh() { const d = x.live(); if (!d) return; all = all.filter(a => a.book !== x.book() || (d.entries[a.uid] && !d.entries[a.uid].disable)); for (const e of Object.values(d.entries)) { if (!e || e.disable) continue; const a = all.find(y => same(y, { book: x.book(), uid: e.uid })), now = { order: Number(e.order) || 0, spot: O.loreSpot(e), name: L.nameOf(e).text, kind: L.kindOf(e) }; if (a) Object.assign(a, now); else all.push({ id: idOf(x.book(), e.uid), uid: e.uid, book: x.book(), ...now }); } }
         const at = spot => O.loreSent(all.filter(e => e.spot === spot));
-        const placeName = spot => { const [position, a, b] = JSON.parse(spot); return position === 4 ? `${L.PLACES.find(p => p[0] === `4:${b}`)?.[1] || 'In the chat'}, ${a === 0 ? 'after the last message' : a === 1 ? 'before the last message' : `${a} messages from the end`}` : position === 7 ? `Outlet “${a || 'without a name'}”` : L.PLACES.find(p => p[0] === String(position))?.[1] || 'Somewhere else'; };
+        const placeName = spot => { const [position, a, b] = JSON.parse(spot); return position === 4 ? (a === 0 ? Tx('{find}, after the last message', { find: L.PLACES.find(p => p[0] === `4:${b}`)?.[1] || Tx('In the chat') }) : Tx('{find}, before the last message|{find}, {n} messages from the end', { n: a, find: L.PLACES.find(p => p[0] === `4:${b}`)?.[1] || Tx('In the chat') })) : position === 7 ? Tx('Outlet “{a}”', { a: a || Tx('without a name') }) : L.PLACES.find(p => p[0] === String(position))?.[1] || Tx('Somewhere else'); };
         const short = t => `“${t.length > 44 ? `${t.slice(0, 42)}…` : t}”`;
 
         // ---- In the entry: where it stands, in words ----
         function stand(entry, open) {
-            const box = el('div', 'stand'), words = el('span'), b = button('btn', 'Arrange …', open, 'All entries that go there, to drag'); b.removeAttribute('aria-label'); box.append(words, b); box.hidden = true; let timer = 0, known = false;
+            const box = el('div', 'stand'), words = el('span'), b = button('btn', Tx('Arrange …'), open, Tx('All entries that go there, to drag')); b.removeAttribute('aria-label'); box.append(words, b); box.hidden = true; let timer = 0, known = false;
             function show() {
                 const e = entry(); if (!e || e.disable) { box.hidden = true; return; } fresh(); const l = at(O.loreSpot(e)), i = l.findIndex(y => same(y, { book: x.book(), uid: e.uid })), n = l.filter(y => y.order === l[i]?.order).length - 1; box.hidden = i < 0 || l.length < 2; if (box.hidden) return;
-                words.textContent = n ? `${n === 1 ? 'Another entry has' : `${n} other entries have`} the same number here: which one stands first is chance.` : i === 0 ? `Stands first there, before ${short(l[1].name)}.` : i === l.length - 1 ? `Stands last there, after ${short(l[i - 1].name)}.` : `Stands after ${short(l[i - 1].name)}, before ${short(l[i + 1].name)}.`;
+                words.textContent = n ? Tx('Another entry has the same number here: which one stands first is chance.|{n} other entries have the same number here: which one stands first is chance.', { n }) : i === 0 ? Tx('Stands first there, before {short}.', { short: short(l[1].name) }) : i === l.length - 1 ? Tx('Stands last there, after {short}.', { short: short(l[i - 1].name) }) : Tx('Stands after {short}, before {short2}.', { short: short(l[i - 1].name), short2: short(l[i + 1].name) });
             }
             const sync = () => { if (known) { show(); return; } clearTimeout(timer); timer = setTimeout(async () => { if (!box.isConnected) return; if (await load()) { known = true; if (box.isConnected) show(); } }, 180); };
             return { node: box, sync };
@@ -42,21 +42,21 @@
 
         // ---- All of one place, to drag ----
         function list(box, first) {
-            const f = el('div', 'form'), headline = el('h3', '', 'Order in the prompt'), oh = el('div', 'oh'), pick = el('select'), note = el('p'), rows = el('div', 'olist'), number = button('btn', 'Give each its own number', () => put(O.loreNumber(at(spot)), 'Each has its own number now.')); let spot = first, focus = null;
-            pick.dataset.guide = 'ui-plus-lore'; pick.setAttribute('aria-label', 'Place in the prompt'); pick.addEventListener('change', () => { spot = pick.value; draw(); }); rows.setAttribute('role', 'list'); oh.append(pick, number); f.append(headline, oh, note, rows); box.append(f);
+            const f = el('div', 'form'), headline = el('h3', '', Tx('Order in the prompt')), oh = el('div', 'oh'), pick = el('select'), note = el('p'), rows = el('div', 'olist'), number = button('btn', Tx('Give each its own number'), () => put(O.loreNumber(at(spot)), Tx('Each has its own number now.'))); let spot = first, focus = null;
+            pick.dataset.guide = 'ui-plus-lore'; pick.setAttribute('aria-label', Tx('Place in the prompt')); pick.addEventListener('change', () => { spot = pick.value; draw(); }); rows.setAttribute('role', 'list'); oh.append(pick, number); f.append(headline, oh, note, rows); box.append(f);
             function put(nums, says) {
                 if (!nums) return; const l = at(spot).filter(e => nums.has(e.id)); if (!l.length) return;
                 for (const e of l) { const a = all.find(y => y.id === e.id); a.order = nums.get(e.id); } draw(); x.write(l.map(e => ({ book: e.book, uid: e.uid, order: nums.get(e.id), was: e.order })), says);
             }
-            const move = (id, before) => { focus = id; put(O.loreMove(at(spot), [id], before), 'Moved.'); };
+            const move = (id, before) => { focus = id; put(O.loreMove(at(spot), [id], before), Tx('Moved.')); };
             function draw() {
                 fresh(); const spots = [...new Set(all.filter(e => e.book === x.book() || e.spot === spot).map(e => e.spot))].sort(), l = at(spot), ties = O.loreTies(l), books = new Set(l.map(e => e.book));
                 pick.replaceChildren(...spots.map(s => { const o = el('option', '', `${placeName(s)} (${at(s).length})`); o.value = s; o.selected = s === spot; return o; }));
-                note.textContent = l.length < 2 ? 'Only one entry goes there.' : ties.size ? `${ties.size === l.length ? 'All' : ties.size} of these share a number. Which one stands first is chance: it depends on what comes up.` : 'From top to bottom, as the AI reads them.'; number.hidden = !ties.size;
+                note.textContent = l.length < 2 ? Tx('Only one entry goes there.') : ties.size ? Tx('{x} of these share a number. Which one stands first is chance: it depends on what comes up.', { x: ties.size === l.length ? Tx('All') : ties.size }) : Tx('From top to bottom, as the AI reads them.'); number.hidden = !ties.size;
                 const had = rows.contains(rows.getRootNode().activeElement);
                 rows.replaceChildren(...l.map((e, i) => {
-                    const r = el('div', `o${ties.has(e.id) ? ' tie' : ''}${same(e, { book: x.book(), uid: x.chosen() }) ? ' here' : ''}`), g = el('span', 'grip'), t = el('div', 't'), num = el('span', 'n', String(e.order)); r.dataset.id = e.id; r.dataset.guide = 'ui-plus-lore'; r.tabIndex = -1; r.setAttribute('role', 'listitem'); r.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown'); r.title = 'Drag it, or Alt+↑ ↓';
-                    t.append(el('b', '', e.name)); if (books.size > 1 || e.book !== x.book()) t.append(el('small', '', e.book)); num.title = 'SillyTavern\'s number for it (Order)'; r.append(g, el('i', `dot ${e.kind}`), t, num);
+                    const r = el('div', `o${ties.has(e.id) ? ' tie' : ''}${same(e, { book: x.book(), uid: x.chosen() }) ? ' here' : ''}`), g = el('span', 'grip'), t = el('div', 't'), num = el('span', 'n', String(e.order)); r.dataset.id = e.id; r.dataset.guide = 'ui-plus-lore'; r.tabIndex = -1; r.setAttribute('role', 'listitem'); r.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown'); r.title = Tx('Drag it, or Alt+↑ ↓');
+                    t.append(el('b', '', e.name)); if (books.size > 1 || e.book !== x.book()) t.append(el('small', '', e.book)); num.title = Tx("SillyTavern's number for it (Order)"); r.append(g, el('i', `dot ${e.kind}`), t, num);
                     r.addEventListener('pointerdown', p => drag(p, r, e)); r.addEventListener('keydown', k => key(k, i, l)); return r;
                 }));
                 const to = [...rows.children].find(r => r.dataset.id === focus) || rows.querySelector('.here') || rows.firstChild; if (to) { to.tabIndex = 0; if (had || focus) to.focus({ preventScroll: true }); } focus = null;
@@ -75,7 +75,7 @@
                 const end = m => { clearInterval(timer); for (const t of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(t, t === 'pointermove' ? go : end, true); r.classList.remove('drag'); clear(); if (on && m.type === 'pointerup' && to !== undefined) move(e.id, to); };
                 window.addEventListener('pointermove', go, true); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true); if (p.target.closest('.grip')) p.preventDefault();
             }
-            load().then(ok => { if (!ok || !box.isConnected) return; if (!spot || !at(spot).length) { const n = new Map(); for (const e of all) if (e.book === x.book()) n.set(e.spot, (n.get(e.spot) || 0) + 1); spot = [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; } if (spot) draw(); else note.textContent = 'No entry is on.'; });
+            load().then(ok => { if (!ok || !box.isConnected) return; if (!spot || !at(spot).length) { const n = new Map(); for (const e of all) if (e.book === x.book()) n.set(e.spot, (n.get(e.spot) || 0) + 1); spot = [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; } if (spot) draw(); else note.textContent = Tx('No entry is on.'); });
             return { sync() { if (all.length && spot && !rows.querySelector('.drag')) load().then(ok => { if (ok && box.isConnected) draw(); }); } };
         }
         return { stand, list };

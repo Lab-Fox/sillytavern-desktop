@@ -2,6 +2,7 @@
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopNotices.
 
 // Good news and short notes: a small line above the text box. What can be clicked, waits for something or is long stays a notice.
+import { Tx } from './say.js';
 export function isLine({ type, message, title, options } = {}) {
     if (type !== 'success' && type !== 'info') return false;
     if (typeof message !== 'string' || (title && typeof title !== 'string') || !`${message}${title || ''}`.trim()) return false;
@@ -13,23 +14,23 @@ export const lineTime = text => Math.round(Math.min(5500, 1800 + String(text || 
 
 // ---- Errors ----
 // step: { label, act } the one thing that helps next; page/notices.js knows how
-const CONNECTION = { label: 'Open connection', act: 'connection' }, AGAIN = { label: 'Try again', act: 'again' }, PRESETS = { label: 'Open presets', act: 'presets' };
+const CONNECTION = { label: Tx('Open connection'), act: 'connection' }, AGAIN = { label: Tx('Try again'), act: 'again' }, PRESETS = { label: Tx('Open presets'), act: 'presets' };
 export const KNOWN = {
-    key: { says: "The AI service didn't accept the key.", step: CONNECTION },
-    credits: { says: 'No credits left at the AI service.', step: CONNECTION },
-    long: { says: 'The chat is too long for this model.', hint: 'A smaller context size helps.', step: PRESETS },
-    model: { says: "The AI service doesn't know this model.", hint: 'Choose another one.', step: CONNECTION },
-    often: { says: 'Too many requests. Wait a moment, then try again.', step: AGAIN },
-    down: { says: 'The AI service has a problem right now.', step: AGAIN },
-    away: { says: "The AI service can't be reached.", hint: 'Is it running, and is the address right?', step: CONNECTION },
-    refused: { says: 'The AI service refused this text.' },
-    forbidden: { says: "The AI service doesn't allow this.", step: CONNECTION },
-    settings: { says: "The AI service doesn't accept one of the settings.", step: PRESETS },
-    big: { says: "The prompts don't fit into the context size.", hint: 'Make it bigger, or switch some prompts off.', step: PRESETS },
-    test: { says: 'No answer from the AI service.', hint: 'Look at the key, the address and the model.', step: CONNECTION },
-    server: { says: "SillyTavern itself doesn't answer.", hint: 'Start it again in the app.' },
-    chat: { says: "The chat couldn't be saved.", hint: 'The last changes are only on this page.', step: { label: 'Save again', act: 'save' } },
-    kept: { says: "The settings couldn't be saved.", step: { label: 'Save again', act: 'saveSettings' } },
+    key: { says: Tx("The AI service didn't accept the key."), step: CONNECTION },
+    credits: { says: Tx('No credits left at the AI service.'), step: CONNECTION },
+    long: { says: Tx('The chat is too long for this model.'), hint: Tx('A smaller context size helps.'), step: PRESETS },
+    model: { says: Tx("The AI service doesn't know this model."), hint: Tx('Choose another one.'), step: CONNECTION },
+    often: { says: Tx('Too many requests. Wait a moment, then try again.'), step: AGAIN },
+    down: { says: Tx('The AI service has a problem right now.'), step: AGAIN },
+    away: { says: Tx("The AI service can't be reached."), hint: Tx('Is it running, and is the address right?'), step: CONNECTION },
+    refused: { says: Tx('The AI service refused this text.') },
+    forbidden: { says: Tx("The AI service doesn't allow this."), step: CONNECTION },
+    settings: { says: Tx("The AI service doesn't accept one of the settings."), step: PRESETS },
+    big: { says: Tx("The prompts don't fit into the context size."), hint: Tx('Make it bigger, or switch some prompts off.'), step: PRESETS },
+    test: { says: Tx('No answer from the AI service.'), hint: Tx('Look at the key, the address and the model.'), step: CONNECTION },
+    server: { says: Tx("SillyTavern itself doesn't answer."), hint: Tx('Start it again in the app.') },
+    chat: { says: Tx("The chat couldn't be saved."), hint: Tx('The last changes are only on this page.'), step: { label: Tx('Save again'), act: 'save' } },
+    kept: { says: Tx("The settings couldn't be saved."), step: { label: Tx('Save again'), act: 'saveSettings' } },
 };
 // SillyTavern's own words for errors about the connection to an AI
 const API_TITLES = ['Chat Completion API', 'Text Completion API', 'API returned an error', 'API Error', 'Text generation error'];
@@ -57,6 +58,6 @@ export function explain({ title, message } = {}, tr = s => s, { extras = false }
     for (const [s, k] of Object.entries(TITLES)) if (is(s, head)) id = k;
     for (const [s, k] of Object.entries(TEXTS)) if (is(s, text)) id = k;
     if (!id && text && API_TITLES.some(s => is(s, head))) id = (MEANS.find(([, re]) => re.test(text)) || [''])[0];
-    if (id === 'settings' && extras) return { id, ...KNOWN[id], hint: 'Extra parameters were sent with it.', step: { label: 'Try without them', act: 'bare' } };
+    if (id === 'settings' && extras) return { id, ...KNOWN[id], hint: Tx('Extra parameters were sent with it.'), step: { label: Tx('Try without them'), act: 'bare' } };
     return id ? { id, ...KNOWN[id] } : null;
 }

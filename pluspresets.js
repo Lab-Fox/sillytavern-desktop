@@ -15,6 +15,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { t } from './i18n.js';
 
 export const KINDS = ['openai', 'textgenerationwebui', 'kobold', 'novel', 'context', 'instruct', 'sysprompt', 'reasoning'];
 export const VANISHED_MS = 30 * 24 * 60 * 60 * 1000;
@@ -567,17 +568,17 @@ function removeIconIfOrphaned(filename) {
 
 function decodeIconDataUrl(dataUrl) {
     const m = /^data:image\/(png|webp|jpeg);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || '').trim());
-    if (!m) return { error: 'icon must be a PNG, WebP or JPEG data URL' };
+    if (!m) return { error: t('icon must be a PNG, WebP or JPEG data URL') };
     const fmt = m[1].toLowerCase();
     const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
-    if (!buf.length) return { error: 'icon image is empty' };
-    if (buf.length > MAX_ICON_BYTES) return { error: 'icon image is too large (max 512 KB)' };
+    if (!buf.length) return { error: t('icon image is empty') };
+    if (buf.length > MAX_ICON_BYTES) return { error: t('icon image is too large (max 512 KB)') };
     // Verify image magic header so arbitrary non-image payloads cannot be written.
     const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
     const isWebp = buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
     const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
     if ((fmt === 'png' && !isPng) || (fmt === 'webp' && !isWebp) || (fmt === 'jpeg' && !isJpg)) {
-        return { error: 'icon bytes do not match image format' };
+        return { error: t('icon bytes do not match image format') };
     }
     const ext = fmt === 'jpeg' ? 'jpg' : fmt;
     const mime = `image/${fmt}`;
@@ -621,7 +622,7 @@ export function setIcon(folder, apiId, name, dataUrl) {
         }
     } catch (e) {
         logLine(`ERROR: could not save preset icon: ${errText(e)}`);
-        return { error: 'could not save icon' };
+        return { error: t('could not save icon') };
     }
     m.icon = filename;
     m.missingSince = 0;

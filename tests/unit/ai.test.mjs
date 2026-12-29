@@ -59,7 +59,7 @@ test('moved: a new start for these settings only', () => {
 // pagekit.js puts shared/*.js into the page by hand: a name in its list that the file no longer has stops the whole part.
 test('what the page gets from shared/ exists there', async () => {
     const kit = fs.readFileSync(new URL('../../pagekit.js', import.meta.url), 'utf8');
-    const lists = [...kit.matchAll(/'shared', '([\w-]+\.js)'[\s\S]{0,900}?return \{ ([\w\s,]+) \};/g)];
+    const lists = [...kit.matchAll(/readShared\('((?!say\.)[\w-]+\.js)'\)[\s\S]{0,900}?return \{ ([\w\s,]+) \};/g)];
     assert.ok(lists.length >= 5, `lists found: ${lists.length}`);
     for (const [, file, names] of lists) {
         const has = await import(new URL(`../../shared/${file}`, import.meta.url).href);

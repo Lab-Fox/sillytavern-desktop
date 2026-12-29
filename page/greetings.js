@@ -173,9 +173,9 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
     }
 
     function makeGreetingItems(firstMes, alternates) {
-        const items = [{ key: 'first', index: -1, label: 'First message', text: firstMes }];
+        const items = [{ key: 'first', index: -1, label: Tx('First message'), text: firstMes }];
         for (let i = 0; i < alternates.length; i++) {
-            items.push({ key: `alt-${i}`, index: i, label: `Alt #${i + 1}`, text: alternates[i] });
+            items.push({ key: `alt-${i}`, index: i, label: Tx('Alt #{i}', { i: i + 1 }), text: alternates[i] });
         }
         return items;
     }
@@ -228,10 +228,10 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const cleanBtn = el('button', 'stdesk-greet-btn');
             cleanBtn.type = 'button';
             cleanBtn.setAttribute('data-guide', GUIDE_OPEN);
-            cleanBtn.title = 'Clean up formatting (stars, quotes, bold, own signs)';
+            cleanBtn.title = Tx('Clean up formatting (stars, quotes, bold, own signs)');
             const icon = el('i', 'fa-solid fa-broom');
             icon.setAttribute('aria-hidden', 'true');
-            cleanBtn.append(icon, document.createTextNode('Clean up'));
+            cleanBtn.append(icon, document.createTextNode(Tx('Clean up')));
             cleanBtn.addEventListener('click', e => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -243,10 +243,10 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 const msBtn = el('button', 'stdesk-greet-btn mystyle');
                 msBtn.type = 'button';
                 msBtn.setAttribute('data-guide', GUIDE_MYSTYLE);
-                msBtn.title = 'Apply your saved greeting cleanup style in one click';
+                msBtn.title = Tx('Apply your saved greeting cleanup style in one click');
                 const star = el('i', 'fa-solid fa-wand-magic-sparkles');
                 star.setAttribute('aria-hidden', 'true');
-                msBtn.append(star, document.createTextNode('My style'));
+                msBtn.append(star, document.createTextNode(Tx('My style')));
                 msBtn.addEventListener('click', e => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -321,19 +321,19 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const card = el('div', 'card');
             card.setAttribute('role', 'dialog');
             card.setAttribute('aria-modal', 'true');
-            card.setAttribute('aria-label', 'Clean up greetings');
+            card.setAttribute('aria-label', Tx('Clean up greetings'));
 
             // Header
             const head = el('div', 'head');
             const title = el('h2');
             const titleIco = el('i', 'fa-solid fa-broom');
             titleIco.setAttribute('aria-hidden', 'true');
-            const titleTxt = el('span', '', 'Clean up greetings');
+            const titleTxt = el('span', '', Tx('Clean up greetings'));
             title.append(titleIco, titleTxt);
             const sub = el('span', 'sub');
             const xBtn = el('button', 'x', '\u00D7');
             xBtn.type = 'button';
-            xBtn.setAttribute('aria-label', 'Close');
+            xBtn.setAttribute('aria-label', Tx('Close'));
             xBtn.addEventListener('click', closeDialog);
             head.append(title, sub, xBtn);
 
@@ -353,19 +353,19 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 opts.stars = opts.stars === 'strip' ? 'off' : 'strip';
                 changedOpts();
             });
-            const pWrap = makePill('plain \u2192 *narration*', () => {
+            const pWrap = makePill(Tx('plain → *narration*'), () => {
                 opts.stars = opts.stars === 'wrap' ? 'off' : 'wrap';
                 changedOpts();
             });
-            const pQuotes = makePill('Remove "quotes"', () => {
+            const pQuotes = makePill(Tx('Remove "quotes"'), () => {
                 opts.quotes = !opts.quotes;
                 changedOpts();
             });
-            const pBold = makePill('Remove **bold**', () => {
+            const pBold = makePill(Tx('Remove **bold**'), () => {
                 opts.bold = !opts.bold;
                 changedOpts();
             });
-            const pRepair = makePill('Repair broken stars', () => {
+            const pRepair = makePill(Tx('Repair broken stars'), () => {
                 opts.repair = !opts.repair;
                 changedOpts();
             });
@@ -373,12 +373,12 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             const row2 = el('div', 'row2');
             const extraWrap = el('label', 'extra');
-            const extraLabel = el('span', '', 'Remove also:');
+            const extraLabel = el('span', '', Tx('Remove also:'));
             const extraInput = el('input');
             extraInput.type = 'text';
             extraInput.placeholder = '~ `';
             extraInput.spellcheck = false;
-            extraInput.setAttribute('aria-label', 'Extra signs to remove');
+            extraInput.setAttribute('aria-label', Tx('Extra signs to remove'));
             extraInput.addEventListener('input', () => {
                 opts.extra = extraInput.value;
                 changedOpts();
@@ -387,15 +387,15 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             const seg = el('div', 'seg');
             seg.setAttribute('role', 'group');
-            seg.setAttribute('aria-label', 'Scope');
-            const segThis = el('button', '', 'This one');
+            seg.setAttribute('aria-label', Tx('Scope'));
+            const segThis = el('button', '', Tx('This one'));
             segThis.type = 'button';
             segThis.addEventListener('click', () => {
                 scope = 'this';
                 viewIndex = targetIndex;
                 renderDialog();
             });
-            const segAll = el('button', '', 'All greetings');
+            const segAll = el('button', '', Tx('All greetings'));
             segAll.type = 'button';
             segAll.addEventListener('click', () => {
                 scope = 'all';
@@ -410,7 +410,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             const chatNotice = el('div', 'notice');
             chatNotice.hidden = true;
-            chatNotice.textContent = 'The open chat only has the greeting — it will be updated too.';
+            chatNotice.textContent = Tx('The open chat only has the greeting — it will be updated too.');
 
             const summary = el('div', 'summary');
             const summaryText = el('span');
@@ -420,13 +420,13 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const diff = el('div', 'diff');
             const beforePane = el('div', 'pane');
             const beforeHead = el('div', 'pane-head');
-            beforeHead.append(el('span', '', 'Before'));
+            beforeHead.append(el('span', '', Tx('Before')));
             const beforeBody = el('div', 'pane-body');
             beforePane.append(beforeHead, beforeBody);
 
             const afterPane = el('div', 'pane');
             const afterHead = el('div', 'pane-head');
-            afterHead.append(el('span', '', 'After'));
+            afterHead.append(el('span', '', Tx('After')));
             const afterBody = el('div', 'pane-body');
             afterPane.append(afterHead, afterBody);
 
@@ -449,24 +449,24 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             // Footer
             const foot = el('div', 'foot');
-            const rxLink = el('button', 'link', 'For new AI replies \u2192 Make a regex');
+            const rxLink = el('button', 'link', Tx('For new AI replies → Make a regex'));
             rxLink.type = 'button';
             rxLink.addEventListener('click', () => {
                 mode = mode === 'clean' ? 'regex' : 'clean';
                 renderDialog();
             });
             const spacer = el('span', 'spacer');
-            const undoBtn = el('button', 'btn', 'Undo last cleanup');
+            const undoBtn = el('button', 'btn', Tx('Undo last cleanup'));
             undoBtn.type = 'button';
             undoBtn.hidden = true;
             undoBtn.addEventListener('click', () => {
                 if (mode === 'regex' && rxUndo) undoRegex();
                 else { const s = readCardGreetings(); undo(s.isCreate ? '' : avatarOf(s)); }
             });
-            const cancelBtn = el('button', 'btn', 'Close');
+            const cancelBtn = el('button', 'btn', Tx('Close'));
             cancelBtn.type = 'button';
             cancelBtn.addEventListener('click', closeDialog);
-            const applyBtn = el('button', 'btn main', 'Apply');
+            const applyBtn = el('button', 'btn main', Tx('Apply'));
             applyBtn.type = 'button';
             applyBtn.addEventListener('click', () => {
                 if (mode === 'regex') addRegexes();
@@ -481,7 +481,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const toast = el('div', 'toast');
             toast.hidden = true;
             const toastMsg = el('span');
-            const toastUndo = el('button', '', 'Undo');
+            const toastUndo = el('button', '', Tx('Undo'));
             toastUndo.type = 'button';
             toastUndo.addEventListener('click', () => {
                 hideToast();
@@ -571,17 +571,17 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             rxBody.textContent = '';
             const scripts = G.buildAiRegexes(opts, () => `stdesk-greet-${Math.random().toString(36).slice(2, 10)}`);
 
-            const note = el('div', 'rx-note', 'Creates SillyTavern Regex script(s) for future AI replies using your current cleanup choices. They change how all messages of the AI are shown, old ones too; the saved text stays as it is.');
+            const note = el('div', 'rx-note', Tx('Creates SillyTavern Regex script(s) for future AI replies using your current cleanup choices. They change how all messages of the AI are shown, old ones too; the saved text stays as it is.'));
             rxBody.append(note);
 
             const scopeRow = el('div', 'rx-scope');
-            scopeRow.append(el('span', '', 'Apply to:'));
-            const sScoped = el('button', 'pill', cardState.isCreate ? 'All characters (global)' : 'This character');
+            scopeRow.append(el('span', '', Tx('Apply to:')));
+            const sScoped = el('button', 'pill', cardState.isCreate ? Tx('All characters (global)') : Tx('This character'));
             sScoped.type = 'button';
             sScoped.setAttribute('aria-pressed', String(!cardState.isCreate && rxScope === 'scoped'));
             sScoped.disabled = cardState.isCreate;
             sScoped.addEventListener('click', () => { rxScope = 'scoped'; renderDialog(); });
-            const sGlobal = el('button', 'pill', 'All characters (global)');
+            const sGlobal = el('button', 'pill', Tx('All characters (global)'));
             sGlobal.type = 'button';
             sGlobal.setAttribute('aria-pressed', String(cardState.isCreate || rxScope === 'global'));
             sGlobal.addEventListener('click', () => { rxScope = 'global'; renderDialog(); });
@@ -589,7 +589,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             else scopeRow.append(sScoped, sGlobal);
 
             if (kit.parts?.prompteditor?.canOpen?.()) {
-                const openPe = el('button', 'link', 'Open Regex Maker');
+                const openPe = el('button', 'link', Tx('Open Regex Maker'));
                 openPe.type = 'button';
                 openPe.style.marginLeft = 'auto';
                 openPe.addEventListener('click', () => {
@@ -601,14 +601,14 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             rxBody.append(scopeRow);
 
             if (!scripts.length) {
-                const empty = el('div', 'rx-item', 'No regex rules match the current options. Turn on *narration* \u2192 plain, plain \u2192 *narration*, Remove "quotes", Remove **bold**, or enter extra signs.');
+                const empty = el('div', 'rx-item', Tx('No regex rules match the current options. Turn on *narration* → plain, plain → *narration*, Remove "quotes", Remove **bold**, or enter extra signs.'));
                 rxBody.append(empty);
                 ui.applyBtn.disabled = true;
                 return;
             }
 
             if (opts.repair) {
-                const warn = el('div', 'rx-note', 'Note: repairing broken single stars only runs on existing greetings; the generated regex handles clean paired matches.');
+                const warn = el('div', 'rx-note', Tx('Note: repairing broken single stars only runs on existing greetings; the generated regex handles clean paired matches.'));
                 rxBody.append(warn);
             }
 
@@ -616,8 +616,8 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 const item = el('div', 'rx-item');
                 item.append(
                     el('b', '', s.scriptName),
-                    el('code', '', `Find: ${s.findRegex}`),
-                    el('code', '', `Replace: ${s.replaceString === '' ? '(remove)' : s.replaceString}`),
+                    el('code', '', Tx('Find: {find}', { find: s.findRegex })),
+                    el('code', '', Tx('Replace: {x}', { x: s.replaceString === '' ? '(remove)' : s.replaceString })),
                 );
                 rxBody.append(item);
             }
@@ -627,12 +627,12 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const sampleDiff = G.diffGreeting(sample, afterSample);
             const prevWrap = el('div', 'rx-preview');
             const p1 = el('div', 'pane');
-            p1.append(el('div', 'pane-head', 'Sample AI reply'));
+            p1.append(el('div', 'pane-head', Tx('Sample AI reply')));
             const p1b = el('div', 'pane-body');
             renderDiffParts(p1b, sampleDiff.beforeParts, 'del');
             p1.append(p1b);
             const p2 = el('div', 'pane');
-            p2.append(el('div', 'pane-head', 'After regex'));
+            p2.append(el('div', 'pane-head', Tx('After regex')));
             const p2b = el('div', 'pane-body');
             renderDiffParts(p2b, sampleDiff.afterParts, 'ins');
             p2.append(p2b);
@@ -659,23 +659,23 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             if (isRx) {
                 ui.picker.hidden = true;
                 ui.chatNotice.hidden = true;
-                ui.titleTxt.textContent = 'Regex for new AI replies';
+                ui.titleTxt.textContent = Tx('Regex for new AI replies');
                 ui.sub.textContent = '';
-                ui.rxLink.textContent = '\u2190 Back to cleanup';
-                ui.applyBtn.textContent = 'Add regex';
+                ui.rxLink.textContent = Tx('← Back to cleanup');
+                ui.applyBtn.textContent = Tx('Add regex');
                 ui.undoBtn.hidden = !rxUndo || (rxUndo.avatar && rxUndo.avatar !== avatarOf(state));
-                ui.undoBtn.textContent = 'Undo';
+                ui.undoBtn.textContent = Tx('Undo');
                 renderRegexView(state);
                 return;
             }
 
-            ui.titleTxt.textContent = 'Clean up greetings';
-            ui.rxLink.textContent = 'For new AI replies \u2192 Make a regex';
+            ui.titleTxt.textContent = Tx('Clean up greetings');
+            ui.rxLink.textContent = Tx('For new AI replies → Make a regex');
             ui.undoBtn.hidden = state.isCreate ? !createUndo : !lastOf(avatarOf(state));
-            ui.undoBtn.textContent = 'Undo last cleanup';
+            ui.undoBtn.textContent = Tx('Undo last cleanup');
 
-            const activeLabel = targetIndex === -1 ? 'First message' : `Alt #${targetIndex + 1}`;
-            ui.sub.textContent = scope === 'all' ? `All ${total} greetings` : activeLabel;
+            const activeLabel = targetIndex === -1 ? Tx('First message') : Tx('Alt #{number}', { number: targetIndex + 1 });
+            ui.sub.textContent = scope === 'all' ? Tx('All {total} greetings', { total }) : activeLabel;
 
             ui.pStrip.setAttribute('aria-pressed', String(opts.stars === 'strip'));
             ui.pWrap.setAttribute('aria-pressed', String(opts.stars === 'wrap'));
@@ -686,7 +686,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
 
             ui.segThis.setAttribute('aria-pressed', String(scope === 'this'));
             ui.segAll.setAttribute('aria-pressed', String(scope === 'all'));
-            ui.segAll.textContent = `All greetings of this card (${total})`;
+            ui.segAll.textContent = Tx('All greetings of this card ({total})', { total });
 
             const targetItems = scope === 'all' ? items : items.filter(it => it.index === targetIndex);
             const preview = G.previewCard(targetItems, opts);
@@ -719,15 +719,15 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             ui.chatNotice.hidden = !chatGreetingOnly || preview.changedCount === 0;
 
             if (preview.changedCount === 0) {
-                ui.summaryText.textContent = 'No changes with these options.';
+                ui.summaryText.textContent = Tx('No changes with these options.');
             } else if (scope === 'all') {
-                ui.summaryText.textContent = `${preview.changedCount} of ${preview.total} greeting${preview.total === 1 ? '' : 's'} will change.`;
+                ui.summaryText.textContent = Tx('{count} of {n} greeting will change.|{count} of {n} greetings will change.', { n: preview.total, count: preview.changedCount });
             } else {
                 const c = shown?.diff?.changeCount || 0;
-                ui.summaryText.textContent = `${c} change${c === 1 ? '' : 's'} in ${activeLabel}.`;
+                ui.summaryText.textContent = Tx('{n} change in {kind}.|{n} changes in {kind}.', { n: c, kind: activeLabel });
             }
 
-            ui.applyBtn.textContent = scope === 'all' && preview.changedCount > 1 ? `Apply to ${preview.changedCount} greetings` : 'Apply';
+            ui.applyBtn.textContent = scope === 'all' && preview.changedCount > 1 ? Tx('Apply to {count} greetings', { count: preview.changedCount }) : Tx('Apply');
             ui.applyBtn.disabled = preview.changedCount === 0;
         }
 
@@ -792,7 +792,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         }
         async function saveCard(avatar, first, alts) {
             const c = ctxOf(), ch = c?.characters?.find(x => x.avatar === avatar);
-            if (!ch) throw new Error('The character isn\'t there any more.');
+            if (!ch) throw new Error(Tx("The character isn't there any more."));
             ch.first_mes = first;
             if (ch.data && typeof ch.data === 'object') { ch.data.first_mes = first; ch.data.alternate_greetings = [...alts]; }
             if (formIs(avatar)) show(first, alts, false);
@@ -875,7 +875,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         }
         async function undo(avatar) {
             if (avatar === undefined || avatar === null) { const s = readCardGreetings(); avatar = s.isCreate ? '' : avatarOf(s); }
-            const said = left => `Undid the cleanup.${left ? ` ${left} greeting${left === 1 ? ' was' : 's were'} changed since and stay${left === 1 ? 's' : ''}.` : ''}`;
+            const said = left => (left ? Tx('Undid the cleanup. {n} greeting was changed since and stays.|Undid the cleanup. {n} greetings were changed since and stay.', { n: left }) : Tx('Undid the cleanup.'));
             if (!avatar) {
                 const s = readCardGreetings();
                 if (!createUndo || !s.isCreate) { createUndo = null; return false; }
@@ -904,7 +904,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
                 return true;
             } catch (e) {
                 console.warn('[stdesk-greetings] undo failed:', e);
-                showToast('Could not undo: the card can\'t be saved.');
+                showToast(Tx("Could not undo: the card can't be saved."));
                 return false;
             }
         }
@@ -914,10 +914,10 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             try {
                 const s = readCardGreetings(), whose = s.isCreate ? '' : avatarOf(s), count = await executeApply(opts, scope, targetIndex);
                 renderDialog();
-                if (count > 0) showToast(count === 1 ? 'Greeting cleaned up.' : `${count} greetings cleaned up.`, whose);
+                if (count > 0) showToast(count === 1 ? Tx('Greeting cleaned up.') : Tx('{count} greetings cleaned up.', { count }), whose);
             } catch (e) {
                 console.warn('[stdesk-greetings] apply failed:', e);
-                showToast('Could not save greeting.');
+                showToast(Tx('Could not save greeting.'));
             }
         }
 
@@ -926,13 +926,13 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const saved = loadOpts();
             try {
                 const s = readCardGreetings(), whose = s.isCreate ? '' : avatarOf(s), count = await executeApply(saved, 'this', idx);
-                if (count > 0) showToast('Applied My style.', whose);
-                else showToast('Already matches My style.');
+                if (count > 0) showToast(Tx('Applied My style.'), whose);
+                else showToast(Tx('Already matches My style.'));
                 if (dialogOpen) renderDialog();
                 return count;
             } catch (e) {
                 console.warn('[stdesk-greetings] my style failed:', e);
-                showToast('Could not save greeting.');
+                showToast(Tx('Could not save greeting.'));
                 return 0;
             }
         }
@@ -940,7 +940,7 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
         async function addRegexes() {
             const engine = await loadRx();
             if (!engine) {
-                showToast('Regex extension is not available.');
+                showToast(Tx('Regex extension is not available.'));
                 return;
             }
             const state = readCardGreetings();
@@ -950,14 +950,14 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const existing = [...(engine.getScriptsByType(type) || [])];
             // (SillyTavern's regexes of a character are those of the open one)
             const scoped = type === engine.SCRIPT_TYPES.SCOPED;
-            if (scoped && (!openIs(avatarOf(state)))) { showToast('Open this character first, then add the regex for it.'); return; }
+            if (scoped && (!openIs(avatarOf(state)))) { showToast(Tx('Open this character first, then add the regex for it.')); return; }
             rxUndo = { type, avatar: scoped ? avatarOf(state) : '', addedIds: newScripts.map(s => s.id) };
             await engine.saveScriptsByType([...existing, ...newScripts], type);
             if (type === engine.SCRIPT_TYPES.SCOPED && state.ctx?.characters?.[state.chid]) {
                 engine.allowScopedScripts(state.ctx.characters[state.chid]);
             }
             renderDialog();
-            showToast(newScripts.length === 1 ? 'Added AI reply regex.' : `Added ${newScripts.length} AI reply regexes.`);
+            showToast(newScripts.length === 1 ? Tx('Added AI reply regex.') : Tx('Added {count} AI reply regexes.', { count: newScripts.length }));
         }
 
         async function undoRegex() {
@@ -965,13 +965,13 @@ ins { text-decoration: none; background: var(--add-bg); color: var(--add-fg); bo
             const engine = await loadRx();
             if (!engine) return false;
             const snap = rxUndo;
-            if (snap.avatar && !openIs(snap.avatar)) { showToast('That regex belongs to another character. Open it, then undo.'); return false; }
+            if (snap.avatar && !openIs(snap.avatar)) { showToast(Tx('That regex belongs to another character. Open it, then undo.')); return false; }
             rxUndo = null;
             const cur = engine.getScriptsByType(snap.type) || [];
             const idSet = new Set(snap.addedIds);
             await engine.saveScriptsByType(cur.filter(s => !idSet.has(s?.id)), snap.type);
             if (dialogOpen) renderDialog();
-            showToast('Removed added regex.');
+            showToast(Tx('Removed added regex.'));
             return true;
         }
 

@@ -7,6 +7,7 @@
 // before all prompts were put to their original, to compare. SillyTavern keeps what it doesn't know: save, rename, export and import leave it as it is.
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptVersions.
 
+import { Tx } from './say.js';
 export const KEY = 'st_desktop_versions', FIRST = 'original';
 // (these belong to the row, whichever version is shown)
 const ROW = ['identifier', 'name', 'system_prompt', 'marker', 'enabled'];
@@ -150,10 +151,10 @@ export function lostVariables(was, now, others, analyze) {
 
 export function versionChange(before, now) {
     const a = before?.list || [], b = now?.list || [], had = new Set(a.map(v => v.id)), has = new Set(b.map(v => v.id));
-    if (b.some(v => !had.has(v.id))) return 'new version';
-    if (a.some(v => !has.has(v.id))) return 'version deleted';
-    if (before?.on !== now?.on) return `now ${shownIn(now, now.on).name}`;
-    if (b.some((v, i) => v.name !== a[i].name)) return 'version renamed';
-    if (!!before?.star !== !!now?.star) return now.star ? 'in the Quick settings' : 'not in the Quick settings';
-    return JSON.stringify(a) === JSON.stringify(b) ? '' : 'other version changed';
+    if (b.some(v => !had.has(v.id))) return Tx('new version');
+    if (a.some(v => !has.has(v.id))) return Tx('version deleted');
+    if (before?.on !== now?.on) return Tx('now {name}', { name: shownIn(now, now.on).name });
+    if (b.some((v, i) => v.name !== a[i].name)) return Tx('version renamed');
+    if (!!before?.star !== !!now?.star) return now.star ? Tx('in the Quick settings') : Tx('not in the Quick settings');
+    return JSON.stringify(a) === JSON.stringify(b) ? '' : Tx('other version changed');
 }

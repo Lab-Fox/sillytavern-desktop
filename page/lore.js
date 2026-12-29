@@ -12,7 +12,7 @@
 
     const PANEL = '#WorldInfo', ON = 'stdesk-lore', VIEW = 'data-stdesk-lore', NATIVE_KEY = 'stdesk-lore.native', GUIDE = 'ui-plus-lore', WIDE = 'stdesk-lore-wide', TWO = 860; // (from this width on: two columns)
     // The sorting is SillyTavern's own list: value → name
-    const SORTS = [['13', 'My order'], ['0', 'Priority'], ['1', 'Name'], ['4', 'Size'], ['8', 'Order in the prompt']];
+    const SORTS = [['13', Tx('My order')], ['0', Tx('Priority')], ['1', Tx('Name')], ['4', Tx('Size')], ['8', Tx('Order in the prompt')]];
     // SillyTavern's own buttons; what else stands there is an extension's
     const THEIRS = new Set(['world_create_button', 'world_import_button', 'world_popup_export', 'world_popup_name_button', 'world_duplicate', 'world_popup_delete', 'world_popup_new', 'OpenAllWIEntries', 'CloseAllWIEntries', 'world_backfill_memos', 'world_apply_current_sorting', 'world_refresh']);
     const CSS = `
@@ -106,7 +106,7 @@
         // For several: with a way back, only for the fields that were changed
         function applyMany(es, patch, says) {
             const book = name, was = es.map(e => [e.uid, structuredClone(Object.fromEntries(Object.keys(patch).map(k => [k, e[k]])))]); apply(es, patch);
-            say(`${numbered(es.length)} ${says.startsWith('switched') ? says : `changed: ${says}`}.`, () => change(book, d => { for (const [u, p] of was) { const e = d.entries[u]; if (e) write(e, p, d); } }));
+            say('disable' in patch ? (patch.disable ? Tx('{what} switched off.', { what: numbered(es.length) }) : Tx('{what} switched on.', { what: numbered(es.length) })) : Tx('{what} changed: {says}.', { what: numbered(es.length), says }), () => change(book, d => { for (const [u, p] of was) { const e = d.entries[u]; if (e) write(e, p, d); } }));
         }
         // The way back works in the lorebook it belongs to, also when another one is open by now
         async function change(book, run) {
@@ -114,7 +114,7 @@
             if (book === name && live) { run(live); known = new Set(entries().map(e => e.uid)); save(); draw(); if (whole()) theirsAnew(); return; }
             const d = await W.loadWorldInfo(book); if (!d?.entries) return; await flush(); run(d); await W.saveWorldInfo(book, d, true);
         }
-        const numbered = n => (n === 1 ? '1 entry' : `${n} entries`), called = es => (es.length === 1 ? `“${L.nameOf(es[0]).text.slice(0, 40)}”` : numbered(es.length));
+        const numbered = n => (n === 1 ? Tx('1 entry') : Tx('{count} entries', { count: n })), called = es => (es.length === 1 ? `“${L.nameOf(es[0]).text.slice(0, 40)}”` : numbered(es.length));
         function add() {
             if (!live) return;
             const e = W.createWorldInfoEntry(name, live); if (!e) return;
@@ -138,29 +138,29 @@
             save(); draw(); focusRow();
             return d => { for (const e of es) if (!d.entries[e.uid]) d.entries[e.uid] = e; const o = d.originalData?.entries; if (Array.isArray(o)) for (const s of saved) if (!o.some(y => y.uid === s.uid)) o.push(s); if (d === live) at = es[0].uid; };
         }
-        function remove(es, says = 'deleted') {
+        function remove(es, cut = false) {
             if (!es.length) return; const book = name, text = called(es), back = takeOut(es);
-            say(`${text} ${says}.`, () => change(book, back).then(() => { if (name === book) { focusRow(); light(es[0].uid); } }));
+            say(cut ? Tx('{what} cut.', { what: text }) : Tx('{what} deleted.', { what: text }), () => change(book, back).then(() => { if (name === book) { focusRow(); light(es[0].uid); } }));
         }
         // Into another lorebook, at its end. It is read back from the disk before anything goes away here: SillyTavern doesn't say when saving failed
         async function send(es, to, move) {
-            if (!es.length || !live) return; const book = name, had = es.map(e => structuredClone(e)), d = await W.loadWorldInfo(to); if (!d?.entries) { say(`“${to}” can't be read.`); return; }
+            if (!es.length || !live) return; const book = name, had = es.map(e => structuredClone(e)), d = await W.loadWorldInfo(to); if (!d?.entries) { say(Tx("“{to}” can't be read.", { to })); return; }
             await flush(); let last = Math.max(-1, ...Object.values(d.entries).map(e => Number(e?.displayIndex) || 0)); const uids = [];
             for (const e of had) { const uid = W.getFreeWorldEntryUid(d); if (!Number.isInteger(uid)) break; d.entries[uid] = { ...structuredClone(e), uid, displayIndex: ++last }; uids.push(uid); }
-            if (uids.length !== had.length) { say(`“${to}” has no room for them. Nothing was changed.`); return; }
+            if (uids.length !== had.length) { say(Tx('“{to}” has no room for them. Nothing was changed.', { to })); return; }
             const same = (a, b) => a?.content === b?.content && a?.comment === b?.comment; let safe = false;
             try { await W.saveWorldInfo(to, d, true); const r = await fetch('/api/worldinfo/get', { method: 'POST', headers: S.getRequestHeaders(), body: JSON.stringify({ name: to }), cache: 'no-cache' }), disk = r.ok ? await r.json() : null; safe = uids.every((u, i) => same(disk?.entries?.[u], had[i])); } catch (err) { console.warn('[SillyTavern+] lorebook:', err); }
-            if (!safe) { W.worldInfoCache.delete(to); say(`“${to}” could not be saved. Nothing was taken out here.`); return; }
+            if (!safe) { W.worldInfoCache.delete(to); say(Tx('“{to}” could not be saved. Nothing was taken out here.', { to })); return; }
             // (somebody wrote this lorebook meanwhile, or another one is open: then it stays here too)
             const here = move && name === book ? es.map(e => live.entries[e.uid]).filter((e, i) => same(e, had[i])) : [], back = here.length ? takeOut(here) : null; if (!move) { letGo(); draw(); }
-            if (move && here.length !== es.length) { say(`${called(had)} copied to “${to}”. Not taken out here: ${numbered(es.length - here.length)} changed meanwhile.`); return; }
-            say(`${called(had)} ${move ? 'moved' : 'copied'} to “${to}”.`, async () => { if (back) await change(book, back); await change(to, x => { uids.forEach((u, i) => { if (same(x.entries[u], had[i])) { delete x.entries[u]; W.deleteWIOriginalDataValue(x, u); } }); }); });
+            if (move && here.length !== es.length) { say(Tx('{called} copied to “{to}”. Not taken out here: {names} changed meanwhile.', { called: called(had), to, names: numbered(es.length - here.length) })); return; }
+            say((move ? Tx('{called} moved to “{to}”.', { called: called(had), to }) : Tx('{called} copied to “{to}”.', { called: called(had), to })), async () => { if (back) await change(book, back); await change(to, x => { uids.forEach((u, i) => { if (same(x.entries[u], had[i])) { delete x.entries[u]; W.deleteWIOriginalDataValue(x, u); } }); }); });
         }
         async function sendMenu(anchor, es, move, point) {
             const other = (W.world_names || []).filter(n => n !== name), any = n => Object.values(uses(n)).some(Boolean);
             openMenu(anchor, [...other.filter(any), ...other.filter(n => !any(n))].map(n => ({ text: n, run: () => send(es, n, move) })), point, {
-                find: 'Find a lorebook, or name a new one',
-                async fresh(text) { const n = String(await U.getSanitizedFilename(text) || '').replace(/[. ]+$/, ''); if (!n || (W.world_names || []).some(y => y.toLowerCase() === n.toLowerCase())) { say(`“${text}” can't be used as a name.`); return; } await flush(); await W.saveWorldInfo(n, { entries: {} }, true); await W.updateWorldInfoList(); if (W.world_names.includes(n)) await send(es, n, move); },
+                find: Tx('Find a lorebook, or name a new one'),
+                async fresh(text) { const n = String(await U.getSanitizedFilename(text) || '').replace(/[. ]+$/, ''); if (!n || (W.world_names || []).some(y => y.toLowerCase() === n.toLowerCase())) { say(Tx("“{text}” can't be used as a name.", { text })); return; } await flush(); await W.saveWorldInfo(n, { entries: {} }, true); await W.updateWorldInfoList(); if (W.world_names.includes(n)) await send(es, n, move); },
             });
         }
         function openTitles(only) { if (!wide && view() === 'list') place = scroller()?.scrollTop || 0; letGo(true); pane = 'titles'; titled = L.titlesFor(entries(), only).map(t => ({ ...t, text: String(live.entries[t.uid].content || '').replace(/\s+/g, ' ').trim().slice(0, 140) })); marks(); bar(); arrange(); drawSide(); }
@@ -185,7 +185,7 @@
         }
         function giveTitles(l) {
             const es = l.filter(t => live?.entries[t.uid] && !String(live.entries[t.uid].comment || '').trim()), book = name; for (const t of es) write(live.entries[t.uid], { comment: t.title }); pane = ''; if (filter === 'untitled') filter = ''; save(); draw(); focusRow();
-            say(es.length === 1 ? '1 title given.' : `${es.length} titles given.`, () => change(book, d => { for (const t of es) { const e = d.entries[t.uid]; if (e?.comment === t.title) write(e, { comment: '' }, d); } }));
+            say(es.length === 1 ? Tx('1 title given.') : Tx('{count} titles given.', { count: es.length }), () => change(book, d => { for (const t of es) { const e = d.entries[t.uid]; if (e?.comment === t.title) write(e, { comment: '' }, d); } }));
         }
         function order(uids) { uids.forEach((u, i) => { const e = live.entries[u]; if (!e || e.displayIndex === i) return; write(e, { displayIndex: i }); }); save(); draw(); }
 
@@ -196,14 +196,14 @@
             if (!copying && !inList) return;
             if (x.type === 'paste') { const l = L.readClip(x.clipboardData?.getData(L.CLIP), clipMark()), text = x.clipboardData?.getData('text/plain'); if (!l && !text?.trim()) return; x.preventDefault(); x.stopImmediatePropagation(); paste(l, text); return; }
             const es = copying || forKeys(live.entries[row?.dataset.uid]); if (!es.length) return; const c = L.toClip(es, clipMark());
-            x.preventDefault(); x.stopImmediatePropagation(); x.clipboardData.setData('text/plain', c.text); x.clipboardData.setData(L.CLIP, held = c.data); if (x.type === 'cut') remove(es, 'cut'); else say(`${called(es)} copied.`);
+            x.preventDefault(); x.stopImmediatePropagation(); x.clipboardData.setData('text/plain', c.text); x.clipboardData.setData(L.CLIP, held = c.data); if (x.type === 'cut') remove(es, true); else say(Tx('{called} copied.', { called: called(es) }));
         }
         function copyFromMenu(es) { copying = es; try { document.execCommand('copy'); } finally { copying = null; } }
         function paste(l, text) {
             const line = W.sortWorldInfoEntries([...entries()], { customSort: { sortRule: 'custom' } }).map(e => e.uid), made = [];
             for (const e of l || [{ content: String(text).replace(/\r\n?/g, '\n').trim() }]) { const n = W.createWorldInfoEntry(name, live); if (!n) break; Object.assign(n, structuredClone(e), { uid: n.uid }); made.push(n); } if (!made.length) return;
             const i = line.indexOf(at), put = [...line.slice(0, i + 1 || line.length), ...made.map(n => n.uid), ...(i < 0 ? [] : line.slice(i + 1))]; put.forEach((u, k) => { if (live.entries[u].displayIndex !== k) write(live.entries[u], { displayIndex: k }); });
-            query = filter = ''; trial = tried = null; came(made, `${called(made)} pasted.`);
+            query = filter = ''; trial = tried = null; came(made, Tx('{called} pasted.', { called: called(made) }));
         }
 
         // ---- Several at once ----
@@ -216,7 +216,7 @@
         // In a narrow panel: the line over the list
         function bar() {
             const b = root?.querySelector('.bar'); if (!b) return; const n = picked.size; b.hidden = wide || !(many || n > 1); if (b.hidden) return;
-            const act = (text, run) => { const k = button('btn', text, run); k.disabled = !n; return k; }; b.replaceChildren(el('b', '', `${n || 'None'} chosen`), act('On', () => applyMany(pickedNow(), { disable: false }, 'switched on')), act('Off', () => applyMany(pickedNow(), { disable: true }, 'switched off')), act('Change …', () => { place = scroller()?.scrollTop || 0; pane = 'several'; arrange(); drawSide(); scroller()?.scrollTo(0, 0); }), button('btn sq', '×', () => { letGo(); picks(); focusRow(); }, 'Choose none'));
+            const act = (text, run) => { const k = button('btn', text, run); k.disabled = !n; return k; }; b.replaceChildren(el('b', '', Tx('{count} chosen', { count: n || Tx('None') })), act(Tx('On'), () => applyMany(pickedNow(), { disable: false })), act(Tx('Off'), () => applyMany(pickedNow(), { disable: true })), act(Tx('Change …'), () => { place = scroller()?.scrollTop || 0; pane = 'several'; arrange(); drawSide(); scroller()?.scrollTo(0, 0); }), button('btn sq', '×', () => { letGo(); picks(); focusRow(); }, Tx('Choose none')));
         }
 
         // ---- SillyTavern's form for one entry ----
@@ -252,12 +252,12 @@
         function useYou(n, v) { const c = ctxOf(), p = c.powerUserSettings; if (!p.personas?.[Pe.user_avatar]) return; p.persona_description_lorebook = v ? n : ''; Pe.getOrCreatePersonaDescriptor().lorebook = p.persona_description_lorebook; $j()('#persona_lore_button').toggleClass('world_set', v); c.saveSettingsDebounced(); c.eventSource.emit((c.eventTypes || c.event_types).PERSONA_UPDATED, Pe.user_avatar); }
         function usesMenu(anchor, n) {
             const c = ctxOf(), u = uses(n), p = person(), chat = c?.chatMetadata?.[W.METADATA_KEY], you = c?.powerUserSettings?.persona_description_lorebook, set = f => () => { f(); draw(); };
-            const one = (now, mine) => (now && !mine ? `Instead of “${now}”` : '');
+            const one = (now, mine) => (now && !mine ? Tx('Instead of “{now}”', { now }) : '');
             openMenu(anchor, [
-                { text: 'Everywhere', mark: u.all, run: set(() => useAll(n, !u.all)) },
-                p && { text: `With ${p.name}`, mark: u.card || u.person, off: u.card || S.menu_type === 'create', small: u.card ? 'Its own lorebook, chosen in the character' : '', run: set(() => usePerson(n, !u.person)) },
-                c?.chatId && { text: 'In this chat', mark: u.chat, small: one(chat, u.chat), run: set(() => useChat(n, !u.chat)) },
-                c?.powerUserSettings?.personas?.[Pe.user_avatar] && { text: `With you, as ${c.name1}`, mark: u.you, small: one(you, u.you), run: set(() => useYou(n, !u.you)) },
+                { text: Tx('Everywhere'), mark: u.all, run: set(() => useAll(n, !u.all)) },
+                p && { text: Tx('With {name}', { name: p.name }), mark: u.card || u.person, off: u.card || S.menu_type === 'create', small: u.card ? Tx('Its own lorebook, chosen in the character') : '', run: set(() => usePerson(n, !u.person)) },
+                c?.chatId && { text: Tx('In this chat'), mark: u.chat, small: one(chat, u.chat), run: set(() => useChat(n, !u.chat)) },
+                c?.powerUserSettings?.personas?.[Pe.user_avatar] && { text: Tx('With you, as {name1}', { name1: c.name1 }), mark: u.you, small: one(you, u.you), run: set(() => useYou(n, !u.you)) },
             ]);
         }
 
@@ -309,7 +309,7 @@
             box.addEventListener('keydown', e => { const l = [...box.querySelectorAll('button:not(:disabled):not([hidden])')], i = l.indexOf(root.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key]; if (to === undefined) return; e.preventDefault(); e.stopPropagation(); l.at(to % l.length)?.focus(); });
             if (more) {
                 const f = el('input'), lines = [...box.querySelectorAll('button')], make = button('plain', '', () => { const t = f.value.trim(); closeMenu(true); more.fresh(t); }); f.type = 'search'; f.placeholder = f.title = more.find; f.dataset.guide = GUIDE; f.setAttribute('aria-label', more.find); make.hidden = true; box.prepend(f); box.append(make);
-                f.addEventListener('input', () => { const q = f.value.trim().toLowerCase(); for (const b of lines) b.hidden = !b.textContent.toLowerCase().includes(q); make.hidden = !q || lines.some(b => b.textContent.toLowerCase() === q); make.textContent = `New lorebook “${f.value.trim()}”`; });
+                f.addEventListener('input', () => { const q = f.value.trim().toLowerCase(); for (const b of lines) b.hidden = !b.textContent.toLowerCase().includes(q); make.hidden = !q || lines.some(b => b.textContent.toLowerCase() === q); make.textContent = Tx('New lorebook “{f}”', { f: f.value.trim() }); });
                 f.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); box.querySelector('button:not([hidden])')?.click(); } }); f.focus({ preventScroll: true }); return;
             }
             box.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
@@ -317,7 +317,7 @@
         function say(text, run) {
             clearTimeout(saidTimer); root?.querySelector('.said')?.remove(); if (!root) return;
             const s = el('div', 'said'); s.setAttribute('role', 'status'); s.append(el('span', '', text)); const gone = () => s.remove();
-            if (run) s.append(button('', 'Undo', () => { gone(); run(); })); root.append(s); saidTimer = setTimeout(gone, run ? 10000 : 4000);
+            if (run) s.append(button('', Tx('Undo'), () => { gone(); run(); })); root.append(s); saidTimer = setTimeout(gone, run ? 10000 : 4000);
         }
         const theirButton = id => { const b = document.getElementById(id); return b ? () => b.click() : null; };
         // What an extension put among SillyTavern's buttons there: still to be reached
@@ -331,15 +331,15 @@
         }
         function bookMenu(anchor) {
             const go = (text, id, off) => { const run = theirButton(id); return run && { text, run, off }; };
-            openMenu(anchor, [go('Rename', 'world_popup_name_button'), go('Duplicate', 'world_duplicate'), go('Export', 'world_popup_export'), '-', live && { text: 'Give titles to those without …', off: !entries().some(e => !String(e.comment || '').trim()), run: () => openTitles() }, live && { text: 'Choose several', small: 'Ctrl+click, Shift+click', run: () => { many = true; picks(); focusRow(); } }, live && held && { text: 'Paste', small: 'Ctrl+V', run: () => paste(L.readClip(held, clipMark()), '') }, live && ordering && { text: 'Order in the prompt …', off: !entries().some(e => !e.disable), run: () => openOrder(null) }, go('Make this the order in the prompt …', 'world_apply_current_sorting'), '-', ...foreign(), '-', { text: "SillyTavern's own list", run: () => setNative(true) }, '-', go('Delete lorebook …', 'world_popup_delete')]);
+            openMenu(anchor, [go(Tx('Rename'), 'world_popup_name_button'), go(Tx('Duplicate'), 'world_duplicate'), go(Tx('Export'), 'world_popup_export'), '-', live && { text: Tx('Give titles to those without …'), off: !entries().some(e => !String(e.comment || '').trim()), run: () => openTitles() }, live && { text: Tx('Choose several'), small: Tx('Ctrl+click, Shift+click'), run: () => { many = true; picks(); focusRow(); } }, live && held && { text: Tx('Paste'), small: 'Ctrl+V', run: () => paste(L.readClip(held, clipMark()), '') }, live && ordering && { text: Tx('Order in the prompt …'), off: !entries().some(e => !e.disable), run: () => openOrder(null) }, go(Tx('Make this the order in the prompt …'), 'world_apply_current_sorting'), '-', ...foreign(), '-', { text: Tx("SillyTavern's own list"), run: () => setNative(true) }, '-', go(Tx('Delete lorebook …'), 'world_popup_delete')]);
         }
         function entryMenu(anchor, e, point) {
             const es = picked.has(e.uid) ? pickedNow() : [e], k = L.common(es, L.kindOf), hint = id => K()?.keyHint?.(id), some = es.length > 1, rest = es.filter(x => !String(x.comment || '').trim());
             openMenu(anchor, [
-                !some && { text: 'Edit', run: () => openEntry(e.uid, 'text') }, some && { text: 'Switch on', run: () => applyMany(es, { disable: false }, 'switched on') }, some && { text: 'Switch off', run: () => applyMany(es, { disable: true }, 'switched off') }, '-',
+                !some && { text: Tx('Edit'), run: () => openEntry(e.uid, 'text') }, some && { text: Tx('Switch on'), run: () => applyMany(es, { disable: false }) }, some && { text: Tx('Switch off'), run: () => applyMany(es, { disable: true }) }, '-',
                 ...Object.entries(L.KINDS).map(([id, text]) => ({ text, mark: id === k, run: () => { const p = { constant: id === 'always', vectorized: id === 'meaning' }; if (some) applyMany(es, p, text); else { apply(es, p); form?.sync(); } } })), '-',
-                { text: 'Copy', small: hint('copy'), run: () => copyFromMenu(es) }, { text: 'Duplicate', small: hint('duplicate'), run: () => copy(es) }, { text: 'Copy to another lorebook …', run: () => sendMenu(anchor, es, false, point) }, { text: 'Move to another lorebook …', run: () => sendMenu(anchor, es, true, point) }, rest.length > 0 && { text: some ? 'Give titles …' : 'Give a title …', run: () => openTitles(rest) }, '-',
-                { text: 'Delete', small: hint('delete'), run: () => remove(es) }], point);
+                { text: Tx('Copy'), small: hint('copy'), run: () => copyFromMenu(es) }, { text: Tx('Duplicate'), small: hint('duplicate'), run: () => copy(es) }, { text: Tx('Copy to another lorebook …'), run: () => sendMenu(anchor, es, false, point) }, { text: Tx('Move to another lorebook …'), run: () => sendMenu(anchor, es, true, point) }, rest.length > 0 && { text: some ? Tx('Give titles …') : Tx('Give a title …'), run: () => openTitles(rest) }, '-',
+                { text: Tx('Delete'), small: hint('delete'), run: () => remove(es) }], point);
         }
 
         // ---- The list ----
@@ -361,10 +361,10 @@
             const n = L.nameOf(e), t = tried?.says.get(e.uid), row = el('div', `e${e.disable ? ' off' : ''}${t?.came ? ' came' : ''}`), sw = el('input', 'sw'), dot = el('i', `dot ${L.kindOf(e)}`), text = el('div', 't'), size = L.sizeOf(e);
             row.dataset.uid = e.uid; row.dataset.guide = GUIDE; row.tabIndex = -1; row.setAttribute('role', 'option');
             sw.type = 'checkbox'; sw.checked = !e.disable; sw.tabIndex = -1; sw.dataset.guide = GUIDE; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', `${n.text}: on`);
-            sw.addEventListener('click', x => x.stopPropagation()); sw.addEventListener('change', () => { const es = picked.has(e.uid) ? pickedNow() : [e], p = { disable: !sw.checked }; if (es.length > 1) applyMany(es, p, sw.checked ? 'switched on' : 'switched off'); else apply(es, p); form?.sync(); });
+            sw.addEventListener('click', x => x.stopPropagation()); sw.addEventListener('change', () => { const es = picked.has(e.uid) ? pickedNow() : [e], p = { disable: !sw.checked }; if (es.length > 1) applyMany(es, p); else apply(es, p); form?.sync(); });
             dot.title = L.KINDS[L.kindOf(e)]; text.append(el('b', n.own ? '' : 'keys', n.text), el('small', '', t?.says || bits.get(e) || L.underOf(e)));
-            const s = el('span', 'size', size ? String(size) : ''); s.title = `About ${size} tokens`;
-            row.append(sw, dot, text, s, button('dots', '⋯', x => { x.stopPropagation(); entryMenu(x.currentTarget, e); }, 'More')); row.lastChild.tabIndex = -1;
+            const s = el('span', 'size', size ? String(size) : ''); s.title = Tx('About {size} tokens', { size });
+            row.append(sw, dot, text, s, button('dots', '⋯', x => { x.stopPropagation(); entryMenu(x.currentTarget, e); }, Tx('More'))); row.lastChild.tabIndex = -1;
             if (drag) { const g = el('span', 'grip'); g.addEventListener('pointerdown', x => dragRow(x, row, e)); g.addEventListener('click', x => x.stopPropagation()); row.append(g); }
             return row;
         }
@@ -406,24 +406,24 @@
                 if ((!n || (n === all.length && id !== 'used')) && filter !== id) continue;
                 const b = button('chip', `${text} ${n}`, () => { filter = filter === id ? '' : id; draw(); root.querySelector(`.chip[data-id="${id}"]`)?.focus(); }); b.dataset.id = id; b.setAttribute('aria-pressed', String(filter === id)); box.append(b);
             }
-            if (filter === 'untitled') box.append(button('chip titles', 'Give titles …', () => openTitles()));
+            if (filter === 'untitled') box.append(button('chip titles', Tx('Give titles …'), () => openTitles()));
             box.hidden = !box.childNodes.length;
         }
         function drawList(box) {
             const top = el('div', 'top'), l1 = el('div', 'line'), l2 = el('div', 'line'), chips = el('div', 'line chips'), all = entries();
-            const book = button('book', '', () => { form?.leave?.(); books = true; letGo(); bookQuery = ''; draw(); root.querySelector('.find')?.focus(); }, 'Choose a lorebook'); book.append(el('b', '', name)); book.title = name;
-            l1.append(book, button('btn', '+ Entry', add), button('btn sq more', '⋯', x => bookMenu(x.currentTarget), 'More'));
-            const use = button('use', L.usedWords(uses(name), { person: person()?.name }), x => usesMenu(x.currentTarget, name), 'Where it is used');
-            const test = button('btn', 'Try', () => { trial = trial === null ? '' : null; tried = null; tryNo++; draw(); root.querySelector(trial === null ? '.find' : '.trial')?.focus(); }, 'Type a sentence and see which entries come'); test.setAttribute('aria-pressed', String(trial !== null)); test.removeAttribute('aria-label');
+            const book = button('book', '', () => { form?.leave?.(); books = true; letGo(); bookQuery = ''; draw(); root.querySelector('.find')?.focus(); }, Tx('Choose a lorebook')); book.append(el('b', '', name)); book.title = name;
+            l1.append(book, button('btn', Tx('+ Entry'), add), button('btn sq more', '⋯', x => bookMenu(x.currentTarget), Tx('More')));
+            const use = button('use', L.usedWords(uses(name), { person: person()?.name }), x => usesMenu(x.currentTarget, name), Tx('Where it is used'));
+            const test = button('btn', Tx('Try'), () => { trial = trial === null ? '' : null; tried = null; tryNo++; draw(); root.querySelector(trial === null ? '.find' : '.trial')?.focus(); }, Tx('Type a sentence and see which entries come')); test.setAttribute('aria-pressed', String(trial !== null)); test.removeAttribute('aria-label');
             top.append(l1, use);
             if (trial !== null) {
-                const t = el('textarea', 'trial'); t.placeholder = 'Type a sentence as if it stood in the chat'; t.value = trial; t.dataset.guide = GUIDE; t.setAttribute('aria-label', 'A sentence to try');
+                const t = el('textarea', 'trial'); t.placeholder = Tx('Type a sentence as if it stood in the chat'); t.value = trial; t.dataset.guide = GUIDE; t.setAttribute('aria-label', Tx('A sentence to try'));
                 t.addEventListener('input', () => { trial = t.value; clearTimeout(tryTimer); tryTimer = setTimeout(runTrial, 250); }); l2.append(t, test); top.append(l2);
-                if (tried) top.append(el('div', 'hint', `${tried.n === 1 ? '1 entry comes' : `${tried.n || 'No'} entries come`}.${tried.inUse ? '' : " This lorebook isn't in use: tried as if it were."}`));
+                if (tried) top.append(el('div', 'hint', (tried.inUse ? Tx('1 entry comes.|{count} entries come.', { n: tried.n, count: tried.n || Tx('No') }) : Tx("1 entry comes. This lorebook isn't in use: tried as if it were.|{count} entries come. This lorebook isn't in use: tried as if it were.", { n: tried.n, count: tried.n || Tx('No') }))));
             } else if (all.length) {
-                const f = el('input', 'find'); f.type = 'search'; f.placeholder = 'Find'; f.title = 'Finds in titles, keywords and texts'; f.value = query; f.dataset.guide = GUIDE; f.setAttribute('aria-label', f.title); f.addEventListener('input', () => { query = f.value; fill(); });
+                const f = el('input', 'find'); f.type = 'search'; f.placeholder = Tx('Find'); f.title = Tx('Finds in titles, keywords and texts'); f.value = query; f.dataset.guide = GUIDE; f.setAttribute('aria-label', f.title); f.addEventListener('input', () => { query = f.value; fill(); });
                 f.addEventListener('keydown', x => { if (x.key === 'ArrowDown') { x.preventDefault(); focusRow(0); } });
-                const s = el('select', 'sort'), v = sortNow(), theirs = document.querySelector('#world_info_sort_order'); s.dataset.guide = GUIDE; s.setAttribute('aria-label', 'Sort');
+                const s = el('select', 'sort'), v = sortNow(), theirs = document.querySelector('#world_info_sort_order'); s.dataset.guide = GUIDE; s.setAttribute('aria-label', Tx('Sort'));
                 for (const [k, text] of SORTS.some(x => x[0] === v) ? SORTS : [...SORTS, [v, theirs?.selectedOptions[0]?.textContent.trim() || v]]) { const o = el('option', '', text); o.value = k; o.selected = k === v; s.append(o); }
                 s.addEventListener('change', () => { setSort(s.value); root.querySelector('.sort')?.focus(); }); l2.append(f, s, test); top.append(l2, chips);
             }
@@ -433,29 +433,29 @@
             const list = box.querySelector('.list'), l = shownNow(), drag = canDrag(); list.classList.toggle('mine', drag);
             // (what isn't in sight isn't chosen: nobody deletes what they don't see)
             if (picked.size) { const see = new Set(l.map(e => e.uid)); let gone = false; for (const u of picked) if (!see.has(u)) { picked.delete(u); gone = true; } if (gone) setTimeout(() => on && picks(), 0); }
-            if (!l.length) { const no = el('div', 'none', entries().length ? 'Nothing found.' : 'Nothing in it yet.'); no.tabIndex = 0; list.replaceChildren(no); return; }
+            if (!l.length) { const no = el('div', 'none', entries().length ? Tx('Nothing found.') : Tx('Nothing in it yet.')); no.tabIndex = 0; list.replaceChildren(no); return; }
             const some = document.createDocumentFragment(); for (const e of l) some.append(rowOf(e, drag)); list.replaceChildren(some);
             (list.querySelector(`.e[data-uid="${at}"]`) || list.firstChild).tabIndex = 0; marks();
         }
         function drawBooks(box) {
             const top = el('div', 'top'), l1 = el('div', 'line'), l2 = el('div', 'line'), list = el('div', 'list'), all = W.world_names || [];
-            const f = el('input', 'find'); f.type = 'search'; f.placeholder = 'Find a lorebook'; f.value = bookQuery; f.dataset.guide = GUIDE; f.setAttribute('aria-label', f.placeholder);
-            if (live) l1.append(button('btn sq back', '‹', () => { books = false; draw(); focusRow(); }, 'Back'));
-            l1.append(f); const go = (text, id) => { const run = theirButton(id); if (run) l2.append(button('btn', text, run)); }; go('+ Lorebook', 'world_create_button'); go('Import', 'world_import_button'); if (!live) l2.append(button('btn sq', '⋯', x => openMenu(x.currentTarget, [...foreign(), '-', { text: "SillyTavern's own list", run: () => setNative(true) }]), 'More')); top.append(l1, l2);
+            const f = el('input', 'find'); f.type = 'search'; f.placeholder = Tx('Find a lorebook'); f.value = bookQuery; f.dataset.guide = GUIDE; f.setAttribute('aria-label', f.placeholder);
+            if (live) l1.append(button('btn sq back', '‹', () => { books = false; draw(); focusRow(); }, Tx('Back')));
+            l1.append(f); const go = (text, id) => { const run = theirButton(id); if (run) l2.append(button('btn', text, run)); }; go(Tx('+ Lorebook'), 'world_create_button'); go(Tx('Import'), 'world_import_button'); if (!live) l2.append(button('btn sq', '⋯', x => openMenu(x.currentTarget, [...foreign(), '-', { text: Tx("SillyTavern's own list"), run: () => setNative(true) }]), Tx('More'))); top.append(l1, l2);
             const put = () => {
                 const q = bookQuery.trim().toLowerCase(), info = new Map(all.map(n => [n, uses(n)])), any = u => Object.values(u).some(Boolean);
                 const l = all.filter(n => n.toLowerCase().includes(q)).sort((a, b) => Number(any(info.get(b))) - Number(any(info.get(a)))); // (those in use first, SillyTavern's order otherwise)
                 list.replaceChildren(...(l.length ? l.map(n => {
                     const u = info.get(n), row = el('div', `e b${n === name ? ' now' : ''}`), t = el('div', 't'), lab = el('label', 'ev'), sw = el('input', 'sw');
                     row.dataset.book = n; row.dataset.guide = GUIDE; row.tabIndex = -1; row.setAttribute('role', 'option'); t.append(el('b', '', n), el('small', '', L.usedWords(u, { person: person()?.name })));
-                    sw.type = 'checkbox'; sw.checked = u.all; sw.tabIndex = -1; sw.dataset.guide = GUIDE; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', `${n}: used everywhere`); lab.append(el('span', '', 'Everywhere'), sw);
+                    sw.type = 'checkbox'; sw.checked = u.all; sw.tabIndex = -1; sw.dataset.guide = GUIDE; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', Tx('{count}: used everywhere', { count: n })); lab.append(el('span', '', Tx('Everywhere')), sw);
                     lab.addEventListener('click', x => x.stopPropagation()); sw.addEventListener('change', () => { useAll(n, sw.checked); t.lastChild.textContent = L.usedWords(uses(n), { person: person()?.name }); });
                     row.append(t, lab); return row;
-                }) : [el('div', 'none', all.length ? 'Nothing found.' : 'No lorebooks yet.')]));
+                }) : [el('div', 'none', all.length ? Tx('Nothing found.') : Tx('No lorebooks yet.'))]));
                 const first = list.querySelector('.e'); if (first) first.tabIndex = 0;
             };
             f.addEventListener('input', () => { bookQuery = f.value; put(); }); f.addEventListener('keydown', x => { if (x.key === 'ArrowDown') { x.preventDefault(); focusRow(0); } else if (x.key === 'Enter' && !x.isComposing) list.querySelector('.e')?.click(); });
-            list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Lorebooks'); put(); box.append(top, list);
+            list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', Tx('Lorebooks')); put(); box.append(top, list);
         }
         function choose(n) {
             const s = chooser(), i = (W.world_names || []).indexOf(n); if (!s || i < 0) return;
@@ -467,7 +467,7 @@
             if (!side) return; const what = beside(), key = JSON.stringify([what, name, what === 'several' ? [...picked] : what === 'titles' ? titled.map(t => t.uid) : what === 'order' ? orderSpot : chosen, wide]);
             side.className = `pane side${what === 'all' ? ' head' : ''}`; if (key === formKey && side.firstChild) { head(); form?.sync(); return; }
             const top = side.scrollTop, had = side.contains(root.activeElement); formKey = key; form = null; side.replaceChildren(); if (had && !all.hidden && !books) focusRow(); // (the button one clicked is gone: the keyboard goes on in the list)
-            if (!what) { if (wide && !books && entries().length) side.append(el('div', 'none', 'Choose an entry to edit it here.')); return; }
+            if (!what) { if (wide && !books && entries().length) side.append(el('div', 'none', Tx('Choose an entry to edit it here.'))); return; }
             side.append(el('div', 'top')); head();
             if (what === 'form') form = E.one(side); else if (what === 'titles') form = E.titles(side, titled, giveTitles); else if (what === 'order') form = ordering.list(side, orderSpot);
             else if (what === 'several') form = E.several(side, { list: pickedNow, set: (p, says) => applyMany(pickedNow(), p, says), copy: () => copy(pickedNow()), remove: () => remove(pickedNow()), send: (a, move) => sendMenu(a, pickedNow(), move), titles: () => openTitles(pickedNow()) });
@@ -476,9 +476,9 @@
         function head() {
             const top = side.querySelector('.top'); if (!top) return; const what = beside(), line = el('div', 'line'), had = root.activeElement && top.contains(root.activeElement) ? root.activeElement.className : '', put = [];
             const l = what === 'form' || what === 'all' ? shownNow().map(e => e.uid) : [], i = l.indexOf(chosen), go = d => { const u = l[i + d]; if (u === undefined) return; openEntry(u); if (wide) see(rows().find(r => Number(r.dataset.uid) === u)); };
-            if (what === 'all') put.push(button('btn whole', '‹ Simple', closeWhole)); else if (!wide || what === 'titles' || what === 'order') put.push(button('btn back', wide || (what === 'order' && chosen !== null) ? '‹ Back' : '‹ List', what === 'titles' || what === 'order' || what === 'several' ? leavePane : back));
-            put.push(el('span', 'pos', i < 0 ? '' : `${i + 1} of ${l.length}`));
-            if (l.length) { const up = button('btn sq up', '↑', () => go(-1), 'The entry above'), down = button('btn sq down', '↓', () => go(1), 'The entry below'); up.disabled = i <= 0; down.disabled = i < 0 || i >= l.length - 1; put.push(up, down, button('btn sq dots2', '⋯', x => { if (entry()) entryMenu(x.currentTarget, entry()); }, 'More')); }
+            if (what === 'all') put.push(button('btn whole', Tx('‹ Simple'), closeWhole)); else if (!wide || what === 'titles' || what === 'order') put.push(button('btn back', wide || (what === 'order' && chosen !== null) ? Tx('‹ Back') : Tx('‹ List'), what === 'titles' || what === 'order' || what === 'several' ? leavePane : back));
+            put.push(el('span', 'pos', i < 0 ? '' : Tx('{i} of {count}', { i: i + 1, count: l.length })));
+            if (l.length) { const up = button('btn sq up', '↑', () => go(-1), Tx('The entry above')), down = button('btn sq down', '↓', () => go(1), Tx('The entry below')); up.disabled = i <= 0; down.disabled = i < 0 || i >= l.length - 1; put.push(up, down, button('btn sq dots2', '⋯', x => { if (entry()) entryMenu(x.currentTarget, entry()); }, Tx('More'))); }
             line.append(...put); top.replaceChildren(line); if (had) top.querySelector(`.${had.split(' ').at(-1)}:not(:disabled)`)?.focus({ preventScroll: true });
         }
         function leavePane() { pane = ''; if (!wide) letGo(); draw(); if (!wide) scroller()?.scrollTo(0, place); focusRow(); }
@@ -498,7 +498,7 @@
             wide = !native && isOpen() && panel().clientWidth >= TWO; arrange(); if (!isOpen()) { stale = true; return; }
             stale = false; closeMenu();
             const f = root.activeElement, had = !f || !all.contains(f) ? '' : f.closest('.list') ? 'list' : f.matches('.find, .trial, .sort') ? f.className : '', at_ = had && had !== 'list' && f.matches('input, textarea') ? [f.selectionStart, f.selectionEnd] : null, box = document.createDocumentFragment(), div = el('div'); box.append(div);
-            if (native) { const l = el('div', 'line'); l.append(button('btn', 'Simple list', () => setNative(false))); div.append(l); } else if (books) drawBooks(div); else drawList(div);
+            if (native) { const l = el('div', 'line'); l.append(button('btn', Tx('Simple list'), () => setNative(false))); div.append(l); } else if (books) drawBooks(div); else drawList(div);
             all.replaceChildren(...div.childNodes); if (!native && !books) { marks(); bar(); } drawSide();
             if (had === 'list' && !all.hidden) focusRow(); else if (had) { const n = all.querySelector(`.${had}`); n?.focus({ preventScroll: true }); if (n && at_) try { n.setSelectionRange(...at_); } catch { /* a field without a cursor */ } }
         }

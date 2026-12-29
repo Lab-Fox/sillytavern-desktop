@@ -8,7 +8,7 @@
     const kit = window.__stDesktopPageKit, S = window.__stDesktopSent;
     if (!kit || kit.settingPics || !S) return;
 
-    const PPP = '#custom_prompt_post_processing', WHO = { system: 'System', user: 'User', assistant: 'Assistant', tool: 'Tool' }, WAIT = 280;
+    const PPP = '#custom_prompt_post_processing', WHO = { system: Tx('System'), user: Tx('User'), assistant: Tx('Assistant'), tool: Tx('Tool') }, WAIT = 280;
     const CSS = `
         :host { all: initial; position: fixed; left: 0; top: 0; width: 100vw; height: 100dvh; z-index: 2147481000; pointer-events: none; color: var(--SmartThemeBodyColor, #e8ebf0); font-family: var(--mainFontFamily, 'Noto Sans', sans-serif); font-size: 13.5px; line-height: 1.4; }
         :host { --fg: var(--SmartThemeBodyColor, #e8ebf0); --hi: var(--SmartThemeQuoteColor, #e18a24); --card: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000); --line: color-mix(in srgb, var(--fg) 18%, transparent); }
@@ -33,57 +33,57 @@
         // (a long row of the chat in one message: its beginning and its end)
         const parts = m.parts.length > 5 ? [...m.parts.slice(0, 2), null, ...m.parts.slice(-2)] : m.parts;
         for (const p of parts) {
-            if (!p) { n.append(el('div', 'p', `… ${m.parts.length - 4} more`)); continue; }
+            if (!p) { n.append(el('div', 'p', Tx('… {parts} more', { parts: m.parts.length - 4 }))); continue; }
             const row = el('div', 'p', p.piece.kind === 'chat' ? cut(`${p.pre || ''}${p.text}`, 48) : p.piece.name); if (p.piece.kind !== 'chat' && p.pre) row.prepend(p.pre);
-            if (mark && S.turned(m, p)) row.append(' ', el('em', '', `now as ${WHO[m.role]}`)); n.append(row);
+            if (mark && S.turned(m, p)) row.append(' ', el('em', '', Tx('now as {role}', { role: WHO[m.role] }))); n.append(row);
         }
         return n;
     }
     const same = (a, b) => a.length === b.length && a.every((m, i) => m.role === b[i].role && S.textOf(m) === S.textOf(b[i]));
     function twoColumns(name, what, before, after, foot = '') {
         const box = document.createDocumentFragment(), cols = el('div', 'cols'), col = (cap, l) => { const c = el('div'); c.append(el('div', 'cap', cap), ...l.map(m => (m instanceof Node ? m : message(m)))); return c; };
-        cols.append(col('Before', before.map(m => (m instanceof Node ? m : message(m, false)))), el('i', '', '→'), col('What the AI gets', after)); box.append(el('div', 'name', name), el('div', 'what', what), cols); if (foot) box.append(el('div', 'foot', foot));
+        cols.append(col(Tx('Before'), before.map(m => (m instanceof Node ? m : message(m, false)))), el('i', '', '→'), col(Tx('What the AI gets'), after)); box.append(el('div', 'name', name), el('div', 'what', what), cols); if (foot) box.append(el('div', 'foot', foot));
         return { box };
     }
-    const counts = (a, b) => (a === b ? `All ${a} messages go out as they are.` : `Your prompt: ${a} messages go out as ${b}.`);
+    const counts = (a, b) => (a === b ? Tx('All {a} messages go out as they are.', { a }) : Tx('Your prompt: {a} messages go out as {b}.', { a, b }));
     // One of the kinds of post-processing, with the prompt as it is now
     function processing(value, name, what) {
-        const { messages, own } = kit.sent.source(), names = own ? kit.sent.names() : { charName: 'Mira', userName: 'You', groupNames: [] }, squashed = own && !!kit.sent.settings().squash_system_messages, all = S.finish(messages, { squashed, type: value, names }), few = S.sample(squashed ? S.squash(messages) : messages), done = S.process(few, value, names);
-        return twoColumns(name, what, few, done, own ? counts(messages.length, all.length) : 'An example. With a chat open it is your own prompt.');
+        const { messages, own } = kit.sent.source(), names = own ? kit.sent.names() : { charName: Tx('Mira'), userName: Tx('You'), groupNames: [] }, squashed = own && !!kit.sent.settings().squash_system_messages, all = S.finish(messages, { squashed, type: value, names }), few = S.sample(squashed ? S.squash(messages) : messages), done = S.process(few, value, names);
+        return twoColumns(name, what, few, done, own ? counts(messages.length, all.length) : Tx('An example. With a chat open it is your own prompt.'));
     }
     function squashing() {
         const { messages, own } = kit.sent.source(), few = S.sample(messages), done = S.squash(few), all = S.squash(messages), kind = S.kindOf(kit.sent.settings().custom_prompt_post_processing);
-        return twoColumns('Squash system messages', 'System texts that stand next to each other become one message. You and the AI stay as they are.', few, done, kind[0] && own ? `Post-Processing (${kind[2]}) joins them anyway: here it changes nothing more.` : own ? counts(messages.length, all.length) : '');
+        return twoColumns(Tx('Squash system messages'), Tx('System texts that stand next to each other become one message. You and the AI stay as they are.'), few, done, kind[0] && own ? Tx('Post-Processing ({kind}) joins them anyway: here it changes nothing more.', { kind: kind[2] }) : own ? counts(messages.length, all.length) : '');
     }
     // Names in front of the messages of the chat
     function naming(value) {
-        const c = ctxOf(), chat = (c?.chat || []).filter(m => m && !m.is_system && m.mes).slice(-2), say = chat.length === 2 ? chat.map(m => [m.is_user ? 'user' : 'assistant', m.name, cut(m.mes, 34)]) : [['assistant', 'Mira', '"You came."'], ['user', 'Tobias', 'I nod.']];
+        const c = ctxOf(), chat = (c?.chat || []).filter(m => m && !m.is_system && m.mes).slice(-2), say = chat.length === 2 ? chat.map(m => [m.is_user ? 'user' : 'assistant', m.name, cut(m.mes, 34)]) : [['assistant', Tx('Mira'), Tx('"You came."')], ['user', Tx('Tobias'), Tx('I nod.')]];
         const line = (role, text, small) => { const n = el('div', `m ${role}`), p = el('div', 'p', text); if (small) p.append(' ', el('small', '', small)); n.append(el('b', '', WHO[role]), p); return n; }, processed = S.kindOf(kit.sent.settings().custom_prompt_post_processing)[0];
-        const [name, what] = { '-1': ['Names: none', 'The AI only sees who is System, You or AI.'], 0: ['Names: default', 'Only in groups, and when another persona spoke.'], 1: ['Names: beside the message', 'In a field of its own. Not every service reads it.'], 2: ['Names: in the message', 'In front of every text.'] }[value];
+        const [name, what] = { '-1': [Tx('Names: none'), Tx('The AI only sees who is System, You or AI.')], 0: [Tx('Names: default'), Tx('Only in groups, and when another persona spoke.')], 1: [Tx('Names: beside the message'), Tx('In a field of its own. Not every service reads it.')], 2: [Tx('Names: in the message'), Tx('In front of every text.')] }[value];
         const with_ = value === '2' || (value === '1' && processed) || (value === '0' && c?.groupId);
-        return twoColumns(name, what, say.map(([r, , t]) => line(r, t)), say.map(([r, n, t]) => (value === '1' && !processed ? line(r, t, `name: ${n}`) : line(r, with_ && (value !== '0' || r === 'assistant') ? `${n}: ${t}` : t))), value === '1' && processed ? 'Post-Processing puts the names in front of the text.' : '');
+        return twoColumns(name, what, say.map(([r, , t]) => line(r, t)), say.map(([r, n, t]) => (value === '1' && !processed ? line(r, t, Tx('name: {count}', { count: n })) : line(r, with_ && (value !== '0' || r === 'assistant') ? `${n}: ${t}` : t))), value === '1' && processed ? Tx('Post-Processing puts the names in front of the text.') : '');
     }
     const plain = (role, text, cls = '') => { const n = el('div', `m ${role} ${cls}`); n.append(el('b', '', WHO[role]), el('div', 'p', text)); return n; };
-    const continuing = () => twoColumns('Continue prefill', 'What "Continue" sends, when a reply stopped in the middle.', [plain('assistant', '"The tide is early to'), plain('system', 'Continue your last message.')], [plain('assistant', '"The tide is early to')], 'On: the AI goes on right behind its own words. Some models don\'t take a message of the AI at the end. Off: it is asked to.');
-    const sysprompt = () => twoColumns('Use system prompt', 'For Claude and Gemini: System texts at the beginning.', [plain('system', 'Main prompt'), plain('system', 'Character'), plain('user', 'Hello')], [plain('system', 'Main prompt + Character', 'here'), plain('user', 'Hello')], 'On: they go into the field made for them. Off: they go out as User.');
+    const continuing = () => twoColumns(Tx('Continue prefill'), Tx('What "Continue" sends, when a reply stopped in the middle.'), [plain('assistant', Tx('"The tide is early to')), plain('system', Tx('Continue your last message.'))], [plain('assistant', Tx('"The tide is early to'))], Tx("On: the AI goes on right behind its own words. Some models don't take a message of the AI at the end. Off: it is asked to."));
+    const sysprompt = () => twoColumns(Tx('Use system prompt'), Tx('For Claude and Gemini: System texts at the beginning.'), [plain('system', Tx('Main prompt')), plain('system', Tx('Character')), plain('user', Tx('Hello'))], [plain('system', Tx('Main prompt + Character'), 'here'), plain('user', Tx('Hello'))], Tx('On: they go into the field made for them. Off: they go out as User.'));
 
     // ---- Where a text stands ----
-    const STAND = ['Main prompt', 'Lorebooks, before', 'Character', 'Lorebooks, after', 'Example chats', '… the chat'];
+    const STAND = [Tx('Main prompt'), Tx('Lorebooks, before'), Tx('Character'), Tx('Lorebooks, after'), Tx('Example chats'), Tx('… the chat')];
     // at: the number of the line it stands behind (0: at the top), or { depth }
     function standing(name, what, at, role = 'system', foot = '') {
-        const box = document.createDocumentFragment(), rows = STAND.map(t => { const n = el('div', 'm gap', t); return n; }), mine = plain(role, name, 'here'), last = [3, 2, 1].map(n => plain(n % 2 ? 'user' : 'assistant', n === 1 ? 'Your last message' : `${n === 2 ? 'Last reply' : 'Your message'}`));
-        if (at && typeof at === 'object') { const d = Math.max(0, Number(at.depth) || 0); if (d > 3) { rows.push(mine, el('div', 'm gap', `… ${d - 3} more message${d - 3 > 1 ? 's' : ''}`), ...last); } else { last.splice(3 - d, 0, mine); rows.push(...last); } } else if (at !== null) { rows.splice(at, 0, mine); rows.push(...last); } else rows.push(...last);
-        box.append(el('div', 'name', name), el('div', 'what', what), ...rows, el('div', 'm gap', 'The AI replies'));
+        const box = document.createDocumentFragment(), rows = STAND.map(t => { const n = el('div', 'm gap', t); return n; }), mine = plain(role, name, 'here'), last = [3, 2, 1].map(n => plain(n % 2 ? 'user' : 'assistant', n === 1 ? Tx('Your last message') : (n === 2 ? Tx('Last reply') : Tx('Your message'))));
+        if (at && typeof at === 'object') { const d = Math.max(0, Number(at.depth) || 0); if (d > 3) { rows.push(mine, el('div', 'm gap', (d - 3 > 1 ? Tx('… {d} more messages', { d: d - 3 }) : Tx('… {d} more message', { d: d - 3 }))), ...last); } else { last.splice(3 - d, 0, mine); rows.push(...last); } } else if (at !== null) { rows.splice(at, 0, mine); rows.push(...last); } else rows.push(...last);
+        box.append(el('div', 'name', name), el('div', 'what', what), ...rows, el('div', 'm gap', Tx('The AI replies')));
         if (foot) box.append(el('div', 'foot', foot));
         return { box, small: true };
     }
-    const behind = d => (d === 0 ? 'After the last message: what the AI reads last.' : d === 1 ? 'Before the last message.' : `Before the last ${d} messages. It moves along with the chat.`), ROLES = ['system', 'user', 'assistant'];
-    const note = v => (v === '1' ? standing("Author's note", behind(Number($('#extension_floating_depth')?.value ?? 4)), { depth: $('#extension_floating_depth')?.value ?? 4 }, ROLES[Number($('#extension_floating_role')?.value) || 0]) : v === '2' ? standing("Author's note", 'At the very beginning.', 0) : standing("Author's note", 'Behind the main prompt.', 1));
-    const persona = v => (v === '4' ? standing('You (persona)', behind(Number($('#persona_depth_value')?.value ?? 2)), { depth: $('#persona_depth_value')?.value ?? 2 }, ROLES[Number($('#persona_depth_role')?.value) || 0]) : v === '9' ? standing('You (persona)', 'It is not sent.', null) : v === '0' ? standing('You (persona)', 'Where "You" stands in the prompt list.', 3) : standing('You (persona)', `${v === '2' ? 'Above' : 'Below'} the author's note, wherever that stands.`, { depth: $('#extension_floating_depth')?.value ?? 4 }));
+    const behind = d => (d === 0 ? Tx('After the last message: what the AI reads last.') : d === 1 ? Tx('Before the last message.') : Tx('Before the last {d} messages. It moves along with the chat.', { d })), ROLES = ['system', 'user', 'assistant'];
+    const note = v => (v === '1' ? standing(Tx("Author's note"), behind(Number($('#extension_floating_depth')?.value ?? 4)), { depth: $('#extension_floating_depth')?.value ?? 4 }, ROLES[Number($('#extension_floating_role')?.value) || 0]) : v === '2' ? standing(Tx("Author's note"), Tx('At the very beginning.'), 0) : standing(Tx("Author's note"), Tx('Behind the main prompt.'), 1));
+    const persona = v => (v === '4' ? standing(Tx('You (persona)'), behind(Number($('#persona_depth_value')?.value ?? 2)), { depth: $('#persona_depth_value')?.value ?? 2 }, ROLES[Number($('#persona_depth_role')?.value) || 0]) : v === '9' ? standing(Tx('You (persona)'), Tx('It is not sent.'), null) : v === '0' ? standing(Tx('You (persona)'), Tx('Where "You" stands in the prompt list.'), 3) : standing(Tx('You (persona)'), (v === '2' ? Tx("Above the author's note, wherever that stands.") : Tx("Below the author's note, wherever that stands.")), { depth: $('#extension_floating_depth')?.value ?? 4 }));
     function lorePlace(v, depth) {
-        const name = 'This entry', [p, r] = String(v).split(':');
-        if (p === '4') return standing(name, behind(depth), { depth }, ROLES[Number(r) || 0], 'At the same spot: after the prompts of the preset with the same speaker.');
-        return p === '0' ? standing(name, 'Before the character.', 1) : p === '1' ? standing(name, 'After the character.', 3) : p === '5' ? standing(name, 'Before the example chats.', 4) : p === '6' ? standing(name, 'After the example chats.', 5) : p === '7' ? standing(name, 'Only where a prompt asks for it with a macro.', null) : standing(name, `${p === '2' ? 'Above' : 'Below'} the author's note, wherever that stands.`, { depth: $('#extension_floating_depth')?.value ?? 4 });
+        const name = Tx('This entry'), [p, r] = String(v).split(':');
+        if (p === '4') return standing(name, behind(depth), { depth }, ROLES[Number(r) || 0], Tx('At the same spot: after the prompts of the preset with the same speaker.'));
+        return p === '0' ? standing(name, Tx('Before the character.'), 1) : p === '1' ? standing(name, Tx('After the character.'), 3) : p === '5' ? standing(name, Tx('Before the example chats.'), 4) : p === '6' ? standing(name, Tx('After the example chats.'), 5) : p === '7' ? standing(name, Tx('Only where a prompt asks for it with a macro.'), null) : standing(name, (p === '2' ? Tx("Above the author's note, wherever that stands.") : Tx("Below the author's note, wherever that stands.")), { depth: $('#extension_floating_depth')?.value ?? 4 });
     }
 
     // ---- Which setting is under the mouse ----
@@ -96,7 +96,7 @@
         ['label[for^="extension_floating_position_"]', e => note(document.getElementById(e.htmlFor)?.value)],
         ['#persona_description_position', e => persona(e.value)], ['#persona_depth_value, #persona_depth_role', () => persona('4')],
         ['[data-stdesk-pic="lore-place"]', e => lorePlace(e.dataset.picAt, Number(e.dataset.picDepth) || 0)],
-        ['[data-stdesk-pic="prompt-place"]', e => (e.dataset.picAt === '1' ? standing(e.dataset.picName || 'This prompt', behind(Number(e.dataset.picDepth)), { depth: e.dataset.picDepth }, e.dataset.picRole, 'At the same spot SillyTavern sorts by who says it: AI, then You, then System.') : standing(e.dataset.picName || 'This prompt', 'Where it stands in the list, before the chat or behind it.', 1, e.dataset.picRole))],
+        ['[data-stdesk-pic="prompt-place"]', e => (e.dataset.picAt === '1' ? standing(e.dataset.picName || Tx('This prompt'), behind(Number(e.dataset.picDepth)), { depth: e.dataset.picDepth }, e.dataset.picRole, Tx('At the same spot SillyTavern sorts by who says it: AI, then You, then System.')) : standing(e.dataset.picName || Tx('This prompt'), Tx('Where it stands in the list, before the chat or behind it.'), 1, e.dataset.picRole))],
     ];
     function find(path) { for (const e of path) { if (e.nodeType !== 1) continue; const s = SETTINGS.find(([sel]) => e.matches(sel)); if (s) return [e, s[1]]; } return null; }
 
@@ -104,7 +104,7 @@
     function build() {
         if (ui?.host.isConnected) return;
         const host = el('div'); host.setAttribute('data-stdesk-part', 'setting-pics'); host.setAttribute('data-stdesk-no-wheel', '1');
-        const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), card = el('div', 'card'), box = el('div', 'list'); card.hidden = box.hidden = true; card.setAttribute('role', 'tooltip'); box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', 'Prompt Post-Processing'); root.append(el('style', '', CSS), card, box);
+        const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), card = el('div', 'card'), box = el('div', 'list'); card.hidden = box.hidden = true; card.setAttribute('role', 'tooltip'); box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', Tx('Prompt Post-Processing')); root.append(el('style', '', CSS), card, box);
         for (const t of ['mousedown', 'touchstart', 'click', 'pointerdown']) host.addEventListener(t, e => e.stopPropagation()); // (SillyTavern closes a panel at a click beside it)
         (document.querySelector('dialog:modal') || document.body).append(host); ui = { host, root, card, box };
     }
@@ -133,7 +133,7 @@
     const valueOf = i => S.KINDS[i][list.tools ? 1 : 0];
     function draw() {
         const now = S.KINDS.indexOf(S.kindOf(list.select.value)), rows = S.KINDS.map((k, i) => { const b = el('button', `o${i === list.at ? ' at' : ''}`); b.type = 'button'; b.tabIndex = i === list.at ? 0 : -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === now)); b.dataset.guide = 'ui-plus-post-list'; b.append(el('b', '', k[2])); b.addEventListener('pointerenter', () => at(i)); b.addEventListener('click', () => choose(i)); return b; });
-        const l = el('label', 'tools'), t = el('input'); t.type = 'checkbox'; t.checked = list.tools; t.dataset.guide = 'ui-plus-post-list'; t.addEventListener('change', () => { list.tools = t.checked; const n = S.KINDS.indexOf(S.kindOf(list.select.value)); if (n > 0 && n < 4) set(S.KINDS[n][t.checked ? 1 : 0]); }); l.append(t, 'Tools may be used'); l.title = 'Off: calls of tools are taken out of the prompt.';
+        const l = el('label', 'tools'), t = el('input'); t.type = 'checkbox'; t.checked = list.tools; t.dataset.guide = 'ui-plus-post-list'; t.addEventListener('change', () => { list.tools = t.checked; const n = S.KINDS.indexOf(S.kindOf(list.select.value)); if (n > 0 && n < 4) set(S.KINDS[n][t.checked ? 1 : 0]); }); l.append(t, Tx('Tools may be used')); l.title = Tx('Off: calls of tools are taken out of the prompt.');
         ui.box.replaceChildren(...rows, l);
     }
     function place() { const r = list.select.getBoundingClientRect(), b = ui.box, h = b.offsetHeight, y = r.bottom + 5 + h <= innerHeight ? r.bottom + 5 : Math.max(8, r.top - 5 - h); b.style.transform = `translate(${Math.round(Math.max(8, Math.min(r.left, innerWidth - b.offsetWidth - 8)))}px, ${Math.round(y)}px)`; }

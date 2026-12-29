@@ -138,14 +138,14 @@
         const all = document.createElement('button');
         all.type = 'button';
         all.className = 'all';
-        all.title = 'Load all older messages, in small pieces so the page stays smooth';
+        all.title = Tx('Load all older messages, in small pieces so the page stays smooth');
         const auto = document.createElement('label');
         auto.className = 'auto';
-        auto.title = 'Load older messages by themselves when you scroll to the top';
+        auto.title = Tx('Load older messages by themselves when you scroll to the top');
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.className = 'auto-load';
-        auto.append(box, document.createTextNode('Load older on scroll'));
+        auto.append(box, document.createTextNode(Tx('Load older on scroll')));
         rest.append(all, auto);
 
         const busy = document.createElement('span');
@@ -158,8 +158,8 @@
         const stop = document.createElement('button');
         stop.type = 'button';
         stop.className = 'stop';
-        stop.textContent = 'Stop';
-        stop.title = 'Stop loading older messages';
+        stop.textContent = Tx('Stop');
+        stop.title = Tx('Stop loading older messages');
         busy.append(progress, stop);
 
         all.addEventListener('click', () => {
@@ -192,7 +192,7 @@
         } else {
             ui.rest.hidden = false;
             ui.busy.hidden = true;
-            const text = `Show all (${rem})`;
+            const text = Tx('Show all ({count})', { count: rem });
             if (ui.all.textContent !== text) ui.all.textContent = text;
             ui.all.disabled = rem <= 0;
             ui.autoBox.checked = autoOn;

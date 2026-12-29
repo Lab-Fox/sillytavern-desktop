@@ -10,24 +10,25 @@
 // A piece:   { id, kind, name, tokens, mes, from: messages from the end, depth and order of what was put into the chat }. kind: prompt, card, persona, lore, chat, note, ext, help
 // Tests compare the result with SillyTavern's own code and with what a stand-in service receives.
 
+import { Tx } from './say.js';
 export const PLACEHOLDER = '[Start a new chat]';
 // The kinds of post-processing: [value, value with tools, name, what it does in a line]
 export const KINDS = [
-    ['', '', 'None', 'Everything goes out as it is.'],
-    ['merge', 'merge_tools', 'Merge', 'Neighbours with the same speaker become one message.'],
-    ['semi', 'semi_tools', 'Semi-strict', 'Only the beginning stays System. Later System texts go out as User.'],
-    ['strict', 'strict_tools', 'Strict', 'Like Semi-strict, and after System you always speak first.'],
-    ['single', 'single', 'Single message', 'Everything becomes one message from you.'],
+    ['', '', Tx('None'), Tx('Everything goes out as it is.')],
+    ['merge', 'merge_tools', Tx('Merge'), Tx('Neighbours with the same speaker become one message.')],
+    ['semi', 'semi_tools', Tx('Semi-strict'), Tx('Only the beginning stays System. Later System texts go out as User.')],
+    ['strict', 'strict_tools', Tx('Strict'), Tx('Like Semi-strict, and after System you always speak first.')],
+    ['single', 'single', Tx('Single message'), Tx('Everything becomes one message from you.')],
 ];
 export const kindOf = value => KINDS.find(k => k[0] === value || k[1] === value || (value === 'claude' && k[0] === 'merge')) || KINDS[0];
 
-const CARD = { charDescription: 'Character', charPersonality: 'Personality', scenario: 'Scenario' };
-const HELP = { newMainChat: 'Start of the chat', newChat: 'Start of an example', groupNudge: 'Whose turn it is', continueNudge: 'Continue', impersonate: 'Write for me', quietPrompt: 'Question of an extension', bias: 'Start of the reply', emptyUserMessageReplacement: 'Instead of an empty message', continuePrefill: 'Start of the reply', enhanceDefinitions: 'More detail' };
+const CARD = { charDescription: Tx('Character'), charPersonality: Tx('Personality'), scenario: Tx('Scenario') };
+const HELP = { newMainChat: Tx('Start of the chat'), newChat: Tx('Start of an example'), groupNudge: Tx('Whose turn it is'), continueNudge: Tx('Continue'), impersonate: Tx('Write for me'), quietPrompt: Tx('Question of an extension'), bias: Tx('Start of the reply'), emptyUserMessageReplacement: Tx('Instead of an empty message'), continuePrefill: Tx('Start of the reply'), enhanceDefinitions: Tx('More detail') };
 // SillyTavern's names for what extensions put in
-const KEYS = [[/^customDepthWI/i, 'lore', 'Lorebook'], [/^2_floating_prompt$|^authorsNote$/, 'note', 'Author\'s note'], [/^PERSONA_DESCRIPTION$/, 'persona', 'You'], [/^DEPTH_PROMPT/, 'card', 'Character\'s note'], [/^1_memory$|^summary$/, 'note', 'Summary'], [/^3_vectors$|^vectorsMemory$|^4_vectors_data_bank$|^vectorsDataBank$|^chromadb$|^smartContext$/, 'ext', 'Vector Storage']];
+const KEYS = [[/^customDepthWI/i, 'lore', Tx('Lorebook')], [/^2_floating_prompt$|^authorsNote$/, 'note', Tx("Author's note")], [/^PERSONA_DESCRIPTION$/, 'persona', Tx('You')], [/^DEPTH_PROMPT/, 'card', Tx("Character's note")], [/^1_memory$|^summary$/, 'note', Tx('Summary')], [/^3_vectors$|^vectorsMemory$|^4_vectors_data_bank$|^vectorsDataBank$|^chromadb$|^smartContext$/, 'ext', Tx('Vector Storage')]];
 export function namedKey(key) {
     const s = String(key || ''), hit = KEYS.find(k => k[0].test(s));
-    return hit ? { kind: hit[1], name: hit[2] } : { kind: 'ext', name: s.replace(/^[\d_]+/, '').replace(/[_-]+/g, ' ').trim() || 'Extension' };
+    return hit ? { kind: hit[1], name: hit[2] } : { kind: 'ext', name: s.replace(/^[\d_]+/, '').replace(/[_-]+/g, ' ').trim() || Tx('Extension') };
 }
 const ROLES = ['system', 'user', 'assistant'];
 const words = c => (Array.isArray(c) ? c.map(x => (x?.type === 'text' ? String(x.text ?? '') : `[${String(x?.type || 'file').replace(/_url$/, '')}]`)).join('\n\n') : String(c ?? ''));
@@ -67,9 +68,9 @@ function apart(content, texts, make, was) {
         if (rest.startsWith(sep + s) && (sep.includes('\n') || !out.length)) { out.push(part(make(t), s, was, sep)); rest = rest.slice(sep.length + s.length); continue; }
         // (an extension's text that asked not to be there this time)
         if (!t.prompt) continue;
-        return [part(texts.length === 1 ? make(texts[0]) : { id: '', kind: 'prompt', name: 'In the chat', several: texts.map(x => make(x).name) }, content, was)];
+        return [part(texts.length === 1 ? make(texts[0]) : { id: '', kind: 'prompt', name: Tx('In the chat'), several: texts.map(x => make(x).name) }, content, was)];
     }
-    if (rest.trim() || (rest && !out.length)) { if (!out.length) return [part({ id: '', kind: 'ext', name: 'In the chat' }, content, was)]; out.push(part({ id: '', kind: 'ext', name: 'An extension' }, rest.replace(/^\n/, ''), was, rest.startsWith('\n') ? '\n' : '')); } else if (rest) out.at(-1).text += rest;
+    if (rest.trim() || (rest && !out.length)) { if (!out.length) return [part({ id: '', kind: 'ext', name: Tx('In the chat') }, content, was)]; out.push(part({ id: '', kind: 'ext', name: Tx('An extension') }, rest.replace(/^\n/, ''), was, rest.startsWith('\n') ? '\n' : '')); } else if (rest) out.at(-1).text += rest;
     return out;
 }
 
@@ -78,7 +79,7 @@ function apart(content, texts, make, was) {
 // run: { prompts, chat: Map of number -> { inserted } }, chat: SillyTavern's chat, names: entry -> { name, marker }
 export function take({ flat, run, ext = {}, own, chat = [], names = new Map(), lore = null }) {
     const spots = inChat(run?.prompts || [], ext, own), known = id => names.get(id)?.name || '';
-    const makeText = t => (t.prompt ? { id: t.id, kind: HELP[t.id] ? 'help' : CARD[t.id] ? 'card' : /^worldInfo/.test(t.id) ? 'lore' : t.id === 'personaDescription' ? 'persona' : 'prompt', name: known(t.id) || CARD[t.id] || 'Prompt', at: 'chat' } : { id: t.id, ...namedKey(t.id), at: 'chat' });
+    const makeText = t => (t.prompt ? { id: t.id, kind: HELP[t.id] ? 'help' : CARD[t.id] ? 'card' : /^worldInfo/.test(t.id) ? 'lore' : t.id === 'personaDescription' ? 'persona' : 'prompt', name: known(t.id) || CARD[t.id] || Tx('Prompt'), at: 'chat' } : { id: t.id, ...namedKey(t.id), at: 'chat' });
     // The chat from its end: which messages are SillyTavern's own, which were put in, and how deep
     const inside = flat.filter(m => m.top === 'chatHistory' && /^(toolCall-)?chatHistory-\d+$/.test(m.id)), visible = [];
     for (let i = chat.length - 1; i >= 0; i--) if (chat[i] && !chat[i].is_system) visible.push(i);
@@ -96,14 +97,14 @@ export function take({ flat, run, ext = {}, own, chat = [], names = new Map(), l
         const text = words(m.content), role = m.role || 'system', tokens = Number(m.tokens) || 0;
         let parts;
         const n = inside.includes(m) ? Number(/\d+$/.exec(m.id)[0]) : 0, p = n ? place.get(n) : null;
-        if (p && !('mes' in p)) parts = p.spot && p.spot.role === role ? apart(text, p.spot.texts, makeText, role) : [part({ id: '', kind: 'ext', name: 'In the chat' }, text, role)];
+        if (p && !('mes' in p)) parts = p.spot && p.spot.role === role ? apart(text, p.spot.texts, makeText, role) : [part({ id: '', kind: 'ext', name: Tx('In the chat') }, text, role)];
         else {
             const top = m.top, id = m.id, ofMain = top === 'main' && id !== 'main' ? namedKey(id) : null;
-            const piece = p ? { id, kind: 'chat', name: chat[p.mes]?.name || (role === 'user' ? 'You' : 'AI'), mes: p.mes, from: p.depth }
-                : HELP[id] ? { id, kind: 'help', name: HELP[id] } : top === 'chatHistory' ? { id, kind: 'chat', name: role === 'tool' ? 'Tool' : 'Chat', mes: -1 }
-                : top === 'dialogueExamples' ? { id: top, kind: 'card', name: 'Example chats' } : /^worldInfo/.test(top) ? { id: top, kind: 'lore', name: known(top) || 'Lorebooks', entries: lore?.[top] || [] }
-                : CARD[top] ? { id: top, kind: 'card', name: known(top) || CARD[top] } : top === 'personaDescription' ? { id: top, kind: 'persona', name: known(top) || 'You' }
-                : ofMain ? { id, ...ofMain } : HELP[top] ? { id: top, kind: 'help', name: HELP[top] } : { id: top, kind: 'prompt', name: known(top) || 'Prompt' };
+            const piece = p ? { id, kind: 'chat', name: chat[p.mes]?.name || (role === 'user' ? Tx('You') : 'AI'), mes: p.mes, from: p.depth }
+                : HELP[id] ? { id, kind: 'help', name: HELP[id] } : top === 'chatHistory' ? { id, kind: 'chat', name: role === 'tool' ? Tx('Tool') : Tx('Chat'), mes: -1 }
+                : top === 'dialogueExamples' ? { id: top, kind: 'card', name: Tx('Example chats') } : /^worldInfo/.test(top) ? { id: top, kind: 'lore', name: known(top) || Tx('Lorebooks'), entries: lore?.[top] || [] }
+                : CARD[top] ? { id: top, kind: 'card', name: known(top) || CARD[top] } : top === 'personaDescription' ? { id: top, kind: 'persona', name: known(top) || Tx('You') }
+                : ofMain ? { id, ...ofMain } : HELP[top] ? { id: top, kind: 'help', name: HELP[top] } : { id: top, kind: 'prompt', name: known(top) || Tx('Prompt') };
             parts = [part(piece, text, role)];
         }
         // (one count for several pieces: shared out by their length)
@@ -147,7 +148,7 @@ function merge(list, names, { strict = false, placeholders = false, single = fal
         const last = out.at(-1);
         if (last && last.role === m.role && textOf(m) && m.role !== 'tool') { last.parts.push(...m.parts.map((p, i) => (i ? p : { ...p, sep: '\n\n' }))); last.tokens += m.tokens; } else out.push(m);
     }
-    const helper = () => ({ role: 'user', name: '', id: 'placeholder', tokens: 6, tools: false, parts: [part({ id: 'placeholder', kind: 'help', name: 'Added by SillyTavern', role: 'user', tokens: 6 }, PLACEHOLDER, 'user')] });
+    const helper = () => ({ role: 'user', name: '', id: 'placeholder', tokens: 6, tools: false, parts: [part({ id: 'placeholder', kind: 'help', name: Tx('Added by SillyTavern'), role: 'user', tokens: 6 }, PLACEHOLDER, 'user')] });
     if (!out.length) out.unshift(helper());
     if (!strict) return out;
     out.forEach((m, i) => { if (i > 0 && m.role === 'system') m.role = 'user'; });
@@ -172,7 +173,7 @@ export function renamed(source, useSystem, roles) {
     const google = source === 'makersuite' || source === 'vertexai';
     if (!google && source !== 'claude') return '';
     const first = roles.findIndex(r => r !== 'system'), late = roles.some((r, i) => r === 'system' && (!useSystem || (first >= 0 && i > first)));
-    return [google && roles.includes('assistant') && 'Gemini calls the Assistant "model".', late && `${google ? 'Gemini' : 'Claude'} gets System messages ${useSystem ? 'after the first ones ' : ''}as User.`].filter(Boolean).join(' ');
+    return [google && roles.includes('assistant') && Tx('Gemini calls the Assistant "model".'), late && (google ? (useSystem ? Tx('Gemini gets System messages after the first ones as User.') : Tx('Gemini gets System messages as User.')) : (useSystem ? Tx('Claude gets System messages after the first ones as User.') : Tx('Claude gets System messages as User.')))].filter(Boolean).join(' ');
 }
 export const turned = (message, p) => p.was !== message.role && !(p.was === 'tool');
 
@@ -189,7 +190,7 @@ export function asReal(messages, real) {
             const r = real[k], text = sent[k], m = fits && mine[k - from].role === role(r) ? mine[k - from] : null, same = m && tidy(textOf(m)) === tidy(text);
             // (only double spaces and the like were put right: nothing to tell anybody)
             if (!same) changed++;
-            const piece = m?.parts.length === 1 ? { ...m.parts[0].piece, ...(!same && { tokens: size(text), changed: true }) } : { id: '', kind: 'ext', name: m ? 'Changed by an extension' : 'From an extension', role: role(r), tokens: size(text) };
+            const piece = m?.parts.length === 1 ? { ...m.parts[0].piece, ...(!same && { tokens: size(text), changed: true }) } : { id: '', kind: 'ext', name: m ? Tx('Changed by an extension') : Tx('From an extension'), role: role(r), tokens: size(text) };
             out.push({ role: role(r), name: r.name || '', id: '', tokens: size(text), tools: !!r.tool_calls, parts: [part(piece, text, role(r))] });
         }
         if (!fits) gone += mine.length;
@@ -204,7 +205,7 @@ export function asReal(messages, real) {
 }
 
 // ---- The meter ----
-export const GROUPS = [['chat', 'Chat'], ['prompt', 'Prompts of the preset'], ['card', 'Character and you'], ['lore', 'Lorebooks'], ['ext', 'Notes and extensions']];
+export const GROUPS = [['chat', Tx('Chat')], ['prompt', Tx('Prompts of the preset')], ['card', Tx('Character and you')], ['lore', Tx('Lorebooks')], ['ext', Tx('Notes and extensions')]];
 const GROUP = { chat: 'chat', prompt: 'prompt', help: 'prompt', card: 'card', persona: 'card', lore: 'lore', note: 'ext', ext: 'ext' };
 export const groupOf = piece => GROUP[piece?.kind] || 'ext';
 // max: the size of the context, reply: what is kept free for the reply, chat: SillyTavern's chat
@@ -243,5 +244,5 @@ export function sample(messages, most = 7) {
 // Made up, while no chat is open
 export function example() {
     const m = (role, name, text, kind, more = {}) => ({ role, name: '', id: '', tokens: 20, tools: false, parts: [part({ id: '', kind, name, role, tokens: 20 }, text, role)], ...more });
-    return [m('system', 'Main prompt', 'Write the next reply.', 'prompt'), m('system', 'Character', 'She keeps the lighthouse.', 'card'), m('assistant', 'First message', '"You came."', 'chat'), m('user', 'Your message', 'I nod.', 'chat'), m('system', 'Note in the chat', 'It is raining.', 'note'), m('assistant', 'Last reply', '"Then let us go."', 'chat'), m('user', 'Your message', 'I take the lamp.', 'chat'), m('system', 'After the chat', 'Stay in character.', 'prompt')];
+    return [m('system', Tx('Main prompt'), Tx('Write the next reply.'), 'prompt'), m('system', Tx('Character'), Tx('She keeps the lighthouse.'), 'card'), m('assistant', Tx('First message'), Tx('"You came."'), 'chat'), m('user', Tx('Your message'), Tx('I nod.'), 'chat'), m('system', Tx('Note in the chat'), Tx('It is raining.'), 'note'), m('assistant', Tx('Last reply'), Tx('"Then let us go."'), 'chat'), m('user', Tx('Your message'), Tx('I take the lamp.'), 'chat'), m('system', Tx('After the chat'), Tx('Stay in character.'), 'prompt')];
 }

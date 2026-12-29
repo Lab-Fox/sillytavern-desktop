@@ -49,9 +49,9 @@
     function build() {
         if (ui?.host.isConnected) return;
         const host = el('div'); host.setAttribute('data-stdesk-part', 'picture');
-        const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), frame = el('div', 'frame'), img = el('img'), gone = el('div', 'gone', 'This picture could not be loaded.'), corner = el('div', 'corner');
+        const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), frame = el('div', 'frame'), img = el('img'), gone = el('div', 'gone', Tx('This picture could not be loaded.')), corner = el('div', 'corner');
         const button = (cls, icon, title, run) => { const b = el('button', cls); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.dataset.guide = cls === 'keep' ? 'chat-picture-keep' : 'chat-picture'; const i = el('i', `fa-solid ${icon}`); i.setAttribute('aria-hidden', 'true'); b.append(i); b.addEventListener('click', run); return b; };
-        const keep = button('keep', 'fa-thumbtack', 'Keep it here', () => setKeep(!prefs.keep)), shut = button('close', 'fa-xmark', 'Close', close), prev = button('prev', 'fa-chevron-left', 'Picture before', () => step(-1)), next = button('next', 'fa-chevron-right', 'Next picture', () => step(1));
+        const keep = button('keep', 'fa-thumbtack', Tx('Keep it here'), () => setKeep(!prefs.keep)), shut = button('close', 'fa-xmark', Tx('Close'), close), prev = button('prev', 'fa-chevron-left', Tx('Picture before'), () => step(-1)), next = button('next', 'fa-chevron-right', Tx('Next picture'), () => step(1));
         img.alt = ''; img.draggable = false; gone.hidden = true;
         frame.tabIndex = -1; frame.dataset.guide = 'chat-picture'; frame.setAttribute('role', 'group'); frame.setAttribute('data-stdesk-no-wheel', '1'); frame.hidden = true;
         frame.append(img, gone, prev, next, keep, shut, corner);
@@ -101,7 +101,7 @@
         if (ok) now.ratio = img.naturalWidth / img.naturalHeight;
         view = { s: 1, x: 0, y: 0 };
         ui.gone.hidden = ok; ui.img.hidden = !ok; ui.img.src = now.url;
-        ui.frame.setAttribute('aria-label', now.name || 'Picture');
+        ui.frame.setAttribute('aria-label', now.name || Tx('Picture'));
         ui.frame.hidden = false;
         const more = now.kind === 'message' && pictures().length > 1;
         ui.prev.hidden = ui.next.hidden = !more;
@@ -118,7 +118,7 @@
         return true;
     }
     function hide() { roomObs?.disconnect(); roomObs = null; if (ui) { ui.frame.hidden = true; ui.img.removeAttribute('src'); } }
-    function showKeep() { if (!ui) return; ui.keep.classList.toggle('set', !!prefs.keep); ui.keep.setAttribute('aria-pressed', String(!!prefs.keep)); ui.keep.title = prefs.keep ? 'Kept here in every chat' : 'Keep it here, in every chat'; ui.keep.setAttribute('aria-label', ui.keep.title); }
+    function showKeep() { if (!ui) return; ui.keep.classList.toggle('set', !!prefs.keep); ui.keep.setAttribute('aria-pressed', String(!!prefs.keep)); ui.keep.title = prefs.keep ? Tx('Kept here in every chat') : Tx('Keep it here, in every chat'); ui.keep.setAttribute('aria-label', ui.keep.title); }
     function setKeep(next) { prefs.keep = next; save(); showKeep(); }
 
     // ---- Whose picture ----
@@ -148,7 +148,7 @@
     const PICTURES = '#chat .mes_img, #chat .mes_text img', BUSY = 'a, button, summary, label, [role="button"], [onclick], .interactable, .custom-interactable';
     const inText = i => !!i?.matches?.('#chat .mes_text img:not(.mes_img)') && !i.closest(BUSY) && i.naturalWidth >= LEAST && i.naturalHeight >= LEAST && getComputedStyle(i).cursor !== 'pointer';
     const pictures = () => [...document.querySelectorAll(PICTURES)].filter(i => (i.matches('.mes_img') ? !i.classList.contains('error') : inText(i)) && i.currentSrc);
-    const asPicture = i => ({ url: i.currentSrc || i.src, kind: 'message', from: i, name: i.title || i.alt || 'Picture' });
+    const asPicture = i => ({ url: i.currentSrc || i.src, kind: 'message', from: i, name: i.title || i.alt || Tx('Picture') });
     function step(by) {
         const all = pictures(), at = all.indexOf(now?.from), here = at >= 0 ? at : all.findIndex(i => i.currentSrc === now?.url);
         if (!all.length) return;
@@ -218,7 +218,7 @@
         const t = $(TEMPLATE); if (!add || !t) return;
         for (const c of [t, ...document.querySelectorAll('#chat .mes_img_controls')]) {
             if (c.querySelector(`.${BUTTON}`) || !c.closest('.mes_img_container')) continue;
-            const b = el('div', `right_menu_button fa-lg fa-solid fa-thumbtack ${BUTTON}`); b.title = 'Beside the chat';
+            const b = el('div', `right_menu_button fa-lg fa-solid fa-thumbtack ${BUTTON}`); b.title = Tx('Beside the chat');
             c.querySelector('.mes_media_enlarge')?.after(b);
         }
     }

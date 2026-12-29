@@ -3,9 +3,10 @@
 // through SillyTavern's own server (/api/translate/…), so no key and no address is ever seen here.
 
 // SillyTavern's codes (its services know these), named by the browser
+import { Tx } from './say.js';
 export const CODES = 'af sq am ar hy az eu be bn bs bg ca ceb zh-CN zh-TW co hr cs da nl en eo et fi fr fy gl ka de el gu ht ha haw iw hi hmn hu is ig id ga it ja jw kn kk km ko ku ky lo la lv lt lb mk mg ms ml mt mi mr mn my ne no ny ps fa pl pt-PT pt-BR pa ro ru sm gd sr st sn sd si sk sl so es su sw sv tl tg ta te th tr uk ur uz vi cy xh yi yo zu'.split(' ');
 const NEW = { iw: 'he', jw: 'jv', tl: 'fil' };      // (older codes the services still use)
-export function langName(code, locale = 'en') {
+export function langName(code, locale = Tx.locale || 'en') {
     try { return new Intl.DisplayNames([locale], { type: 'language' }).of(NEW[code] || code) || code; } catch { return code; }
 }
 // The code of ours for one of the browser ("id-ID", "zh-Hant-TW", "he"), '' when there is none
@@ -83,11 +84,11 @@ export function requestFor(id, text, lang, settings = {}) {
 // Why it didn't work, in words. status 0: no answer at all
 export function whyNot(id, status) {
     const name = serviceName(id);
-    if (status === 'time') return `${name} takes too long. Try it again.`;
-    if (!status) return 'SillyTavern doesn\'t answer. Is it still running?';
-    if (status === 400) return `${name} isn't set up yet: SillyTavern's extensions, Chat Translation.`;
-    if (status === 403) return 'SillyTavern refused it. Load the page anew.';
-    return `${name} didn't answer. Is the internet there? Too many requests at once can be the reason, too.`;
+    if (status === 'time') return Tx('{name} takes too long. Try it again.', { name });
+    if (!status) return Tx("SillyTavern doesn't answer. Is it still running?");
+    if (status === 400) return Tx("{name} isn't set up yet: SillyTavern's extensions, Chat Translation.", { name });
+    if (status === 403) return Tx('SillyTavern refused it. Load the page anew.');
+    return Tx("{name} didn't answer. Is the internet there? Too many requests at once can be the reason, too.", { name });
 }
 
 // ---- Where the button and the box stand ----

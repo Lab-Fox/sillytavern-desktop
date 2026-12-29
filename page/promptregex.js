@@ -11,7 +11,7 @@
     const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, Y = window.__stDesktopVersionRegex, M = window.__stDesktopRegexMaker, LK = window.__stDesktopListKeys;
     if (!kit || kit.promptRegex || !X || !Y || !M || !LK) return;
 
-    const KIND = { screen: 'On screen', ai: 'What the AI gets', both: 'On screen and what the AI gets', chat: 'The chat itself' };
+    const KIND = { screen: Tx('On screen'), ai: Tx('What the AI gets'), both: Tx('On screen and what the AI gets'), chat: Tx('The chat itself') };
     const LOOK = `
         /* (never squeezed: beside a long text only a line of 11 pixels was left of it; --rxh: the line below it was dragged) */
         .regex { flex: 0 0 auto; max-height: var(--rxh, 50%); overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
@@ -103,9 +103,9 @@
         const said_ = new WeakMap(), saysOf = s => { let w = said_.get(s); if (!w) said_.set(s, w = X.inWords(s)); return w; };
         const cut = t => (t.length > 1200 ? `${t.slice(0, 1200)}…` : t);
         function saysLine(s) { const w = saysOf(s), n = el('div', 'rxsays'); if (w.find) n.append(el('b', '', w.find), el('span', '', ` → ${w.does}`)); else n.append(el('span', '', w.does)); n.title = n.textContent; return n; }
-        const textsButton = () => { const yes = api.texts(), b = btn('rxtexts', yes ? 'Hide texts' : 'Show texts', 'ui-plus-pe-regex-texts', () => api.showTexts(!yes), 'What each of them finds and puts there'); b.setAttribute('aria-pressed', String(yes)); return b; };
-        const nameOf = s => String(s.scriptName ?? '').trim() || 'No name';
-        const count = n => `${n} regex${n === 1 ? '' : 'es'}`;
+        const textsButton = () => { const yes = api.texts(), b = btn('rxtexts', yes ? Tx('Hide texts') : Tx('Show texts'), 'ui-plus-pe-regex-texts', () => api.showTexts(!yes), Tx('What each of them finds and puts there')); b.setAttribute('aria-pressed', String(yes)); return b; };
+        const nameOf = s => String(s.scriptName ?? '').trim() || Tx('No name');
+        const count = n => Tx('{n} regex|{n} regexes', { n });
 
         // ---- Which prompt ----
         const texts = () => api.prompts().filter(Boolean).map(p => ({ identifier: p.identifier, marker: p.marker, content: api.body(p) }));
@@ -137,17 +137,17 @@
         const latest = s => (all().includes(s) ? s : byKey(keyOf.get(s)) ?? s);
         const change = (was, more, what) => { const s = latest(was); return api.act(() => put(all().map(x => (x === s ? { ...x, ...more } : x))), what); };
         const letGo = (id, but) => { const s = api.settings(), e = Y.release(s.extensions, api.prompts(), [id], but); if (e !== s.extensions) s.extensions = e; };
-        function remove(was) { const s = latest(was); api.act(() => { put(all().filter(x => x !== s)); if (!all().some(x => x?.id === s.id)) letGo(s.id); open = ''; }, `“${nameOf(s)}” deleted.`); }
+        function remove(was) { const s = latest(was); api.act(() => { put(all().filter(x => x !== s)); if (!all().some(x => x?.id === s.id)) letGo(s.id); open = ''; }, Tx('“{name}” deleted.', { name: nameOf(s) })); }
         function double(was) {
             const r = Y.double(api.settings().extensions, api.prompts(), latest(was), { newId: api.newId });
-            if (r) api.act(() => { api.settings().extensions = r.extensions; }, `“${nameOf(was)}” duplicated.`);
+            if (r) api.act(() => { api.settings().extensions = r.extensions; }, Tx('“{name}” duplicated.', { name: nameOf(was) }));
             return r?.id || '';
         }
         // more: [regex, prompt ids][]; no ids: it is let go
         function link(more, what) {
             // (it is off only because its version waits, and that ends here)
             const e = api.settings()?.extensions, meant = X.asMeant(all(), e), off = more.filter(([was]) => { const i = all().indexOf(latest(was)); return all()[i]?.disabled && !meant[i]?.disabled; }).length;
-            if (off) what += off === 1 ? ' It is off now.' : ` ${off} are off now.`;
+            if (off) what += off === 1 ? (' ' + Tx('It is off now.')) : (' ' + Tx('{off} are off now.', { off }));
             api.act(() => {
                 let next = all(); const to = { ...attached() };
                 for (const [was, ids] of more) {
@@ -164,20 +164,20 @@
             const s = latest(was), x = versionsFor(s);
             if (!x) return null;
             const pick = el('select'), shown = x.r.list.find(v => v.id === x.r.on), only = x.held.length === 1 && x.held[0] === shown, add = (v, t) => { const o = el('option', '', t); o.value = v; pick.append(o); };
-            add('all', 'All versions'); if (x.held.length && !only) add('*', `Only ${quoted(x.held)}`); add('one', `Only “${shown.name}”`);
-            pick.value = !x.held.length ? 'all' : only ? 'one' : '*'; pick.dataset.guide = 'ui-plus-pe-regex-version'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', 'For which versions');
+            add('all', Tx('All versions')); if (x.held.length && !only) add('*', Tx('Only {name}', { name: quoted(x.held) })); add('one', Tx('Only “{name}”', { name: shown.name }));
+            pick.value = !x.held.length ? 'all' : only ? 'one' : '*'; pick.dataset.guide = 'ui-plus-pe-regex-version'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', Tx('For which versions'));
             pick.addEventListener('change', () => {
                 const now = versionsFor(latest(s)), e = api.settings().extensions, more = { newId: api.newId, prompts: api.prompts() };
                 if (!now || pick.value === '*') return;
-                if (pick.value === 'all') { api.act(() => { api.settings().extensions = Y.everyone(e, now.id, now.r, latest(s), more); }, `“${nameOf(s)}” is for all versions now.`); return; }
+                if (pick.value === 'all') { api.act(() => { api.settings().extensions = Y.everyone(e, now.id, now.r, latest(s), more); }, Tx('“{name}” is for all versions now.', { name: nameOf(s) })); return; }
                 const r = Y.only(e, now.id, now.r, latest(s), more);
-                if (r) { open = r.id; api.act(() => { api.settings().extensions = r.extensions; }, `This one is only for “${shown.name}”. The other versions keep the old one.`); }
+                if (r) { open = r.id; api.act(() => { api.settings().extensions = r.extensions; }, Tx('This one is only for “{name}”. The other versions keep the old one.', { name: shown.name })); }
             });
             return pick;
         }
         function attach(those, id) {
             const more = those.map(s => [s, [...new Set([...goes(s), id])]]), many = more.filter(m => m[1].length > 1).length, one = those.length === 1;
-            link(more, !many ? `Attached. ${one ? 'It now moves, copies and gets' : 'They now move, copy and get'} deleted with “${api.plainName(api.promptOf(id))}”.` : one ? `Attached to ${more[0][1].length} prompts. It gets deleted with the last one.` : `Attached. ${many < more.length ? 'Those that fit' : 'They fit'} several prompts${many < more.length ? '' : ' and'} get deleted with the last one.`);
+            link(more, !many ? (one ? Tx('Attached. It now moves, copies and gets deleted with “{name}”.', { name: api.plainName(api.promptOf(id)) }) : Tx('Attached. They now move, copy and get deleted with “{name}”.', { name: api.plainName(api.promptOf(id)) })) : one ? Tx('Attached to {more} prompts. It gets deleted with the last one.', { more: more[0][1].length }) : (many < more.length ? Tx('Attached. Those that fit several prompts get deleted with the last one.') : Tx('Attached. They fit several prompts and get deleted with the last one.')));
         }
         function move(s, before) {
             const next = X.moveScripts(all(), latest(s), before && latest(before));
@@ -189,11 +189,11 @@
         const clip = () => { const i = icon('fa-link'); i.classList.add('linked'); return i; };
         function attachTo(s) {
             const pick = el('select'), now = links[s.id] || [], add = (v, t) => { const o = el('option', '', t); o.value = v; pick.append(o); }, here = new Set(api.order().map(o => o.identifier));
-            add('', 'Nothing');
-            if (now.length > 1) add('*', `${now.length} prompts`);
+            add('', Tx('Nothing'));
+            if (now.length > 1) add('*', Tx('{count} prompts', { count: now.length }));
             for (const id of [...here, ...now.filter(i => !here.has(i))]) { const p = api.promptOf(id); if (p && !p.marker) add(id, api.plainName(p)); }
-            pick.value = now.length > 1 ? '*' : now[0] || ''; pick.dataset.guide = 'ui-plus-pe-regex-attach'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', 'Attached to');
-            pick.addEventListener('change', () => { if (pick.value !== '*') link([[s, pick.value ? [pick.value] : []]], pick.value ? `Attached to “${api.plainName(api.promptOf(pick.value))}”.` : 'Detached.'); });
+            pick.value = now.length > 1 ? '*' : now[0] || ''; pick.dataset.guide = 'ui-plus-pe-regex-attach'; pick.disabled = api.readOnly(); pick.setAttribute('aria-label', Tx('Attached to'));
+            pick.addEventListener('change', () => { if (pick.value !== '*') link([[s, pick.value ? [pick.value] : []]], pick.value ? Tx('Attached to “{name}”.', { name: api.plainName(api.promptOf(pick.value)) }) : Tx('Detached.')); });
             return pick;
         }
         function one(s, { full, sign = full }) {
@@ -203,20 +203,20 @@
             sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', nameOf(s)); sw.disabled = api.readOnly();
             const name = btn('name', nameOf(s), 'ui-plus-pe-regex', () => { open = open === key ? '' : key; api.draw(); }), with_ = names(s);
             name.title = nameOf(s); name.setAttribute('aria-expanded', String(open === key));
-            const held = versionsFor(s)?.held || [], of = held.length ? ` · ${held.map(v => v.name).join(', ')}` : '', small = el('small', '', (full ? (with_.length > 1 ? `${with_.length} prompts` : with_[0] || '') : KIND[X.kindOf(s)]) + of);
+            const held = versionsFor(s)?.held || [], of = held.length ? ` · ${held.map(v => v.name).join(', ')}` : '', small = el('small', '', (full ? (with_.length > 1 ? Tx('{with_} prompts', { with_: with_.length }) : with_[0] || '') : KIND[X.kindOf(s)]) + of);
             small.title = full || of ? `${with_.join(', ')}${of}` : '';
-            if (links[s.id] && sign) { small.prepend(clip()); small.title = `Attached to ${with_.join(', ')}${of}`; }
-            if (full) { const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = 'Drag to move'; row.append(grip); }
+            if (links[s.id] && sign) { small.prepend(clip()); small.title = Tx('Attached to {with_}{of}', { with_: with_.join(', '), of }); }
+            if (full) { const grip = el('span', 'grip'); grip.append(icon('fa-grip-vertical')); grip.title = Tx('Drag to move'); row.append(grip); }
             const says = saysLine(s); says.addEventListener('click', () => name.click());
             row.append(sw, name, says, small); box.append(row);
-            if (open !== key && api.texts()) { const read = el('div', 'rxread'); read.append(el('pre', '', cut(String(s.findRegex ?? ''))), el('pre', '', cut(String(s.replaceString ?? '')) || 'Nothing')); box.append(read); }
+            if (open !== key && api.texts()) { const read = el('div', 'rxread'); read.append(el('pre', '', cut(String(s.findRegex ?? ''))), el('pre', '', cut(String(s.replaceString ?? '')) || Tx('Nothing'))); box.append(read); }
             if (open === key) {
                 const more = el('div', 'rxmore'), foot = el('p');
                 if (full) more.append(fields(s, key));
-                else more.append(el('span', '', 'Finds'), el('pre', '', String(s.findRegex ?? '')), el('span', '', 'Puts there'), el('pre', '', String(s.replaceString ?? '') || 'Nothing'));
+                else more.append(el('span', '', Tx('Finds')), el('pre', '', String(s.findRegex ?? '')), el('span', '', Tx('Puts there')), el('pre', '', String(s.replaceString ?? '') || Tx('Nothing')));
                 if (full) for (const id of goes(s)) { const p = api.promptOf(id); if (p) foot.append(btn('hot', api.plainName(p), 'ui-plus-pe-regex', () => api.select(id))); }
-                const del = btn('', 'Delete', 'ui-plus-pe-regex', () => remove(s)); del.disabled = api.readOnly();
-                if (!full) { const b = links[s.id] ? btn('hot', 'Detach', 'ui-plus-pe-regex-attach', () => link([[s, links[s.id].filter(id => id !== api.at())]], 'Detached. It stays when the prompt goes.')) : btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach([s], api.at())); b.disabled = api.readOnly(); foot.append(b); if (!api.readOnly()) foot.append(btn('hot', 'Edit', 'ui-plus-pe-regex-edit', () => api.all(key))); }
+                const del = btn('', Tx('Delete'), 'ui-plus-pe-regex', () => remove(s)); del.disabled = api.readOnly();
+                if (!full) { const b = links[s.id] ? btn('hot', Tx('Detach'), 'ui-plus-pe-regex-attach', () => link([[s, links[s.id].filter(id => id !== api.at())]], Tx('Detached. It stays when the prompt goes.'))) : btn('hot', Tx('Attach'), 'ui-plus-pe-regex-attach', () => attach([s], api.at())); b.disabled = api.readOnly(); foot.append(b); if (!api.readOnly()) foot.append(btn('hot', Tx('Edit'), 'ui-plus-pe-regex-edit', () => api.all(key))); }
                 const which = !full && forVersions(s); if (which) foot.append(which);
                 foot.append(del); more.append(foot); box.append(more);
                 if (full) more.append(testing(`edit ${key}`, () => edited(key), slow => tried(key, slow))); // (last: what comes in later moves no button)
@@ -259,7 +259,7 @@
         function tried(key, slow) {
             const s = byKey(key);
             if (!checking.delete(key) || !slow || !s || s.disabled || api.readOnly()) return;
-            change(s, { disabled: true }, `“${nameOf(s)}” takes too long, so it is off.`);
+            change(s, { disabled: true }, Tx('“{name}” takes too long, so it is off.', { name: nameOf(s) }));
         }
         function fields(s, key) {
             const from = api.preset(), form = el('div', 'rxform'), row = (words, node, top) => { form.append(el('span', top ? 'top' : '', words), node); return node; };
@@ -272,29 +272,29 @@
                 return row(words, n, lines > 0);
             };
             const choose = (words, name, options, value, set) => { const n = input(el('select'), name, words); for (const [v, t] of options) { const o = el('option', '', t); o.value = v; n.append(o); } n.value = String(value); n.addEventListener('change', () => commit(key, set(n.value), from)); return row(words, n); };
-            write('Name', 'scriptName', nameOf(s) === 'No name' ? '' : nameOf(s), { lines: 0 });
-            const find = write('Finds', 'findRegex', String(s.findRegex ?? ''), { clean: v => v.replace(/[\r\n]+/g, '') });
+            write(Tx('Name'), 'scriptName', nameOf(s) === 'No name' ? '' : nameOf(s), { lines: 0 });
+            const find = write(Tx('Finds'), 'findRegex', String(s.findRegex ?? ''), { clean: v => v.replace(/[\r\n]+/g, '') });
             find.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }); // (SillyTavern reads one line)
-            write('Puts there', 'replaceString', String(s.replaceString ?? ''), { empty: 'Nothing' });
-            choose('Changes', 'kind', [['screen', KIND.screen], ['ai', KIND.ai], ['both', KIND.both], ['chat', 'The chat itself, for good']], X.kindOf(s), flags);
-            row('Attached to', attachTo(s));
-            { const which = forVersions(s); if (which) row('For', which); }
-            const fold = btn('', moreOpen ? 'Less' : 'More', FIELD, () => { moreOpen = !moreOpen; api.draw(); }); fold.setAttribute('aria-expanded', String(moreOpen));
+            write(Tx('Puts there'), 'replaceString', String(s.replaceString ?? ''), { empty: Tx('Nothing') });
+            choose(Tx('Changes'), 'kind', [['screen', KIND.screen], ['ai', KIND.ai], ['both', KIND.both], ['chat', Tx('The chat itself, for good')]], X.kindOf(s), flags);
+            row(Tx('Attached to'), attachTo(s));
+            { const which = forVersions(s); if (which) row(Tx('For'), which); }
+            const fold = btn('', moreOpen ? Tx('Less') : Tx('More'), FIELD, () => { moreOpen = !moreOpen; api.draw(); }); fold.setAttribute('aria-expanded', String(moreOpen));
             const at = el('div', 'set'); at.append(fold); row('', at);
             if (!moreOpen) return form;
             const on = Array.isArray(s.placement) ? s.placement : [], places = el('div', 'set');
-            for (const [n, words] of [[2, 'Replies'], [1, 'What you write'], [6, 'Reasoning'], [5, 'Lorebooks'], [3, 'Commands']]) {
+            for (const [n, words] of [[2, Tx('Replies')], [1, Tx('What you write')], [6, Tx('Reasoning')], [5, Tx('Lorebooks')], [3, Tx('Commands')]]) {
                 const l = el('label'), t = input(el('input'), `place${n}`, words); t.type = 'checkbox'; t.checked = on.includes(n);
                 t.addEventListener('change', () => { const now = byKey(key), was = Array.isArray(now?.placement) ? now.placement : []; commit(key, { placement: t.checked ? [...was, n].sort((a, b) => a - b) : was.filter(x => x !== n) }, from); });
                 l.append(t, words); places.append(l);
             }
-            places.style.paddingTop = '6px'; row('Works on', places, true);
-            const number = (words, name, shown, value) => { const box = el('div', 'set'), n = input(el('input'), name, `${words} … messages`); n.type = 'number'; n.min = 1; n.value = n.defaultValue = shown > 0 ? shown : ''; n.addEventListener('blur', () => { if (n.value === n.defaultValue) return; const v = Math.round(Number(n.value)); n.defaultValue = n.value; commit(key, { [name]: n.value !== '' && v > 0 ? value(v) : null }, from); }); box.append(n, 'messages'); return row(words, box); };
-            number('Not in the last', 'minDepth', depthOf(s.minDepth), v => v);
-            number('Only in the last', 'maxDepth', depthOf(s.maxDepth) + 1, v => v - 1);
-            write('Cuts out', 'trimStrings', (Array.isArray(s.trimStrings) ? s.trimStrings : []).join('\n'), { empty: 'One per line', clean: v => v.split('\n').filter(x => x.length) });
-            choose('{{names}}', 'substituteRegex', [['0', 'Stay as they are in “Finds”'], ['1', 'Are filled in'], ['2', 'Are filled in, as plain text']], Number(s.substituteRegex) || 0, v => ({ substituteRegex: Number(v) }));
-            const edit = el('div', 'set'), l = el('label'), t = input(el('input'), 'runOnEdit', 'Also when a message is edited'); t.type = 'checkbox'; t.checked = !!s.runOnEdit; t.addEventListener('change', () => commit(key, { runOnEdit: t.checked }, from)); l.append(t, 'Also when a message is edited'); edit.append(l); row('', edit);
+            places.style.paddingTop = '6px'; row(Tx('Works on'), places, true);
+            const number = (words, name, shown, value) => { const box = el('div', 'set'), n = input(el('input'), name, Tx('{words} … messages', { words })); n.type = 'number'; n.min = 1; n.value = n.defaultValue = shown > 0 ? shown : ''; n.addEventListener('blur', () => { if (n.value === n.defaultValue) return; const v = Math.round(Number(n.value)); n.defaultValue = n.value; commit(key, { [name]: n.value !== '' && v > 0 ? value(v) : null }, from); }); box.append(n, Tx('messages')); return row(words, box); };
+            number(Tx('Not in the last'), 'minDepth', depthOf(s.minDepth), v => v);
+            number(Tx('Only in the last'), 'maxDepth', depthOf(s.maxDepth) + 1, v => v - 1);
+            write(Tx('Cuts out'), 'trimStrings', (Array.isArray(s.trimStrings) ? s.trimStrings : []).join('\n'), { empty: Tx('One per line'), clean: v => v.split('\n').filter(x => x.length) });
+            choose('{{names}}', 'substituteRegex', [['0', Tx('Stay as they are in “Finds”')], ['1', Tx('Are filled in')], ['2', Tx('Are filled in, as plain text')]], Number(s.substituteRegex) || 0, v => ({ substituteRegex: Number(v) }));
+            const edit = el('div', 'set'), l = el('label'), t = input(el('input'), 'runOnEdit', Tx('Also when a message is edited')); t.type = 'checkbox'; t.checked = !!s.runOnEdit; t.addEventListener('change', () => commit(key, { runOnEdit: t.checked }, from)); l.append(t, Tx('Also when a message is edited')); edit.append(l); row('', edit);
             return form;
         }
         // The regex as its fields say now, also while somebody types.
@@ -332,10 +332,10 @@
         }
         let keepText = null; // (typed while it was made: the opened one goes on with it)
         function makeTester(first) {
-            const node = el('div', 'rxtry'), left = el('div'), head = el('span', '', 'A reply'), text = el('textarea'), right = el('div'), say = el('div', 'rxfound'), me = { node, get: () => null, done: null, slow: false };
+            const node = el('div', 'rxtry'), left = el('div'), head = el('span', '', Tx('A reply')), text = el('textarea'), right = el('div'), say = el('div', 'rxfound'), me = { node, get: () => null, done: null, slow: false };
             let own = first, timer = 0, stop = null, pending = false, after = [];
             text.value = own || ''; me.own = () => own;
-            text.dataset.f = 'try'; text.dataset.guide = 'ui-plus-pe-regex-try'; text.setAttribute('aria-label', 'A reply to try it on'); say.setAttribute('role', 'status');
+            text.dataset.f = 'try'; text.dataset.guide = 'ui-plus-pe-regex-try'; text.setAttribute('aria-label', Tx('A reply to try it on')); say.setAttribute('role', 'status');
             text.addEventListener('input', () => { own = text.value || null; me.run(); });
             text.addEventListener('blur', () => { if (own === null && !text.value) me.run(0); }); // (emptied: a message comes back when it is left)
             left.append(head, text); node.append(say, left, right);
@@ -351,7 +351,7 @@
                 const wrong = job.mine.map(s => M.findsWhat(ready(s).findRegex)).find(Boolean), of = t => { try { return engine.getScriptsByType(t, { allowedOnly: true }); } catch { return []; } };
                 const list = [...of(engine.SCRIPT_TYPES.GLOBAL), ...job.list, ...(api.group() ? [] : of(engine.SCRIPT_TYPES.SCOPED))].filter(Boolean), code = `${X.runsOn}\n${X.runOne}\n${M.tryOut}\nonmessage = e => postMessage(tryOut(e.data, { runsOn, runOne })); postMessage(0);`;
                 let w = null, url = '', limit = 0;
-                const end = () => { clearTimeout(limit); w?.terminate(); if (url) URL.revokeObjectURL(url); stop = null; }, late = () => { end(); right.replaceChildren(); tell('This pattern takes too long.', true); settle(true); };
+                const end = () => { clearTimeout(limit); w?.terminate(); if (url) URL.revokeObjectURL(url); stop = null; }, late = () => { end(); right.replaceChildren(); tell(Tx('This pattern takes too long.'), true); settle(true); };
                 stop = end; limit = setTimeout(late, 4000);
                 // (two regexes can have one id: these get names of their own)
                 const mine = new Map(job.mine.map((s, i) => [s, `mine ${i}`])), data = { list: list.map(s => ({ ...ready(s), id: mine.get(s) || '' })), mine: [...mine.values()], text: own === null ? null : still(own), replies: said(job.place).map(still), example: job.example, prompts: job.prompts || [], place: job.place };
@@ -366,20 +366,20 @@
             }
             function show(r, job, wrong) {
                 if (own === null && text.value !== calm(r.text) && (text.value || text.getRootNode().activeElement !== text)) text.value = calm(r.text);
-                head.textContent = r.from >= 0 ? (job.place === 1 ? 'What you wrote' : job.place === 6 ? 'Reasoning' : 'A reply') : r.from === -1 ? 'An example' : 'Your text';
+                head.textContent = r.from >= 0 ? (job.place === 1 ? Tx('What you wrote') : job.place === 6 ? Tx('Reasoning') : Tx('A reply')) : r.from === -1 ? Tx('An example') : Tx('Your text');
                 const kinds = new Set(job.mine.map(X.kindOf)), kids = [];
-                if (kinds.has('screen') || kinds.has('both')) kids.push(el('span', '', `On screen${r.later.screen ? ', later' : ''}`), drawn(calm(r.screen)));
-                if (kinds.has('ai') || kinds.has('both')) kids.push(el('span', '', `What the AI gets${r.later.ai ? ', later' : ''}`), el('pre', 'shown', calm(r.ai)));
-                if (kinds.has('chat')) kids.push(el('span', '', `The message${r.later.chat ? ', later' : ''}, for good`), el('pre', 'shown', calm(r.chat)));
+                if (kinds.has('screen') || kinds.has('both')) kids.push(el('span', '', (r.later.screen ? Tx('On screen, later') : Tx('On screen'))), drawn(calm(r.screen)));
+                if (kinds.has('ai') || kinds.has('both')) kids.push(el('span', '', (r.later.ai ? Tx('What the AI gets, later') : Tx('What the AI gets'))), el('pre', 'shown', calm(r.ai)));
+                if (kinds.has('chat')) kids.push(el('span', '', (r.later.chat ? Tx('The message, later, for good') : Tx('The message, for good'))), el('pre', 'shown', calm(r.chat)));
                 right.replaceChildren(...kids);
-                const missing = job.mine.map(M.missesGroup).find(Boolean), what = n => (job.place === 2 ? (n === 1 ? 'reply' : 'replies') : n === 1 ? 'message' : 'messages'), times = `${r.found} of the last ${r.of} ${what(r.of)}`;
-                if (wrong === 'broken') tell('This pattern is broken, so it does nothing.', true);
-                else if (wrong === 'nothing') tell('This pattern also fits where nothing stands, so its text comes between all letters.', true);
-                else if (wrong === 'empty') tell('It looks for nothing yet.');
-                else if (missing) tell(`“$${missing}” needs its own ( ) in the pattern.`, true);
-                else if (r.blocked) tell(`“${r.blocked}” changes it before, so there is nothing left to find.`, true);
-                else if (r.wide) tell(`It takes almost all of it. Found in ${times}.`, true);
-                else tell(!r.of ? '' : r.found ? `Found in ${times}.` : `Not in the last ${r.of === 1 ? what(1) : `${r.of} ${what(r.of)}`}.`);
+                const missing = job.mine.map(M.missesGroup).find(Boolean), reply = job.place === 2, seen = { found: r.found, of: r.of }, times = reply ? Tx('{found} of the last {of} replies', seen) : Tx('{found} of the last {of} messages', seen);
+                if (wrong === 'broken') tell(Tx('This pattern is broken, so it does nothing.'), true);
+                else if (wrong === 'nothing') tell(Tx('This pattern also fits where nothing stands, so its text comes between all letters.'), true);
+                else if (wrong === 'empty') tell(Tx('It looks for nothing yet.'));
+                else if (missing) tell(Tx('“${missing}” needs its own ( ) in the pattern.', { missing }), true);
+                else if (r.blocked) tell(Tx('“{blocked}” changes it before, so there is nothing left to find.', { blocked: r.blocked }), true);
+                else if (r.wide) tell(Tx('It takes almost all of it. Found in {times}.', { times }), true);
+                else tell(!r.of ? '' : r.found ? Tx('Found in {times}.', { times }) : reply ? Tx('Not in the last reply.|Not in the last {n} replies.', { n: r.of }) : Tx('Not in the last message.|Not in the last {n} messages.', { n: r.of }));
             }
             return me;
         }
@@ -420,7 +420,7 @@
             // (the first one of a preset: nobody was asked about its regexes yet)
             if (!allowed() && !others) try { engine.allowPresetScripts('openai', api.preset()); } catch { /* the line says it */ }
             making = null; atPrompt = true; keepText = open_ ? tester?.own() ?? null : null;
-            api.act(() => put(next, to), !allowed() ? 'Added, but the regexes of this preset are off.' : made.length === 1 ? 'Added.' : `Added, ${made.length} regexes.`, allowed() ? true : [['Switch on', allow], ['Undo', api.undo]]);
+            api.act(() => put(next, to), !allowed() ? Tx('Added, but the regexes of this preset are off.') : made.length === 1 ? Tx('Added.') : Tx('Added, {made} regexes.', { made: made.length }), allowed() ? true : [[Tx('Switch on'), allow], [Tx('Undo'), api.undo]]);
             look();
             if (open_ || !id) api.all(open_ ? keyed.get(made[0]) : ''); else api.text();
         }
@@ -432,18 +432,18 @@
                 form.append(el('span', '', words), box); return box;
             };
             const same_ = (a, b) => !!a && !!b && a.kind === b.kind && a.name === b.name;
-            const which = row('Finds', 'f', m.formats.map((f, i) => [i, f.shown]), m.typed ? -1 : m.formats.findIndex(f => same_(f, m.f)), i => { m.f = m.formats[i]; m.typed = ''; }), typed = el('input');
-            typed.type = 'text'; typed.value = m.typed; typed.placeholder = m.formats.length ? 'or type it' : '<status> or (Mood: …)'; typed.dataset.f = 'typed'; typed.dataset.guide = guide; typed.setAttribute('aria-label', 'What it finds; … stands for anything'); typed.title = '… stands for anything'; typed.spellcheck = false;
+            const which = row(Tx('Finds'), 'f', m.formats.map((f, i) => [i, f.shown]), m.typed ? -1 : m.formats.findIndex(f => same_(f, m.f)), i => { m.f = m.formats[i]; m.typed = ''; }), typed = el('input');
+            typed.type = 'text'; typed.value = m.typed; typed.placeholder = m.formats.length ? Tx('or type it') : Tx('<status> or (Mood: …)'); typed.dataset.f = 'typed'; typed.dataset.guide = guide; typed.setAttribute('aria-label', Tx('What it finds; … stands for anything')); typed.title = Tx('… stands for anything'); typed.spellcheck = false;
             const typing = e => { m.typed = typed.value; m.f = M.formatOf(typed.value) || (typed.value.trim() ? null : m.formats[0] || null); if (e.isComposing) return; [...which.querySelectorAll('button')].forEach((b, i) => { const yes = !typed.value.trim() && same_(m.formats[i], m.f); b.classList.toggle('on', yes); b.setAttribute('aria-pressed', String(yes)); }); tester?.run(); able(); };
             typed.addEventListener('input', typing); typed.addEventListener('compositionend', () => typing({}));
             typed.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!run.disabled) add(); } });
             which.append(typed);
-            row('On screen', 'screen', [['as', 'As it is'], ['hide', 'Hidden'], ['fold', 'Folded'], ['box', 'In a box']], m.screen, v => { m.screen = v; });
-            const ai = row('The AI gets it', 'ai', [['all', 'Always'], ['last', 'Only the last'], ['never', 'Never']], m.ai, v => { m.ai = v; });
-            if (m.ai === 'last') { const n = el('input'); n.type = 'number'; n.min = 1; n.max = 1000; n.value = m.last; n.dataset.f = 'last'; n.dataset.guide = guide; n.setAttribute('aria-label', 'So many of the last replies'); n.addEventListener('input', () => { m.last = n.value; tester?.run(); }); ai.children[1].after(n); }
-            const run = btn('hot', 'Add', guide, () => add()), own = btn('away', 'Write it myself', guide, () => add(true)), able = () => { const made = makeNow(() => 'x'); run.disabled = own.disabled = !made.length || M.findsWhat(made[0].findRegex) === 'broken' || !!tester?.slow; };
-            able(); go.append(btn('', 'Cancel', guide, () => { making = null; if (m.id) api.text(); else api.draw(); }), run, own);
-            top.append(el('b', '', p ? `New regex for “${api.plainName(p)}”` : 'New regex'));
+            row(Tx('On screen'), 'screen', [['as', Tx('As it is')], ['hide', Tx('Hidden')], ['fold', Tx('Folded')], ['box', Tx('In a box')]], m.screen, v => { m.screen = v; });
+            const ai = row(Tx('The AI gets it'), 'ai', [['all', Tx('Always')], ['last', Tx('Only the last')], ['never', Tx('Never')]], m.ai, v => { m.ai = v; });
+            if (m.ai === 'last') { const n = el('input'); n.type = 'number'; n.min = 1; n.max = 1000; n.value = m.last; n.dataset.f = 'last'; n.dataset.guide = guide; n.setAttribute('aria-label', Tx('So many of the last replies')); n.addEventListener('input', () => { m.last = n.value; tester?.run(); }); ai.children[1].after(n); }
+            const run = btn('hot', Tx('Add'), guide, () => add()), own = btn('away', Tx('Write it myself'), guide, () => add(true)), able = () => { const made = makeNow(() => 'x'); run.disabled = own.disabled = !made.length || M.findsWhat(made[0].findRegex) === 'broken' || !!tester?.slow; };
+            able(); go.append(btn('', Tx('Cancel'), guide, () => { making = null; if (m.id) api.text(); else api.draw(); }), run, own);
+            top.append(el('b', '', p ? Tx('New regex for “{name}”', { name: api.plainName(p) }) : Tx('New regex')));
             body.append(form, testing(`new ${m.id}`, () => { if (!making) return null; let n = 0; const made = makeNow(() => `new ${++n}`); return making.f ? { list: placed(made), mine: made, place: 2, example: M.exampleOf(making.f), prompts: p ? [api.body(p)] : [] } : null; }, able));
             fill(into, [top, body, go]);
             if (m.fresh) { m.fresh = false; setTimeout(() => (m.formats.length ? body.querySelector('.set button.on') : typed)?.focus({ preventScroll: true }), 0); }
@@ -462,24 +462,24 @@
             if (find) { const f = into.querySelector('.find'); f?.focus({ preventScroll: true }); f?.setSelectionRange(...find); }
             if (nth >= 0 && !into.contains(into.getRootNode().activeElement)) { const b = [...into.querySelectorAll('button:not(:disabled)')]; b[Math.min(nth, b.length - 1)]?.focus({ preventScroll: true }); } // (its button is gone: the next one)
         }
-        const offLine = () => { const n = el('div', 'hint', 'The regexes of this preset are off. '); const b = btn('hot', 'Switch on', 'ui-plus-pe-regexes', allow); b.disabled = api.readOnly(); n.append(b); return n; };
+        const offLine = () => { const n = el('div', 'hint', (Tx('The regexes of this preset are off.') + ' ')); const b = btn('hot', Tx('Switch on'), 'ui-plus-pe-regexes', allow); b.disabled = api.readOnly(); n.append(b); return n; };
 
         // ---- At a prompt ----
-        const plus = p => btn('hot', '+ Regex', 'ui-plus-pe-regex-new', () => make(p.identifier), 'Make a regex for this prompt');
+        const plus = p => btn('hot', Tx('+ Regex'), 'ui-plus-pe-regex-new', () => make(p.identifier), Tx('Make a regex for this prompt'));
         function drawAt(into, p) {
             if (!works() || !tied || p.marker || (!list().length && api.readOnly())) { into.replaceChildren(); return false; }
             const now = look(), mine = at(p.identifier), off = mine.filter(s => s.disabled).length, kids = [];
             const lost = allowed() ? X.lostTies(list(), known.get(api.preset()), tied, [...now, ...waiting()], links).filter(l => l.prompts.includes(p.identifier)) : [];
-            if (lost.length > 2) kids.push(el('div', 'hint', `${lost.length} regexes look for something that is gone from this prompt.`));
-            else for (const l of lost) kids.push(el('div', 'hint', `The regex “${l.name}” looks for ${l.mark}, which is gone from this prompt.`));
+            if (lost.length > 2) kids.push(el('div', 'hint', Tx('{count} regexes look for something that is gone from this prompt.', { count: lost.length })));
+            else for (const l of lost) kids.push(el('div', 'hint', Tx('The regex “{name}” looks for {mark}, which is gone from this prompt.', { name: l.name, mark: l.mark })));
             if (mine.length) {
                 const line = el('div', 'rxline'), fold = btn('fold', undefined, 'ui-plus-pe-regexes', () => { atPrompt = !atPrompt; api.draw(); });
                 fold.setAttribute('aria-expanded', String(atPrompt));
-                fold.append(icon(atPrompt ? 'fa-chevron-down' : 'fa-chevron-right'), el('span', '', count(mine.length) + (!allowed() ? ', off' : off ? `, ${off} off` : '')));
+                fold.append(icon(atPrompt ? 'fa-chevron-down' : 'fa-chevron-right'), el('span', '', (!allowed() ? Tx('{count}, off', { count: count(mine.length) }) : (off ? Tx('{count}, {off} off', { count: count(mine.length), off }) : `${count(mine.length)}`))));
                 const free = mine.filter(s => !links[s.id]);
-                if (!free.length) { const c = clip(); c.title = 'Attached'; fold.append(c); }
+                if (!free.length) { const c = clip(); c.title = Tx('Attached'); fold.append(c); }
                 line.append(fold);
-                if (free.length && !api.readOnly()) line.append(btn('hot', 'Attach', 'ui-plus-pe-regex-attach', () => attach(free, p.identifier), 'Attach: they belong to the prompt then'));
+                if (free.length && !api.readOnly()) line.append(btn('hot', Tx('Attach'), 'ui-plus-pe-regex-attach', () => attach(free, p.identifier), Tx('Attach: they belong to the prompt then')));
                 if (canMake(p)) line.append(plus(p));
                 if (atPrompt) line.append(textsButton());
                 kids.push(line);
@@ -495,7 +495,7 @@
         function before() {
             const n = t => { try { return engine.getScriptsByType(t, { allowedOnly: true }).filter(s => s && !s.disabled).length; } catch { return 0; } };
             const g = n(engine.SCRIPT_TYPES.GLOBAL), c = api.group() ? 0 : n(engine.SCRIPT_TYPES.SCOPED);
-            return [g && `after ${g} for all chats`, c && `before ${c} of the character`].filter(Boolean).join(', ');
+            return [g && Tx('after {g} for all chats', { g }), c && Tx('before {c} of the character', { c })].filter(Boolean).join(', ');
         }
         function drawAll(into) {
             look();
@@ -504,17 +504,17 @@
             if (compare) { drawCompare(into); return; }
             if (picking) { drawPicking(into); return; }
             const top = el('div', 'rxtop'), find = el('input', 'find'), say = el('div', 'rxsay'), box = el('div', 'rxlist'), rows = found(), others = before();
-            find.type = 'text'; find.placeholder = 'Find'; find.value = query; find.dataset.guide = 'ui-plus-pe-regexes'; find.setAttribute('aria-label', 'Find a regex');
+            find.type = 'text'; find.placeholder = Tx('Find'); find.value = query; find.dataset.guide = 'ui-plus-pe-regexes'; find.setAttribute('aria-label', Tx('Find a regex'));
             // (while a word is put together from several keys the field must stay)
             const search = e => { if (e.isComposing) return; query = find.value; drawAll(into); };
             find.addEventListener('input', search); find.addEventListener('compositionend', () => search({}));
-            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([['New regex', () => make(), { off: api.readOnly() }], ['Attach to their prompts', () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], ['Sort like the prompts', sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, 'More for the regexes');
+            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([[Tx('New regex'), () => make(), { off: api.readOnly() }], [Tx('Attach to their prompts'), () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], [Tx('Sort like the prompts'), sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, Tx('More for the regexes'));
             more.append(icon('fa-ellipsis'));
             const read = textsButton(); read.hidden = !list().length;
             top.append(el('b', '', count(list().length)), find, read, more);
-            if (!allowed() && list().length) say.append(offLine()); else say.textContent = `They run from top to bottom${others ? `, ${others}` : ''}.`;
+            if (!allowed() && list().length) say.append(offLine()); else say.textContent = (others ? Tx('They run from top to bottom, {others}.', { others }) : Tx('They run from top to bottom.'));
             box.append(...rows.map(s => one(s, { full: true })));
-            if (!rows.length) box.append(el('div', 'empty', query.trim() ? 'Nothing found.' : 'This preset has none.'));
+            if (!rows.length) box.append(el('div', 'empty', query.trim() ? Tx('Nothing found.') : Tx('This preset has none.')));
             box.addEventListener('pointerdown', dragStart); box.addEventListener('pointermove', dragMove); box.addEventListener('pointerup', e => dragEnd(e, true)); box.addEventListener('pointercancel', e => dragEnd(e, false));
             box.addEventListener('keydown', onKeys);
             box.addEventListener('keydown', e => {
@@ -560,15 +560,15 @@
         function drawPicking(into) {
             const now = new Set(clear()), l = picking.list.filter(s => now.has(s)), top = el('div', 'rxtop'), go = el('div', 'rxgo'), box = el('div', 'rxlist'), leave = () => { picking = null; api.draw(); };
             if (!l.length) { picking = null; drawAll(into); return; }
-            const run = btn('hot', '', 'ui-plus-pe-regex-attach', () => { const t = l.filter(s => !picking.off.has(s)); picking = null; if (t.length) link(t.map(s => [s, goes(s)]), `Attached ${count(t.length)}.`); else api.draw(); }), say = () => { run.textContent = `Attach ${l.filter(s => !picking.off.has(s)).length}`; };
-            say(); go.append(btn('', 'Leave it', 'ui-plus-pe-regexes', leave), run);
-            top.append(el('b', '', 'Attach to their prompts?'));
+            const run = btn('hot', '', 'ui-plus-pe-regex-attach', () => { const t = l.filter(s => !picking.off.has(s)); picking = null; if (t.length) link(t.map(s => [s, goes(s)]), Tx('Attached {count}.', { count: count(t.length) })); else api.draw(); }), say = () => { run.textContent = Tx('Attach {l}', { l: l.filter(s => !picking.off.has(s)).length }); };
+            say(); go.append(btn('', Tx('Leave it'), 'ui-plus-pe-regexes', leave), run);
+            top.append(el('b', '', Tx('Attach to their prompts?')));
             box.append(...l.map(s => {
                 const n = el('label', 'rxpick'), t = el('input'); t.type = 'checkbox'; t.checked = !picking.off.has(s); t.dataset.guide = 'ui-plus-pe-regex-attach';
                 t.addEventListener('change', () => { if (t.checked) picking.off.delete(s); else picking.off.add(s); say(); });
                 n.append(t, el('span', '', nameOf(s)), el('small', '', names(s)[0] || '')); return n;
             }));
-            fill(into, [top, el('div', 'rxsay', 'Each of these fits one prompt. Attached, they move, copy and get deleted with it.'), go, box]);
+            fill(into, [top, el('div', 'rxsay', Tx('Each of these fits one prompt. Attached, they move, copy and get deleted with it.')), go, box]);
         }
 
         // ---- Sort like the prompts: only by hand, and it looks first ----
@@ -614,13 +614,13 @@
         }
         let stopRun = null;
         async function sort() {
-            api.say('Comparing…');
+            api.say(Tx('Comparing…'));
             await settled();
             const next = sorted(), preset = api.preset(), now = all(), at = orderNow();
             const r = await runBoth(now, next, samples());
             if (!api.isOpen() || api.preset() !== preset) return;
             if (r.off || all() !== now || orderNow() !== at) { if (!moving) api.say(''); return; }
-            if (!r.differ.length && !r.stopped) { api.act(() => put(next), r.checked ? 'Sorted. Everything looks the same.' : 'Sorted.'); return; }
+            if (!r.differ.length && !r.stopped) { api.act(() => put(next), r.checked ? Tx('Sorted. Everything looks the same.') : Tx('Sorted.')); return; }
             compare = { next, now, differ: r.differ, stopped: r.stopped }; api.say(''); api.draw();
         }
 
@@ -640,17 +640,17 @@
             const token = job.token = {}, now = all(), at = orderNow(), ours = oursNow(), to = X.followAll(now, attached(), job.moves), same_ = () => all() === now && orderNow() === at && oursNow() === ours;
             if (!to.moved.length) { moving = null; if (job.busy) stopRun?.(true); return; }
             look(); job.busy = true;
-            const r = await runBoth(now, to.scripts, samples(), 1500), n = to.moved.length, its = `${new Set(job.moves.flatMap(m => m.ids)).size === 1 ? 'Its' : 'Their'} ${n === 1 ? 'regex' : `${n} regexes`}`;
+            const r = await runBoth(now, to.scripts, samples(), 1500), n = to.moved.length, its = (n === 1 ? Tx('Its regex|Their regex', { n: new Set(job.moves.flatMap(m => m.ids)).size }) : Tx('Its {count} regexes|Their {count} regexes', { n: new Set(job.moves.flatMap(m => m.ids)).size, count: n }));
             if (moving !== job || job.token !== token) return;
             if (api.now() !== job.preset || api.preset() !== job.preset) { moving = null; return; }
             if (!same_()) { run(job); return; } // (something else was changed meanwhile)
             moving = null;
-            if (!r.differ.length && !r.stopped) { put(to.scripts); api.along(job.moves); if (!api.busy()) api.say(`${its} moved along.`); return; }
-            const what = `${its} ${n === 1 ? 'stays' : 'stay'}: ${!r.differ.length ? 'comparing took too long' : r.differ.some(d => d.reply !== undefined) ? 'messages would look different' : 'the formats in your prompts would look different'}.`;
+            if (!r.differ.length && !r.stopped) { put(to.scripts); api.along(job.moves); if (!api.busy()) api.say(Tx('{its} moved along.', { its })); return; }
+            const what = (!r.differ.length ? Tx('{its} stays: comparing took too long.|{its} stay: comparing took too long.', { n, its }) : (r.differ.some(d => d.reply !== undefined) ? Tx('{its} stays: messages would look different.|{its} stay: messages would look different.', { n, its }) : Tx('{its} stays: the formats in your prompts would look different.|{its} stay: the formats in your prompts would look different.', { n, its })));
             const tell = () => { // (the notice of something done since comes first)
                 if (!api.isOpen() || !same_()) return;
                 if (api.busy()) { setTimeout(tell, 500); return; }
-                api.say(what, [['Move anyway', () => { if (same_()) api.act(() => put(to.scripts), 'Moved.'); }]]);
+                api.say(what, [[Tx('Move anyway'), () => { if (same_()) api.act(() => put(to.scripts), Tx('Moved.')); }]]);
             };
             tell();
         }
@@ -689,10 +689,10 @@
         }
         function drawCompare(into) {
             const c = compare, replies = new Set(c.differ.filter(d => d.reply !== undefined).map(d => d.reply)).size;
-            const top = el('div', 'rxtop'), say = el('div', 'rxsay', !c.differ.length ? 'Comparing took too long, so messages may look different afterwards.' : replies ? `This changes ${replies} of the last messages.` : 'The last messages stay the same, but the formats in your prompts would look different.'), box = el('div', 'rxdiff'), go = el('div', 'rxgo');
-            top.append(el('b', '', 'Sort like the prompts?'));
-            go.append(btn('', 'Leave it', 'ui-plus-pe-regexes', () => { compare = null; api.draw(); }), btn('hot', 'Sort', 'ui-plus-pe-regexes', () => { compare = null; if (all() === c.now) api.act(() => put(c.next), 'Sorted.'); else api.draw(); }));
-            for (const d of c.differ.slice(0, 12)) { const [a, b] = pair(d), n = el('div', 'pair'), l = el('div'), r = el('div'); l.append(el('span', '', 'Now'), el('pre', '', a)); r.append(el('span', '', 'Sorted'), el('pre', '', b)); n.append(l, r); box.append(n); }
+            const top = el('div', 'rxtop'), say = el('div', 'rxsay', !c.differ.length ? Tx('Comparing took too long, so messages may look different afterwards.') : replies ? Tx('This changes {replies} of the last messages.', { replies }) : Tx('The last messages stay the same, but the formats in your prompts would look different.')), box = el('div', 'rxdiff'), go = el('div', 'rxgo');
+            top.append(el('b', '', Tx('Sort like the prompts?')));
+            go.append(btn('', Tx('Leave it'), 'ui-plus-pe-regexes', () => { compare = null; api.draw(); }), btn('hot', Tx('Sort'), 'ui-plus-pe-regexes', () => { compare = null; if (all() === c.now) api.act(() => put(c.next), Tx('Sorted.')); else api.draw(); }));
+            for (const d of c.differ.slice(0, 12)) { const [a, b] = pair(d), n = el('div', 'pair'), l = el('div'), r = el('div'); l.append(el('span', '', Tx('Now')), el('pre', '', a)); r.append(el('span', '', Tx('Sorted')), el('pre', '', b)); n.append(l, r); box.append(n); }
             fill(into, [top, say, go, box]);
         }
 

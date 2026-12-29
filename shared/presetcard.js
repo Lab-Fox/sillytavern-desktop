@@ -8,6 +8,7 @@
 //
 // Works identically in Node.js (unit tests) and in the SillyTavern page (injected by pagekit.js).
 
+import { Tx } from './say.js';
 import { onlyShown, pruned } from './versionregex.js';
 
 export const PNG_KEYWORD = 'stpreset';
@@ -171,7 +172,7 @@ function textChunkKeyword(bytes, chunk) {
 export function encodePresetPng(pngBytes, payloadObj) {
     const src = pngBytes instanceof Uint8Array ? pngBytes : new Uint8Array(pngBytes || 0);
     const chunks = parsePngChunks(src);
-    if (!chunks) throw new Error('Invalid PNG image.');
+    if (!chunks) throw new Error(Tx('Invalid PNG image.'));
     const json = JSON.stringify(payloadObj ?? {});
     const b64 = utf8ToBase64(json);
     const newChunk = makeTextChunk(PNG_KEYWORD, b64);
@@ -205,7 +206,7 @@ export function encodePresetPng(pngBytes, payloadObj) {
 export function decodePresetPng(pngBytes) {
     const src = pngBytes instanceof Uint8Array ? pngBytes : new Uint8Array(pngBytes || 0);
     const chunks = parsePngChunks(src);
-    if (!chunks) return { ok: false, hasChunk: false, error: 'Not a valid PNG image.' };
+    if (!chunks) return { ok: false, hasChunk: false, error: Tx('Not a valid PNG image.') };
     for (const c of chunks) {
         if (c.type !== 'tEXt') continue;
         const info = textChunkKeyword(src, c);
@@ -220,14 +221,14 @@ export function decodePresetPng(pngBytes) {
             const text = base64ToUtf8(b64);
             const data = JSON.parse(text);
             if (!data || typeof data !== 'object' || Array.isArray(data)) {
-                return { ok: false, hasChunk: true, error: 'Preset card payload is not a JSON object.' };
+                return { ok: false, hasChunk: true, error: Tx('Preset card payload is not a JSON object.') };
             }
             return { ok: true, hasChunk: true, data };
         } catch {
-            return { ok: false, hasChunk: true, error: 'Preset card JSON could not be decoded.' };
+            return { ok: false, hasChunk: true, error: Tx('Preset card JSON could not be decoded.') };
         }
     }
-    return { ok: false, hasChunk: false, error: 'This PNG does not contain embedded preset card data.' };
+    return { ok: false, hasChunk: false, error: Tx('This PNG does not contain embedded preset card data.') };
 }
 
 function deepClone(v) {
@@ -401,7 +402,7 @@ export function buildExportPackage({
 
 export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'json', imageDataUrl = null } = {}) {
     if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
-        return { ok: false, error: 'File does not contain a valid preset JSON object.' };
+        return { ok: false, error: Tx('File does not contain a valid preset JSON object.') };
     }
     const rawExt = rawObj.extensions && typeof rawObj.extensions === 'object' && !Array.isArray(rawObj.extensions)
         ? rawObj.extensions[EXT_KEY]
@@ -441,7 +442,7 @@ export function inspectImportPackage(rawObj, { filename = '', sourceFormat = 'js
     const isExtrasOnly = !hasSettings && !hasPrompts && Boolean(iconUrl || meta || sections || studio);
     const hasAnyContent = hasSettings || hasPrompts || Boolean(iconUrl || meta || sections || studio);
     if (!hasAnyContent) {
-        return { ok: false, error: 'No preset settings, prompts, or SillyTavern+ extras found in this file.' };
+        return { ok: false, error: Tx('No preset settings, prompts, or SillyTavern+ extras found in this file.') };
     }
 
     return {

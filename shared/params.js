@@ -1,6 +1,7 @@
 // Extra parameters by the model (Batch 31): sets with a name, { body, without, headers } as YAML, tied to models. SillyTavern keeps one text
 // for each service, whatever the model. The page (page/params.js) puts the right set into SillyTavern's own field, so its window
 // always shows what is sent. Without a page, for the unit tests; the YAML library comes from the page.
+import { Tx } from './say.js';
 export const KEY = 'st_desktop_params';
 const FIELDS = ['include_body', 'exclude_body', 'include_headers'];
 const str = v => (typeof v === 'string' ? v : '');
@@ -191,22 +192,22 @@ export function setField(yaml, text, path, value) {
 // extended-thinking), api-docs.deepseek.com, platform.kimi.ai (models-overview), openrouter.ai/docs (parameters, reasoning-tokens).
 const ROUTERS = ['nanogpt', 'openrouter'], EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const USUAL = [
-    { path: 'thinking.type', name: 'Thinking', values: ['enabled', 'disabled'], first: 'enabled', model: /glm|deepseek|kimi|minimax/i },
-    { path: 'thinking.clear_thinking', name: 'Forget earlier thoughts', first: false, model: /glm/i },
-    { path: 'reasoning_effort', name: 'Thinking effort', values: EFFORTS, first: 'high' },
-    { path: 'reasoning.exclude', name: 'Leave the thoughts out of the reply', first: true, sources: ROUTERS },
-    { path: 'chat_template_kwargs.enable_thinking', name: 'Thinking (own server)', first: true, sources: ['custom'] },
-    { path: 'do_sample', name: 'Sampling', first: true, model: /glm/i },
-    { path: 'top_k', name: 'Top K', first: 40 }, { path: 'min_p', name: 'Min P', first: 0.05 }, { path: 'top_a', name: 'Top A', first: 0, sources: [...ROUTERS, 'custom'] },
-    { path: 'repetition_penalty', name: 'Repetition penalty', first: 1.05 }, { path: 'seed', name: 'Seed', first: 1 },
+    { path: 'thinking.type', name: Tx('Thinking'), values: ['enabled', 'disabled'], first: 'enabled', model: /glm|deepseek|kimi|minimax/i },
+    { path: 'thinking.clear_thinking', name: Tx('Forget earlier thoughts'), first: false, model: /glm/i },
+    { path: 'reasoning_effort', name: Tx('Thinking effort'), values: EFFORTS, first: 'high' },
+    { path: 'reasoning.exclude', name: Tx('Leave the thoughts out of the reply'), first: true, sources: ROUTERS },
+    { path: 'chat_template_kwargs.enable_thinking', name: Tx('Thinking (own server)'), first: true, sources: ['custom'] },
+    { path: 'do_sample', name: Tx('Sampling'), first: true, model: /glm/i },
+    { path: 'top_k', name: Tx('Top K'), first: 40 }, { path: 'min_p', name: Tx('Min P'), first: 0.05 }, { path: 'top_a', name: Tx('Top A'), first: 0, sources: [...ROUTERS, 'custom'] },
+    { path: 'repetition_penalty', name: Tx('Repetition penalty'), first: 1.05 }, { path: 'seed', name: Tx('Seed'), first: 1 },
 ];
 export const usualFor = (source, model) => USUAL.filter(u => (!u.sources || u.sources.includes(source)) && (!u.model || u.model.test(str(model))));
 export const usualOf = path => USUAL.find(u => u.path === path.join('.')) || null;
 // What a maker says about a value. '' when nothing is known
 export function note(model, path, value) {
     const at = path.join('.'), m = shortName(model);
-    if (at === 'thinking.type' && value === 'disabled' && /^glm-5\.[34]/i.test(m)) return 'GLM-5.3 and 5.4 always think and refuse this.';
-    if (at === 'reasoning_effort' && /^glm-5\.[34]/i.test(m) && !['low', 'high', 'max'].includes(value)) return 'GLM-5.3 and 5.4 know low, high and max.';
+    if (at === 'thinking.type' && value === 'disabled' && /^glm-5\.[34]/i.test(m)) return Tx('GLM-5.3 and 5.4 always think and refuse this.');
+    if (at === 'reasoning_effort' && /^glm-5\.[34]/i.test(m) && !['low', 'high', 'max'].includes(value)) return Tx('GLM-5.3 and 5.4 know low, high and max.');
     return '';
 }
 // A value as somebody typed it, for a field without a known kind

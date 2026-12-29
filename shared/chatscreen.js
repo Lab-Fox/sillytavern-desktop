@@ -1,15 +1,16 @@
 // The chat screen's own rules, without a page: used by page/chatscreen.js and
 // page/layout.js (put into the page by pagekit.js) and by the unit tests.
 
-export const WRITE_FOR_ME = 'Write for me';
+import { Tx } from './say.js';
+export const WRITE_FOR_ME = Tx('Write for me');
 
 // The + menu. The entries are SillyTavern's own, by id; the rare ones, and what isn't
 // named here (tools, what an extension added), are folded away under "More".
 const GROUPS = [
-    ['Write', ['option_regenerate', 'option_continue', 'option_impersonate']],
-    ['Add', ['attachFile', 'option_toggle_AN']],
-    ['Chat', ['option_start_new_chat', 'option_select_chat', 'option_back_to_main']],
-    ['More', ['option_new_bookmark', 'option_convert_to_group', 'option_delete_mes', 'option_close_chat']],
+    [Tx('Write'), ['option_regenerate', 'option_continue', 'option_impersonate']],
+    [Tx('Add'), ['attachFile', 'option_toggle_AN']],
+    [Tx('Chat'), ['option_start_new_chat', 'option_select_chat', 'option_back_to_main']],
+    [Tx('More'), ['option_new_bookmark', 'option_convert_to_group', 'option_delete_mes', 'option_close_chat']],
 ];
 
 // header: the chats stand in the header (page/chatbar.js), so here they are among the rare ones.
@@ -21,7 +22,7 @@ export function groupOptions(rows, { header = false } = {}) {
     }
     const out = GROUPS.map(([name, ids]) => ({ name, rows: ids.map(id => byId.get(id)).filter(Boolean) }));
     for (const g of out) g.rows = g.rows.map(r => (r.id === 'option_impersonate' ? { ...r, label: WRITE_FOR_ME } : r));
-    const more = out.at(-1), chat = out.find(g => g.name === 'Chat');
+    const more = out.at(-1), chat = out.find(g => g.name === Tx('Chat'));
     if (header) more.rows.unshift(...chat.rows.splice(0));
     more.fold = true;
     more.rows.push(...rest);
@@ -32,8 +33,8 @@ export function groupOptions(rows, { header = false } = {}) {
 // says nothing; a swipe is written in its own message.
 export function writingText(type, name, dry = false) {
     if (dry || type === 'quiet' || type === 'swipe') return '';
-    if (type === 'impersonate') return 'Writing for you…';
-    return name ? `${name} is writing…` : 'Writing…';
+    if (type === 'impersonate') return Tx('Writing for you…');
+    return name ? Tx('{name} is writing…', { name }) : Tx('Writing…');
 }
 
 // A selector for one kind of message button: the same on every message.

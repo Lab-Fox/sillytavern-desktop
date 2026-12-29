@@ -15,8 +15,12 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import * as i18n from './i18n.js';
 
 const PAGE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page');
+const SHARED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared');
+// (Tx and Nx of shared/say.js stand around every part: wrapEnable)
+const readShared = f => fs.readFileSync(path.join(SHARED_DIR, f), 'utf8').replace(/^import \{[^}]*\} from '\.\/say\.js';\r?\n/m, '');
 
 // Parts in page/, by id: the same name for the .js and the .css.
 //   smooth   performance modes (Batch 12)
@@ -189,6 +193,7 @@ export function attach(wc, instance) {
     wc.on('did-navigate', () => {
         entry.gen++;
         entry.ready = false;
+        entry.said = false;
         entry.loaded.clear();
         entry.held.clear();
         entry.used.clear();
@@ -315,6 +320,10 @@ async function applyAll(entry) {
     const u = entry.wc?.getURL?.() || '';
     if (u && !/^https?:/i.test(u)) return;
     const gen = entry.gen;
+    if (i18n.current().id !== 'en' && !entry.said && entry.ready && !entry.wc.isDestroyed()) {
+        entry.said = true;
+        await entry.wc.executeJavaScript(`void (window.__stDesktopSay ||= ${sayCode()})`, true).catch(e => logLine(`Page texts stay English: ${errText(e)}`));
+    }
     for (const id of PARTS) {
         if (entry.gen !== gen || entry.wc.isDestroyed()) return;
         await applyPart(entry, id, gen);
@@ -480,6 +489,7 @@ function wrapEnable(id, code, cfg) {
     }
     const cfgArg = cfg === undefined ? '' : `, ${JSON.stringify(cfg)}`;
     return `(() => {
+    const { Tx, Nx } = ${wordsCode()};
     ${readShell()}
     const kit = window.__stDesktopPageKit || (window.__stDesktopPageKit = {
         parts: {},
@@ -534,18 +544,30 @@ function wrapEnable(id, code, cfg) {
 //# sourceURL=stdesk/${id}.js`; // (a name for errors and traces)
 }
 
-let guideMap = null;
+let guideMap = null, guideMapLang = '';
 function readGuideMap() {
-    if (guideMap !== null) return guideMap;
-    try { guideMap = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'guide', 'map.json'), 'utf8'); } catch { guideMap = null; }
+    const lang = i18n.current().id;
+    if (guideMap !== null && guideMapLang === lang) return guideMap;
+    guideMapLang = lang;
+    try {
+        guideMap = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'guide', 'map.json'), 'utf8');
+        if (lang !== 'en') guideMap = JSON.stringify(i18n.translateMap(JSON.parse(guideMap)));
+    } catch { guideMap = null; }
     return guideMap;
 }
+
+// The language of the page's own texts (shared/say.js): put in once per document, before the first part. Another language comes with the
+// next load of the page. English has nothing to put in: each part brings the rules along.
+let sayRules = null;
+const readSay = () => (sayRules ??= readShared('say.js').replace(/^export\s+(?=(?:function|const)\b)/gm, ''));
+export const sayCode = (data = { lang: i18n.current().id, dict: i18n.readMore('page') }) => `(() => {\n${readSay()}\nreturn { Tx: sayer(${JSON.stringify(data)}), Nx };\n})()`;
+const wordsCode = () => `window.__stDesktopSay || (window.__stDesktopSay = ${sayCode({})})`;
 
 let textReplaceBundle = null;
 function readTextReplaceBundle() {
     if (textReplaceBundle !== null) return textReplaceBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'textreplace.js'), 'utf8');
+        const raw = readShared('textreplace.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
         textReplaceBundle = `window.__stDesktopTextReplace = (() => {\n${stripped}\nreturn { compileQuery, preserveCase, findMatches, replaceAt, replaceAllInText, revertText, fingerprint, scanChat, scanWatchlist };\n})();`;
     } catch { textReplaceBundle = null; }
@@ -556,7 +578,7 @@ let searchBundle = null;
 function readSearchBundle() {
     if (searchBundle !== null) return searchBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'search.js'), 'utf8');
+        const raw = readShared('search.js');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         searchBundle = `window.__stDesktopSearch = (() => {\n${stripped}\nreturn { stemWord, tokenize, stripHtml, wordsFor, scoreItem, rank, marks, firstMark, excerpt, remember, lastUsed };\n})();`;
     } catch { searchBundle = null; }
@@ -567,7 +589,7 @@ let chatScreenBundle = null;
 function readChatScreenBundle() {
     if (chatScreenBundle !== null) return chatScreenBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'chatscreen.js'), 'utf8');
+        const raw = readShared('chatscreen.js');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         chatScreenBundle = `window.__stDesktopChatScreen = (() => {\n${stripped}\nreturn { groupOptions, signatureOf, dayMarks, dayLabel, contextLevel, chatTitle, writingText, undoPlace, fullPicture, placePicture, keptPlace, zoomAt, MOST_CLEAR, solidOf, isPicture, backdropOf, loneAngles };\n})();`;
     } catch { chatScreenBundle = null; }
@@ -578,7 +600,7 @@ let peopleBundle = null;
 function readPeopleBundle() {
     if (peopleBundle !== null) return peopleBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'people.js'), 'utf8');
+        const raw = readShared('people.js');
         const stripped = raw.replace(/^import [^\n]*\n/m, 'const { chatTitle, dayLabel } = window.__stDesktopChatScreen;\n').replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         peopleBundle = `window.__stDesktopPeople = (() => {\n${stripped}\nreturn { personKey, peopleOf, findPeople, tagChoices, rowsOf, windowOf, agoLabel, chatLabels, lastWords, familyOf, findChats, visited, before, renamedIn, cleanVisits, marksIn, messageNumber, nameNow, remembered };\n})();`;
     } catch { peopleBundle = null; }
@@ -589,7 +611,7 @@ let aiBundle = null;
 function readAiBundle() {
     if (aiBundle !== null) return aiBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'ai.js'), 'utf8');
+        const raw = readShared('ai.js');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         aiBundle = `window.__stDesktopAi = (() => {\n${stripped}\nreturn { fingerprint, changedKeys, settled, moved };\n})();`;
     } catch { aiBundle = null; }
@@ -601,7 +623,7 @@ let promptRivalsBundle = null;
 function readPromptRivalsBundle() {
     if (promptRivalsBundle !== null) return promptRivalsBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptrivals.js'), 'utf8');
+        const raw = readShared('promptrivals.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/presetsettings\.js';$/m, 'const $1 = window.__stDesktopPresetSettings;').replace(/^export \{ APART \};$/m, '').replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         promptRivalsBundle = `window.__stDesktopPromptRivals = (() => {\n${stripped}\nreturn { apartIn, rivalGroups, rivalsOf, clash, together, setApart, setTogether, setFine, setAuto, alike, hintFor };\n})();`;
     } catch { promptRivalsBundle = null; }
@@ -612,7 +634,7 @@ let presetSettingsBundle = null;
 function readPresetSettingsBundle() {
     if (presetSettingsBundle !== null) return presetSettingsBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetsettings.js'), 'utf8');
+        const raw = readShared('presetsettings.js');
         const stripped = raw.replace(/^export\s+(?=(?:function|const)\b)/gm, '');
         presetSettingsBundle = `window.__stDesktopPresetSettings = (() => {\n${stripped}\nreturn { readSettings, writeSetting, isOn, guessSetting, makeSetting, onlyWhen, conditions, checkSettings, applyEdits, variableNames, promptChanges, offers, showSetting, hideSetting, carryOver, previousPreset, QUICK, APART, carryApart, quickRows, inQuick, withQuick, quickSwitch, carryQuick };\n})();`;
     } catch { presetSettingsBundle = null; }
@@ -623,7 +645,7 @@ let promptOpsBundle = null;
 function readPromptOpsBundle() {
     if (promptOpsBundle !== null) return promptOpsBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptops.js'), 'utf8');
+        const raw = readShared('promptops.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
         promptOpsBundle = `window.__stDesktopPromptOps = (() => {\n${stripped}\nreturn { hasMacros, classifyPromptCategory, isDividerPrompt, detectAutoSections, reorderMultiMove, movePromptsToLandmark, getPresetOrderList, migratePromptsToPreset, detectCollisions };\n})();`;
     } catch { promptOpsBundle = null; }
@@ -638,7 +660,7 @@ let ideLangBundle = null;
 function readIdeLangBundle() {
     if (ideLangBundle !== null) return ideLangBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'ide-lang.js'), 'utf8');
+        const raw = readShared('ide-lang.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, '');
         ideLangBundle = `window.__stDesktopIdeLang = (() => {\n${stripped}\nreturn { extractMacros, scrapeVariables, analyzePromptText, safeDryRunPreview, computeFoldRange };\n})();`;
     } catch { ideLangBundle = null; }
@@ -649,7 +671,7 @@ let promptGraphBundle = null;
 function readPromptGraphBundle() {
     if (promptGraphBundle !== null) return promptGraphBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptgraph.js'), 'utf8');
+        const raw = readShared('promptgraph.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         promptGraphBundle = `window.__stDesktopPromptGraph = (() => {\n${stripped}\nreturn { CONTEXT_SOURCE_MAP, MARKER_CONTEXT_LINK, CONTEXT_SLOTS, estimateTokens, extractPromptSnippet, analyzePromptMacros, classifyNodeKind, computeContextCoverage, buildPromptGraph, computeAutoLayout, computeBezierPath, evalBezierMidpoint, segmentHitsBezier, compileDryRunStack, diffPromptSnapshots, exportGraphSvg, reorderBlocksOrder, buildCalmGraphModel, analyzeGraphProblems };\n})();`;
     } catch { promptGraphBundle = null; }
@@ -662,7 +684,7 @@ function readPromptRegexBundle() {
     if (promptRegexBundle !== null) return promptRegexBundle;
     try {
         // (making new ones uses the same rules: both files in one)
-        const raw = ['promptregex.js', 'regexmaker.js'].map(f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8')).join('\n');
+        const raw = ['promptregex.js', 'regexmaker.js'].map(f => readShared(f)).join('\n');
         const stripped = raw.replace(/^import .*$/gm, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         promptRegexBundle = `window.__stDesktopPromptRegex = (() => {\n${stripped}\nwindow.__stDesktopRegexMaker = { formatsIn, formatOf, titleOf, makeRegexes, exampleOf, findsWhat, missesGroup, tryOut, LAST };\nreturn { mark, marksOf, ties, tieKeeper, placeFor, sortLike, moveScripts, sameRegex, copyRegexes, regexChanges, keysOf, rememberTies, lostTies, baseOf, replacedSince, baseWith, carryRegexes, kindOf, runsOn, compareOrders, runOne, LINKS, linksIn, withLinks, asMeant, deletedWith, follow, followAll, tiesOfEach, clearOnes, copyLinks, inWords };\n})();`;
     } catch { promptRegexBundle = null; }
@@ -673,7 +695,7 @@ let presetCameBundle = null;
 function readPresetCameBundle() {
     if (presetCameBundle !== null) return presetCameBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetcame.js'), 'utf8');
+        const raw = readShared('presetcame.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/promptregex\.js';$/m, 'const $1 = window.__stDesktopPromptRegex;').replace(/^import (\{.*\}) from '\.\/promptversions\.js';$/m, 'const $1 = window.__stDesktopPromptVersions;').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         presetCameBundle = `window.__stDesktopPresetCame = (() => {\n${stripped}\nreturn { sameText, sameValue, sameField, sameBody, fullBody, promptsIn, orderIn, isConnection, cleanBody, marksIn, textMarks, versionsOf, alike, putAnew, cameAfter, FIXED, fieldsOf, isStock };\n})();`;
     } catch { presetCameBundle = null; }
@@ -689,7 +711,7 @@ function readVersionRegexBundle() {
     if (versionRegexBundle !== null) return versionRegexBundle;
     try {
         const from = { promptversions: 'PromptVersions', promptregex: 'PromptRegex' };
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'versionregex.js'), 'utf8');
+        const raw = readShared('versionregex.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         versionRegexBundle = `window.__stDesktopVersionRegex = (() => {\n${stripped}\nreturn { regexesOf, follow, only, everyone, release, double, dropped, apart, shortNames, whyNotJoined, joined, joinedLike, carried, applied, arrive, orphaned, countWaiting, pruned, onlyShown };\n})();`;
     } catch { versionRegexBundle = null; }
@@ -701,7 +723,7 @@ function readPromptClipBundle() {
     if (promptClipBundle !== null) return promptClipBundle;
     try {
         const from = { promptversions: 'PromptVersions', promptregex: 'PromptRegex', versionregex: 'VersionRegex' };
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptclip.js'), 'utf8');
+        const raw = readShared('promptclip.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         promptClipBundle = `window.__stDesktopPromptClip = (() => {\n${stripped}\nreturn { TYPE, toClip, readClip, bring, pastePrompts, pasteText };\n})();`;
     } catch { promptClipBundle = null; }
@@ -712,7 +734,7 @@ let sentBundle = null;
 // What the AI really gets (page/sent.js); it names prompts as the prompt editor does
 function sentCode() {
     if (sentBundle === null) try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'sent.js'), 'utf8');
+        const raw = readShared('sent.js');
         sentBundle = `window.__stDesktopSent = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KINDS, kindOf, textOf, take, squash, process, finish, turned, renamed, asReal, GROUPS, groupOf, meter, round, sample, example };\n})();`;
     } catch { sentBundle = ''; }
     const pe = readPromptEditorBundle();
@@ -722,7 +744,7 @@ let sendOrderBundle = null;
 // The order things are sent in (page/sentmove.js, page/loreorder.js)
 function sendOrderCode() {
     if (sendOrderBundle === null) try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'sendorder.js'), 'utf8');
+        const raw = readShared('sendorder.js');
         sendOrderBundle = `window.__stDesktopSendOrder = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { inChat, spot, solve, drop, canMove, step, differs, asListed, loreSpot, loreSent, loreTies, loreMove, loreNumber };\n})();`;
     } catch { sendOrderBundle = ''; }
     return sendOrderBundle ? `if (!window.__stDesktopSendOrder) { ${sendOrderBundle} }\n    ` : '';
@@ -731,7 +753,7 @@ let listKeysBundle = null;
 // The same keys in all lists
 function listKeysCode() {
     if (listKeysBundle === null) try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'listkeys.js'), 'utf8');
+        const raw = readShared('listkeys.js');
         listKeysBundle = `window.__stDesktopListKeys = (() => {\n${raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '')}\nreturn { KEYS, keyHint, latin, listKey, menuKey, moves, jump, makeTyper };\n})();`;
     } catch { listKeysBundle = ''; }
     return listKeysBundle ? `if (!window.__stDesktopListKeys) { ${listKeysBundle} }\n    ` : '';
@@ -740,7 +762,7 @@ let usualBundle = null;
 // The usual settings of SillyTavern's panels, and its own values (page/panels.js)
 function usualCode() {
     if (usualBundle === null) try {
-        const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        const file = f => readShared(f).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         usualBundle = `window.__stDesktopUsual = (() => {\n${file('stdefaults.js')}\n${file('usual.js')}\nreturn { PANELS, ST_DEFAULTS, changed, stateOf, hidden };\n})();`;
     } catch { usualBundle = ''; }
     return usualBundle ? `if (!window.__stDesktopUsual) { ${usualBundle} }\n    ` : '';
@@ -749,7 +771,7 @@ let calmBundle = null;
 // The notices, the unsent texts, the thinking format and the extra parameters (page/notices.js, drafts.js, thinkformat.js, params.js), the lorebook as a list (page/lore.js, loreentry.js)
 function calmCode() {
     if (calmBundle === null) try {
-        const file = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', f), 'utf8').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
+        const file = f => readShared(f).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         calmBundle = `window.__stDesktopNotices = (() => {\n${file('notices.js')}\nreturn { isLine, lineTime, explain, KNOWN };\n})();\nwindow.__stDesktopCardName = (() => {\n${file('cardname.js')}\nreturn { fileName, problem, tidy, leftover, sameFolder };\n})();\nwindow.__stDesktopDrafts = (() => {\n${file('drafts.js')}\nreturn { keyOf, clean, read, put, move, moveOwner, merge, fileName, arrive };\n})();\nwindow.__stDesktopThinkFormat = (() => {\n${file('thinkformat.js')}\nreturn { KEY, clean, same, words, isThinkTag, foundIn, split, begins };\n})();\nwindow.__stDesktopParams = (() => {\n${file('params.js')}\nreturn { KEY, texts, empty, print, clean, isUsed, find, decide, pick, freeName, shortName, keep, remember, guard, bodyError, quoted, unquote, names, nameList, fields, setField, usualFor, usualOf, note, typed, baseOf, sent, fileName, toFile, fromFile };\n})();\nwindow.__stDesktopLore = (() => {\n${file('lore.js')}\nreturn { kindOf, KINDS, nameOf, underOf, sizeOf, find, FILTERS, passes, moved, hits, why, usedWords, PLACES, placeOf, placed, chanceOf, extras, common, titlesFor, CLIP, toClip, readClip };\n})();\nwindow.__stDesktopTranslate = (() => {\n${file('translate.js')}\nreturn { CODES, langName, guess, cleanPrefs, chose, MOST, trimmed, isShort, sentenceAt, pieces, serviceOf, serviceName, longest, requestFor, whyNot, placeAt };\n})();\nwindow.__stDesktopGreetings = (() => {\n${file('greetings.js')}\nreturn { STORAGE_KEY, DEFAULT_OPTS, cleanOpts, hasAnyOption, parseExtraSigns, cleanGreeting, diffGreeting, previewCard, isGreetingOnlyChat, applyToGreetingChat, buildAiRegexes, sampleAiReply, applyRegexScripts };\n})();`;
     } catch { calmBundle = ''; }
     return calmBundle ? `if (!window.__stDesktopDrafts) { ${calmBundle} }\n    ${sendOrderCode()}` : '';
@@ -764,7 +786,7 @@ function readPresetUpdateBundle() {
     if (presetUpdateBundle !== null) return presetUpdateBundle;
     try {
         const from = { promptversions: 'PromptVersions', presetsettings: 'PresetSettings', versionregex: 'VersionRegex', promptregex: 'PromptRegex', prompteditor: 'PromptEditor', presetcame: 'PresetCame' };
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetupdate.js'), 'utf8');
+        const raw = readShared('presetupdate.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/([a-z]+)\.js';$/gm, (m, what, file) => `const ${what} = window.__stDesktop${from[file]};`).replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         presetUpdateBundle = `window.__stDesktopPresetUpdate = (() => {\n${stripped}\nreturn { pairPrompts, inCommon, compareVersions, sameFamily, olderOnes, summary, settingName, mapSections, mapStudio, planUpdate, applyUpdate };\n})();`;
     } catch { presetUpdateBundle = null; }
@@ -778,7 +800,7 @@ let promptVersionsBundle = null;
 function readPromptVersionsBundle() {
     if (promptVersionsBundle !== null) return promptVersionsBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'promptversions.js'), 'utf8');
+        const raw = readShared('promptversions.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         promptVersionsBundle = `window.__stDesktopPromptVersions = (() => {\n${stripped}\nreturn { KEY, FIRST, bodyOf, withBody, versionsIn, withVersion, addVersion, switchTo, stepTo, renameVersion, removeVersion, asItCame, versionText, asPrompt, lostVariables, versionChange, toOriginal, toMine, withStar };\n})();`;
     } catch { promptVersionsBundle = null; }
@@ -787,7 +809,7 @@ function readPromptVersionsBundle() {
 function readPromptEditorBundle() {
     if (promptEditorBundle !== null) return promptEditorBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'prompteditor.js'), 'utf8');
+        const raw = readShared('prompteditor.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         promptEditorBundle = `window.__stDesktopPromptEditor = (() => {\n${stripped}\nreturn { plainName, sizeText, listRows, notInList, placeWords, matches, groupRows, moveIds, stepOrder, sectionsAfterMove, readSent, movedIds, changeLines, landmarkTarget, panePlacement };\n})();`;
     } catch { promptEditorBundle = null; }
@@ -798,7 +820,7 @@ let tutorialStepsBundle = null;
 function readTutorialStepsBundle() {
     if (tutorialStepsBundle !== null) return tutorialStepsBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'tutorialsteps.js'), 'utf8');
+        const raw = readShared('tutorialsteps.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         tutorialStepsBundle = `window.__stDesktopTutorialSteps = (() => {\n${stripped}\nreturn { DEFAULT_TUTORIAL_STATE, TRACK_NEW, MOVED, cleanTutorialState, getTrackSteps, shouldAutoPrompt, evaluateStepDone };\n})();`;
     } catch { tutorialStepsBundle = null; }
@@ -809,7 +831,7 @@ let completionModeBundle = null;
 function readCompletionModeBundle() {
     if (completionModeBundle !== null) return completionModeBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'completionmode.js'), 'utf8');
+        const raw = readShared('completionmode.js');
         const stripped = raw.replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         completionModeBundle = `window.__stDesktopCompletionMode = (() => {\n${stripped}\nreturn { apiToCompletionMode, isApiOptionAllowed, isPresetKindAllowed, isMapEntryAllowed, isActionAllowedInMode, isSlashCommandAllowed };\n})();`;
     } catch { completionModeBundle = null; }
@@ -820,7 +842,7 @@ let presetCardBundle = null;
 function readPresetCardBundle() {
     if (presetCardBundle !== null) return presetCardBundle;
     try {
-        const raw = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'shared', 'presetcard.js'), 'utf8');
+        const raw = readShared('presetcard.js');
         const stripped = raw.replace(/^import (\{.*\}) from '\.\/versionregex\.js';$/m, 'const $1 = window.__stDesktopVersionRegex;').replace(/^export\s+(?=(?:async\s+)?(?:function|const)\b)/gm, '');
         presetCardBundle = `window.__stDesktopPresetCard = (() => {\n${stripped}\nreturn { PNG_KEYWORD, EXT_KEY, SCHEMA_VERSION, OPENAI_PROMPT_KEYS, SENSITIVE_FIELDS, crc32, isPngBytes, utf8ToBase64, base64ToUtf8, dataUrlToBytes, bytesToDataUrl, encodePresetPng, decodePresetPng, stripDesktopExtras, splitOpenAiPreset, detectPresetKind, buildExportPackage, inspectImportPackage, mergePresetForImport };\n})();`;
     } catch { presetCardBundle = null; }

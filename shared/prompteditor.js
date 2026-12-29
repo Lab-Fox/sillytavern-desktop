@@ -3,16 +3,17 @@
 // Put into SillyTavern's page by pagekit.js as window.__stDesktopPromptEditor.
 
 // SillyTavern's own entries: its name for them -> what they are. A name somebody gave stays.
+import { Tx } from './say.js';
 const PLAIN = {
-    main: ['Main Prompt', 'Main prompt'], nsfw: ['Auxiliary Prompt', 'Extra prompt'], jailbreak: ['Post-History Instructions', 'After the chat'],
-    enhanceDefinitions: ['Enhance Definitions', 'More detail'], dialogueExamples: ['Chat Examples', 'Example chats'], chatHistory: ['Chat History', 'Chat'],
-    worldInfoBefore: ['World Info (before)', 'Lorebooks, before'], worldInfoAfter: ['World Info (after)', 'Lorebooks, after'],
-    charDescription: ['Char Description', 'Character'], charPersonality: ['Char Personality', 'Personality'], scenario: ['Scenario', 'Scenario'], personaDescription: ['Persona Description', 'You'],
+    main: ['Main Prompt', Tx('Main prompt')], nsfw: ['Auxiliary Prompt', Tx('Extra prompt')], jailbreak: ['Post-History Instructions', Tx('After the chat')],
+    enhanceDefinitions: ['Enhance Definitions', Tx('More detail')], dialogueExamples: ['Chat Examples', Tx('Example chats')], chatHistory: ['Chat History', Tx('Chat')],
+    worldInfoBefore: ['World Info (before)', Tx('Lorebooks, before')], worldInfoAfter: ['World Info (after)', Tx('Lorebooks, after')],
+    charDescription: ['Char Description', Tx('Character')], charPersonality: ['Char Personality', Tx('Personality')], scenario: ['Scenario', Tx('Scenario')], personaDescription: ['Persona Description', Tx('You')],
 };
 
 export function plainName(prompt) {
     const name = String(prompt?.name ?? '').trim(), own = Object.hasOwn(PLAIN, prompt?.identifier) ? PLAIN[prompt.identifier] : null;
-    return own && (!name || name === own[0]) ? own[1] : name || 'No name';
+    return own && (!name || name === own[0]) ? own[1] : name || Tx('No name');
 }
 
 export function sizeText(n) {
@@ -48,7 +49,7 @@ export function listRows({ prompts, order, counts, can = {}, text = p => p.conte
 }
 
 // Where a prompt stands that goes between the messages of the chat
-export const placeWords = row => (row.depth === null || row.depth === undefined ? 'in this order' : row.depth === 0 ? 'in the chat, after the last message' : row.depth === 1 ? 'in the chat, before the last message' : `in the chat, before the last ${row.depth} messages`);
+export const placeWords = row => (row.depth === null || row.depth === undefined ? Tx('in this order') : row.depth === 0 ? Tx('in the chat, after the last message') : row.depth === 1 ? Tx('in the chat, before the last message') : Tx('in the chat, before the last {depth} messages', { depth: row.depth }));
 
 export function notInList(prompts, order) {
     const there = new Set((order || []).map(o => o?.identifier));

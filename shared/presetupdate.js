@@ -1,6 +1,7 @@
 // A new version of a preset put into the one that is there, without losing one's own changes (U1; the window comes with U2).
 // Three are compared, as Git does it: how the preset came, how it is now, and the new file. What only one side changed is that
 // side's; a text both changed stays as the user has it, and the maker's new one is a version behind it. Nothing is changed in place.
+import { Tx } from './say.js';
 import { FIRST, KEY, versionsIn, withBody, withVersion } from './promptversions.js';
 import { QUICK, carryOver, carryQuick, isOn, previousPreset, readSettings, writeSetting } from './presetsettings.js';
 import { LINKS, asMeant, baseOf, carryRegexes, linksIn, withLinks } from './promptregex.js';
@@ -92,16 +93,15 @@ export function olderOnes(name, next, all) {
 }
 
 // ---- In words ----
-const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 // What it does, in a line or two. seen: { both: how many texts both changed }
 export function summary(items) {
     const n = k => items.filter(i => i.kind === k).length, of = (k, f) => items.filter(i => i.kind === k).reduce((s, i) => s + f(i), 0), set = who => items.filter(i => i.kind === 'setting' && i.who === who).length;
-    const both = n('both'), changed = n('changed') + both, news = [changed && `${many(changed, 'prompt')} changed`, n('new') && `${n('new')} new`, n('gone') + n('left') && `${n('gone') + n('left')} gone`].filter(Boolean);
-    if (!news.length && set('maker')) news.push(`${many(set('maker'), 'setting')} changed`);
+    const both = n('both'), changed = n('changed') + both, news = [changed && Tx('{n} prompt changed|{n} prompts changed', { n: changed }), n('new') && Tx('{count} new', { count: n('new') }), n('gone') + n('left') && Tx('{count} gone', { count: n('gone') + n('left') })].filter(Boolean);
+    if (!news.length && set('maker')) news.push(Tx('{n} setting changed|{n} settings changed', { n: set('maker') }));
     const mine = ['kept', 'both', 'own', 'left', 'out'].reduce((s, k) => s + n(k), 0) + set('you') + of('values', i => i.n) + of('regexes', i => i.kept.length) + of('order', i => i.switched.length + i.moved.length);
-    return { news: news.length ? `${news.join(', ')}.` : 'Nothing new in it.', any: news.length > 0, mine, yours: mine ? `Your ${mine === 1 ? 'change stays' : `${mine} changes stay`}.` : '', both };
+    return { news: news.length ? `${news.join(', ')}.` : Tx('Nothing new in it.'), any: news.length > 0, mine, yours: mine ? Tx('Your change stays.|Your {n} changes stay.', { n: mine }) : '', both };
 }
-const NAMES = { temperature: 'Temperature', top_p: 'Top P', top_k: 'Top K', top_a: 'Top A', min_p: 'Min P', frequency_penalty: 'Frequency penalty', presence_penalty: 'Presence penalty', repetition_penalty: 'Repetition penalty', openai_max_context: 'Context', openai_max_tokens: 'Reply length', stream_openai: 'Streaming', seed: 'Seed', n: 'Replies at once', reasoning_effort: 'Reasoning effort' };
+const NAMES = { temperature: Tx('Temperature'), top_p: Tx('Top P'), top_k: Tx('Top K'), top_a: Tx('Top A'), min_p: Tx('Min P'), frequency_penalty: Tx('Frequency penalty'), presence_penalty: Tx('Presence penalty'), repetition_penalty: Tx('Repetition penalty'), openai_max_context: Tx('Context'), openai_max_tokens: Tx('Reply length'), stream_openai: Tx('Streaming'), seed: Tx('Seed'), n: Tx('Replies at once'), reasoning_effort: Tx('Reasoning effort') };
 export const settingName = key => NAMES[key] || String(key).replace(/^openai_|_openai$/g, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 
 // ---- What the app keeps beside a preset, for new ids ----
@@ -259,7 +259,7 @@ export function applyUpdate({ from, pairs }, choices = {}) {
     const ids = new Map(pairs), prompts = [], records = [], absent = new Set(), notListed = new Set(), wanted = new Set(), stays = new Set(), used = new Set(N.keys());
     const listed = l => new Set(l.map(e => e.identifier)), wasListed = listed(orderC), isListed = listed(orderW), listedN = listed(orderN || []);
     const put = (p, id, v) => { const on = v.list.find(x => x.id === v.on); prompts.push({ ...withBody({ ...p, identifier: id }, on.body) }); if (v.list.length > 1) records.push([id, { on: v.on, list: v.list.map(x => { const { body, ...more } = x; return x.id === v.on ? more : { ...more, body }; }) }]); };
-    const label = p => String(p?.name ?? '').trim() || 'No name', gone = (key, base, w, C_, W_, N_) => { for (const v of W_) { const cv = C_.find(x => x.id === v.id); if (cv && !N_.some(x => x.id === v.id) && sameBody(cv.body, v.body)) say(`${key}/${v.id}`, 'gone', 'maker', { ...base, name: `${label(w)} (${v.name})`, mine: v.body.content }); } }, theirsNot = v => { for (const x of v.list) if (x.regexes || x.off) x.mineRx = true; return v; };
+    const label = p => String(p?.name ?? '').trim() || Tx('No name'), gone = (key, base, w, C_, W_, N_) => { for (const v of W_) { const cv = C_.find(x => x.id === v.id); if (cv && !N_.some(x => x.id === v.id) && sameBody(cv.body, v.body)) say(`${key}/${v.id}`, 'gone', 'maker', { ...base, name: `${label(w)} (${v.name})`, mine: v.body.content }); } }, theirsNot = v => { for (const x of v.list) if (x.regexes || x.off) x.mineRx = true; return v; };
     for (const n of promptsIn(next)) {
         const id = back.get(n.identifier), c = id && C.get(id), wNow = id && W.get(id), w = wNow && !c && !wNow.marker && isStock(wNow) ? null : wNow, key = id ? `p:${id}` : `n:${n.identifier}`, base = { name: label(w || n), id: n.identifier };
         if (n.marker) { // (it has no text, but how it is sent can be changed)

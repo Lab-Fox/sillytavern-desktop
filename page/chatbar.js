@@ -41,10 +41,10 @@
         if (c.depth) { b.style.paddingLeft = `${10 + c.depth * 16}px`; b.append(el('span', 'cb-branch', '↳')); }
         if (hit) n.append(el('small', '', hit));
         b.title = c.file; if (c.file === now) b.setAttribute('aria-current', 'true');
-        b.append(n); if (c.draft) b.append(el('span', 'cb-draft', 'Draft'));
+        b.append(n); if (c.draft) b.append(el('span', 'cb-draft', Tx('Draft')));
         // (a chat without a name has its day and length for one)
         if (c.own) b.append(el('span', 'cb-when', [c.when, c.count > 0 && c.count].filter(Boolean).join(', ')));
-        const pen = button('cb-act', 'chat-bar-rename', () => rename(c), 'Rename (F2)'), bin = button('cb-act', 'chat-bar-delete', () => remove(c), 'Delete (can be undone)');
+        const pen = button('cb-act', 'chat-bar-rename', () => rename(c), Tx('Rename (F2)')), bin = button('cb-act', 'chat-bar-delete', () => remove(c), Tx('Delete (can be undone)'));
         pen.append(icon('fa-solid fa-pencil')); bin.append(icon('fa-solid fa-trash-can')); r.append(b, pen, bin); return r;
     }
     // Where the words stand in the last message
@@ -55,11 +55,11 @@
     function drawChats() {
         const list = box.querySelector('.cb-list'), a = active(), had = a && list.contains(a) && !a.matches('input') ? [a.closest('.cb-row')?.dataset.key, a.dataset.guide] : null, { file, person, chats } = bar().now(), rows = [];
         const mine = C.findChats(C.familyOf(chats), query), others = bar().others(query, query ? FOUND : OTHERS);
-        if (person && mine.length) rows.push(el('div', 'cb-group', person.kind === 'group' ? `Chats of ${person.name}` : `Chats with ${person.name}`), ...mine.map(c => chatRow(c, file)));
-        if (others.length) rows.push(el('div', 'cb-group', query ? 'Others' : 'Others, last used'), ...others.map(p => {
-            const r = el('div', 'cb-row'), b = button('cb-go', 'chat-bar-person', go(() => bar().person(p.key))); r.dataset.key = p.key; b.title = p.name; b.append(el('span', 'cb-name', p.group ? `${p.name} (group)` : p.name), el('span', 'cb-when', p.when)); r.append(b); return r;
+        if (person && mine.length) rows.push(el('div', 'cb-group', person.kind === 'group' ? Tx('Chats of {name}', { name: person.name }) : Tx('Chats with {name}', { name: person.name })), ...mine.map(c => chatRow(c, file)));
+        if (others.length) rows.push(el('div', 'cb-group', query ? Tx('Others') : Tx('Others, last used')), ...others.map(p => {
+            const r = el('div', 'cb-row'), b = button('cb-go', 'chat-bar-person', go(() => bar().person(p.key))); r.dataset.key = p.key; b.title = p.name; b.append(el('span', 'cb-name', p.group ? Tx('{name} (group)', { name: p.name }) : p.name), el('span', 'cb-when', p.when)); r.append(b); return r;
         }));
-        if (!rows.length) rows.push(el('div', 'cb-none', query ? 'Nothing found.' : 'No chats yet.'));
+        if (!rows.length) rows.push(el('div', 'cb-none', query ? Tx('Nothing found.') : Tx('No chats yet.')));
         const top = list.scrollTop; list.replaceChildren(...rows); list.scrollTop = top;
         if (had) ([...list.querySelectorAll('.cb-row')].find(r => r.dataset.key === had[0])?.querySelector(`[data-guide="${had[1]}"]`) || list.querySelector('.cb-go'))?.focus({ preventScroll: true });
         api.resized?.();
@@ -67,8 +67,8 @@
     async function reload() { const mine = ++tick; try { await bar().load(); } catch { /* what was read last */ } if (mine === tick && isOpen() && kind === 'chats' && !naming) drawChats(); }
     function chats(byKey) {
         const f = el('input'), list = el('div', 'cb-list'), end = button('cb-go', 'chat-bar-all', go(() => kit.people.show('list', { all: true })));
-        f.type = 'search'; f.placeholder = 'Find a chat'; f.setAttribute('aria-label', 'Find a chat'); f.setAttribute('data-guide', 'chat-bar-find'); f.addEventListener('input', () => { query = f.value; list.scrollTop = 0; drawChats(); });
-        end.append(icon('fa-solid fa-address-book'), el('span', 'cb-name', 'All characters and chats')); box.append(f, list, el('hr'), end); drawChats(); reload(); f.focus({ preventScroll: true });
+        f.type = 'search'; f.placeholder = Tx('Find a chat'); f.setAttribute('aria-label', Tx('Find a chat')); f.setAttribute('data-guide', 'chat-bar-find'); f.addEventListener('input', () => { query = f.value; list.scrollTop = 0; drawChats(); });
+        end.append(icon('fa-solid fa-address-book'), el('span', 'cb-name', Tx('All characters and chats'))); box.append(f, list, el('hr'), end); drawChats(); reload(); f.focus({ preventScroll: true });
     }
     function rename(c) {
         if (bar().writing()) { bar().stop(); return; }
@@ -76,7 +76,7 @@
     }
     function nameBox(c) {
         const i = el('input'), end = keep => { if (naming !== c.file) return; naming = ''; const v = i.value; if (isOpen()) { drawChats(); focusRow(KEY(c)); } if (keep) bar().rename(c.file, v).then(reload); };
-        i.type = 'text'; i.value = c.own ? c.label : ''; i.placeholder = c.label; i.setAttribute('aria-label', 'Name of the chat'); i.setAttribute('data-guide', 'chat-bar-rename'); i.end = end;
+        i.type = 'text'; i.value = c.own ? c.label : ''; i.placeholder = c.label; i.setAttribute('aria-label', Tx('Name of the chat')); i.setAttribute('data-guide', 'chat-bar-rename'); i.end = end;
         i.addEventListener('keydown', e => { e.stopPropagation(); if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) { e.preventDefault(); end(true); } }); i.addEventListener('blur', () => setTimeout(() => { if (document.hasFocus() && active() !== i) end(true); }, 0)); return i;
     }
     async function remove(c) { const all = [...box.querySelectorAll('.cb-row')], i = all.findIndex(r => r.dataset.key === KEY(c)), next = (all[i + 1] || all[i - 1])?.dataset.key; await bar().remove(c); if (!isOpen()) return; await reload(); focusRow(next); }
@@ -101,34 +101,34 @@
     function more(byKey) {
         const c = getCtx(), n = c?.chat?.length || 0, last = bar().before(), open = bar().now(), there = !!open.key, has = f => open.chats.length < 2 || open.chats.some(x => x.file === f || x.file === bar().nameNow(f)), marks = C.marksIn(c?.chat).filter(m => has(m.file)).length + (c?.chatMetadata?.main_chat && has(c.chatMetadata.main_chat) ? 1 : 0), sub = (name, draw) => ({ stay: true, right: '›', run: () => { page = name; draw(); } });
         lines([
-            there && n > 0 && { icon: 'fa-solid fa-angles-up', text: 'Start of the chat', run: () => toMessage(0) },
-            there && n > 1 && { ...sub('number', number), icon: 'fa-solid fa-hashtag', text: 'Go to message' },
-            there && { ...sub('marks', marksPage), icon: 'fa-solid fa-code-branch', text: 'Checkpoints and branches', ...(marks && { right: `${marks} ›` }) },
-            there && { ...sub('persona', persona), icon: 'fa-solid fa-user-pen', text: `Write as ${c.name1}` },
-            '-', last && { icon: 'fa-solid fa-arrow-right-arrow-left', text: `Back to ${last.name}`, right: 'Alt+X', run: lastChat, guide: 'chat-bar-last' },
-            '-', there && { icon: 'fa-solid fa-file-lines', text: 'Export as text', run: () => exportChat('txt') }, there && { icon: 'fa-solid fa-file-export', text: 'Export as a file', small: 'With all swipes, to import again', run: () => exportChat('jsonl') },
-            '-', there && { icon: 'fa-solid fa-xmark', text: 'Close the chat', run: () => { if (bar().writing()) bar().stop(); else $('#option_close_chat')?.click(); } },
+            there && n > 0 && { icon: 'fa-solid fa-angles-up', text: Tx('Start of the chat'), run: () => toMessage(0) },
+            there && n > 1 && { ...sub('number', number), icon: 'fa-solid fa-hashtag', text: Tx('Go to message') },
+            there && { ...sub('marks', marksPage), icon: 'fa-solid fa-code-branch', text: Tx('Checkpoints and branches'), ...(marks && { right: `${marks} ›` }) },
+            there && { ...sub('persona', persona), icon: 'fa-solid fa-user-pen', text: Tx('Write as {name1}', { name1: c.name1 }) },
+            '-', last && { icon: 'fa-solid fa-arrow-right-arrow-left', text: Tx('Back to {name}', { name: last.name }), right: 'Alt+X', run: lastChat, guide: 'chat-bar-last' },
+            '-', there && { icon: 'fa-solid fa-file-lines', text: Tx('Export as text'), run: () => exportChat('txt') }, there && { icon: 'fa-solid fa-file-export', text: Tx('Export as a file'), small: Tx('With all swipes, to import again'), run: () => exportChat('jsonl') },
+            '-', there && { icon: 'fa-solid fa-xmark', text: Tx('Close the chat'), run: () => { if (bar().writing()) bar().stop(); else $('#option_close_chat')?.click(); } },
         ], { first: byKey });
     }
     function number() {
-        const n = getCtx()?.chat?.length || 0, list = lines([], { back: 'Go to message' }), i = el('input'), hint = el('div', 'cb-hint', `0 to ${n - 1}. The start of the chat is 0.`);
-        i.type = 'text'; i.inputMode = 'numeric'; i.placeholder = 'Number'; i.setAttribute('aria-label', 'Number of the message'); i.setAttribute('data-guide', 'chat-bar-item');
-        i.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const to = C.messageNumber(i.value, getCtx()?.chat?.length || 0); if (to === null) { hint.textContent = `There is no such message. 0 to ${n - 1}.`; return; } api.close?.(); toMessage(to); });
+        const n = getCtx()?.chat?.length || 0, list = lines([], { back: Tx('Go to message') }), i = el('input'), hint = el('div', 'cb-hint', Tx('0 to {count}. The start of the chat is 0.', { count: n - 1 }));
+        i.type = 'text'; i.inputMode = 'numeric'; i.placeholder = Tx('Number'); i.setAttribute('aria-label', Tx('Number of the message')); i.setAttribute('data-guide', 'chat-bar-item');
+        i.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const to = C.messageNumber(i.value, getCtx()?.chat?.length || 0); if (to === null) { hint.textContent = Tx('There is no such message. 0 to {count}.', { count: n - 1 }); return; } api.close?.(); toMessage(to); });
         list.append(i, hint); api.resized?.(); i.focus({ preventScroll: true });
     }
     // Checkpoints and branches made here, and the chat this one came from
     async function marksPage() {
         const draw = first => {
             const c = getCtx(), { chats, person } = bar().now(), there = new Map(chats.map(x => [x.file, x])), now = f => (there.has(f) ? f : bar().nameNow(f)), from = now(String(c?.chatMetadata?.main_chat || '')), name = f => there.get(f)?.label || f, title = f => window.__stDesktopChatScreen?.chatTitle(f, person?.name) || name(f);
-            const l = C.marksIn(c?.chat).map(m => ({ ...m, file: now(m.file) })).filter(m => there.has(m.file)).map(m => ({ icon: m.kind === 'branch' ? 'fa-solid fa-code-branch' : 'fa-solid fa-flag', text: title(m.file), small: `At message ${m.n}`, run: () => bar().open(m.file) }));
-            lines([there.has(from) && { icon: 'fa-solid fa-turn-up', text: title(from), small: 'This chat came from it', run: () => bar().open(from) }, ...l, '-', { icon: 'fa-solid fa-plus', text: 'New checkpoint at the last message', run: () => $('#option_new_bookmark')?.click(), off: !c?.chat?.length }], { back: 'Checkpoints and branches', first });
+            const l = C.marksIn(c?.chat).map(m => ({ ...m, file: now(m.file) })).filter(m => there.has(m.file)).map(m => ({ icon: m.kind === 'branch' ? 'fa-solid fa-code-branch' : 'fa-solid fa-flag', text: title(m.file), small: Tx('At message {count}', { count: m.n }), run: () => bar().open(m.file) }));
+            lines([there.has(from) && { icon: 'fa-solid fa-turn-up', text: title(from), small: Tx('This chat came from it'), run: () => bar().open(from) }, ...l, '-', { icon: 'fa-solid fa-plus', text: Tx('New checkpoint at the last message'), run: () => $('#option_new_bookmark')?.click(), off: !c?.chat?.length }], { back: Tx('Checkpoints and branches'), first });
         };
         draw(true); try { await bar().load(); } catch { return; } if (isOpen() && page === 'marks') draw(active() !== null);
     }
     async function persona() {
         const P = await import('/scripts/personas.js').catch(() => null), c = getCtx(); if (!P || !isOpen() || page !== 'persona') return;
         const all = Object.entries(c.powerUserSettings?.personas || {}).sort((a, b) => String(a[1]).localeCompare(String(b[1]))), told = c.powerUserSettings?.persona_descriptions || {}, tied = !!c.chatMetadata?.persona;
-        lines([...all.map(([id, name]) => ({ img: `/thumbnail?type=persona&file=${encodeURIComponent(id)}`, text: String(name), small: String(told[id]?.title || ''), now: id === P.user_avatar, run: () => writeAs(id) })), '-', tied && { icon: 'fa-solid fa-rotate-left', text: 'The usual one again', run: () => writeAs('') }], { back: 'Write as', hint: 'For this chat. What is written already stays.', first: true });
+        lines([...all.map(([id, name]) => ({ img: `/thumbnail?type=persona&file=${encodeURIComponent(id)}`, text: String(name), small: String(told[id]?.title || ''), now: id === P.user_avatar, run: () => writeAs(id) })), '-', tied && { icon: 'fa-solid fa-rotate-left', text: Tx('The usual one again'), run: () => writeAs('') }], { back: Tx('Write as'), hint: Tx('For this chat. What is written already stays.'), first: true });
     }
     // id: the persona this chat belongs to from now on; '': whoever belongs to the character, or the default one
     async function writeAs(id) {
@@ -145,7 +145,7 @@
         try {
             await c.saveChat?.(); const name = `${file}.${format}`, r = await fetch('/api/chats/export', { method: 'POST', headers: c.getRequestHeaders(), body: JSON.stringify({ is_group: !!c.groupId, avatar_url: c.characters?.[c.characterId]?.avatar, file: `${file}.jsonl`, exportfilename: name, format }) }), d = await r.json();
             if (!r.ok) throw new Error(d?.message || String(r.status)); (await import('/scripts/utils.js')).download(d.result, name, format === 'txt' ? 'text/plain' : 'application/octet-stream');
-        } catch (e) { window.toastr?.error?.(String(e.message || e), 'The chat could not be exported'); }
+        } catch (e) { window.toastr?.error?.(String(e.message || e), Tx('The chat could not be exported')); }
     }
 
     // ---- To a message, also one that isn't on the page yet ----
@@ -156,7 +156,7 @@
         try {
             const S = await import('/script.js');
             while (here() && first() > n && $('#show_more_messages')) {
-                if (!told && performance.now() - since > 700) { told = true; kit.chatscreen?.sayUndo?.('Loading older messages …', () => { trip++; }, 'Stop'); }
+                if (!told && performance.now() - since > 700) { told = true; kit.chatscreen?.sayUndo?.(Tx('Loading older messages …'), () => { trip++; }, Tx('Stop')); }
                 const was = first(); await S.showMoreMessages(Math.min(40, was - n)); await frame(); if (first() >= was) break;
             }
         } finally { if (told && mine === trip) kit.chatscreen?.noUndo?.(); }
@@ -170,8 +170,8 @@
         if (!on || !bar()) return false;
         // One key is quickly pressed: not behind a window that stands over the chat, and no text of a message being edited is lost
         const r = $('#chat')?.getBoundingClientRect(), over = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (over && !over.closest('#sheld, #bg1, body > :not([data-stdesk-part], dialog, .popup)')) return false;
-        if ($('#curEditTextarea')) { kit.chatscreen?.sayUndo?.('Finish editing the message first.'); return false; }
-        if (!bar().before()) { window.toastr?.info?.('There is no other chat yet.'); return false; }
+        if ($('#curEditTextarea')) { kit.chatscreen?.sayUndo?.(Tx('Finish editing the message first.')); return false; }
+        if (!bar().before()) { window.toastr?.info?.(Tx('There is no other chat yet.')); return false; }
         const x = await bar().back(); if (!x || !on) return false;
         const { person, chats, file } = bar().now(); kit.chatscreen?.sayUndo?.([person?.name, chats.find(c => c.file === file)?.label].filter(Boolean).join(': ')); return true;
     }

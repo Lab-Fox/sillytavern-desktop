@@ -6,7 +6,7 @@
     const kit = window.__stDesktopPageKit, S = window.__stDesktopSent;
     if (!kit || kit.meter || !S) return;
 
-    const GUIDE = 'chat-meter', n = v => Math.round(v).toLocaleString('en-US');
+    const GUIDE = 'chat-meter', n = v => Math.round(v).toLocaleString(Tx.locale || 'en-US');
     const CSS = `
         .meter { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; height: 31px; padding: 0 11px; border-radius: 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
         .meter:hover, .meter[aria-expanded="true"] { background: color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); }
@@ -43,35 +43,35 @@
             drawn = sign; btn.hidden = !m || !m.max;
             if (m) {
                 btn.className = `meter${m.pct >= 95 || m.cut ? ' high' : m.pct >= 85 ? ' warn' : ''}`; btn.replaceChildren(bar(m), el('b', '', `${m.pct}%`));
-                btn.title = `Context: about ${n(m.used + m.reply)} of ${n(m.max)} tokens`; btn.setAttribute('aria-label', `Context ${m.pct}% full. What fills it`);
+                btn.title = Tx('Context: about {count} of {count2} tokens', { count: n(m.used + m.reply), count2: n(m.max) }); btn.setAttribute('aria-label', Tx('Context {pct}% full. What fills it', { pct: m.pct }));
             }
         }
         if (box?.isConnected) fill();
     }
     function fill() {
         const w = now(), m = w?.meter;
-        if (!m) { box.replaceChildren(el('div', '', 'Open a chat to see what fills the context.')); return; }
-        const had = box.getRootNode().activeElement?.dataset?.id, pct = v => (m.max ? `${Math.round(v / m.max * 100)}%` : ''), top = el('div', 'mt-top', `${n(m.used + m.reply)} of ${n(m.max)} tokens `);
-        top.append(el('small', '', 'about'));
+        if (!m) { box.replaceChildren(el('div', '', Tx('Open a chat to see what fills the context.'))); return; }
+        const had = box.getRootNode().activeElement?.dataset?.id, pct = v => (m.max ? `${Math.round(v / m.max * 100)}%` : ''), top = el('div', 'mt-top', (Tx('{count} of {count2} tokens', { count: n(m.used + m.reply), count2: n(m.max) }) + ' '));
+        top.append(el('small', '', Tx('about')));
         const row = (k, name, v, run, more = '') => { const r = el(run ? 'button' : 'div', 'mt-row'), t = el('span', '', name); if (run) { r.type = 'button'; r.dataset.guide = GUIDE; r.dataset.id = k; r.addEventListener('click', () => { api.close?.(); run(); }); } if (more) t.append(' ', el('small', '', more)); r.append(el('i', `mt-${k}`), t, el('span', '', n(v)), el('span', '', pct(v))); return r; };
         const go = { chat: () => jump(m.first), prompt: () => kit.parts.prompteditor?.open?.({ view: 'list' }), card: () => api.panel?.('characters'), lore: () => api.panel?.('lorebooks'), ext: () => api.sent?.() };
-        const rows = S.GROUPS.filter(([k]) => m.sums[k] > 0).map(([k, name]) => row(k, name, m.sums[k], go[k], k === 'chat' && m.count ? (m.first === m.last ? `#${m.first}` : `#${m.first} to #${m.last}`) : k === 'lore' ? loreCount(w) : ''));
-        rows.push(row('reply', 'Kept free for the reply', m.reply, null));
+        const rows = S.GROUPS.filter(([k]) => m.sums[k] > 0).map(([k, name]) => row(k, name, m.sums[k], go[k], k === 'chat' && m.count ? (m.first === m.last ? `#${m.first}` : Tx('#{first} to #{last}', { first: m.first, last: m.last })) : k === 'lore' ? loreCount(w) : ''));
+        rows.push(row('reply', Tx('Kept free for the reply'), m.reply, null));
         // ---- What to know about it ----
         const notes = el('div', 'mt-notes'), p = (text, cls) => { const e = el('p', cls, text); notes.append(e); return e; }, link = (text, run) => { const b = el('button', 'mt-link', text); b.type = 'button'; b.dataset.guide = GUIDE; b.addEventListener('click', () => { api.close?.(); run(); }); return b; };
-        if (m.cut) p(`No room for the ${m.cut} oldest message${m.cut > 1 ? 's' : ''}: the AI doesn't get ${m.cut > 1 ? 'them' : 'it'}.`, 'bad');
-        else if (m.more) p(m.more > 999 ? 'Room for more than 1,000 messages like the last ones.' : `Room for about ${m.more} more message${m.more > 1 ? 's' : ''} like the last ones.`);
+        if (m.cut) p((m.cut > 1 ? Tx("No room for the {cut} oldest messages: the AI doesn't get them.", { cut: m.cut }) : Tx("No room for the {cut} oldest message: the AI doesn't get it.", { cut: m.cut })), 'bad');
+        else if (m.more) p(m.more > 999 ? Tx('Room for more than 1,000 messages like the last ones.') : (m.more > 1 ? Tx('Room for about {more} more messages like the last ones.', { more: m.more }) : Tx('Room for about {more} more message like the last ones.', { more: m.more })));
         const r = kit.sent.real();
-        if (r?.type === 'normal' && r.meter.count + 2 < m.count) p(`An extension sends less: last time ${r.meter.count} messages of the chat went out.`, 'bad');
-        if (m.hidden) p(`${m.hidden} message${m.hidden > 1 ? 's are' : ' is'} hidden from the AI.`);
-        if (m.biggest[0]?.id) { const e = p('The biggest prompt: '); e.append(link(m.biggest[0].name, () => kit.parts.prompteditor?.open?.({ id: m.biggest[0].id })), `, ${n(m.biggest[0].tokens)}.`); }
-        const kind = S.kindOf(w.type); if (w.final.length !== w.messages.length) p(`${kind[0] ? kind[2] : 'Squash system messages'}: ${w.messages.length} messages go out as ${w.final.length}.`);
+        if (r?.type === 'normal' && r.meter.count + 2 < m.count) p(Tx('An extension sends less: last time {count} messages of the chat went out.', { count: r.meter.count }), 'bad');
+        if (m.hidden) p((m.hidden > 1 ? Tx('{hidden} messages are hidden from the AI.', { hidden: m.hidden }) : Tx('{hidden} message is hidden from the AI.', { hidden: m.hidden })));
+        if (m.biggest[0]?.id) { const e = p((Tx('The biggest prompt:') + ' ')); e.append(link(m.biggest[0].name, () => kit.parts.prompteditor?.open?.({ id: m.biggest[0].id })), `, ${n(m.biggest[0].tokens)}.`); }
+        const kind = S.kindOf(w.type); if (w.final.length !== w.messages.length) p(Tx('{kind}: {messages} messages go out as {final}.', { kind: kind[0] ? kind[2] : Tx('Squash system messages'), messages: w.messages.length, final: w.final.length }));
         const foot = el('div', 'mt-foot'), b = (text, run, cls = '') => { const x = el('button', `mt-btn ${cls}`, text); x.type = 'button'; x.dataset.guide = GUIDE; x.addEventListener('click', () => { api.close?.(); run(); }); return x; };
-        if (kit.parts.prompteditor?.canOpen?.()) foot.append(b('See what is sent', () => api.sent?.(), 'main')); foot.append(b('Change the size', () => api.size?.()));
+        if (kit.parts.prompteditor?.canOpen?.()) foot.append(b(Tx('See what is sent'), () => api.sent?.(), 'main')); foot.append(b(Tx('Change the size'), () => api.size?.()));
         box.replaceChildren(top, bar(m), ...rows, ...(notes.childNodes.length ? [notes] : []), foot);
         if (had) box.querySelector(`[data-id="${had}"]`)?.focus();
     }
-    function loreCount(w) { const c = new Set(), at = w.messages.flatMap(x => x.parts).filter(x => x.piece.kind === 'lore'); let k = 0; for (const x of at) { if (c.has(x.piece.id)) continue; c.add(x.piece.id); k += x.piece.entries?.length || 0; } return k ? `${k} entr${k > 1 ? 'ies' : 'y'}` : ''; }
+    function loreCount(w) { const c = new Set(), at = w.messages.flatMap(x => x.parts).filter(x => x.piece.kind === 'lore'); let k = 0; for (const x of at) { if (c.has(x.piece.id)) continue; c.add(x.piece.id); k += x.piece.entries?.length || 0; } return k ? (k > 1 ? Tx('{k} entries', { k }) : Tx('{k} entry', { k })) : ''; }
     function jump(id) { if (id >= 0) try { ctxOf().executeSlashCommandsWithOptions(`/chat-jump ${id}`); } catch { /* it stays where it is */ } }
 
     kit.meter = {

@@ -35,7 +35,7 @@ async function socket(url) {
     return { send, ev, close: () => s.close() };
 }
 
-export const TEST_SETTINGS = { port: 8123, host: 'localhost', autoStart: false, checkUpdatesOnLaunch: false, checkAppUpdates: false, confirmBeforeQuit: false, plusNews: false, tutorial: { answered: true, track: 'experienced', step: 0, done: true } };
+export const TEST_SETTINGS = { language: 'en', port: 8123, host: 'localhost', autoStart: false, checkUpdatesOnLaunch: false, checkAppUpdates: false, confirmBeforeQuit: false, plusNews: false, tutorial: { answered: true, track: 'experienced', step: 0, done: true } };
 
 // { name, settings, exe, app, args, appData } -> { launcher, main, page(endsWith), quit, reconnect }
 // ST_EXE tests a built app instead of the source. appData: run without
