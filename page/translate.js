@@ -68,11 +68,11 @@
             const host = el('div'); host.setAttribute('data-stdesk-part', 'translate'); host.setAttribute('data-stdesk-no-wheel', '1'); host.setAttribute('popover', 'manual');
             const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), go = el('button', 'go'), box = el('div', 'box'), i = el('i', 'fa-solid fa-language');
             const link = href => Object.assign(el('link'), { rel: 'stylesheet', href });
-            i.setAttribute('aria-hidden', 'true'); go.type = 'button'; go.dataset.guide = GUIDE; go.append(i, 'Translate'); go.hidden = box.hidden = true;
+            i.setAttribute('aria-hidden', 'true'); go.type = 'button'; go.dataset.guide = GUIDE; go.append(i, Tx('Translate')); go.hidden = box.hidden = true;
             // (the marks stay, and a text field keeps its cursor)
             go.addEventListener('pointerdown', e => e.preventDefault()); go.addEventListener('mousedown', e => e.preventDefault());
             go.addEventListener('click', () => { const m = marked; hideButton(); if (m) open(m); });
-            box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Translation');
+            box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', Tx('Translation'));
             root.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), el('style', '', CSS), go, box);
             for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'pointerup']) host.addEventListener(t, e => e.stopPropagation()); // (SillyTavern closes a panel at a click beside it)
             ui = { host, root, go, box };
@@ -122,7 +122,7 @@
         function open(what) {
             hideButton(); stop?.abort('closed');
             now = { ...what, lang: prefs[what.kind], state: 'wait', word: '', whole: '', error: '', undo: false };
-            if (now.text.length > T.MOST) { now.state = 'error'; now.error = 'That is too much at once. Mark a smaller part.'; }
+            if (now.text.length > T.MOST) { now.state = 'error'; now.error = Tx('That is too much at once. Mark a smaller part.'); }
             else if (!now.lang) { now.lang = T.guess(now.kind, { tags: navigator.languages, target: settings().target_language, internal: settings().internal_language }); now.state = 'first'; }
             build(); ui.box.hidden = false; raise(); draw();
             if (now.state === 'wait') run();
@@ -149,24 +149,24 @@
             if (!now || !ui) return;
             const it = now, id = T.serviceOf(settings()), head = el('div', 'head'), select = el('select'), text = el('div', 'text'), foot = el('div', 'foot'), x = button('×', close, 'x'), had = ui.root.activeElement?.tagName === 'SELECT';
             const option = c => { const o = el('option', '', T.langName(c)); o.value = c; o.selected = c === it.lang; return o; }, rest = T.CODES.filter(c => !prefs.recent.includes(c)).sort((a, b) => T.langName(a).localeCompare(T.langName(b)));
-            if (prefs.recent.length) { const g = el('optgroup'); g.label = 'Used last'; g.append(...prefs.recent.map(option)); select.append(g); const all = el('optgroup'); all.label = 'All'; all.append(...rest.map(option)); select.append(all); } else select.append(...rest.map(option));
-            select.dataset.guide = GUIDE; select.setAttribute('aria-label', 'Translate into'); select.title = 'Translate into';
+            if (prefs.recent.length) { const g = el('optgroup'); g.label = Tx('Used last'); g.append(...prefs.recent.map(option)); select.append(g); const all = el('optgroup'); all.label = Tx('All'); all.append(...rest.map(option)); select.append(all); } else select.append(...rest.map(option));
+            select.dataset.guide = GUIDE; select.setAttribute('aria-label', Tx('Translate into')); select.title = Tx('Translate into');
             select.addEventListener('change', () => { it.lang = select.value; if (it.state === 'first') return; prefs = T.chose(prefs, it.kind, it.lang); save(); run(); });
-            x.title = 'Close (Esc)'; x.setAttribute('aria-label', 'Close');
+            x.title = Tx('Close (Esc)'); x.setAttribute('aria-label', Tx('Close'));
             head.append(select, el('span', 'by', T.serviceName(id)), x);
             text.setAttribute('aria-live', 'polite');
             if (it.state === 'first') {
-                text.append(el('div', '', it.kind === 'write' ? 'Into which language do you write?' : 'Into which language do you want to read?'), el('div', 'note', `The words you marked are sent to ${T.serviceName(id)}.`));
-                foot.append(button('Translate', () => { prefs = T.chose(prefs, it.kind, it.lang); save(); run(); }, 'btn main'));
-            } else if (it.state === 'wait') text.append(el('div', 'wait', 'Translating…'));
-            else if (it.state === 'error') { text.append(el('div', '', it.error)); if (it.text.length <= T.MOST) foot.append(button('Try again', run)); }
+                text.append(el('div', '', it.kind === 'write' ? Tx('Into which language do you write?') : Tx('Into which language do you want to read?')), el('div', 'note', Tx('The words you marked are sent to {name}.', { name: T.serviceName(id) })));
+                foot.append(button(Tx('Translate'), () => { prefs = T.chose(prefs, it.kind, it.lang); save(); run(); }, 'btn main'));
+            } else if (it.state === 'wait') text.append(el('div', 'wait', Tx('Translating…')));
+            else if (it.state === 'error') { text.append(el('div', '', it.error)); if (it.text.length <= T.MOST) foot.append(button(Tx('Try again'), run)); }
             else {
                 text.classList.toggle('short', T.isShort(it.text));
                 text.append(el('div', 'word', it.word));
-                if (it.word.trim().toLowerCase() === it.text.trim().toLowerCase()) text.append(el('div', 'note', `The same in ${T.langName(it.lang)}.`));
-                if (it.whole) { const s = el('div', 'in'); s.append(el('small', '', 'In its sentence'), el('div', '', it.whole)); text.append(s); }
-                if (it.undo) foot.append(button('Undo', undo, 'btn main')); else if (it.field) foot.append(button('Replace', replace, 'btn main'));
-                const copy = button('Copy', () => navigator.clipboard?.writeText(it.word).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Not copied'; })); foot.append(copy);
+                if (it.word.trim().toLowerCase() === it.text.trim().toLowerCase()) text.append(el('div', 'note', Tx('The same in {language}.', { language: T.langName(it.lang) })));
+                if (it.whole) { const s = el('div', 'in'); s.append(el('small', '', Tx('In its sentence')), el('div', '', it.whole)); text.append(s); }
+                if (it.undo) foot.append(button(Tx('Undo'), undo, 'btn main')); else if (it.field) foot.append(button(Tx('Replace'), replace, 'btn main'));
+                const copy = button(Tx('Copy'), () => navigator.clipboard?.writeText(it.word).then(() => { copy.textContent = Tx('Copied'); }, () => { copy.textContent = Tx('Not copied'); })); foot.append(copy);
                 if (it.said) text.append(el('div', 'note', it.said));
             }
             ui.box.replaceChildren(head, text, ...(foot.childNodes.length ? [foot] : []));
@@ -178,10 +178,10 @@
             const it = now, f = it?.field; if (!f) return;
             const { before, after } = T.trimmed(f.text), full = before + it.word + after;
             const fail = said => { it.said = said; draw(); };
-            if (!f.el.isConnected) { fail('This text field is gone.'); return; }
+            if (!f.el.isConnected) { fail(Tx('This text field is gone.')); return; }
             f.el.focus({ preventScroll: true });
-            if (!f.rich) { if (f.el.value.slice(f.from, f.to) !== f.text) { fail('The text has changed since. Mark it again.'); return; } f.el.setSelectionRange(f.from, f.to); }
-            if (!document.execCommand('insertText', false, full)) { fail('It can\'t be replaced here. Copy it instead.'); return; }
+            if (!f.rich) { if (f.el.value.slice(f.from, f.to) !== f.text) { fail(Tx('The text has changed since. Mark it again.')); return; } f.el.setSelectionRange(f.from, f.to); }
+            if (!document.execCommand('insertText', false, full)) { fail(Tx("It can't be replaced here. Copy it instead.")); return; }
             it.undo = true; it.said = ''; draw();
         }
         function undo() { const it = now; if (!it?.field?.el.isConnected) return; it.field.el.focus({ preventScroll: true });

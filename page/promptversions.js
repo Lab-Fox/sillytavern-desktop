@@ -37,7 +37,7 @@
                 if (list.some(p => api.promptOf(p.identifier) !== p) || api.closed() !== closed) return; // (another preset, or the window was opened or closed: not what was asked any more)
                 if (texts.some(t => typeof t !== 'string')) throw new Error('no text');
                 list.forEach((p, i) => { p.content = texts[i]; delete p.nemoPromptBody; });
-            } catch { api.say('NemoPresetExt could not load the text of this prompt.'); return; }
+            } catch { api.say(Tx('NemoPresetExt could not load the text of this prompt.')); return; }
             return run();
         }
         const withText = (ids, run) => { const list = ids.map(api.promptOf).filter(p => p?.nemoPromptBody); return list.length ? fetched(list, run) : run(); };
@@ -67,7 +67,7 @@
         const add = ids => withText(allowed(ids), () => addTo(allowed(ids)));
         function addTo(ids) {
             if (!ids.length) return;
-            const one = ids.length === 1, what = one ? (api.closed() ? `“${api.plainName(api.promptOf(ids[0]))}” has a new version.` : '') : `${ids.length} prompts have a new version.`;
+            const one = ids.length === 1, what = one ? (api.closed() ? Tx('“{name}” has a new version.', { name: api.plainName(api.promptOf(ids[0])) }) : '') : Tx('{count} prompts have a new version.', { count: ids.length });
             if (api.act(() => { for (const id of ids) put(id, V.addVersion(full(api.promptOf(id)), of(id), { id: api.newId() })); }, what) && one && !api.closed()) { api.select(ids[0]); api.write(); }
         }
         // (the settings in a text belong to its version: another prompt may read one that is gone now)
@@ -76,14 +76,14 @@
             if (!all.length) return '';
             const others = api.prompts().filter(p => !all.includes(p?.identifier) && !p?.marker && api.isOn(p?.identifier)).map(p => ({ content: api.body(p) }));
             const names = V.lostVariables(all.map(x => api.body(api.promptOf(x))).join('\n'), now, others, PG.analyzePromptMacros);
-            return names.length ? `${names.map(n => `“${n}”`).join(', ')} ${names.length === 1 ? 'is' : 'are'} no longer set, and another prompt reads ${names.length === 1 ? 'it' : 'them'}.` : '';
+            return names.length ? Tx('{names} is no longer set, and another prompt reads it.|{names} are no longer set, and another prompt reads them.', { n: names.length, names: names.map(n => `“${n}”`).join(', ') }) : '';
         }
         const choose = (id, vid, tell) => withText([id], () => chooseNow(id, vid, tell));
         function chooseNow(id, vid, tell) {
             const p = full(api.promptOf(id)), rec = of(id), r = V.switchTo(p, rec, vid);
             if (!r) return;
             const missed = lost(id, String(r.prompt.content ?? '')); tell?.(missed);
-            const what = [api.closed() && `“${api.plainName(p)}” is now “${nameIn(rec, vid)}”.`, missed].filter(Boolean).join(' ');
+            const what = [api.closed() && Tx('“{name}” is now “{nameIn}”.', { name: api.plainName(p), nameIn: nameIn(rec, vid) }), missed].filter(Boolean).join(' ');
             api.act(() => show(id, r), what);
         }
         // To compare: all that have an original go back to it, and to what they were. (which was which is kept in the preset, so a restart loses nothing)
@@ -92,16 +92,16 @@
         function together(ids, turn, words, more) {
             if (ids.length) withText(ids, () => {
                 const list = ids.map(id => [id, turn(full(api.promptOf(id)), of(id))]).filter(x => x[1]), n = list.length;
-                if (n) api.act(() => { for (const [id, r] of list) show(id, r); }, `${n === 1 ? '1 prompt' : `${n} prompts`} ${words(n)}.`, more);
+                if (n) api.act(() => { for (const [id, r] of list) show(id, r); }, `${words(n)}`, more);
             });
         }
-        const toMine = () => together(compared(), V.toMine, n => (n === 1 ? 'is as you had it again' : 'are as you had them again'), true), toOriginals = () => together(others(), V.toOriginal, n => (n === 1 ? 'shows its original now' : 'show their original now'), [['Back to mine', toMine]]);
-        const star = id => { const r = of(id); if (r) api.act(() => put(id, V.withStar(r, !r.star)), r.star ? 'No longer in the Quick settings.' : 'You can switch it in the Quick settings now.'); };
+        const toMine = () => together(compared(), V.toMine, n => Tx('{n} prompt is as you had it again.|{n} prompts are as you had them again.', { n }), true), toOriginals = () => together(others(), V.toOriginal, n => Tx('{n} prompt shows its original now.|{n} prompts show their original now.', { n }), [[Tx('Back to mine'), toMine]]);
+        const star = id => { const r = of(id); if (r) api.act(() => put(id, V.withStar(r, !r.star)), r.star ? Tx('No longer in the Quick settings.') : Tx('You can switch it in the Quick settings now.')); };
         let settle = () => {}; // a name still being typed above the text counts
         function step(by) { settle(); const id = api.at(), to = V.stepTo(of(id), by); if (!to) return false; choose(id, to); return true; }
         function rename(id, vid, name) {
             const rec = of(id), next = rec && V.renameVersion(rec, vid, name);
-            if (next && nameIn(next, vid) !== nameIn(rec, vid)) api.act(() => put(id, next), api.closed() && `“${nameIn(rec, vid)}” is now called “${nameIn(next, vid)}”.`);
+            if (next && nameIn(next, vid) !== nameIn(rec, vid)) api.act(() => put(id, next), api.closed() && Tx('“{name}” is now called “{name2}”.', { name: nameIn(rec, vid), name2: nameIn(next, vid) }));
         }
         // ---- As it came (page/presetcame.js has the preset of its maker) ----
         const C = window.__stDesktopPresetCame;
@@ -120,25 +120,25 @@
         // For the menu of a prompt; nothing when it is as it came.
         function cameItem(id) {
             const c = cameOf(id);
-            return c && [kit.came.how(came.name) === 'import' ? 'As it came' : 'As first seen here', () => putCame(id), { off: api.readOnly(), peek: c.content }];
+            return c && [kit.came.how(came.name) === 'import' ? Tx('As it came') : Tx('As first seen here'), () => putCame(id), { off: api.readOnly(), peek: c.content }];
         }
         function putCame(id) {
             const c = cameOf(id), p = c && full(api.promptOf(id)), rec = of(id), r = c && V.asItCame(p, rec, c, { id: api.newId(), same: C.sameBody });
             if (!r) return;
             const mine = nameIn(r.record, rec ? rec.on : r.record.list.at(-1).id);
-            api.act(() => show(id, r), [`${api.closed() ? `“${api.plainName(p)}” is` : 'It is'} as it came. What you had is “${mine}”.`, lost(id, c.content)].filter(Boolean).join(' '));
+            api.act(() => show(id, r), [(api.closed() ? Tx('“{name}” is as it came. What you had is “{mine}”.', { name: api.plainName(p), mine }) : Tx('It is as it came. What you had is “{mine}”.', { mine })), lost(id, c.content)].filter(Boolean).join(' '));
         }
         const remove = (id, vid) => withText([id], () => removeNow(id, vid));
         function removeNow(id, vid) {
             const rec = of(id), r = V.removeVersion(full(api.promptOf(id)), rec, vid);
             if (!r) return;
             const d = Y.dropped(ext(), id, rec, r.record, vid, { prompts: api.prompts() });
-            api.act(() => { if (vid === rec.on || r.prompt.name !== api.promptOf(id).name) text(id, r.prompt); keep(d.extensions); }, `“${nameIn(rec, vid)}” deleted${d.gone ? `, with its ${d.gone === 1 ? 'regex' : `${d.gone} regexes`}` : ''}.`);
+            api.act(() => { if (vid === rec.on || r.prompt.name !== api.promptOf(id).name) text(id, r.prompt); keep(d.extensions); }, (d.gone ? Tx('“{name}” deleted, with its regex.|“{name}” deleted, with its {n} regexes.', { n: d.gone, name: nameIn(rec, vid) }) : Tx('“{name}” deleted.', { name: nameIn(rec, vid) })));
         }
         // It leaves its prompt; one that was a prompt before several were put into one is that again.
         const toOwn = (id, vid) => withText([id], () => {
             const r = Y.apart(state(), id, vid, { newId: api.newId });
-            if (r && api.act(() => putAll(r), `“${r.name}” is its own prompt now, below this one and switched off.`)) api.select(r.id);
+            if (r && api.act(() => putAll(r), Tx('“{name}” is its own prompt now, below this one and switched off.', { name: r.name }))) api.select(r.id);
         });
 
         // ---- Several prompts into one ----
@@ -150,7 +150,7 @@
             withText(ids, () => {
                 const r = Y.joined(state(), ids, { newId: api.newId, fixed, nameOf: api.plainName });
                 if (!r) return;
-                const now = String(r.prompts.find(p => p?.identifier === r.id).content ?? ''), says = [r.sent > 1 ? `Only “${r.shown}” is sent now.` : `${list.length} prompts are one now.`, lost(r.id, now, r.gone)].filter(Boolean).join(' ');
+                const now = String(r.prompts.find(p => p?.identifier === r.id).content ?? ''), says = [r.sent > 1 ? Tx('Only “{shown}” is sent now.', { shown: r.shown }) : Tx('{count} prompts are one now.', { count: list.length }), lost(r.id, now, r.gone)].filter(Boolean).join(' ');
                 if (!api.act(() => { putAll(r); api.letGo(); }, says)) return;
                 api.select(r.id);
                 if (!r.named && !fixed(api.promptOf(r.id)) && !api.closed()) api.write(true); // (nothing in common to call it by: its name can be typed)
@@ -159,14 +159,14 @@
         // Prompts are deleted: theirs go too. Gives the words for the notice.
         function deleted(ids) {
             const n = ids.map(id => of(id)?.list.length || 0).filter(Boolean);
-            return { words: !n.length ? '' : ids.length === 1 ? ` Its ${n[0]} versions are gone too.` : ' Their versions are gone too.', run: () => { for (const id of ids) if (of(id)) put(id, null); } };
+            return { words: !n.length ? '' : ids.length === 1 ? (' ' + Tx('Its {count} versions are gone too.', { count: n[0] })) : (' ' + Tx('Their versions are gone too.')), run: () => { for (const id of ids) if (of(id)) put(id, null); } };
         }
         // The first letter typed into the original, when there are others (once each time the window is opened).
         function typing(p, before) {
             const id = p.identifier, rec = of(id);
             if (rec?.on !== V.FIRST || warned.has(id)) return;
             warned.add(id);
-            api.say('You are changing the original.', [['Put it in a new version', () => {
+            api.say(Tx('You are changing the original.'), [[Tx('Put it in a new version'), () => {
                 const now = api.promptOf(id), r = of(id);
                 if (!now || r?.on !== V.FIRST) return;
                 api.act(() => put(id, V.addVersion({ ...before, content: before.content }, r, { id: api.newId() })));
@@ -180,23 +180,23 @@
             const page = field => [...rec.list.map(v => (field === v.id
                 ? { field: v.name, done: (name, on) => { if (name !== null) rename(id, v.id, name); if (on) show_(items(id, show_)); } }
                 : [v.name, () => choose(id, v.id), { on: v.id === rec.on, peek: v.id === rec.on ? null : V.versionText(p, rec, v.id), more: () => show_([
-                    ['Rename', () => show_(page(v.id)), { off: api.readOnly() }], ['Make it its own prompt', () => toOwn(id, v.id), { off: api.readOnly() }], '-', ['Delete', () => remove(id, v.id), { off: api.readOnly() }],
-                ]) }])), '-', ['New version', () => add([id]), { off: api.readOnly() }], ['Show versions in Quick settings', () => star(id), { on: !!rec.star, off: api.readOnly() }]];
+                    [Tx('Rename'), () => show_(page(v.id)), { off: api.readOnly() }], [Tx('Make it its own prompt'), () => toOwn(id, v.id), { off: api.readOnly() }], '-', [Tx('Delete'), () => remove(id, v.id), { off: api.readOnly() }],
+                ]) }])), '-', [Tx('New version'), () => add([id]), { off: api.readOnly() }], [Tx('Show versions in Quick settings'), () => star(id), { on: !!rec.star, off: api.readOnly() }]];
             return page('');
         }
 
         // ---- On the row and above the text ----
         const place = rec => `${rec.list.findIndex(v => v.id === rec.on) + 1}/${rec.list.length}`;
         function branch(rec, name, open) {
-            const b = btn('branch', undefined, 'ui-plus-pe-versions', open, `Versions of ${name}: ${nameIn(rec, rec.on)}`);
+            const b = btn('branch', undefined, 'ui-plus-pe-versions', open, Tx('Versions of {name}: {nameIn}', { name, nameIn: nameIn(rec, rec.on) }));
             b.append(icon('fa-code-branch'), place(rec)); b.setAttribute('aria-haspopup', 'menu');
             return b;
         }
         function bar(openAt) {
-            const box = api.el('div', 'vers'), prev = btn('ico vprev', undefined, 'ui-plus-pe-versions', () => step(-1), 'Version before (Alt+←)'), next = btn('ico vnext', undefined, 'ui-plus-pe-versions', () => step(1), 'Next version (Alt+→)');
-            const name = api.el('input', 'vname'), starred = btn('ico vstar', undefined, 'ui-plus-pe-star', () => { if (shown) star(shown.id); }, 'Switch it in the Quick settings too'), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), 'All versions'), number = document.createTextNode('');
+            const box = api.el('div', 'vers'), prev = btn('ico vprev', undefined, 'ui-plus-pe-versions', () => step(-1), Tx('Version before (Alt+←)')), next = btn('ico vnext', undefined, 'ui-plus-pe-versions', () => step(1), Tx('Next version (Alt+→)'));
+            const name = api.el('input', 'vname'), starred = btn('ico vstar', undefined, 'ui-plus-pe-star', () => { if (shown) star(shown.id); }, Tx('Switch it in the Quick settings too')), count = btn('branch vof', undefined, 'ui-plus-pe-versions', e => openAt(e.currentTarget), Tx('All versions')), number = document.createTextNode('');
             starred.append(icon('fa-star')); prev.append(icon('fa-chevron-left')); next.append(icon('fa-chevron-right')); count.append(icon('fa-code-branch'), number); count.setAttribute('aria-haspopup', 'menu');
-            name.type = 'text'; name.dataset.guide = 'ui-plus-pe-versions'; name.setAttribute('aria-label', 'Name of this version');
+            name.type = 'text'; name.dataset.guide = 'ui-plus-pe-versions'; name.setAttribute('aria-label', Tx('Name of this version'));
             let shown = null;
             name.addEventListener('change', () => { if (shown) { rename(shown.id, shown.on, name.value); if (!name.value.trim()) name.value = nameIn(of(shown.id), shown.on); } });
             name.addEventListener('input', () => api.typed());

@@ -8,7 +8,7 @@
 
     const BLOCK = '#user-settings-block', VIEW = 'data-stdesk-view';
     // (switched off in an older version; there are no switches for them any more)
-    const PIECES = [['strip', 'Icons and panels'], ['quickBar', 'Header'], ['picker', 'Preset list'], ['chatSearch', 'Search in the chat'], ['promptPro', 'Prompt editor']];
+    const PIECES = [['strip', Tx('Icons and panels')], ['quickBar', Tx('Header')], ['picker', Tx('Preset list')], ['chatSearch', Tx('Search in the chat')], ['promptPro', Tx('Prompt editor')]];
     const CSS = `
         :host { display: block; }
         * { box-sizing: border-box; }
@@ -53,31 +53,31 @@
             if (!root) return;
             const p = api.parts(), looks = layout()?.getPrefs?.(), box = el('div', 'page'), at = root.activeElement?.dataset.id;
             const strip = !!document.body.classList.contains('stdesk-plus-strip');
-            if (!strip) { const h = el('div', 'head'); h.append(button('back', '← Settings', close), el('span', '', 'SillyTavern+')); box.append(h); }
+            if (!strip) { const h = el('div', 'head'); h.append(button('back', Tx('← Settings'), close), el('span', '', 'SillyTavern+')); box.append(h); }
             const gone = PIECES.filter(([k]) => p[k] === false);
-            if (gone.length) { const o = el('div', 'off'); o.append(el('span', '', `Switched off: ${gone.map(([, n]) => n).join(', ')}`), button('partsOn', 'Turn on', () => save(Object.fromEntries(gone.map(([k]) => [k, true]))), true)); box.append(o); }
+            if (gone.length) { const o = el('div', 'off'); o.append(el('span', '', Tx('Switched off: {gone}', { gone: gone.map(([, n]) => n).join(', ') })), button('partsOn', Tx('Turn on'), () => save(Object.fromEntries(gone.map(([k]) => [k, true]))), true)); box.append(o); }
             if (looks && strip) {
                 const set = key => v => { layout()?.setPrefs({ [key]: v }); draw(); };
-                box.append(choice('names', 'Names beside the icons', looks.names, set('names')), choice('focusStart', 'Start in Focus', looks.focusStart, set('focusStart'), 'Focus: only the chat. Alt+Z switches it at any time.'));
+                box.append(choice('names', Tx('Names beside the icons'), looks.names, set('names')), choice('focusStart', Tx('Start in Focus'), looks.focusStart, set('focusStart'), Tx('Focus: only the chat. Alt+Z switches it at any time.')));
             }
             box.append(
-                choice('resume', 'Open where I stopped', p.resume, v => save({ resume: v }), 'SillyTavern starts with your last chat.'),
-                choice('wheel', 'Right-click wheel', p.wheel, v => save({ wheel: v }), 'Hold the right mouse button for quick actions. A short click gives the normal menu.'));
-            if (p.wheel) box.lastChild.lastChild.before(button('wheelEdit', 'Edit', () => kit.parts.wheel?.openCustomizer?.()));
-            box.append(choice('allowCustomCss', 'Keep this look with my own CSS', p.allowCustomCss, v => save({ allowCustomCss: v }), "SillyTavern's Custom CSS is made for its own layout. Off: with Custom CSS in use, icons and header step back."));
+                choice('resume', Tx('Open where I stopped'), p.resume, v => save({ resume: v }), Tx('SillyTavern starts with your last chat.')),
+                choice('wheel', Tx('Right-click wheel'), p.wheel, v => save({ wheel: v }), Tx('Hold the right mouse button for quick actions. A short click gives the normal menu.')));
+            if (p.wheel) box.lastChild.lastChild.before(button('wheelEdit', Tx('Edit'), () => kit.parts.wheel?.openCustomizer?.()));
+            box.append(choice('allowCustomCss', Tx('Keep this look with my own CSS'), p.allowCustomCss, v => save({ allowCustomCss: v }), Tx("SillyTavern's Custom CSS is made for its own layout. Off: with Custom CSS in use, icons and header step back.")));
             const tr = api.translate?.();
-            if (tr) box.append(choice('translate', 'Translate marked words', tr.prefs().button, v => tr.setButton(v), 'A button at words you mark in a message. Without it, Translate is still in the right-click menu.'));
+            if (tr) box.append(choice('translate', Tx('Translate marked words'), tr.prefs().button, v => tr.setButton(v), Tx('A button at words you mark in a message. Without it, Translate is still in the right-click menu.')));
             if (rec?.there) {
-                box.append(choice('recorder', 'Recorder', rec.on, async v => { rec = await window.__stDesktopPlus?.recorder?.('set', v) || rec; draw(); }, 'Notes slow clicks and errors in a file on this PC, never what is in chats, cards or prompts. F8 when something is wrong. Only in the Developer app.'));
-                box.lastChild.lastChild.before(button('recorderFolder', 'Open', () => window.__stDesktopPlus?.recorder?.('folder')));
+                box.append(choice('recorder', Tx('Recorder'), rec.on, async v => { rec = await window.__stDesktopPlus?.recorder?.('set', v) || rec; draw(); }, Tx('Notes slow clicks and errors in a file on this PC, never what is in chats, cards or prompts. F8 when something is wrong. Only in the Developer app.')));
+                box.lastChild.lastChild.before(button('recorderFolder', Tx('Open'), () => window.__stDesktopPlus?.recorder?.('folder')));
             }
             const more = el('div', 'more');
-            if (kit.parts.chatfind?.isOn?.()) more.append(button('words', 'Word list', () => { kit.parts.chatfind.open({ replace: true }); kit.parts.chatfind.setScopeExpanded(true); }));
-            more.append(button('keys', 'Keys', () => api.keys()), button('tutorial', 'Tutorial', () => kit.parts.tutorial?.open?.({ restart: true })), button('reset', 'Reset', () => { asking = !asking; draw(); (root.querySelector('[data-id="resetNo"]') || root.querySelector('[data-id="reset"]')).focus(); }));
+            if (kit.parts.chatfind?.isOn?.()) more.append(button('words', Tx('Word list'), () => { kit.parts.chatfind.open({ replace: true }); kit.parts.chatfind.setScopeExpanded(true); }));
+            more.append(button('keys', Tx('Keys'), () => api.keys()), button('tutorial', Tx('Tutorial'), () => kit.parts.tutorial?.open?.({ restart: true })), button('reset', Tx('Reset'), () => { asking = !asking; draw(); (root.querySelector('[data-id="resetNo"]') || root.querySelector('[data-id="reset"]')).focus(); }));
             box.append(more);
             if (asking) {
                 const a = el('div', 'ask');
-                a.append(el('span', '', 'Put this page and the panels back as on the first day? Chats, characters and presets stay.'), button('resetYes', 'Reset', async () => { asking = false; api.reset(); layout()?.reset?.(); await window.__stDesktopPlus?.parts?.('reset'); draw(); }, true), button('resetNo', 'Cancel', () => { asking = false; draw(); }));
+                a.append(el('span', '', Tx('Put this page and the panels back as on the first day? Chats, characters and presets stay.')), button('resetYes', Tx('Reset'), async () => { asking = false; api.reset(); layout()?.reset?.(); await window.__stDesktopPlus?.parts?.('reset'); draw(); }, true), button('resetNo', Tx('Cancel'), () => { asking = false; draw(); }));
                 box.append(a);
             }
             root.querySelector('.page')?.remove(); root.append(box);

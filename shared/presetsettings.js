@@ -8,6 +8,7 @@
 // Used by page/aipanel.js (put into the page by pagekit.js) and by the unit tests. For preset makers:
 // docs/PRESET-SETTINGS.md. What isn't understood is left out, never guessed.
 
+import { Tx } from './say.js';
 const MOST = 100;
 const NOTE = /\{\{\s*\/\/\s*@setting\b([^{}]*)\}\}\s*/g;
 const SET = /\{\{#?\s*setvar\s*::\s*([^:{}\s](?:[^:{}]*[^:{}\s])?)\s*(::|\}\})/y;
@@ -107,29 +108,29 @@ function clean(setting, value) {
     }
     const text = String(value ?? '').trim();
     if (setting.kind === 'number') {
-        if (!isNumber(text)) return { error: setting.min === undefined ? 'This needs a number.' : `A number from ${setting.min} to ${setting.max}.` };
+        if (!isNumber(text)) return { error: setting.min === undefined ? Tx('This needs a number.') : Tx('A number from {min} to {max}.', { min: setting.min, max: setting.max }) };
         return { value: String(Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, Number(text)))) };
     }
-    if (setting.kind === 'choice') return setting.choices.includes(text) ? { value: text } : { error: 'This is not one of the choices.' };
-    if (/\{\{\s*[#/]?\s*setvar/i.test(text)) return { error: 'A value can\'t hold {{setvar}}.' };
+    if (setting.kind === 'choice') return setting.choices.includes(text) ? { value: text } : { error: Tx('This is not one of the choices.') };
+    if (/\{\{\s*[#/]?\s*setvar/i.test(text)) return { error: Tx("A value can't hold {{setvar}}.") };
     let depth = 0;
     for (const m of text.matchAll(/\{\{|\}\}/g)) { depth += m[0] === '{{' ? 1 : -1; if (depth < 0) break; }
-    return depth ? { error: 'A {{ or }} has no partner.' } : { value: text };
+    return depth ? { error: Tx('A {{ or }} has no partner.') } : { value: text };
 }
 
 // The text of the prompt with another value for this setting: { content }, or { error } and nothing is changed.
 // longForm: SillyTavern's newer macro engine is on, which knows {{setvar::name}}...{{/setvar}}.
 export function writeSetting(text, name, value, { longForm = true } = {}) {
     const setting = find(text).filter(s => s.name === name).pop();
-    if (!setting) return { error: 'This setting is not in the preset any more.' };
-    if (setting.kind === 'prompts') return { error: 'This one is chosen by switching prompts.' };
+    if (!setting) return { error: Tx('This setting is not in the preset any more.') };
+    if (setting.kind === 'prompts') return { error: Tx('This one is chosen by switching prompts.') };
     const next = clean(setting, value);
     if (next.error) return next;
     const [from, to] = setting.at;
     let content;
     // (the short form ends at "::" and at the first "}")
     if (!setting.long && /::|\{\{|\}/.test(next.value)) {
-        if (!longForm) return { error: 'SillyTavern needs its "Experimental Macro Engine" for {{ }} or :: in here.' };
+        if (!longForm) return { error: Tx('SillyTavern needs its "Experimental Macro Engine" for {{ }} or :: in here.') };
         content = `${text.slice(0, setting.whole[0])}{{setvar::${name}}}${next.value}${END}${text.slice(setting.whole[1])}`;
     } else content = text.slice(0, from) + next.value + text.slice(to);
     // A kind nobody named follows the value: named now, before a text "7" turns into a number for good.
@@ -181,7 +182,7 @@ function fillers(name, after, prompts, order) {
 }
 // What has to be switched to choose this one (''. none): [[identifier, on]]
 export function promptChanges(setting, id) {
-    if (id && !setting.choices.includes(id)) return { error: 'This is not one of the choices.' };
+    if (id && !setting.choices.includes(id)) return { error: Tx('This is not one of the choices.') };
     return setting.choices.map(c => [c, c === id]);
 }
 
@@ -335,13 +336,13 @@ export function carryOver(old, next, { mine = null } = {}) {
         if (!to || s.several) continue;
         const list = s.kind === 'prompts', start = s.initial !== undefined;
         if ((start && same(s.value, s.initial)) || (mine && !start && !mine(s.name, s.value))) continue;
-        const shown = list ? s.names[s.choices.indexOf(s.value)] || 'None' : s.kind === 'switch' ? (isOn(s.value) ? 'On' : 'Off') : s.value;
+        const shown = list ? s.names[s.choices.indexOf(s.value)] || Tx('None') : s.kind === 'switch' ? (isOn(s.value) ? Tx('On') : Tx('Off')) : s.value;
         const lost = () => out.lost.push({ label: to.label, value: shown }), kept = (raw, value = shown) => out.kept.push({ name: s.name, raw, label: to.label, value });
         if (s.kind !== to.kind && !(words.includes(s.kind) && words.includes(to.kind))) { lost(); continue; }
         if (list) {
             const id = !s.value ? '' : to.choices.includes(s.value) ? s.value : to.choices[to.names.indexOf(shown)];
             if (id === undefined) lost();
-            else if (id !== to.value || to.several) { for (const [c, on] of promptChanges(to, id)) out.enabled.set(c, on); kept(id, to.names[to.choices.indexOf(id)] || 'None'); }
+            else if (id !== to.value || to.several) { for (const [c, on] of promptChanges(to, id)) out.enabled.set(c, on); kept(id, to.names[to.choices.indexOf(id)] || Tx('None')); }
             continue;
         }
         if (to.kind === s.kind && same(s.value, to.value)) continue;
@@ -370,10 +371,10 @@ export function applyEdits(text, edits) {
 // (no two \s* next to each other in these: a long run of spaces would take minutes)
 const FLAGS = String.raw`\{\{\s*(?:[#!?~>]\s*)*`, IF = String.raw`if\s*(?:(?:::|!)\s*)*`;
 const SHORT_NAME = /^[A-Za-z](?:[\w-]*\w)?$/;
-const ENGINE_OFF = 'This needs SillyTavern\'s "Experimental Macro Engine", which is off (User Settings).';
+const ENGINE_OFF = Tx('This needs SillyTavern\'s "Experimental Macro Engine", which is off (User Settings).');
 // SillyTavern's getvar makes a number of every text that is one: 1.50 becomes 1.5, 007 becomes 7.
 const asWritten = v => (!v.trim() || Number.isNaN(Number(v)) ? v : String(Number(v)));
-const PICK = 'Select what should be changeable first, for example the 300 in "Response length: 300 words".';
+const PICK = Tx('Select what should be changeable first, for example the 300 in "Response length: 300 words".');
 
 // The outermost {{...}} of a text. open: its }} is missing.
 function macros(text) {
@@ -388,7 +389,7 @@ function macros(text) {
 }
 // Can text[from..to] be taken out or put between {{if}} and {{/if}}? What is wrong, or ''.
 function notWhole(text, from, to) {
-    const all = macros(text), HALF = 'Select whole words, not a part of something in {{ }}.', MINE = 'This belongs to a setting already.';
+    const all = macros(text), HALF = Tx('Select whole words, not a part of something in {{ }}.'), MINE = Tx('This belongs to a setting already.');
     for (const s of find(text)) if (from < s.whole[1] && to >= s.whole[0]) return MINE;
     for (const m of all) if (from < m.to && to >= m.from && /^\{\{\s*\/\/\s*@setting\b/.test(text.slice(m.from, m.from + 40)) && (from > m.from || to > m.from)) return MINE;
     if (/^(?:\s*\{\{trim\}\})+\s*$/i.test(text.slice(from, to))) return HALF;
@@ -491,37 +492,37 @@ export function makeSetting(text, from, to, spec, { taken = null, labels = null,
     const g = guessSetting(text, from, to);
     if (g.error) return g;
     const label = cleanLabel(String(spec.label ?? '')).slice(0, 60).trim(), value = text.slice(...g.value), kind = spec.kind;
-    if (!label) return { error: 'Give it a name.' };
-    if (labels?.has(label.toLowerCase())) return { error: 'There is a setting with this name already.' };
+    if (!label) return { error: Tx('Give it a name.') };
+    if (labels?.has(label.toLowerCase())) return { error: Tx('There is a setting with this name already.') };
     const parts = [label];
     let start = value;
     if (kind === 'number') {
-        if (!isNumber(value)) return { error: 'Select only a number for this.' };
+        if (!isNumber(value)) return { error: Tx('Select only a number for this.') };
         const [min, max] = [spec.min, spec.max].map(x => String(x ?? '').trim());
         if (min || max) {
-            if (!min || !max) return { error: 'Fill in both "from" and "to", or none of them.' };
-            if (!RANGE.test(`number ${min}-${max}`)) return { error: '"From" and "to" need a number.' };
+            if (!min || !max) return { error: Tx('Fill in both "from" and "to", or none of them.') };
+            if (!RANGE.test(`number ${min}-${max}`)) return { error: Tx('"From" and "to" need a number.') };
             const [a, b] = [Number(min), Number(max)].sort((x, y) => x - y);
-            if (Number(value) < a || Number(value) > b) return { error: `${value} is not between ${a} and ${b}.` };
+            if (Number(value) < a || Number(value) > b) return { error: Tx('{value} is not between {a} and {b}.', { value, a, b }) };
             parts.push(`number ${a}-${b}`);
         } else parts.push('number');
         const unit = String(spec.unit ?? '').replace(/[{}|]/g, '').trim().slice(0, 20);
         if (unit && !/^default\b/i.test(unit)) parts.push(unit);
     } else if (kind === 'choice') {
         const list = [...new Set([value, ...String(spec.choices ?? '').split(/[,\n]/).map(s => s.trim()).filter(Boolean)])];
-        if (!g.kinds.choice) return { error: 'Select one short word or name for a list, without a comma.' };
-        if (list.some(c => /[{}|]/.test(c))) return { error: 'A choice can\'t have {, } or | in it.' };
-        if (list.length < 2) return { error: 'A list needs at least two choices.' };
+        if (!g.kinds.choice) return { error: Tx('Select one short word or name for a list, without a comma.') };
+        if (list.some(c => /[{}|]/.test(c))) return { error: Tx("A choice can't have {, } or | in it.") };
+        if (list.length < 2) return { error: Tx('A list needs at least two choices.') };
         parts.push(`choice ${list.join(', ')}`);
     } else if (kind === 'switch') { parts.push('switch'); start = 'on'; }
     else if (kind === 'text') { const c = clean({ kind }, value); if (c.error) return c; parts.push('text'); start = c.value; }
-    else return { error: 'Choose what it is.' };
-    if (kind !== 'switch') for (const v of kind === 'choice' ? parts[1].slice(7).split(', ') : [start]) if (asWritten(v) !== v) return { error: `SillyTavern writes "${v}" as ${asWritten(v)}. Change it to that first.` };
+    else return { error: Tx('Choose what it is.') };
+    if (kind !== 'switch') for (const v of kind === 'choice' ? parts[1].slice(7).split(', ') : [start]) if (asWritten(v) !== v) return { error: Tx('SillyTavern writes "{v}" as {written}. Change it to that first.', { v, written: asWritten(v) }) };
     if (start.length <= 80 && !/[{}|\n]/.test(start)) parts.push(`default ${start}`);
     const name = nameFor(label, taken), long = /::|\{\{|\}/.test(start);
     if (engineOff && (long || kind === 'switch')) return { error: ENGINE_OFF };
     const lines = `{{// @setting ${parts.join(' | ')} }}\n{{setvar::${name}${long ? `}}${start}${END}` : `::${start}}}`}`;
-    if (find(lines)[0]?.value !== start) return { error: 'This can\'t be made a setting.' };
+    if (find(lines)[0]?.value !== start) return { error: Tx("This can't be made a setting.") };
     // Settings that are at the top already get one more; else a new block, with {{trim}} so that no empty line is sent.
     let at = 0;
     for (const s of find(text)) { if (text.slice(at, text.lastIndexOf('{{', s.note[1])).trim()) break; at = s.whole[1]; }
@@ -529,32 +530,34 @@ export function makeSetting(text, from, to, spec, { taken = null, labels = null,
     // A text that reads or changes a value which is set below that place would come out empty there.
     if (kind === 'text') {
         const uses = variableNames([start]);
-        if (uses.size) for (const m of text.matchAll(SETS)) if (m.index >= at && uses.has((m[1] || m[2]).trim())) return { error: `This text uses the value "${(m[1] || m[2]).trim()}", which is set in this prompt. Select the words without it.` };
+        if (uses.size) for (const m of text.matchAll(SETS)) if (m.index >= at && uses.has((m[1] || m[2]).trim())) return { error: Tx('This text uses the value "{m}", which is set in this prompt. Select the words without it.', { m: (m[1] || m[2]).trim() }) };
     }
-    const head = !joins && /^[ \t]*\r?\n/.test(text) ? { from: 0, to: 0, insert: lines.replace('\n', '') } : joins ? { from: at, to: at, insert: `\n${lines}` } : { from: 0, to: 0, insert: `${lines}\n{{trim}}\n` };
+    const head = !joins && /^[ \t]*\r?\n/.test(text) ? { from: 0, to: 0, insert: lines.replace('\n', '') } : joins ? { from: at, to: at, insert: `\n${lines}` } : { from: 0, to: 0, insert: `${lines}
+{{trim}}
+` };
     const body = kind === 'switch' ? wrap(text, g.block, `.${name}`) : { from: g.value[0], to: g.value[1], insert: `{{getvar::${name}}}` };
     return { name, edits: head.to === body.from ? [{ from: head.from, to: body.to, insert: head.insert + body.insert }] : [head, body] };
 }
 
 // The questions a kind of setting can be asked: [is, words, with a value]
 export function conditions(kind) {
-    if (kind === 'choice') return [['==', 'is', true], ['!=', 'is not', true]];
-    if (kind === 'number') return [['>', 'is more than', true], ['<', 'is less than', true], ['==', 'is exactly', true]];
-    return kind === 'switch' ? [['on', 'is on', false], ['off', 'is off', false]] : [['on', 'is filled in', false], ['off', 'is empty', false]];
+    if (kind === 'choice') return [['==', 'is', true], ['!=', Tx('is not'), true]];
+    if (kind === 'number') return [['>', Tx('is more than'), true], ['<', Tx('is less than'), true], ['==', Tx('is exactly'), true]];
+    return kind === 'switch' ? [['on', Tx('is on'), false], ['off', Tx('is off'), false]] : [['on', Tx('is filled in'), false], ['off', Tx('is empty'), false]];
 }
 // spec: { name, kind, is, value }. The selected text is only sent when that is so: { edits }, or { error }.
 export function onlyWhen(text, from, to, { name, kind = '', is, value = '', engineOff = false }) {
     while (from < to && /\s/.test(text[from])) from++;
     while (to > from && /\s/.test(text[to - 1])) to--;
-    if (from === to) return { error: 'Select the text first that is only sent sometimes.' };
+    if (from === to) return { error: Tx('Select the text first that is only sent sometimes.') };
     const wrong = notWhole(text, from, to), v = String(value).trim();
     if (wrong) return { error: wrong };
     if (engineOff) return { error: ENGINE_OFF };
-    if (!SHORT_NAME.test(name)) return { error: `The name "${name}" doesn't work in {{if}}.` };
+    if (!SHORT_NAME.test(name)) return { error: Tx('The name "{name}" doesn\'t work in {{if}}.', { name }) };
     if (is === 'on' || is === 'off') return { edits: [wrap(text, [from, to], `${is === 'off' ? '!' : ''}.${name}`)] };
-    if (!/^(?:[=!]=|[<>])$/.test(is)) return { error: 'Choose when.' };
-    if (kind === 'number' && !isNumber(v)) return { error: 'This needs a number.' };
-    if (!v || /[{}|]/.test(v)) return { error: 'Choose a value.' };
+    if (!/^(?:[=!]=|[<>])$/.test(is)) return { error: Tx('Choose when.') };
+    if (kind === 'number' && !isNumber(v)) return { error: Tx('This needs a number.') };
+    if (!v || /[{}|]/.test(v)) return { error: Tx('Choose a value.') };
     return { edits: [wrap(text, [from, to], `{{.${name} ${is} ${asWritten(v)}}}`)] };
 }
 
@@ -583,11 +586,11 @@ export function checkSettings(text, { id, prompts = [], order = [], engineOff = 
     const seen = new Set();
     for (const s of mine) {
         const other = defs.get(s.name).find(d => !d.own && d.on && d.usual && meUsual && me?.on !== false);
-        if (seen.has(s.name)) say(...s.whole, 'twice', `${title(s)} is set twice in this text. Only the later one counts.`);
-        else if (other) say(...s.whole, 'twice', `${title(s)} is set twice, also in "${other.title}". Only the later one counts.`);
+        if (seen.has(s.name)) say(...s.whole, 'twice', Tx('{title} is set twice in this text. Only the later one counts.', { title: title(s) }));
+        else if (other) say(...s.whole, 'twice', Tx('{title} is set twice, also in "{other}". Only the later one counts.', { title: title(s), other: other.title }));
         seen.add(s.name);
-        if (s.kind === 'choice' && !s.choices.includes(s.value)) say(...s.whole, 'choice', `"${s.value}" is not in the list of ${title(s)}.`);
-        if (s.kind === 'prompts' && me && !fillers(s.name, id, prompts, order).length) say(...s.whole, 'choice', `No prompt below this one sets "${s.name}", so ${title(s)} has nothing to choose.`);
+        if (s.kind === 'choice' && !s.choices.includes(s.value)) say(...s.whole, 'choice', Tx('"{s}" is not in the list of {title}.', { s: s.value, title: title(s) }));
+        if (s.kind === 'prompts' && me && !fillers(s.name, id, prompts, order).length) say(...s.whole, 'choice', Tx('No prompt below this one sets "{name}", so {title} has nothing to choose.', { name: s.name, title: title(s) }));
     }
     // Lines that make no setting
     if (mine.length < MOST) {
@@ -596,8 +599,8 @@ export function checkSettings(text, { id, prompts = [], order = [], engineOff = 
             const at = m.index + m[0].length;
             if (good.has(at)) continue;
             SET.lastIndex = at;
-            const why = !m[1] ? 'it needs its }} and can\'t have other { or } in it' : !SET.test(text) ? '{{setvar::name::value}} has to follow right behind it' : 'is it a number, choice, switch, text or prompts, and does the value fit?';
-            say(m.index, m.index + m[0].trimEnd().length, 'unknown', `The panel doesn't show this setting: ${why}`);
+            const why = !m[1] ? Tx("it needs its }} and can't have other { or } in it") : !SET.test(text) ? Tx('{{setvar::name::value}} has to follow right behind it') : Tx('is it a number, choice, switch, text or prompts, and does the value fit?');
+            say(m.index, m.index + m[0].trimEnd().length, 'unknown', Tx("The panel doesn't show this setting: {why}", { why }));
         }
     }
     // Used where it isn't set yet
@@ -609,15 +612,15 @@ export function checkSettings(text, { id, prompts = [], order = [], engineOff = 
         const name = (m[1] || m[2]).trim(), from = m.index, end = from + m[0].length, to = text.startsWith('}}', end) ? end + 2 : end, value = m[4]?.trim(), all = defs.get(name);
         if (!all || m[5]) continue;
         const last = all.at(-1);
-        if (m[3] && last.kind === 'choice' && !all.some(d => d.choices?.some(c => asWritten(c) === value))) say(from, to, 'choice', `"${value}" is not one of the choices of ${title(last)}.`);
+        if (m[3] && last.kind === 'choice' && !all.some(d => d.choices?.some(c => asWritten(c) === value))) say(from, to, 'choice', Tx('"{value}" is not one of the choices of {title}.', { value, title: title(last) }));
         if (firstSet.get(name) < from) continue;
         if (!elsewhere.has(name)) elsewhere.set(name, me ? others.some(p => { const r = rank.get(p.identifier); return r?.on && r.i < me.i && setIn(p.content, name); }) : all.some(d => !d.own));
         if (elsewhere.get(name)) continue;
         const later = all.find(d => !d.own && d.on), off = all.find(d => !d.own && !d.on);
-        if (all.some(d => d.own)) say(from, to, 'order', `${title(last)} is set further down in this text. Move its two lines above this place.`);
-        else if (later) say(from, to, 'order', `${title(later)} is set in "${later.title}", which comes later. Move "${later.title}" above this prompt.`);
-        else if (off) say(from, to, 'off', `${title(off)} is set in "${off.title}", which is switched off.`);
+        if (all.some(d => d.own)) say(from, to, 'order', Tx('{title} is set further down in this text. Move its two lines above this place.', { title: title(last) }));
+        else if (later) say(from, to, 'order', Tx('{title} is set in "{later}", which comes later. Move "{later}" above this prompt.', { title: title(later), later: later.title }));
+        else if (off) say(from, to, 'off', Tx('{title} is set in "{off}", which is switched off.', { title: title(off), off: off.title }));
     }
-    if (engineOff) { const m = new RegExp(`${FLAGS}(?:if\\b|\\.[A-Za-z])|\\{\\{/setvar`, 'i').exec(text); if (m) say(m.index, m.index + m[0].length, 'engine', 'This does nothing while SillyTavern\'s "Experimental Macro Engine" is off (User Settings).'); }
+    if (engineOff) { const m = new RegExp(`${FLAGS}(?:if\\b|\\.[A-Za-z])|\\{\\{/setvar`, 'i').exec(text); if (m) say(m.index, m.index + m[0].length, 'engine', Tx('This does nothing while SillyTavern\'s "Experimental Macro Engine" is off (User Settings).')); }
     return out;
 }

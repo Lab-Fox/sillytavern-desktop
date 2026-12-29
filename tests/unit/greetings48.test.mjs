@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as G from '../../shared/greetings.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const c = G.cleanGreeting, strip = { stars: 'strip' }, wrap = { stars: 'wrap' }, quotes = { stars: 'off', quotes: true }, repair = { stars: 'off', repair: true }, ALL = [strip, wrap, quotes, repair, { stars: 'off', bold: true }, { stars: 'strip', quotes: true, bold: true, repair: true, extra: '_ ~' }];
 
@@ -55,7 +56,7 @@ function page({ ls = new Map([['stdesk-greetings.style', '{"stars":"strip"}']]),
     const fetch = async (url, o) => { const b = JSON.parse(o.body); await L.hook?.(); if (url.endsWith('/get')) return { ok: true, json: async () => structuredClone(L.disk[b.avatar_url]) }; const d = L.disk[b.avatar]; d.first_mes = d.data.first_mes = b.first_mes; d.data.alternate_greetings = [...b.data.alternate_greetings]; return { ok: true }; };
     const window = { __stDesktopPageKit: {}, __stDesktopGreetings: G, $: () => ({ data: () => L.cur }), SillyTavern: { getContext: ctx }, dispatchEvent: e => { L.events.push([e.type, e.detail.avatar, e.detail.fields.join()]); return !tracker; }, __st: async () => st, __rx: async () => engine };
     const document = { querySelector: s => (s === '#right-nav-panel' ? { dataset: { menuType: L.menu } } : s === '#firstmessage_textarea' ? ta : s === '.open_alternate_greetings' ? { dataset: {} } : null), querySelectorAll: () => [], createElement: any, createTextNode: any, createDocumentFragment: any, body: any(), head: any() };
-    vm.runInNewContext(SRC, { window, document, fetch, localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v), removeItem: k => ls.delete(k) }, MutationObserver: class { observe() {} disconnect() {} }, CustomEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } }, Event: class {}, setTimeout: () => 0, clearTimeout() {}, console: { warn() {} }, crypto, Math, Date });
+    vm.runInNewContext(SRC, { Tx, Nx, window, document, fetch, localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v), removeItem: k => ls.delete(k) }, MutationObserver: class { observe() {} disconnect() {} }, CustomEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } }, Event: class {}, setTimeout: () => 0, clearTimeout() {}, console: { warn() {} }, crypto, Math, Date });
     L.g = window.__stDesktopPageKit.greetings(); L.g.enable();
     L.greets = a => [L.disk[a].data.first_mes, ...L.disk[a].data.alternate_greetings];
     return L;

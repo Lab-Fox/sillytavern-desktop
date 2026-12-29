@@ -493,7 +493,7 @@
         backdrop.hidden = true;
         const welcomeCard = el('div', 'welcome-card');
         welcomeCard.setAttribute('role', 'dialog');
-        welcomeCard.setAttribute('aria-label', 'SillyTavern Desktop tutorial');
+        welcomeCard.setAttribute('aria-label', Tx('SillyTavern Desktop tutorial'));
         backdrop.append(welcomeCard);
 
         const spotFrame = el('div', 'spot-frame');
@@ -501,7 +501,7 @@
 
         const tourCard = el('div', 'tour-card');
         tourCard.setAttribute('role', 'dialog');
-        tourCard.setAttribute('aria-label', 'Tutorial step');
+        tourCard.setAttribute('aria-label', Tx('Tutorial step'));
         tourCard.hidden = true;
 
         const askHint = el('div', 'ask-hint');
@@ -541,12 +541,12 @@
         const head = el('div', 'w-head');
         const headText = el('div');
         headText.append(
-            el('h2', 'w-title', 'New to SillyTavern?'),
-            el('p', 'w-sub', 'Asked only once. The tour is always in the menu and in Settings.')
+            el('h2', 'w-title', Tx('New to SillyTavern?')),
+            el('p', 'w-sub', Tx('Asked only once. The tour is always in the menu and in Settings.'))
         );
         const closeBtn = el('button', 'w-close', '×');
         closeBtn.type = 'button';
-        closeBtn.title = 'Skip for now';
+        closeBtn.title = Tx('Skip for now');
         closeBtn.setAttribute('data-guide', 'ui-plus-tutorial');
         closeBtn.addEventListener('click', () => chooseTrack('experienced'));
         head.append(headText, closeBtn);
@@ -564,8 +564,8 @@
             return b;
         };
         choices.append(
-            mkChoice('Yes, show me around', 'Connect an AI, choose a character, write, find things.', '4 steps · 1 min', 'new'),
-            mkChoice('No, I know my way', 'Straight to it.', 'No tour', 'experienced')
+            mkChoice(Tx('Yes, show me around'), Tx('Connect an AI, choose a character, write, find things.'), Tx('4 steps · 1 min'), 'new'),
+            mkChoice(Tx('No, I know my way'), Tx('Straight to it.'), Tx('No tour'), 'experienced')
         );
 
         // "Try SillyTavern+" with small preview picture
@@ -582,8 +582,8 @@
             plusOn = chk.checked;
             try { await bridge()?.setPlus?.({ plus: plusOn }); } catch { /* ignore */ }
         });
-        lbl.append(chk, document.createTextNode('Try SillyTavern+'));
-        const desc = el('div', 'plus-desc', 'Everything beside the chat, the usual settings first, one search, better presets and prompts. Switch it off anytime.');
+        lbl.append(chk, document.createTextNode(Tx('Try SillyTavern+')));
+        const desc = el('div', 'plus-desc', Tx('Everything beside the chat, the usual settings first, one search, better presets and prompts. Switch it off anytime.'));
         info.append(lbl, desc);
         plusBox.append(pic, info);
 
@@ -611,9 +611,9 @@
         ui.askHint.replaceChildren();
         ui.askHint.append(
             el('div', 'ask-arrow'),
-            el('div', 'ask-hint-txt', 'Tip: Click the ? button in the top bar (or press Shift+F1) anytime to explain any control without pressing it.')
+            el('div', 'ask-hint-txt', Tx('Tip: Click the ? button in the top bar (or press Shift+F1) anytime to explain any control without pressing it.'))
         );
-        const okBtn = el('button', 'btn', 'Got it');
+        const okBtn = el('button', 'btn', Tx('Got it'));
         okBtn.type = 'button';
         okBtn.setAttribute('data-guide', 'ui-plus-tutorial');
         okBtn.addEventListener('click', () => teardownHost());
@@ -630,12 +630,12 @@
         for (const k of ['backdrop', 'spotFrame', 'tourCard', 'askHint']) ui[k].hidden = true;
         const card = el('div', 'news'), list = el('dl', 'news-list'), acts = el('div', 'tour-acts'), done = () => { bridge()?.newsSeen?.(); teardownHost(); };
         card.setAttribute('role', 'dialog');
-        card.setAttribute('aria-label', 'Things moved');
+        card.setAttribute('aria-label', Tx('Things moved'));
         for (const [what, where] of STEPS.MOVED) list.append(el('dt', '', what), el('dd', '', where));
         const button = (text, cls, run) => { const b = el('button', cls, text); b.type = 'button'; b.setAttribute('data-guide', 'ui-plus-tutorial'); b.addEventListener('click', run); acts.append(b); };
-        button('Search', 'btn', () => { done(); kit.parts.plus?.openFind?.(); });
-        button('Got it', 'btn primary', done);
-        card.append(el('h2', 'tour-title', 'Things moved'), list, el('p', 'tour-body', 'Anything else: Ctrl+F finds it.'), acts);
+        button(Tx('Search'), 'btn', () => { done(); kit.parts.plus?.openFind?.(); });
+        button(Tx('Got it'), 'btn primary', done);
+        card.append(el('h2', 'tour-title', Tx('Things moved')), list, el('p', 'tour-body', Tx('Anything else: Ctrl+F finds it.')), acts);
         root.append(card);
         newsDone = done;
         attachKeys();
@@ -741,12 +741,12 @@
         card.replaceChildren();
 
         const top = el('div', 'tour-top');
-        top.append(el('span', 'tour-step', `Step ${state.step + 1} of ${steps.length}`));
+        top.append(el('span', 'tour-step', Tx('Step {step} of {steps}', { step: state.step + 1, steps: steps.length })));
         const topRight = el('div', 'tour-acts');
-        if (isDone) topRight.append(el('span', 'tour-done', `${step.doneLabel || 'Done'} ✓`));
+        if (isDone) topRight.append(el('span', 'tour-done', `${step.doneLabel || Tx('Done')} ✓`));
         const pauseBtn = el('button', 'w-close', '×');
         pauseBtn.type = 'button';
-        pauseBtn.title = 'Pause tutorial (resumes here next time)';
+        pauseBtn.title = Tx('Pause tutorial (resumes here next time)');
         pauseBtn.setAttribute('data-guide', 'ui-plus-tutorial');
         pauseBtn.addEventListener('click', () => pauseTour());
         topRight.append(pauseBtn);
@@ -759,21 +759,21 @@
         }
 
         const foot = el('div', 'tour-foot');
-        const skipBtn = el('button', 'btn link', 'Skip tour');
+        const skipBtn = el('button', 'btn link', Tx('Skip tour'));
         skipBtn.type = 'button';
         skipBtn.setAttribute('data-guide', 'ui-plus-tutorial');
         skipBtn.addEventListener('click', () => finishTour());
 
         const acts = el('div', 'tour-acts');
         if (state.step > 0) {
-            const backBtn = el('button', 'btn', 'Back');
+            const backBtn = el('button', 'btn', Tx('Back'));
             backBtn.type = 'button';
             backBtn.setAttribute('data-guide', 'ui-plus-tutorial');
             backBtn.addEventListener('click', () => goStep(state.step - 1));
             acts.append(backBtn);
         }
         if (step.isAskStep) {
-            const tryAsk = el('button', 'btn', 'Try Ask mode');
+            const tryAsk = el('button', 'btn', Tx('Try Ask mode'));
             tryAsk.type = 'button';
             tryAsk.setAttribute('data-guide', 'ui-plus-tutorial');
             tryAsk.addEventListener('click', async () => {
@@ -783,7 +783,7 @@
             acts.append(tryAsk);
         }
         const isLast = state.step >= steps.length - 1;
-        const nextBtn = el('button', 'btn primary', isLast ? 'Finish' : 'Next');
+        const nextBtn = el('button', 'btn primary', isLast ? Tx('Finish') : Tx('Next'));
         nextBtn.type = 'button';
         nextBtn.setAttribute('data-guide', 'ui-plus-tutorial');
         nextBtn.addEventListener('click', () => (isLast ? finishTour() : goStep(state.step + 1)));

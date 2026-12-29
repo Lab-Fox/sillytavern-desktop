@@ -561,15 +561,15 @@
         const lowest = lowestLoadedMesId();
         if (activeMatch.msgIndex < lowest) {
             ui.truncStrip.hidden = false;
-            ui.truncText.textContent = 'Further up, not loaded yet';
+            ui.truncText.textContent = Tx('Further up, not loaded yet');
             ui.truncBtn.hidden = false;
             ui.truncBtn.disabled = loadingEarlier;
-            ui.truncBtn.textContent = loadingEarlier ? 'Loading…' : 'Go there';
+            ui.truncBtn.textContent = loadingEarlier ? Tx('Loading…') : Tx('Go there');
             return;
         }
         if (!activeMatch.isActiveSwipe) {
             ui.truncStrip.hidden = false;
-            ui.truncText.textContent = `In swipe ${activeMatch.swipeIndex + 1} of message ${activeMatch.msgIndex}, not the one shown`;
+            ui.truncText.textContent = Tx('In swipe {swipe} of message {message}, not the one shown', { swipe: activeMatch.swipeIndex + 1, message: activeMatch.msgIndex });
             ui.truncBtn.hidden = true;
             return;
         }
@@ -658,7 +658,7 @@
                 ui.status.textContent = '';
                 ui.status.classList.remove('none');
             } else {
-                ui.status.textContent = 'Invalid regex';
+                ui.status.textContent = Tx('Invalid regex');
                 ui.status.title = compiled.error || '';
                 ui.status.classList.add('none');
             }
@@ -674,7 +674,7 @@
 
         if (!scanResult.totalMatches) {
             activeIdx = -1;
-            ui.status.textContent = 'No results';
+            ui.status.textContent = Tx('No results');
             ui.status.classList.add('none');
         } else {
             if (keepPosition && activeIdx >= 0) {
@@ -692,13 +692,13 @@
     function updateStatusText() {
         if (!ui) return;
         if (!scanResult.totalMatches) {
-            ui.status.textContent = compiled && !compiled.empty ? 'No results' : '';
+            ui.status.textContent = compiled && !compiled.empty ? Tx('No results') : '';
             ui.status.classList.toggle('none', Boolean(compiled && !compiled.empty));
             return;
         }
         ui.status.classList.remove('none');
         const cap = scanResult.capped ? '+' : '';
-        ui.status.textContent = `${activeIdx + 1} of ${scanResult.totalMatches}${cap}`;
+        ui.status.textContent = Tx('{i} of {count}', { i: activeIdx + 1, count: `${scanResult.totalMatches}${cap}` });
     }
 
     function syncButtons() {
@@ -706,12 +706,12 @@
         const has = scanResult.totalMatches > 0;
         ui.prevBtn.disabled = !has;
         ui.nextBtn.disabled = !has;
-        const roTip = readOnly ? 'Read-only tab: replace is disabled' : '';
+        const roTip = readOnly ? Tx('Read-only tab: replace is disabled') : '';
         ui.repOneBtn.disabled = !has || readOnly;
         ui.repAllBtn.disabled = !has || readOnly;
-        ui.repOneBtn.title = roTip || 'Replace this one (Enter)';
-        ui.repAllBtn.title = roTip || 'Replace all of them (Ctrl+Alt+Enter)';
-        ui.repAllBtn.textContent = has ? `All ${scanResult.totalMatches}${scanResult.capped ? '+' : ''}` : 'All';
+        ui.repOneBtn.title = roTip || Tx('Replace this one (Enter)');
+        ui.repAllBtn.title = roTip || Tx('Replace all of them (Ctrl+Alt+Enter)');
+        ui.repAllBtn.textContent = has ? (scanResult.capped ? Tx('All {count}+', { count: scanResult.totalMatches }) : Tx('All {count}', { count: scanResult.totalMatches })) : Tx('All');
     }
 
     function stepMatch(delta) {
@@ -735,20 +735,20 @@
     async function checkBusyAndFlush() {
         const S = await getS();
         if (!S || typeof S.getCurrentChatId !== 'function' || !Array.isArray(S.chat)) {
-            return { error: 'SillyTavern chat API unavailable.' };
+            return { error: Tx('SillyTavern chat API unavailable.') };
         }
         const chatId = S.getCurrentChatId() || null;
-        if (!chatId) return { error: 'No chat is open.' };
+        if (!chatId) return { error: Tx('No chat is open.') };
 
         const g = window.__stDesktopGen || { on: false, at: 0 };
         const guard = () => {
             const del = document.querySelector('#dialogue_del_mes');
-            if (S.isGenerating?.() || (g.on && Date.now() - g.at < 30000)) return 'SillyTavern is writing a reply: wait until it is done.';
-            if (S.swipeState && S.swipeState !== 'none') return 'A swipe is in progress: wait until it is done.';
-            if (S.isChatSaving) return 'SillyTavern is saving the chat: try again in a moment.';
-            if (S.reloadChatMutex?.isBusy) return 'SillyTavern is loading the chat: try again in a moment.';
-            if (document.querySelector('#chat .edit_textarea, #chat .reasoning_edit_textarea')) return 'A message is being edited: finish or cancel that edit first.';
-            if (del && del.offsetParent !== null) return 'SillyTavern is choosing messages to delete: finish or cancel that first.';
+            if (S.isGenerating?.() || (g.on && Date.now() - g.at < 30000)) return Tx('SillyTavern is writing a reply: wait until it is done.');
+            if (S.swipeState && S.swipeState !== 'none') return Tx('A swipe is in progress: wait until it is done.');
+            if (S.isChatSaving) return Tx('SillyTavern is saving the chat: try again in a moment.');
+            if (S.reloadChatMutex?.isBusy) return Tx('SillyTavern is loading the chat: try again in a moment.');
+            if (document.querySelector('#chat .edit_textarea, #chat .reasoning_edit_textarea')) return Tx('A message is being edited: finish or cancel that edit first.');
+            if (del && del.offsetParent !== null) return Tx('SillyTavern is choosing messages to delete: finish or cancel that first.');
             return null;
         };
 
@@ -760,7 +760,7 @@
 
         const b2 = guard();
         if (b2) return { error: b2 };
-        if ((S.getCurrentChatId() || null) !== chatId) return { error: 'Chat changed before replace could run.' };
+        if ((S.getCurrentChatId() || null) !== chatId) return { error: Tx('Chat changed before replace could run.') };
 
         let chatRel = null;
         try {
@@ -772,7 +772,7 @@
         } catch { /* ignore */ }
 
         // Asked again after the copy was made: only then nothing waits any more until the text is changed.
-        const still = () => guard() || ((S.getCurrentChatId() || null) !== chatId ? 'Another chat is open now: nothing was replaced.' : '');
+        const still = () => guard() || ((S.getCurrentChatId() || null) !== chatId ? Tx('Another chat is open now: nothing was replaced.') : '');
         return { S, chatId, chatRel, still };
     }
     const alone = fn => async () => {
@@ -821,7 +821,7 @@
     }
 
     const doReplaceOne = alone(async () => {
-        if (readOnly) { showNotice('Read-only tab: replace is disabled.', { kind: 'warn' }); return false; }
+        if (readOnly) { showNotice(Tx('Read-only tab: replace is disabled.'), { kind: 'warn' }); return false; }
         if (!compiled || !compiled.ok || !scanResult.totalMatches || activeIdx < 0) return false;
         const at = activeIdx, target = scanResult.matches[at];
         if (!target) return false;
@@ -897,7 +897,7 @@
 
         undoStack.push(rec);
         if (undoStack.length > MAX_UNDO) undoStack.shift();
-        showNotice('Replaced.', { kind: 'ok', undo: true });
+        showNotice(Tx('Replaced.'), { kind: 'ok', undo: true });
         runScan({ keepPosition: true, scroll: false });
         // On to the next older one: also when the new word has the old one in it.
         const next = Math.min(at, scanResult.totalMatches) - 1;
@@ -906,7 +906,7 @@
     });
 
     const doReplaceAll = alone(async () => {
-        if (readOnly) { showNotice('Read-only tab: replace is disabled.', { kind: 'warn' }); return false; }
+        if (readOnly) { showNotice(Tx('Read-only tab: replace is disabled.'), { kind: 'warn' }); return false; }
         if (!compiled || !compiled.ok || !scanResult.totalMatches) return false;
 
         const env = await checkBusyAndFlush();
@@ -992,7 +992,7 @@
         }
 
         if (!touched.length) {
-            showNotice('Nothing changed.', { kind: 'info' });
+            showNotice(Tx('Nothing changed.'), { kind: 'info' });
             return false;
         }
 
@@ -1000,9 +1000,7 @@
         if (undoStack.length > MAX_UNDO) undoStack.shift();
 
         rerenderMessages(S, touched);
-        const mWord = touched.length === 1 ? 'message' : 'messages';
-        const pWord = totalReplaced === 1 ? 'match' : 'matches';
-        showNotice(`Replaced ${totalReplaced} ${pWord} in ${touched.length} ${mWord}.`, { kind: 'ok', undo: true });
+        showNotice(touched.length === 1 ? Tx('Replaced {n} match in 1 message.|Replaced {n} matches in 1 message.', { n: totalReplaced }) : Tx('Replaced {n} match in {messages} messages.|Replaced {n} matches in {messages} messages.', { n: totalReplaced, messages: touched.length }), { kind: 'ok', undo: true });
         runScan({ keepPosition: false, scroll: false });
 
         const saveJob = (async () => {
@@ -1036,7 +1034,7 @@
     async function doUndo() {
         if (readOnly || !undoStack.length) return false;
         // (the chat is still being saved: said at once, or the click looks lost)
-        showNotice('Undoing…', { kind: 'info' });
+        showNotice(Tx('Undoing…'), { kind: 'info' });
         try { await pendingSave; } catch { /* ignore */ }
         if (!undoStack.length) return false;
         const rec = undoStack[undoStack.length - 1];
@@ -1044,7 +1042,7 @@
         if (env.error) { showNotice(env.error, { kind: 'warn', undo: true }); return false; }
         const { S, chatId } = env;
         if (chatId !== rec.chatId) {
-            showNotice('Cannot undo: a different chat is open now.', { kind: 'warn' });
+            showNotice(Tx('Cannot undo: a different chat is open now.'), { kind: 'warn' });
             return false;
         }
 
@@ -1076,12 +1074,12 @@
 
         undoStack.pop();
         if (!touched.length) {
-            showNotice('Nothing to undo: those messages were already changed.', { kind: 'warn', undo: undoStack.length > 0 });
+            showNotice(Tx('Nothing to undo: those messages were already changed.'), { kind: 'warn', undo: undoStack.length > 0 });
             return false;
         }
 
         await rerenderAndSave(S, touched);
-        showNotice(skipped ? `Undone. ${skipped} edited since then ${skipped === 1 ? 'stays' : 'stay'} as ${skipped === 1 ? 'it is' : 'they are'}.` : 'Undone.', { kind: 'ok', undo: undoStack.length > 0 });
+        showNotice(skipped ? Tx('Undone. {n} edited since then stays as it is.|Undone. {n} edited since then stay as they are.', { n: skipped }) : Tx('Undone.'), { kind: 'ok', undo: undoStack.length > 0 });
         runScan({ keepPosition: true, scroll: false });
         return true;
     }
@@ -1099,14 +1097,14 @@
         if (!ui) return;
         ui.slopList.replaceChildren();
         if (!slopItems.length) {
-            ui.slopList.append(el('span', '', 'No words yet.'));
+            ui.slopList.append(el('span', '', Tx('No words yet.')));
             return;
         }
         for (const item of slopItems) {
             const chip = el('span', 'slop-chip');
             const pick = el('button', 'slop-pick', item.label || item.find);
             pick.type = 'button';
-            pick.title = `Find "${item.find}"${item.replace ? ` → "${item.replace}"` : ''}${item.regex ? ' (Regex)' : ''}`;
+            pick.title = (item.replace ? (item.regex ? Tx('Find "{find}" → "{replace}" (Regex)', { find: item.find, replace: item.replace }) : Tx('Find "{find}" → "{replace}"', { find: item.find, replace: item.replace })) : (item.regex ? Tx('Find "{find}" (Regex)', { find: item.find }) : Tx('Find "{find}"', { find: item.find })));
             pick.setAttribute('data-guide', 'ui-plus-chatfind-scope');
             pick.addEventListener('click', () => {
                 ui.findInp.value = item.find || '';
@@ -1121,7 +1119,7 @@
             });
             const del = el('button', 'slop-del', '×');
             del.type = 'button';
-            del.title = `Remove "${item.label || item.find}"`;
+            del.title = Tx('Remove "{item}"', { item: item.label || item.find });
             del.setAttribute('data-guide', 'ui-plus-chatfind-scope');
             del.addEventListener('click', async e => {
                 e.stopPropagation();
@@ -1140,7 +1138,7 @@
         const chat = getCtx()?.chat;
         if (!Array.isArray(chat) || !chat.length) {
             ui.slopScanBox.hidden = false;
-            ui.slopScanBox.replaceChildren(el('div', 'slop-scan-head', 'No chat is open'));
+            ui.slopScanBox.replaceChildren(el('div', 'slop-scan-head', Tx('No chat is open')));
             return { rows: [], totalHits: 0, matchedWords: 0 };
         }
         const TR = window.__stDesktopTextReplace;
@@ -1150,7 +1148,7 @@
         ui.slopScanBox.replaceChildren();
         const hdr = el('div', 'slop-scan-head');
         hdr.append(
-            el('span', '', res.totalHits ? `${res.totalHits} found, ${res.matchedWords} of ${slopItems.length} words` : 'None of them in this chat'),
+            el('span', '', res.totalHits ? Tx('{count} found, {words} of {total} words', { count: res.totalHits, words: res.matchedWords, total: slopItems.length }) : Tx('None of them in this chat')),
         );
         const closeScan = el('button', 'mini-btn', '×');
         closeScan.type = 'button';
@@ -1162,9 +1160,9 @@
             const row = el('div', 'slop-scan-row');
             row.append(
                 el('span', 'slop-scan-word', r.item.label || r.item.find),
-                el('span', 'slop-scan-cnt', r.totalMatches === 1 ? 'once' : `${r.totalMatches} times`)
+                el('span', 'slop-scan-cnt', r.totalMatches === 1 ? Tx('once') : Tx('{count} times', { count: r.totalMatches }))
             );
-            const jumpBtn = el('button', 'mini-btn', 'Show');
+            const jumpBtn = el('button', 'mini-btn', Tx('Show'));
             jumpBtn.type = 'button';
             jumpBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
             jumpBtn.addEventListener('click', () => {
@@ -1181,7 +1179,7 @@
             if (r.item.replace) {
                 const fixBtn = el('button', 'mini-btn', `→ ${r.item.replace.slice(0, 14)}`);
                 fixBtn.type = 'button';
-                fixBtn.title = `Replace all "${r.item.find}" with "${r.item.replace}" (Undo supported)`;
+                fixBtn.title = Tx('Replace all "{find}" with "{replace}" (Undo supported)', { find: r.item.find, replace: r.item.replace });
                 fixBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
                 fixBtn.addEventListener('click', async () => {
                     ui.findInp.value = r.item.find || '';
@@ -1275,7 +1273,7 @@
         const bar = el('div', 'bar');
         bar.hidden = true;
         bar.setAttribute('role', 'search');
-        bar.setAttribute('aria-label', 'Search and replace in chat');
+        bar.setAttribute('aria-label', Tx('Search and replace in chat'));
 
         // How to search (behind ⋯)
         const option = (text, title, flip) => {
@@ -1286,18 +1284,18 @@
             b.addEventListener('click', () => { flip(); syncOptionBtns(); runScan({ keepPosition: false, scroll: true }); });
             return b;
         };
-        const optCase = option('Match case', 'Capitals must be the same', () => { matchCase = !matchCase; });
-        const optWord = option('Whole word', 'Not inside longer words', () => { wholeWord = !wholeWord; });
-        const optRegex = option('Regex', 'The word is a regular expression', () => { useRegex = !useRegex; });
-        const optPreserve = option('Keep capitals', 'What is put in gets the capitals of what was there', () => { preserveCaseOpt = !preserveCaseOpt; });
+        const optCase = option(Tx('Match case'), Tx('Capitals must be the same'), () => { matchCase = !matchCase; });
+        const optWord = option(Tx('Whole word'), Tx('Not inside longer words'), () => { wholeWord = !wholeWord; });
+        const optRegex = option(Tx('Regex'), Tx('The word is a regular expression'), () => { useRegex = !useRegex; });
+        const optPreserve = option(Tx('Keep capitals'), Tx('What is put in gets the capitals of what was there'), () => { preserveCaseOpt = !preserveCaseOpt; });
 
         // Row 1: Find
         const findRow = el('div', 'row');
         const findWrap = el('div', 'inp-wrap');
         const findInp = el('input', 'inp');
         findInp.type = 'text';
-        findInp.placeholder = 'Find in chat…';
-        findInp.setAttribute('aria-label', 'Find in chat');
+        findInp.placeholder = Tx('Find in chat…');
+        findInp.setAttribute('aria-label', Tx('Find in chat'));
         findInp.setAttribute('data-guide', 'ui-plus-chatfind-input');
 
         findWrap.append(findInp);
@@ -1307,23 +1305,23 @@
 
         const prevBtn = el('button', 'ibtn');
         prevBtn.type = 'button';
-        prevBtn.title = 'Older (Enter)';
-        prevBtn.setAttribute('aria-label', 'Older');
+        prevBtn.title = Tx('Older (Enter)');
+        prevBtn.setAttribute('aria-label', Tx('Older'));
         prevBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         prevBtn.append(svgIcon(['M12 19V5', 'm5 12 7-7 7 7']));
         prevBtn.addEventListener('click', () => stepMatch(-1));
 
         const nextBtn = el('button', 'ibtn');
         nextBtn.type = 'button';
-        nextBtn.title = 'Newer (Shift+Enter)';
-        nextBtn.setAttribute('aria-label', 'Newer');
+        nextBtn.title = Tx('Newer (Shift+Enter)');
+        nextBtn.setAttribute('aria-label', Tx('Newer'));
         nextBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         nextBtn.append(svgIcon(['M12 5v14', 'm19 12-7 7-7-7']));
         nextBtn.addEventListener('click', () => stepMatch(1));
 
-        const repBtn = el('button', 'rbtn', 'Replace');
+        const repBtn = el('button', 'rbtn', Tx('Replace'));
         repBtn.type = 'button';
-        repBtn.title = 'Replace (Ctrl+H)';
+        repBtn.title = Tx('Replace (Ctrl+H)');
         repBtn.setAttribute('aria-expanded', 'false');
         repBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         repBtn.addEventListener('click', () => {
@@ -1333,16 +1331,16 @@
 
         const scopeBtn = el('button', 'ibtn', '⋯');
         scopeBtn.type = 'button';
-        scopeBtn.title = 'How to search, word list';
-        scopeBtn.setAttribute('aria-label', 'How to search, word list');
+        scopeBtn.title = Tx('How to search, word list');
+        scopeBtn.setAttribute('aria-label', Tx('How to search, word list'));
         scopeBtn.setAttribute('aria-expanded', 'false');
         scopeBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         scopeBtn.addEventListener('click', () => setScopeExpanded(!scopeExpanded));
 
         const closeBtn = el('button', 'ibtn');
         closeBtn.type = 'button';
-        closeBtn.title = 'Close (Esc)';
-        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.title = Tx('Close (Esc)');
+        closeBtn.setAttribute('aria-label', Tx('Close'));
         closeBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         closeBtn.append(svgIcon(['M6 6l12 12', 'M18 6 6 18']));
         closeBtn.addEventListener('click', () => close());
@@ -1355,18 +1353,18 @@
         const repWrap = el('div', 'inp-wrap');
         const repInp = el('input', 'inp');
         repInp.type = 'text';
-        repInp.placeholder = 'Replace with…';
-        repInp.setAttribute('aria-label', 'Replace with');
+        repInp.placeholder = Tx('Replace with…');
+        repInp.setAttribute('aria-label', Tx('Replace with'));
         repInp.setAttribute('data-guide', 'ui-plus-chatfind-input');
 
         repWrap.append(repInp);
 
-        const repOneBtn = el('button', 'rbtn', 'This one');
+        const repOneBtn = el('button', 'rbtn', Tx('This one'));
         repOneBtn.type = 'button';
         repOneBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         repOneBtn.addEventListener('click', () => { doReplaceOne(); });
 
-        const repAllBtn = el('button', 'rbtn primary', 'All');
+        const repAllBtn = el('button', 'rbtn primary', Tx('All'));
         repAllBtn.type = 'button';
         repAllBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         repAllBtn.addEventListener('click', () => { doReplaceAll(); });
@@ -1380,7 +1378,7 @@
         const rSpeaker = el('div', 'scope-row');
         const spSeg = el('div', 'seg');
         const speakerBtns = [];
-        for (const [val, lbl] of [['all', 'Everybody'], ['ai', 'AI'], ['user', 'You']]) {
+        for (const [val, lbl] of [['all', Tx('Everybody')], ['ai', 'AI'], ['user', Tx('You')]]) {
             const b = el('button', '', lbl);
             b.type = 'button';
             b.dataset.val = val;
@@ -1393,7 +1391,7 @@
 
         const swSeg = el('div', 'seg');
         const swipeBtns = [];
-        for (const [val, lbl] of [['active', 'Shown swipe'], ['all', 'All swipes']]) {
+        for (const [val, lbl] of [['active', Tx('Shown swipe')], ['all', Tx('All swipes')]]) {
             const b = el('button', '', lbl);
             b.type = 'button';
             b.dataset.val = val;
@@ -1409,24 +1407,24 @@
         hiddenChk.type = 'checkbox';
         hiddenChk.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         hiddenChk.addEventListener('change', () => { includeHidden = hiddenChk.checked; runScan({ keepPosition: false, scroll: true }); });
-        hiddenLbl.append(hiddenChk, document.createTextNode('Hidden messages'));
+        hiddenLbl.append(hiddenChk, document.createTextNode(Tx('Hidden messages')));
         rSpeaker.append(hiddenLbl);
 
         const slopHead = el('div', 'slop-head');
-        slopHead.append(el('span', 'scope-lbl', 'Word list'));
+        slopHead.append(el('span', 'scope-lbl', Tx('Word list')));
         const slopActs = el('div', 'slop-acts');
-        const scanAllSlopBtn = el('button', 'mini-btn', 'Look for all');
+        const scanAllSlopBtn = el('button', 'mini-btn', Tx('Look for all'));
         scanAllSlopBtn.type = 'button';
-        scanAllSlopBtn.title = 'Look for every word of the list in this chat';
+        scanAllSlopBtn.title = Tx('Look for every word of the list in this chat');
         scanAllSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         scanAllSlopBtn.addEventListener('click', () => { runWatchlistBatchScan(); });
-        const addSlopBtn = el('button', 'mini-btn', 'Save word');
-        addSlopBtn.title = 'Put the word above on the list, with what replaces it';
+        const addSlopBtn = el('button', 'mini-btn', Tx('Save word'));
+        addSlopBtn.title = Tx('Put the word above on the list, with what replaces it');
         addSlopBtn.type = 'button';
         addSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         addSlopBtn.addEventListener('click', () => { addCurrentToSlop(); });
-        const resetSlopBtn = el('button', 'mini-btn', 'Reset');
-        resetSlopBtn.title = 'The list as it came with the app';
+        const resetSlopBtn = el('button', 'mini-btn', Tx('Reset'));
+        resetSlopBtn.title = Tx('The list as it came with the app');
         resetSlopBtn.type = 'button';
         resetSlopBtn.setAttribute('data-guide', 'ui-plus-chatfind-scope');
         resetSlopBtn.addEventListener('click', () => { resetSlopDefaults(); });
@@ -1444,7 +1442,7 @@
         const truncStrip = el('div', 'notice');
         truncStrip.hidden = true;
         const truncText = el('span', 'notice-text', '');
-        const truncBtn = el('button', 'rbtn', 'Go there');
+        const truncBtn = el('button', 'rbtn', Tx('Go there'));
         truncBtn.type = 'button';
         truncBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         truncBtn.addEventListener('click', () => {
@@ -1458,13 +1456,13 @@
         noticeStrip.hidden = true;
         const noticeText = el('span', 'notice-text', '');
         const noticeActs = el('div', 'notice-acts');
-        const undoBtn = el('button', 'rbtn primary', 'Undo');
+        const undoBtn = el('button', 'rbtn primary', Tx('Undo'));
         undoBtn.type = 'button';
         undoBtn.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         undoBtn.addEventListener('click', () => { doUndo(); });
         const noticeClose = el('button', 'ibtn');
         noticeClose.type = 'button';
-        noticeClose.title = 'Dismiss';
+        noticeClose.title = Tx('Dismiss');
         noticeClose.setAttribute('data-guide', 'ui-plus-chatfind-btn');
         noticeClose.append(svgIcon(['M6 6l12 12', 'M18 6 6 18']));
         noticeClose.addEventListener('click', hideNotice);

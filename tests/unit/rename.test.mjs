@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as N from '../../shared/cardname.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const CODE = fs.readFileSync(new URL('../../page/rename.js', import.meta.url), 'utf8').replace("await import('/script.js')", 'window.__S');
 const J = JSON.stringify, folder = a => N.fileName(a.replace('.png', '')), chat = (...mes) => J([{ chat_metadata: {} }, ...mes.map(m => ({ mes: m }))]);
@@ -28,7 +29,7 @@ function world({ cards, chats, halfway, fail = () => 0 }) {
     const plainEl = () => ({ setAttribute() {}, dataset: {}, append() {}, addEventListener() {}, attachShadow: () => ({ append() {} }), remove() {} });
     const document = { addEventListener: (_t, fn) => { listen = fn; }, removeEventListener() {}, querySelector: () => menu, querySelectorAll: s => (s === 'dialog[open]' ? dialogs : []), body: { dataset: {} }, createElement: plainEl };
     const window = { __stDesktopPageKit: {}, __stDesktopCardName: N, fetch, __S: S, toastr: new Proxy({}, { get: (_t, kind) => text => toasts.push(`${kind}: ${text}`) }), SillyTavern: { getContext: () => S } };
-    vm.runInContext(CODE, vm.createContext({ window, document, Response, setTimeout, clearTimeout, setInterval, clearInterval, console: { warn() {} }, JSON, Date }));
+    vm.runInContext(CODE, vm.createContext({ Tx, Nx, window, document, Response, setTimeout, clearTimeout, setInterval, clearInterval, console: { warn() {} }, JSON, Date }));
     const part = window.__stDesktopPageKit.rename();
     return {
         window, part, toasts, log, cards, chats, menu,

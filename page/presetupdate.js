@@ -71,10 +71,10 @@
             const near = n => mine.filter(Boolean).find(x => x === n) || mine.filter(Boolean).find(x => api.same(x, n)), quick = near(wanted) || mine.filter(Boolean).find(x => api.sanitize(x) === api.sanitize(wanted));
             if (quick) return quick;
             const n = api.sanitize(await api.realName(api.sanitize(wanted)));
-            if (!n) throw new Error('That name is not possible.');
-            if (new TextEncoder().encode(n).length > 240) throw new Error('That name is too long.');
+            if (!n) throw new Error(Tx('That name is not possible.'));
+            if (new TextEncoder().encode(n).length > 240) throw new Error(Tx('That name is too long.'));
             if (near(n)) return near(n);
-            if (api.names().some(x => api.same(x, n))) throw new Error('A preset with that name already exists.');
+            if (api.names().some(x => api.same(x, n))) throw new Error(Tx('A preset with that name already exists.'));
             return n;
         }
         // The new text of a preset, under the same or another name (also that of the one that goes into it: it is written over).
@@ -105,18 +105,18 @@
         // ---- Doing it ----
         // p: a plan; to: the name afterwards; source: the installed preset it comes from, gone: whether that one is deleted
         async function run(p, { to: wanted, choices = {}, source = '', gone = false, card = null }) {
-            if (busy) throw new Error('One moment, the last change is still being written.');
+            if (busy) throw new Error(Tx('One moment, the last change is still being written.'));
             busy = true;
             try {
                 const { target } = p, r = Object.keys(choices).length ? U.applyUpdate(p, choices) : p.first;
-                if (r.problems.length) { console.warn('[SillyTavern+] update of a preset:', r.problems); throw new Error('This one can\'t be put together safely, so nothing was changed. Add it as a new preset instead.'); }
-                if (source && api.same(source, target)) throw new Error('Choose two different presets.');
-                if (JSON.stringify(C.promptsIn(await kit.came.filled(kit.came.bodyNow(target)))) !== JSON.stringify(C.promptsIn(p.now))) throw new Error(`${quoted(target)} was changed since. Open this once more.`);
+                if (r.problems.length) { console.warn('[SillyTavern+] update of a preset:', r.problems); throw new Error(Tx("This one can't be put together safely, so nothing was changed. Add it as a new preset instead.")); }
+                if (source && api.same(source, target)) throw new Error(Tx('Choose two different presets.'));
+                if (JSON.stringify(C.promptsIn(await kit.came.filled(kit.came.bodyNow(target)))) !== JSON.stringify(C.promptsIn(p.now))) throw new Error(Tx('{name} was changed since. Open this once more.', { name: quoted(target) }));
                 let to = await realName(wanted, [target, gone && source]);
                 const mine = await beside(target), theirs = source ? { body: kit.came.bodyNow(source), ...await beside(source) } : null;
                 // (the one before first: without it there is no way back, and nothing is written)
                 const kept = await kit.came.before(target, { text: JSON.stringify(C.cleanBody(p.now)), extra: mine, other: gone && theirs ? { name: source, text: JSON.stringify(C.cleanBody(theirs.body)), extra: { ...theirs, body: undefined } } : null });
-                if (!kept?.ok) throw new Error(`${quoted(target)} as it is now could not be kept, so nothing was changed.`);
+                if (!kept?.ok) throw new Error(Tx('{name} as it is now could not be kept, so nothing was changed.', { name: quoted(target) }));
                 const came = source ? await kit.came.load(source) || p.next : p.next, rx = source && kit.came.rx(source) ? X.baseWith(kit.came.rx(source), X.baseOf({ prompts: p.next.prompts, extensions: p.next.extensions }), r.rx) : r.rx;
                 try { to = await replace(target, to, r.body); } catch (e) { await kit.came.settle(target, true); throw e; }
                 memory = { name: to, other: gone && theirs ? { name: source, body: structuredClone(theirs.body) } : null };
@@ -134,7 +134,7 @@
                 offer = null;
                 api.refresh(to);
                 const s = U.summary(r.items);
-                api.tell(`${quoted(to)} is updated.${s.yours ? ` ${s.yours}` : ''}${s.both ? ` Changed by both: ${s.both}. The new ${s.both === 1 ? 'text waits' : 'texts wait'} behind the branch.` : ''}`, () => back(to));
+                api.tell((s.yours ? (s.both ? Tx('{name} is updated. {yours} Changed by both: {n}. The new text waits behind the branch.|{name} is updated. {yours} Changed by both: {n}. The new texts wait behind the branch.', { n: s.both, name: quoted(to), yours: s.yours }) : Tx('{name} is updated. {yours}', { name: quoted(to), yours: s.yours })) : (s.both ? Tx('{name} is updated. Changed by both: {n}. The new text waits behind the branch.|{name} is updated. Changed by both: {n}. The new texts wait behind the branch.', { n: s.both, name: quoted(to) }) : Tx('{name} is updated.', { name: quoted(to) }))), () => back(to));
                 return to;
             } finally { busy = false; }
         }
@@ -146,14 +146,14 @@
             busy = true;
             try {
                 const b = await kit.came.beforeOf(name), now = b && kit.came.bodyNow(name);
-                if (!b || !now) { api.tell('The one before is not there any more.'); return; }
+                if (!b || !now) { api.tell(Tx('The one before is not there any more.')); return; }
                 const old = JSON.parse(b.text), body = { ...old };
                 for (const [k, v] of Object.entries(now)) if (C.isConnection(k)) body[k] = v;
                 let to = b.name;
                 if (api.same(to, name)) to = name; else for (let i = 2; api.names().some(n => api.same(n, to)); i++) to = `${b.name} (${i})`;
                 // (what is there now is kept first)
                 const held = await kit.came.hold(name, { text: JSON.stringify(C.cleanBody(await kit.came.filled(now))), extra: await beside(name) });
-                if (!held?.ok) throw new Error(`${quoted(name)} as it is now could not be kept, so nothing was changed.`);
+                if (!held?.ok) throw new Error(Tx('{name} as it is now could not be kept, so nothing was changed.', { name: quoted(name) }));
                 try { to = await replace(name, to, body); } catch (e) { await kit.came.back(name, true); throw e; }
                 const done = await kit.came.back(to);
                 await putBeside(to, b.extra);
@@ -161,8 +161,8 @@
                 memory = null;
                 await api.drawn();
                 api.refresh(to);
-                if (done?.ok) api.tell(`${quoted(to)} is back as it was.`, () => back(to)); else api.tell(`${quoted(to)} is back as it was.`);
-            } catch (e) { api.tell(`That did not work: ${String(e?.message || e)}`); } finally { busy = false; }
+                if (done?.ok) api.tell(Tx('{name} is back as it was.', { name: quoted(to) }), () => back(to)); else api.tell(Tx('{name} is back as it was.', { name: quoted(to) }));
+            } catch (e) { api.tell(Tx('That did not work: {reason}', { reason: String(e?.message || e) })); } finally { busy = false; }
         }
 
         // ---- The window's part ----
@@ -170,18 +170,18 @@
         function view(from, changed) {
             const box = el('div'), says = el('div', 'up-says'), details = el('div', 'up-details'), name = el('input', 'prompt-input'), st = { target: '', plan: null, choices: {}, old: null, error: '', name, says, details, busy: false };
             let job = 0; const open = new Set(['both', 'left']), shown = new Set();
-            says.setAttribute('role', 'status'); name.type = 'text'; name.setAttribute('data-guide', GUIDE); name.setAttribute('aria-label', 'Name');
+            says.setAttribute('role', 'status'); name.type = 'text'; name.setAttribute('data-guide', GUIDE); name.setAttribute('aria-label', Tx('Name'));
             const line = text => says.append(el('p', '', text));
             async function look(target, old = null) {
                 const my = ++job; Object.assign(st, { target, plan: null, choices: {}, old, error: '', busy: !!target });
                 shown.clear(); details.replaceChildren(); says.replaceChildren();
-                if (target) line('Looking at the changes…');
+                if (target) line(Tx('Looking at the changes…'));
                 changed();
                 if (!target) return;
                 let p = null, error = '';
-                try { p = await plan(target, from(), old); } catch (e) { console.warn('[SillyTavern+] update of a preset:', e); error = 'This file can\'t be compared with it.'; }
+                try { p = await plan(target, from(), old); } catch (e) { console.warn('[SillyTavern+] update of a preset:', e); error = Tx("This file can't be compared with it."); }
                 if (my !== job) return;
-                st.busy = false; st.plan = p; st.choices = { ...(p?.pre || {}) }; st.error = error || (p.first.problems.length ? 'This one can\'t be put together safely. Add it as a new preset instead.' : '');
+                st.busy = false; st.plan = p; st.choices = { ...(p?.pre || {}) }; st.error = error || (p.first.problems.length ? Tx("This one can't be put together safely. Add it as a new preset instead.") : '');
                 if (p?.first.problems.length) console.warn('[SillyTavern+] update of a preset:', p.first.problems);
                 named();
                 words(); draw(); changed();
@@ -193,25 +193,25 @@
                 if (st.error) { line(st.error); return; }
                 const s = U.summary(st.plan.items);
                 line([s.news, s.yours].filter(Boolean).join(' '));
-                if (s.both) line(`Changed by both of you: ${s.both}. Yours ${s.both === 1 ? 'stays, the new one waits' : 'stay, the new ones wait'} behind the branch.`);
-                if (st.plan.common < 0.3) line('They have little in common.');
-                if (from().source && U.compareVersions(from().source, st.target) < 0) line(`${quoted(from().source)} has the lower number.`);
-                if (st.plan.seen) { const p = el('p', '', `What you changed before ${new Date(st.plan.seen).toLocaleDateString()} can't be told from the maker's work. `); p.append(button('', 'I still have the old file', pickOld)); says.append(p); }
+                if (s.both) line(Tx('Changed by both of you: {n}. Yours stays, the new one waits behind the branch.|Changed by both of you: {n}. Yours stay, the new ones wait behind the branch.', { n: s.both }));
+                if (st.plan.common < 0.3) line(Tx('They have little in common.'));
+                if (from().source && U.compareVersions(from().source, st.target) < 0) line(Tx('{name} has the lower number.', { name: quoted(from().source) }));
+                if (st.plan.seen) { const p = el('p', '', (Tx("What you changed before {date} can't be told from the maker's work.", { date: new Date(st.plan.seen).toLocaleDateString(Tx.locale) }) + ' ')); p.append(button('', Tx('I still have the old file'), pickOld)); says.append(p); }
             }
             function pickOld() {
                 const i = el('input'); i.type = 'file'; i.accept = '.json,.png';
-                i.addEventListener('change', async () => { const f = i.files?.[0], got = f && await api.parse(f); if (!got) return; if (!got.ok || !got.hasPrompts) { line('This is not a preset with prompts.'); return; } look(st.target, C.cleanBody(got.cleanPreset)); });
+                i.addEventListener('change', async () => { const f = i.files?.[0], got = f && await api.parse(f); if (!got) return; if (!got.ok || !got.hasPrompts) { line(Tx('This is not a preset with prompts.')); return; } look(st.target, C.cleanBody(got.cleanPreset)); });
                 i.click();
             }
             // Details: whose it is, prompt by prompt
-            const GROUPS = [['both', 'Changed by both of you'], ['left', 'Changed by you, gone in the new one'], ['kept', 'Changed by you'], ['own', 'Made by you'], ['out', 'Taken out by you'], ['changed', 'Changed'], ['new', 'New'], ['gone', 'Gone'], ['rest', 'Settings, order, regexes']];
+            const GROUPS = [['both', Tx('Changed by both of you')], ['left', Tx('Changed by you, gone in the new one')], ['kept', Tx('Changed by you')], ['own', Tx('Made by you')], ['out', Tx('Taken out by you')], ['changed', Tx('Changed')], ['new', Tx('New')], ['gone', Tx('Gone')], ['rest', Tx('Settings, order, regexes')]];
             // [what it is without a click, words for 'mine', words for 'theirs']
-            const SIDES = { both: ['mine', 'Mine', 'New'], kept: ['mine', 'Mine', 'New'], changed: ['theirs', 'Mine', 'New'], new: ['theirs', 'Leave out', 'Take'], gone: ['theirs', 'Keep', 'Gone'], left: ['', 'Keep', 'Gone'], out: ['mine', 'Stays out', 'Take'], order: ['mine', 'Mine', 'New'], regexes: ['mine', 'Mine', 'New'] };
+            const SIDES = { both: ['mine', Tx('Mine'), Tx('New')], kept: ['mine', Tx('Mine'), Tx('New')], changed: ['theirs', Tx('Mine'), Tx('New')], new: ['theirs', Tx('Leave out'), Tx('Take')], gone: ['theirs', Tx('Keep'), Tx('Gone')], left: ['', Tx('Keep'), Tx('Gone')], out: ['mine', Tx('Stays out'), Tx('Take')], order: ['mine', Tx('Mine'), Tx('New')], regexes: ['mine', Tx('Mine'), Tx('New')] };
             function draw() {
                 const top = details.scrollTop, focus = details.getRootNode().activeElement?.dataset?.key;
                 details.replaceChildren();
                 if (!st.plan || st.error) return;
-                const label = el('label', 'up-name'); label.append(el('span', '', 'Name'), name); details.append(label);
+                const label = el('label', 'up-name'); label.append(el('span', '', Tx('Name')), name); details.append(label);
                 for (const [kind, words] of GROUPS) {
                     const list = st.plan.items.filter(i => (kind === 'rest' ? ['setting', 'order', 'regexes', 'values'].includes(i.kind) : i.kind === kind));
                     if (!list.length) continue;
@@ -225,13 +225,13 @@
             const short = v => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t === '' ? 'empty' : t.length > 40 ? `${t.slice(0, 39)}…` : t; };
             function textOf(i) {
                 if (i.kind === 'setting') return `${U.settingName(i.name)}: ${short(i.mine)} → ${short(i.theirs)}`;
-                if (i.kind === 'values') return `Values you chose: ${i.name}`;
-                if (i.kind === 'order') return ['Order and switches', [i.switched.length && `${i.switched.length} switched`, i.moved.length && `${i.moved.length} moved`].filter(Boolean).join(', ')].filter(Boolean).join(': ');
-                if (i.kind === 'regexes') return `Regexes: ${i.kept.length ? i.kept.slice(0, 3).join(', ') + (i.kept.length > 3 ? ` and ${i.kept.length - 3} more` : '') : 'the maker has changed them too'}`;
+                if (i.kind === 'values') return Tx('Values you chose: {name}', { name: i.name });
+                if (i.kind === 'order') return [Tx('Order and switches'), [i.switched.length && Tx('{switched} switched', { switched: i.switched.length }), i.moved.length && Tx('{moved} moved', { moved: i.moved.length })].filter(Boolean).join(', ')].filter(Boolean).join(': ');
+                if (i.kind === 'regexes') return (i.kept.length ? (i.kept.length > 3 ? Tx('Regexes: {kept} and {more} more', { kept: i.kept.slice(0, 3).join(', '), more: i.kept.length - 3 }) : Tx('Regexes: {kept}', { kept: i.kept.slice(0, 3).join(', ') })) : Tx('Regexes: the maker has changed them too'));
                 return i.name;
             }
             function rowOf(i) {
-                const row = el('div', 'up-row'), l = el('div', 'up-line'), side = i.kind === 'setting' ? [i.who === 'you' ? 'mine' : 'theirs', 'Mine', 'New'] : SIDES[i.kind], texts = i.mine !== undefined || i.theirs !== undefined, canOpen = texts && i.kind !== 'setting';
+                const row = el('div', 'up-row'), l = el('div', 'up-line'), side = i.kind === 'setting' ? [i.who === 'you' ? 'mine' : 'theirs', Tx('Mine'), Tx('New')] : SIDES[i.kind], texts = i.mine !== undefined || i.theirs !== undefined, canOpen = texts && i.kind !== 'setting';
                 const what = canOpen ? button('up-what', textOf(i), () => { if (!shown.delete(i.key)) shown.add(i.key); draw(); }) : el('span', 'up-what', textOf(i));
                 what.title = textOf(i); if (canOpen) { what.dataset.key = i.key; what.setAttribute('aria-expanded', String(shown.has(i.key))); }
                 l.append(what);
@@ -252,29 +252,29 @@
                     for (const [n, t] of lines.entries()) { if (n) pre.append('\n'); pre.append(other !== undefined && t.trim() && !there.has(t.trim()) ? el('mark', '', t) : t); }
                     d.append(el('b', '', words), pre); out.append(d);
                 };
-                half('Mine', i.mine, i.theirs); half('New', i.theirs, i.mine);
+                half(Tx('Mine'), i.mine, i.theirs); half(Tx('New'), i.theirs, i.mine);
                 return out;
             }
             return Object.assign(st, { box, look, named, problem() {
-                if (!st.target) return 'Choose the preset to update.';
-                if (st.busy) return 'One moment…';
+                if (!st.target) return Tx('Choose the preset to update.');
+                if (st.busy) return Tx('One moment…');
                 if (st.error) return st.error;
                 const n = api.sanitize(name.value) === api.sanitize(st.target) ? st.target : api.sanitize(name.value);
-                return !n ? 'Please enter a name.' : !free(n) ? 'A preset with that name already exists.' : null;
+                return !n ? Tx('Please enter a name.') : !free(n) ? Tx('A preset with that name already exists.') : null;
             } });
         }
         // A list of presets to choose from; first: those that fit
         function picker(first, label, chosen, not, change) {
             const s = el('select', 'up-pick'); s.setAttribute('data-guide', GUIDE); s.setAttribute('aria-label', label);
-            const add = (n, to = s) => { const o = el('option', '', n || 'Choose a preset…'); o.value = n; to.append(o); };
+            const add = (n, to = s) => { const o = el('option', '', n || Tx('Choose a preset…')); o.value = n; to.append(o); };
             if (!chosen) add('');
             const rest = api.names().filter(n => n !== not && !first.includes(n));
             first.forEach(n => add(n));
-            if (first.length && rest.length) { const g = el('optgroup'); g.label = 'All'; rest.forEach(n => add(n, g)); s.append(g); } else rest.forEach(n => add(n));
+            if (first.length && rest.length) { const g = el('optgroup'); g.label = Tx('All'); rest.forEach(n => add(n, g)); s.append(g); } else rest.forEach(n => add(n));
             s.value = chosen; s.addEventListener('change', () => change(s.value));
             return s;
         }
-        const fold = (details, words = 'Details') => { const b = button('up-more', '', () => { details.hidden = !details.hidden; say(); }), say = () => { b.replaceChildren(details.hidden ? '▸' : '▾', words); b.setAttribute('aria-expanded', String(!details.hidden)); }; details.hidden = true; say(); return b; };
+        const fold = (details, words = Tx('Details')) => { const b = button('up-more', '', () => { details.hidden = !details.hidden; say(); }), say = () => { b.replaceChildren(details.hidden ? '▸' : '▾', words); b.setAttribute('aria-expanded', String(!details.hidden)); }; details.hidden = true; say(); return b; };
 
         // In the import window: update or new. info: the file (inspectImportPackage); form: what "new" has under Details; changed(state)
         function choice(info, form, changed) {
@@ -284,14 +284,14 @@
                 const row = el('div', 'up-one'), r = el('input'), l = el('label'); r.type = 'radio'; r.name = group; r.value = mode; r.id = `${group}-${mode}`; l.htmlFor = r.id; r.setAttribute('data-guide', GUIDE); r.checked = st.mode === mode;
                 r.addEventListener('change', () => { if (!r.checked) return; set(mode); if (mode === 'update' && pick.value && v.target !== pick.value) v.look(pick.value); }); l.append(el('span', '', words), ...more); row.append(r, l); row.radio = r; return row;
             };
-            const pick = picker(fits.map(f => f.name), 'Preset to update', near, '', n => { set('update'); v.look(n); }), up = one('update', 'Update', pick), add = one('new', 'Add as a new preset');
+            const pick = picker(fits.map(f => f.name), Tx('Preset to update'), near, '', n => { set('update'); v.look(n); }), up = one('update', Tx('Update'), pick), add = one('new', Tx('Add as a new preset'));
             up.append(v.says); const extra = el('div'), more = fold(extra);
             function set(mode) { st.mode = mode; for (const [r, m] of [[up, 'update'], [add, 'new']]) { r.classList.toggle('on', m === mode); r.radio.checked = m === mode; } v.details.hidden = mode !== 'update'; form.hidden = mode !== 'new'; v.says.hidden = mode !== 'update'; changed(st); }
             // (typing into the form of "new" means that one)
             form.addEventListener('input', () => { if (st.mode !== 'new') set('new'); });
             extra.append(v.details, form); if (names.length) box.append(up, add); box.append(more, extra);
             // (its name was taken: it gets a number, and that is said)
-            st.as = n => { add.querySelector('span').textContent = n ? `Add as a new preset, ${quoted(n)}` : 'Add as a new preset'; };
+            st.as = n => { add.querySelector('span').textContent = n ? Tx('Add as a new preset, {name}', { name: quoted(n) }) : Tx('Add as a new preset'); };
             set(st.mode); if (best) v.look(best);
             return st;
         }
@@ -302,12 +302,12 @@
             const fits = target ? U.olderOnes(target, api.body(target), others(target)) : U.olderOnes(source, api.body(source), others(source));
             if (target && !source) source = fits.find(f => f.newer)?.name || ''; else if (!target) target = fits.find(f => !f.newer)?.name || '';
             const from = () => ({ name: source, body: kit.came.bodyNow(source), source, gone: del.checked }), v = view(from, () => sync());
-            const targets = picker(fits.map(f => f.name).filter(n => n !== source), 'Preset to update', target, '', n => { target = n; again(); }), sources = picker(fits.map(f => f.name).filter(n => n !== target), 'The new version', source, '', n => { source = n; again(); });
+            const targets = picker(fits.map(f => f.name).filter(n => n !== source), Tx('Preset to update'), target, '', n => { target = n; again(); }), sources = picker(fits.map(f => f.name).filter(n => n !== target), Tx('The new version'), source, '', n => { source = n; again(); });
             const again = () => v.look(target && source && !api.same(target, source) ? target : '');
             del.type = 'checkbox'; del.checked = true; del.addEventListener('change', () => v.named()); del.setAttribute('data-guide', GUIDE); const words = el('span'); rest.append(del, words);
-            l.append(el('span', '', 'Update'), targets, el('span', '', 'with'), sources); v.says.style.gridColumn = '1'; row.append(l, v.says); body.append(row, rest, fold(v.details), v.details);
-            function sync() { words.textContent = `Then delete ${quoted(source)}: all of it is in the updated one`; rest.hidden = !target || !source || !v.plan || !!v.error; api.primary(!!v.plan && !v.error); }
-            const done = api.showDialog({ title: 'Update a preset', body, wide: true, onOpen: () => { again(); sync(); }, buttons: [{ label: 'Update', value: 'go', primary: true, validate: () => (api.same(target, source) ? 'Choose two different presets.' : v.problem()) }, { label: 'Cancel', value: api.CANCEL, cancel: true }] });
+            l.append(el('span', '', Tx('Update')), targets, el('span', '', Tx('with')), sources); v.says.style.gridColumn = '1'; row.append(l, v.says); body.append(row, rest, fold(v.details), v.details);
+            function sync() { words.textContent = Tx('Then delete {name}: all of it is in the updated one', { name: quoted(source) }); rest.hidden = !target || !source || !v.plan || !!v.error; api.primary(!!v.plan && !v.error); }
+            const done = api.showDialog({ title: Tx('Update a preset'), body, wide: true, onOpen: () => { again(); sync(); }, buttons: [{ label: Tx('Update'), value: 'go', primary: true, validate: () => (api.same(target, source) ? Tx('Choose two different presets.') : v.problem()) }, { label: Tx('Cancel'), value: api.CANCEL, cancel: true }] });
             if (await done !== 'go') return '';
             try { return await run(v.plan, { to: api.sanitize(v.name.value), choices: v.choices, source, gone: del.checked }); } catch (e) { api.tell(String(e?.message || e)); return ''; }
         }

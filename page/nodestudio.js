@@ -600,7 +600,7 @@
         if (!undoStack.length) return false;
         redoStack.push(stateNow(pm));
         await applySnapshot(undoStack.pop());
-        showToast('Undone');
+        showToast(Tx('Undone'));
         return true;
     }
 
@@ -612,7 +612,7 @@
         if (!redoStack.length) return false; // (typing made another way)
         undoStack.push(stateNow(pm));
         await applySnapshot(redoStack.pop());
-        showToast('Redone');
+        showToast(Tx('Redone'));
         return true;
     }
 
@@ -744,7 +744,7 @@
 
     function renderLeft() {
         const frag = document.createDocumentFragment();
-        frag.append(el('div', 'col-h', 'Comes from'));
+        frag.append(el('div', 'col-h', Tx('Comes from')));
         for (const s of calm.sources) {
             const b = el('button', 'src-card');
             b.type = 'button';
@@ -762,16 +762,16 @@
             frag.append(b);
         }
 
-        frag.append(el('div', 'col-h mt', 'Variables'));
+        frag.append(el('div', 'col-h mt', Tx('Variables')));
         if (!calm.variables.length) {
-            frag.append(el('small', '', 'None used in active prompts.'));
+            frag.append(el('small', '', Tx('None used in active prompts.')));
         } else {
             for (const v of calm.variables) {
                 const b = el('button', `var-card${v.readBeforeWrite || v.undefinedVar ? ' err' : ''}`);
                 b.type = 'button';
                 b.draggable = !readOnly;
                 b.dataset.graphId = v.id;
-                b.title = 'Drag onto a prompt to insert it';
+                b.title = Tx('Drag onto a prompt to insert it');
                 b.append(el('b', '', v.kind === 'global' ? `$${v.name}` : v.name), el('small', '', v.summary));
                 b.addEventListener('click', () => {
                     selectedId = selectedId === v.id ? '' : v.id;
@@ -799,7 +799,7 @@
     const inTheChat = node => node.depth !== null && node.depth !== undefined;
     const lowerHalf = (row, e) => { const r = row.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
     const rowOf = id => [...(ui?.colCenter?.querySelectorAll('.node[data-node-id]') || [])].find(n => n.dataset.nodeId === id);
-    const offText = (n, shown) => `${shown ? '−' : '+'} ${n} prompt${n === 1 ? ' that is off' : 's that are off'}`;
+    const offText = (n, shown) => (shown ? Tx('− {n} prompt that is off|− {n} prompts that are off', { n }) : Tx('+ {n} prompt that is off|+ {n} prompts that are off', { n }));
 
     function renderPromptRow(node, badges = []) {
         const row = el('div', `node${node.enabled === false ? ' off' : ''}`);
@@ -894,7 +894,7 @@
             const box = el('section', 'stage');
             box.dataset.stage = st.id;
             const hdr = el('div', 'stage-hdr');
-            hdr.append(el('b', '', st.title), el('span', '', `${st.tokensEst.toLocaleString()} tokens`));
+            hdr.append(el('b', '', st.title), el('span', '', Tx('{tokens} tokens', { tokens: st.tokensEst.toLocaleString(Tx.locale) })));
             box.append(hdr);
 
             for (const blk of st.blocks) {
@@ -904,7 +904,7 @@
                     const fh = el('div', 'frame-hdr');
                     fh.setAttribute('data-guide', 'ui-plus-studio-frame');
                     fh.append(el('b', '', blk.title), el('span', 'frame-cnt', '0'));
-                    const rm = el('button', 'tbtn frame-tidy', 'Remove this section');
+                    const rm = el('button', 'tbtn frame-tidy', Tx('Remove this section'));
                     rm.type = 'button';
                     rm.style.marginLeft = 'auto';
                     rm.addEventListener('click', async () => {
@@ -915,7 +915,7 @@
                         await rebuildAndRender();
                     });
                     fh.append(rm);
-                    fb.append(fh, el('small', '', "Its prompt isn't in this preset any more."));
+                    fb.append(fh, el('small', '', Tx("Its prompt isn't in this preset any more.")));
                     box.append(fb);
                 } else if (blk.kind === 'section') {
                     const fb = el('div', `frame-box${blk.virtual ? ' inchat' : ''}`);
@@ -927,7 +927,7 @@
                     if (blk.frame && !readOnly) fh.addEventListener('dblclick', () => { naming = blk.frame.id; renderCenter(); applyHighlightClasses(); });
                     if (blk.subtitle) fh.append(el('small', '', blk.subtitle));
                     else fh.append(el('span', 'frame-cnt', String(blk.activeCount)));
-                    fh.append(el('span', 'frame-tip', blk.virtual ? 'their place is their depth' : 'drag the title to move all'));
+                    fh.append(el('span', 'frame-tip', blk.virtual ? Tx('their place is their depth') : Tx('drag the title to move all')));
                     fh.addEventListener('dragstart', e => {
                         dragPayload = { kind: 'section', ids: blk.memberIds };
                         e.dataTransfer?.setData('text/plain', blk.title);
@@ -962,7 +962,7 @@
     // The title of a section, being written
     function nameField(frame) {
         const inp = el('input', 'ins-name sec-name');
-        inp.type = 'text'; inp.value = frame.name; inp.setAttribute('aria-label', 'Name of the section');
+        inp.type = 'text'; inp.value = frame.name; inp.setAttribute('aria-label', Tx('Name of the section'));
         const done = async keep => {
             if (naming !== frame.id) return;
             naming = '';
@@ -1019,7 +1019,7 @@
         }
     }
 
-    const subText = node => [{ system: 'System', user: 'User', assistant: 'Assistant' }[node.role] || node.role || 'System', `~${node.tokensEst} tokens`, inTheChat(node) ? `in the chat, depth ${node.depth}` : `number ${node.orderNum}`, node.triggers?.length ? `only for: ${node.triggers.join(', ')}` : ''].filter(Boolean).join(' · ');
+    const subText = node => [{ system: Tx('System'), user: Tx('User'), assistant: Tx('Assistant') }[node.role] || node.role || Tx('System'), Tx('~{tokens} tokens', { tokens: node.tokensEst }), inTheChat(node) ? Tx('in the chat, depth {depth}', { depth: node.depth }) : Tx('number {number}', { number: node.orderNum }), node.triggers?.length ? Tx('only for: {names}', { names: node.triggers.join(', ') }) : ''].filter(Boolean).join(' · ');
     const allowed = (what, id) => { const p = livePrompt(id); try { return !p || typeof lastPm?.[what] !== 'function' || lastPm[what](p) !== false; } catch { return true; } };
     function renderRight() {
         if (!ui) return;
@@ -1033,7 +1033,7 @@
             nameInp.type = 'text';
             nameInp.value = node.name || '';
             nameInp.disabled = readOnly;
-            nameInp.setAttribute('aria-label', 'Prompt name');
+            nameInp.setAttribute('aria-label', Tx('Prompt name'));
             nameInp.addEventListener('change', async () => {
                 const pm = await getPM();
                 const p = pm?.serviceSettings?.prompts?.find(x => x.identifier === node.id);
@@ -1046,38 +1046,38 @@
             frag.append(nameInp, el('div', 'sel-sub', subText(node)));
 
             const row = el('div', 'ins-row');
-            const sw = el('button', `tbtn${node.enabled ? ' on' : ''}`, node.enabled ? 'On' : 'Off');
+            const sw = el('button', `tbtn${node.enabled ? ' on' : ''}`, node.enabled ? Tx('On') : Tx('Off'));
             sw.type = 'button';
             sw.disabled = readOnly || !allowed('isPromptToggleAllowed', node.id);
-            if (!readOnly && sw.disabled) sw.title = 'SillyTavern needs this one: it is always on.';
+            if (!readOnly && sw.disabled) sw.title = Tx('SillyTavern needs this one: it is always on.');
             sw.addEventListener('click', () => toggleMuteNodes([node.id], sw));
-            const dup = el('button', 'tbtn', 'Duplicate');
+            const dup = el('button', 'tbtn', Tx('Duplicate'));
             dup.type = 'button';
             dup.disabled = readOnly || !!node.marker;
             dup.addEventListener('click', () => duplicatePromptNode(node.id));
             const up = el('button', 'tbtn', '↑');
             up.type = 'button';
-            up.title = 'Move up';
+            up.title = Tx('Move up');
             up.disabled = readOnly || inTheChat(node);
             up.addEventListener('click', () => nudgePromptOrder(node.id, -1));
             const dn = el('button', 'tbtn', '↓');
             dn.type = 'button';
-            dn.title = 'Move down';
+            dn.title = Tx('Move down');
             dn.disabled = readOnly || inTheChat(node);
             dn.addEventListener('click', () => nudgePromptOrder(node.id, 1));
             row.append(sw, dup, up, dn);
             if (allowed('isPromptDeletionAllowed', node.id)) {
-                const del = el('button', 'tbtn', 'Take out');
+                const del = el('button', 'tbtn', Tx('Take out'));
                 del.type = 'button';
                 del.disabled = readOnly;
-                del.title = 'Out of the list. It stays in the preset: "+ Prompt" brings it back. Delete it for good in the list.';
+                del.title = Tx('Out of the list. It stays in the preset: "+ Prompt" brings it back. Delete it for good in the list.');
                 del.addEventListener('click', () => deletePromptNode(node.id));
                 row.append(del);
             }
             if (inside && kit.parts.prompteditor?.setView) {
-                const inList = el('button', 'tbtn', 'Open in the list');
+                const inList = el('button', 'tbtn', Tx('Open in the list'));
                 inList.type = 'button';
-                inList.title = 'Role, place, versions and regexes of this prompt';
+                inList.title = Tx('Role, place, versions and regexes of this prompt');
                 inList.addEventListener('click', () => kit.parts.prompteditor.setView('list'));
                 row.append(inList);
             }
@@ -1104,7 +1104,7 @@
                     if (typeof v === 'string' && mine.seen === body) mine.seen = v; // (it writes line ends its own way: that is no typing)
                 }).catch(() => {
                     const ta = el('textarea', 'ins-fallback');
-                    ta.setAttribute('aria-label', 'Prompt text');
+                    ta.setAttribute('aria-label', Tx('Prompt text'));
                     ta.value = body;
                     ta.disabled = readOnly;
                     ta.addEventListener('input', () => saveBody(ta.value));
@@ -1112,8 +1112,8 @@
                 });
             } else {
                 const ta = el('textarea', 'ins-fallback');
-                ta.setAttribute('aria-label', 'Prompt text');
-                ta.value = node.marker ? '(Built-in SillyTavern marker — text comes from your card, persona, lorebook, or chat.)' : body;
+                ta.setAttribute('aria-label', Tx('Prompt text'));
+                ta.value = node.marker ? Tx('(Built-in SillyTavern marker — text comes from your card, persona, lorebook, or chat.)') : body;
                 ta.disabled = readOnly || !!node.marker;
                 if (!node.marker) ta.addEventListener('input', () => saveBody(ta.value));
                 edHost.append(ta);
@@ -1125,7 +1125,7 @@
         } else if (selectedId.startsWith('__src_')) {
             const src = calm.sources.find(s => s.id === selectedId);
             if (src) {
-                frag.append(el('h3', 'sel-title', src.name), el('div', 'sel-sub', `Goes into ${src.count} prompt${src.count === 1 ? '' : 's'}`));
+                frag.append(el('h3', 'sel-title', src.name), el('div', 'sel-sub', Tx('Goes into {n} prompt|Goes into {n} prompts', { n: src.count })));
                 const list = el('div', 'link-list');
                 for (const pid of src.promptIds) {
                     const n = byId.get(pid);
@@ -1140,7 +1140,7 @@
                     });
                     list.append(item);
                 }
-                if (!src.promptIds.length) list.append(el('small', '', 'Not used by any active prompt.'));
+                if (!src.promptIds.length) list.append(el('small', '', Tx('Not used by any active prompt.')));
                 frag.append(list);
 
                 const relProbs = problems.filter(p => p.targetIds.includes(src.id) || p.targetIds.some(id => src.promptIds.includes(id)));
@@ -1152,13 +1152,13 @@
                 frag.append(el('h3', 'sel-title', v.kind === 'global' ? `$${v.name}` : v.name), el('div', 'sel-sub', v.summary));
                 const list = el('div', 'link-list');
                 for (const pid of v.writers) {
-                    const b = el('button', 'link-item plain', `Set in: ${byId.get(pid)?.name || pid}`);
+                    const b = el('button', 'link-item plain', Tx('Set in: {name}', { name: byId.get(pid)?.name || pid }));
                     b.type = 'button';
                     b.addEventListener('click', () => { selectedId = pid; openInspector(pid); scrollCenterToPrompt(pid); applyHighlightClasses(); });
                     list.append(b);
                 }
                 for (const pid of v.readers) {
-                    const b = el('button', 'link-item', `Read in: ${byId.get(pid)?.name || pid}`);
+                    const b = el('button', 'link-item', Tx('Read in: {name}', { name: byId.get(pid)?.name || pid }));
                     b.type = 'button';
                     b.addEventListener('click', () => { selectedId = pid; openInspector(pid); scrollCenterToPrompt(pid); applyHighlightClasses(); });
                     list.append(b);
@@ -1168,9 +1168,9 @@
                 if (relProbs.length) renderProblemCards(relProbs, frag);
             }
         } else {
-            frag.append(el('h3', 'sel-title', problems.length ? `${problems.length} thing${problems.length === 1 ? '' : 's'} to check` : 'Looks good'));
+            frag.append(el('h3', 'sel-title', problems.length ? Tx('{n} thing to check|{n} things to check', { n: problems.length }) : Tx('Looks good')));
             if (!problems.length) {
-                frag.append(el('div', 'sel-sub', 'Click any source, variable, or prompt to inspect it and see its lines.'));
+                frag.append(el('div', 'sel-sub', Tx('Click any source, variable, or prompt to inspect it and see its lines.')));
             } else {
                 renderProblemCards(problems, frag);
             }
@@ -1195,7 +1195,7 @@
         ui.addBtn.disabled = readOnly;
         ui.secBtn.disabled = readOnly;
         ui.probBtn.hidden = problems.length === 0;
-        ui.probBtn.textContent = `${problems.length} issue${problems.length === 1 ? '' : 's'}`;
+        ui.probBtn.textContent = Tx('{n} issue|{n} issues', { n: problems.length });
         ui.saveBtn.disabled = readOnly || !dirty;
     }
 
@@ -1214,7 +1214,7 @@
         if (frames) { studioState.frames = frames; scheduleSaveLayout(); syncFramesToPromptMgr(); }
         await syncToSt(pm);
         await rebuildAndRender();
-        showToast(dragIds.length > 1 ? `Moved ${dragIds.length} prompts` : 'Updated order');
+        showToast(dragIds.length > 1 ? Tx('Moved {count} prompts', { count: dragIds.length }) : Tx('Updated order'));
         return true;
     }
 
@@ -1267,7 +1267,7 @@
         p.content = `${readBody(p)}${readBody(p) ? '\n' : ''}${macro}`;
         await syncToSt(pm);
         await rebuildAndRender();
-        showToast(`Inserted ${macro}`);
+        showToast(Tx('Inserted {macro}', { macro }));
         return true;
     }
 
@@ -1324,7 +1324,7 @@
             if (!pm) return false;
             if (r.markerId && pm.serviceSettings?.prompts?.some(x => x.identifier === r.markerId)) {
                 const ok = await setMarkerEnabled(r.markerId, true);
-                if (ok) showToast(`Added ${r.slot}`);
+                if (ok) showToast(Tx('Added {slot}', { slot: r.slot }));
                 return ok;
             }
             const macro = `{{${r.slot}}}`;
@@ -1367,7 +1367,7 @@
         inspectedId = id;
         await syncToSt(pm);
         await rebuildAndRender();
-        showToast(`Added "${obj.name}"`);
+        showToast(Tx('Added "{name}"', { name: obj.name }));
         return id;
     }
 
@@ -1391,7 +1391,7 @@
         inspectedId = copyId;
         await syncToSt(pm);
         await rebuildAndRender();
-        showToast(`Duplicated "${orig.name || id}"`);
+        showToast(Tx('Duplicated "{name}"', { name: orig.name || id }));
         return copyId;
     }
 
@@ -1400,7 +1400,7 @@
         const pm = await getPM();
         if (!pm?.serviceSettings?.prompts) return false;
         const orig = pm.serviceSettings.prompts.find(x => x.identifier === id);
-        if (!orig || !allowed('isPromptDeletionAllowed', id)) { showToast('SillyTavern needs this one. It can be switched off.'); return false; }
+        if (!orig || !allowed('isPromptDeletionAllowed', id)) { showToast(Tx('SillyTavern needs this one. It can be switched off.')); return false; }
         await snapshotForUndo();
         const order = getOrderArr(pm);
         const idx = order.findIndex(o => o.identifier === id);
@@ -1412,14 +1412,14 @@
         await rebuildAndRender();
         scheduleSaveLayout();
         syncFramesToPromptMgr();
-        showToast(`"${orig.name || id}" is out of the list. "+ Prompt" brings it back.`);
+        showToast(Tx('"{name}" is out of the list. "+ Prompt" brings it back.', { name: orig.name || id }));
         return true;
     }
 
     async function createFrameFromSelection(name) {
         if (readOnly) return null;
         const target = inspectedId || (selectedId && !selectedId.startsWith('__') && !selectedId.startsWith('var:') ? selectedId : '');
-        if (!target) { showToast('Choose the first prompt of the section, then click + Section.'); return null; }
+        if (!target) { showToast(Tx('Choose the first prompt of the section, then click + Section.')); return null; }
         const label = String(name || 'New section').trim() || 'New section';
         await snapshotForUndo();
         const id = `sec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -1455,7 +1455,7 @@
         for (const step of (compiled.steps || []).filter(s => s.enabled)) {
             const box = el('div', 'dry-step');
             box.append(el('b', '', `#${step.orderNum} · ${step.name}`));
-            box.append(el('pre', '', String(step.resolvedText || '').slice(0, 4000) || (graph.promptNodes.find(n => n.id === step.id)?.marker ? '(comes from your card, persona, lorebook or chat)' : '(empty)')));
+            box.append(el('pre', '', String(step.resolvedText || '').slice(0, 4000) || (graph.promptNodes.find(n => n.id === step.id)?.marker ? Tx('(comes from your card, persona, lorebook or chat)') : Tx('(empty)'))));
             ui.dryBody.append(box);
         }
         ui.dryBg.hidden = false;
@@ -1467,7 +1467,7 @@
         const listed = new Set(getOrderArr(lastPm).map(o => o.identifier)), missing = (lastPm?.serviceSettings?.prompts || []).filter(p => p.identifier && !listed.has(p.identifier));
         if (!missing.length) { addNewPromptNode('system'); return; }
         const item = (text, run) => { const b = el('button', 'link-item plain', text); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => { ui.addMenu.hidden = true; run(); }); return b; };
-        ui.addMenu.replaceChildren(item('New prompt', () => addNewPromptNode('system')), el('small', '', 'In the preset, but not in the list'), ...missing.map(p => item(p.name || p.identifier, () => bringBack(p.identifier))));
+        ui.addMenu.replaceChildren(item(Tx('New prompt'), () => addNewPromptNode('system')), el('small', '', Tx('In the preset, but not in the list')), ...missing.map(p => item(p.name || p.identifier, () => bringBack(p.identifier))));
         ui.addMenu.style.left = `${btn.offsetLeft}px`; ui.addMenu.style.top = `${btn.offsetTop + btn.offsetHeight + 4}px`;
         ui.addMenu.hidden = false;
         ui.addMenu.querySelector('button')?.focus();
@@ -1502,28 +1502,28 @@
         studio.hidden = true;
 
         const topbar = el('div', 'topbar');
-        const brand = el('span', 'brand', 'Graph');
-        const hint = el('span', 'hint', 'Click something: only its lines are shown');
+        const brand = el('span', 'brand', Tx('Graph'));
+        const hint = el('span', 'hint', Tx('Click something: only its lines are shown'));
         const search = el('input', 'search');
         search.type = 'search';
-        search.placeholder = 'Find prompt or variable…';
-        search.setAttribute('aria-label', 'Find prompt or variable');
+        search.placeholder = Tx('Find prompt or variable…');
+        search.setAttribute('aria-label', Tx('Find prompt or variable'));
         search.addEventListener('input', () => {
             searchQuery = search.value;
             renderCenter();
             applyHighlightClasses();
         });
         topbar.setAttribute('data-guide', 'ui-plus-studio-tool');
-        const addBtn = el('button', 'tbtn', '+ Prompt');
+        const addBtn = el('button', 'tbtn', Tx('+ Prompt'));
         addBtn.type = 'button';
         addBtn.addEventListener('click', () => openAddMenu(addBtn));
-        const secBtn = el('button', 'tbtn', '+ Section');
+        const secBtn = el('button', 'tbtn', Tx('+ Section'));
         secBtn.type = 'button';
         secBtn.addEventListener('click', () => createFrameFromSelection('New section'));
-        const dryBtn = el('button', 'tbtn', 'Dry run');
+        const dryBtn = el('button', 'tbtn', Tx('Dry run'));
         dryBtn.type = 'button';
         dryBtn.addEventListener('click', () => openDryRunPreview());
-        const probBtn = el('button', 'tbtn warn', '0 issues');
+        const probBtn = el('button', 'tbtn warn', Tx('0 issues'));
         probBtn.type = 'button';
         probBtn.hidden = true;
         probBtn.addEventListener('click', () => {
@@ -1533,23 +1533,23 @@
             renderRight();
             applyHighlightClasses();
         });
-        const linesBtn = el('button', 'tbtn', 'Show all lines');
+        const linesBtn = el('button', 'tbtn', Tx('Show all lines'));
         linesBtn.type = 'button';
         linesBtn.setAttribute('aria-pressed', 'false');
         linesBtn.addEventListener('click', () => setShowAllLines(!showAllLines));
-        const undoBtn = el('button', 'tbtn', 'Undo');
+        const undoBtn = el('button', 'tbtn', Tx('Undo'));
         undoBtn.type = 'button';
         undoBtn.addEventListener('click', () => doUndo());
-        const redoBtn = el('button', 'tbtn', 'Redo');
+        const redoBtn = el('button', 'tbtn', Tx('Redo'));
         redoBtn.type = 'button';
         redoBtn.addEventListener('click', () => doRedo());
-        const saveBtn = el('button', 'tbtn primary standalone-only', 'Save');
+        const saveBtn = el('button', 'tbtn primary standalone-only', Tx('Save'));
         saveBtn.type = 'button';
         saveBtn.addEventListener('click', async () => {
             const pm = await getPM();
-            try { await pm?.saveServiceSettings?.(); dirty = false; showToast('Saved'); updateToolbar(); } catch { showToast('Save failed'); }
+            try { await pm?.saveServiceSettings?.(); dirty = false; showToast(Tx('Saved')); updateToolbar(); } catch { showToast(Tx('Save failed')); }
         });
-        const closeBtn = el('button', 'tbtn standalone-only', 'Close');
+        const closeBtn = el('button', 'tbtn standalone-only', Tx('Close'));
         closeBtn.type = 'button';
         closeBtn.addEventListener('click', () => close());
 
@@ -1587,8 +1587,8 @@
         dryBg.addEventListener('click', e => { if (e.target === dryBg) dryBg.hidden = true; });
         const dryCard = el('div', 'dry-card');
         const dryHdr = el('div', 'dry-hdr');
-        dryHdr.append(el('b', '', 'Dry run (read-only preview)'));
-        const dryClose = el('button', 'tbtn', 'Close');
+        dryHdr.append(el('b', '', Tx('Dry run (read-only preview)')));
+        const dryClose = el('button', 'tbtn', Tx('Close'));
         dryClose.type = 'button';
         dryClose.addEventListener('click', () => { dryBg.hidden = true; });
         dryHdr.append(dryClose);
@@ -1738,8 +1738,8 @@
     }
 
     const tools = () => (!ui || !isOpen ? [] : [
-        ['Show all lines', () => setShowAllLines(!showAllLines), { on: showAllLines }],
-        ['Dry run preview', () => openDryRunPreview()],
+        [Tx('Show all lines'), () => setShowAllLines(!showAllLines), { on: showAllLines }],
+        [Tx('Dry run preview'), () => openDryRunPreview()],
     ]);
 
     function enable(cfg) {

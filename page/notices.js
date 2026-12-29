@@ -50,7 +50,7 @@
             const button = (text, cls, run) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = 'ui-plus-notice'; b.addEventListener('click', e => { e.stopPropagation(); run(b); }); row.append(b); return b; };
             const close = () => { box.dataset.stdeskGone = '1'; own?.clear?.call(window.toastr, $t, { force: true }); };
             if (step) button(step.label, 'main', () => { close(); Promise.resolve(ACTS[step.act]()).catch(() => {}); }).dataset.act = step.act;
-            button('Details', '', b => { said.hidden = !said.hidden; b.setAttribute('aria-expanded', String(!said.hidden)); }).setAttribute('aria-expanded', 'false');
+            button(Tx('Details'), '', b => { said.hidden = !said.hidden; b.setAttribute('aria-expanded', String(!said.hidden)); }).setAttribute('aria-expanded', 'false');
             said.hidden = true;
             said.addEventListener('click', e => e.stopPropagation());
             box.replaceChildren(says, ...(hint ? [hint] : []), row, said);

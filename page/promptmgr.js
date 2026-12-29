@@ -635,7 +635,7 @@
         if (ovUi) {
             const listVisible = Boolean(list && list.isConnected && list.offsetParent !== null);
             ovUi.bulkBar.hidden = selectedIds.size === 0 || !listVisible;
-            ovUi.bulkCnt.textContent = `${selectedIds.size} selected`;
+            ovUi.bulkCnt.textContent = Tx('{count} selected', { count: selectedIds.size });
             ovUi.bulkMigrate.disabled = readOnly;
         }
     }
@@ -697,7 +697,7 @@
         }
         if (changed) {
             await refreshPMRender(pm);
-            showToast(`${mode === 'enable' ? 'Enabled' : mode === 'disable' ? 'Disabled' : 'Inverted'} ${changed} prompt${changed === 1 ? '' : 's'}.`);
+            showToast((mode === 'enable' ? Tx('Enabled {n} prompt.|Enabled {n} prompts.', { n: changed }) : (mode === 'disable' ? Tx('Disabled {n} prompt.|Disabled {n} prompts.', { n: changed }) : Tx('Inverted {n} prompt.|Inverted {n} prompts.', { n: changed }))));
         }
     }
 
@@ -709,7 +709,7 @@
         pm.removePromptOrderForCharacter(pm.activeCharacter);
         pm.addPromptOrderForCharacter(pm.activeCharacter, nextOrder);
         await refreshPMRender(pm);
-        showToast(`Moved ${ids.length} prompt${ids.length === 1 ? '' : 's'}.`);
+        showToast(Tx('Moved {n} prompt.|Moved {n} prompts.', { n: ids.length }));
     }
 
     async function bulkDetach(ids) {
@@ -730,8 +730,8 @@
             detached++;
         }
         if (detached) await refreshPMRender(pm);
-        const note = protectedNames.length ? ` (kept system: ${protectedNames.slice(0, 3).join(', ')})` : '';
-        showToast(`Detached ${detached} prompt${detached === 1 ? '' : 's'}${note}.`, { warn: !detached });
+        const note = protectedNames.length ? (' ' + Tx('(kept system: {names})', { names: protectedNames.slice(0, 3).join(', ') })) : '';
+        showToast(Tx('Detached {n} prompt{note}.|Detached {n} prompts{note}.', { n: detached, note }), { warn: !detached });
         syncSelectionDom();
     }
 
@@ -783,8 +783,8 @@
         groupDialogIds = Array.isArray(ids) ? [...ids] : [];
         if (!ovUi) return;
         ovUi.grpTitle.textContent = groupDialogIds.length
-            ? `Group ${groupDialogIds.length} prompt${groupDialogIds.length === 1 ? '' : 's'} into section`
-            : 'Create virtual section';
+            ? Tx('Group {n} prompt into section|Group {n} prompts into section', { n: groupDialogIds.length })
+            : Tx('Create virtual section');
         ovUi.grpInp.value = '';
         ovUi.grpBackdrop.hidden = false;
         requestAnimationFrame(() => ovUi.grpInp.focus());
@@ -796,7 +796,7 @@
         if (!name) return;
         const ids = groupDialogIds && groupDialogIds.length ? groupDialogIds : [...selectedIds];
         if (!ids.length) {
-            showToast('Select at least one prompt first (Ctrl+Click or checkboxes).', { warn: true });
+            showToast(Tx('Select at least one prompt first (Ctrl+Click or checkboxes).'), { warn: true });
             ovUi.grpBackdrop.hidden = true;
             return;
         }
@@ -817,7 +817,7 @@
         await persistPresetGroups();
         if (kit.parts.prompteditor?.panelListOn?.()) await kit.parts.prompteditor.reloadSections?.();
         else await syncListDom();
-        showToast(`Grouped ${ids.length} prompt${ids.length === 1 ? '' : 's'} into "${name}".`);
+        showToast(Tx('Grouped {n} prompt into "{name}".|Grouped {n} prompts into "{name}".', { n: ids.length, name }));
     }
 
     function allActiveSections(prompts, order, listEl) {
@@ -888,7 +888,7 @@
             (li.querySelector('.completion_prompt_manager_prompt_name') || li).append(b);
         }
         const name = rec.list.find(v => v.id === rec.on).name;
-        b.lastChild.data = own.place(rec); b.title = name; b.setAttribute('aria-label', `Versions: ${name}`);
+        b.lastChild.data = own.place(rec); b.title = name; b.setAttribute('aria-label', Tx('Versions: {name}', { name }));
     }
 
     async function syncListDom() {
@@ -940,7 +940,7 @@
                     chk.className = 'stdesk-pm-chk';
                     chk.setAttribute(OWN_ATTR, '1');
                     chk.setAttribute('data-guide', 'ui-plus-pm-bulk');
-                    chk.title = 'Select prompt (Ctrl+Click or Shift+Click)';
+                    chk.title = Tx('Select prompt (Ctrl+Click or Shift+Click)');
                     chk.addEventListener('click', e => {
                         e.stopPropagation();
                         toggleSelectId(id, { shift: e.shiftKey });
@@ -990,7 +990,7 @@
                 const chev = el('span', 'sec-chev', '▾');
                 const title = el('span', 'sec-name', sec.name);
                 const meta = el('span', 'sec-meta', `${enabledCnt}/${sec.promptIds.length} · ${secTokens}t`);
-                const togBtn = el('button', 'sec-btn', enabledCnt === sec.promptIds.length ? 'Disable all' : 'Enable all');
+                const togBtn = el('button', 'sec-btn', enabledCnt === sec.promptIds.length ? Tx('Disable all') : Tx('Enable all'));
                 togBtn.type = 'button';
                 togBtn.setAttribute('data-guide', 'ui-plus-pm-section');
                 togBtn.addEventListener('click', e => {
@@ -1002,7 +1002,7 @@
                 if (!sec.auto) {
                     const unBtn = el('button', 'sec-btn', '×');
                     unBtn.type = 'button';
-                    unBtn.title = 'Ungroup section (keeps prompts untouched)';
+                    unBtn.title = Tx('Ungroup section (keeps prompts untouched)');
                     unBtn.setAttribute('data-guide', 'ui-plus-pm-section');
                     unBtn.addEventListener('click', async e => {
                         e.stopPropagation();
@@ -1041,11 +1041,11 @@
                 barUi.compactBtn.classList.toggle('on', !!groupState.compact);
                 if (barUi.foldBtn) {
                     const allFolded = sections.length > 0 && sections.every(s => s.collapsed);
-                    barUi.foldBtn.textContent = allFolded ? 'Expand all' : 'Fold all';
+                    barUi.foldBtn.textContent = allFolded ? Tx('Expand all') : Tx('Fold all');
                 }
                 for (const pBtn of barUi.filterBtns) pBtn.classList.toggle('on', pBtn.dataset.mode === filterMode);
 
-                barUi.jumpRow.replaceChildren(el('span', 'jump-lbl', 'Jump:'));
+                barUi.jumpRow.replaceChildren(el('span', 'jump-lbl', Tx('Jump:')));
                 const addJump = (label, onClick, secColor = '') => {
                     const b = el('button', 'jpill' + (secColor ? ' sec' : ''), label);
                     b.type = 'button';
@@ -1054,14 +1054,14 @@
                     b.addEventListener('click', onClick);
                     barUi.jumpRow.append(b);
                 };
-                addJump('Top', () => { if (rows[0]) kit.intoView(rows[0], { block: 'center', gentle: true }); });
-                for (const [id, lbl] of [['main', 'Main'], ['worldInfoBefore', 'World Info'], ['chatHistory', 'Chat History'], ['jailbreak', 'Post-History']]) {
+                addJump(Tx('Top'), () => { if (rows[0]) kit.intoView(rows[0], { block: 'center', gentle: true }); });
+                for (const [id, lbl] of [['main', Tx('Main')], ['worldInfoBefore', Tx('World Info')], ['chatHistory', Tx('Chat History')], ['jailbreak', Tx('Post-History')]]) {
                     if (rowById.has(id)) addJump(lbl, () => jumpToPromptRow(id));
                 }
                 for (const sec of sections) {
                     addJump(sec.name, () => jumpToPromptRow(sec.promptIds[0]), sec.color);
                 }
-                addJump('Bottom', () => { const last = rows[rows.length - 1]; if (last) kit.intoView(last, { block: 'center', gentle: true }); });
+                addJump(Tx('Bottom'), () => { const last = rows[rows.length - 1]; if (last) kit.intoView(last, { block: 'center', gentle: true }); });
             }
 
             // Prune selection of any detached ids
@@ -1152,7 +1152,7 @@
                         li.classList.add('stdesk-pm-drag-mate');
                     }
                 }
-                const badge = el('span', 'stdesk-pm-drag-badge', `Moving ${selectedIds.size} prompts`);
+                const badge = el('span', 'stdesk-pm-drag-badge', Tx('Moving {count} prompts', { count: selectedIds.size }));
                 badge.setAttribute(OWN_ATTR, '1');
                 itemEl.append(badge);
             });
@@ -1185,7 +1185,7 @@
                 data.pm.removePromptOrderForCharacter(data.pm.activeCharacter);
                 data.pm.addPromptOrderForCharacter(data.pm.activeCharacter, merged);
                 await refreshPMRender(data.pm);
-                showToast(`Moved ${selSnap.length} selected prompts together.`);
+                showToast(Tx('Moved {count} selected prompts together.', { count: selSnap.length }));
             });
         }
     }
@@ -1215,12 +1215,12 @@
             const searchWrap = el('div', 'search-wrap');
             const searchInp = el('input', 'search-inp');
             searchInp.type = 'text';
-            searchInp.placeholder = 'Filter';
-            searchInp.setAttribute('aria-label', 'Filter prompts');
+            searchInp.placeholder = Tx('Filter');
+            searchInp.setAttribute('aria-label', Tx('Filter prompts'));
             searchInp.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             const clearX = el('button', 'clear-x', '×');
             clearX.type = 'button';
-            clearX.title = 'Clear filter';
+            clearX.title = Tx('Clear filter');
             clearX.hidden = true;
             clearX.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             searchInp.addEventListener('input', () => {
@@ -1236,9 +1236,9 @@
             });
             searchWrap.append(searchInp, clearX);
 
-            const chkBtn = el('button', 'tbtn', '☑ Select');
+            const chkBtn = el('button', 'tbtn', Tx('☑ Select'));
             chkBtn.type = 'button';
-            chkBtn.title = 'Always show multi-select checkboxes';
+            chkBtn.title = Tx('Always show multi-select checkboxes');
             chkBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             chkBtn.addEventListener('click', async () => {
                 groupState.showCheckboxes = !groupState.showCheckboxes;
@@ -1247,9 +1247,9 @@
                 barUi.chkBtn.classList.toggle('on', !!groupState.showCheckboxes);
             });
 
-            const compactBtn = el('button', 'tbtn', 'Compact');
+            const compactBtn = el('button', 'tbtn', Tx('Compact'));
             compactBtn.type = 'button';
-            compactBtn.title = 'Toggle compact prompt density';
+            compactBtn.title = Tx('Toggle compact prompt density');
             compactBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             compactBtn.addEventListener('click', async () => {
                 groupState.compact = !groupState.compact;
@@ -1258,19 +1258,19 @@
                 barUi.compactBtn.classList.toggle('on', !!groupState.compact);
             });
 
-            const foldBtn = el('button', 'tbtn', 'Fold all');
+            const foldBtn = el('button', 'tbtn', Tx('Fold all'));
             foldBtn.type = 'button';
-            foldBtn.title = 'Collapse or expand all virtual sections';
+            foldBtn.title = Tx('Collapse or expand all virtual sections');
             foldBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             foldBtn.addEventListener('click', () => {
-                const wantFold = foldBtn.textContent !== 'Expand all';
-                foldBtn.textContent = wantFold ? 'Expand all' : 'Fold all';
+                const wantFold = foldBtn.dataset.fold !== '1';
+                foldBtn.dataset.fold = wantFold ? '1' : ''; foldBtn.textContent = wantFold ? Tx('Expand all') : Tx('Fold all');
                 collapseExpandAllSections(wantFold);
             });
 
-            const addSecBtn = el('button', 'tbtn', '+ Section');
+            const addSecBtn = el('button', 'tbtn', Tx('+ Section'));
             addSecBtn.type = 'button';
-            addSecBtn.title = 'Group selected prompts into a collapsible virtual section';
+            addSecBtn.title = Tx('Group selected prompts into a collapsible virtual section');
             addSecBtn.setAttribute('data-guide', 'ui-plus-pm-toolbar');
             addSecBtn.addEventListener('click', () => openGroupDialog([...selectedIds]));
 
@@ -1283,8 +1283,8 @@
                 b.addEventListener('click', run);
                 return b;
             };
-            const editBtn = icoBtn('fa-pen', 'Edit', 'Open the prompt editor', () => kit.parts.prompteditor?.open?.());
-            const moreBtn = icoBtn('fa-ellipsis', '', 'Filters, sections and more', () => { barOpen = !barOpen; showBar(); });
+            const editBtn = icoBtn('fa-pen', Tx('Edit'), Tx('Open the prompt editor'), () => kit.parts.prompteditor?.open?.());
+            const moreBtn = icoBtn('fa-ellipsis', '', Tx('Filters, sections and more'), () => { barOpen = !barOpen; showBar(); });
             row1.append(searchWrap, editBtn, moreBtn);
             const rowActs = el('div', 'tb-row');
             rowActs.append(chkBtn, compactBtn, foldBtn, addSecBtn);
@@ -1292,7 +1292,7 @@
             const row2 = el('div', 'tb-row');
             const pills = el('div', 'pills');
             const filterBtns = [];
-            for (const [mode, lbl] of [['all', 'All'], ['enabled', 'Enabled'], ['disabled', 'Disabled'], ['macros', 'Macros'], ['depth', '@Depth'], ['heavy', '>500t']]) {
+            for (const [mode, lbl] of [['all', Tx('All')], ['enabled', Tx('Enabled')], ['disabled', Tx('Disabled')], ['macros', Tx('Macros')], ['depth', '@Depth'], ['heavy', '>500t']]) {
                 const b = el('button', 'pill' + (mode === 'all' ? ' on' : ''), lbl);
                 b.type = 'button';
                 b.dataset.mode = mode;
@@ -1335,32 +1335,32 @@
         const curOn = Boolean(orderMap.get(id)?.enabled), came = own && !multi && !p.marker ? await own.came(id).catch(() => null) : null;
         if (!on || !ovUi) return;
         showMenu([
-            { head: multi ? `${n} selected prompts` : (p.name || id) },
-            !multi && ['Edit prompt', () => editPromptById(id), { off: !pm.isPromptEditAllowed?.(p) }],
-            [multi ? `Enable all (${n})` : (curOn ? 'Disable prompt' : 'Enable prompt'), () => bulkSetEnabled(targetIds, multi ? 'enable' : (curOn ? 'disable' : 'enable'))],
-            multi && [`Disable all (${n})`, () => bulkSetEnabled(targetIds, 'disable')],
-            own && targetIds.some(x => !byId.get(x)?.marker) && [multi ? 'New versions' : 'New version', () => own.add(targetIds), { off: readOnly }],
-            own && multi && ['Make one with versions', () => { clearSelection(); own.join(targetIds); }, { off: readOnly }],
+            { head: multi ? Tx('{count} selected prompts', { count: n }) : (p.name || id) },
+            !multi && [Tx('Edit prompt'), () => editPromptById(id), { off: !pm.isPromptEditAllowed?.(p) }],
+            [multi ? Tx('Enable all ({count})', { count: n }) : (curOn ? Tx('Disable prompt') : Tx('Enable prompt')), () => bulkSetEnabled(targetIds, multi ? 'enable' : (curOn ? 'disable' : 'enable'))],
+            multi && [Tx('Disable all ({count})', { count: n }), () => bulkSetEnabled(targetIds, 'disable')],
+            own && targetIds.some(x => !byId.get(x)?.marker) && [multi ? Tx('New versions') : Tx('New version'), () => own.add(targetIds), { off: readOnly }],
+            own && multi && [Tx('Make one with versions'), () => { clearSelection(); own.join(targetIds); }, { off: readOnly }],
             came,
-            own && !multi && !p.marker && ['Duplicate prompt', () => own.duplicate(id), { off: readOnly }],
+            own && !multi && !p.marker && [Tx('Duplicate prompt'), () => own.duplicate(id), { off: readOnly }],
             '-',
-            ['Move to Top', () => bulkMoveTo(targetIds, 'top')],
-            ['Move Before Chat History', () => bulkMoveTo(targetIds, 'before:chatHistory')],
-            ['Move After Chat History', () => bulkMoveTo(targetIds, 'after:chatHistory')],
-            ['Move to Bottom', () => bulkMoveTo(targetIds, 'bottom')],
-            ['Group into Section…', () => openGroupDialog(targetIds)],
-            ...(() => { const Q = kit.ai?.quick, what = targetIds.filter(x => byId.get(x) && pm.isPromptToggleAllowed?.(byId.get(x)) !== false).map(p => ({ p })); if (!what.length || !Q?.can()) return []; const all = what.every(w => Q.has(w)); return [[all ? 'Take out of Quick settings' : 'Show in Quick settings', () => what.forEach(w => Q.has(w) !== !all && Q.set(w, !all)), { off: readOnly }]]; })(),
+            [Tx('Move to Top'), () => bulkMoveTo(targetIds, 'top')],
+            [Tx('Move Before Chat History'), () => bulkMoveTo(targetIds, 'before:chatHistory')],
+            [Tx('Move After Chat History'), () => bulkMoveTo(targetIds, 'after:chatHistory')],
+            [Tx('Move to Bottom'), () => bulkMoveTo(targetIds, 'bottom')],
+            [Tx('Group into Section…'), () => openGroupDialog(targetIds)],
+            ...(() => { const Q = kit.ai?.quick, what = targetIds.filter(x => byId.get(x) && pm.isPromptToggleAllowed?.(byId.get(x)) !== false).map(p => ({ p })); if (!what.length || !Q?.can()) return []; const all = what.every(w => Q.has(w)); return [[all ? Tx('Take out of Quick settings') : Tx('Show in Quick settings'), () => what.forEach(w => Q.has(w) !== !all && Q.set(w, !all)), { off: readOnly }]]; })(),
             '-',
-            [multi ? `Copy ${n} prompts to another preset…` : 'Copy to another preset…', () => openMigrateDialog(targetIds), { cls: 'accent', off: readOnly }],
-            !multi && ['Copy Prompt JSON', () => {
+            [multi ? Tx('Copy {count} prompts to another preset…', { count: n }) : Tx('Copy to another preset…'), () => openMigrateDialog(targetIds), { cls: 'accent', off: readOnly }],
+            !multi && [Tx('Copy Prompt JSON'), () => {
                 try {
                     navigator.clipboard?.writeText?.(JSON.stringify(p, null, 2));
-                    showToast(`Copied JSON for "${p.name || id}".`);
-                } catch { showToast('Clipboard unavailable.', { warn: true }); }
+                    showToast(Tx('Copied JSON for "{name}".', { name: p.name || id }));
+                } catch { showToast(Tx('Clipboard unavailable.'), { warn: true }); }
             }],
             '-',
-            [multi ? `Detach ${n} from order` : 'Detach from order', () => bulkDetach(targetIds), { cls: 'danger' }],
-            own && [multi ? `Delete ${n} prompts` : 'Delete prompt', () => bulkDelete(targetIds), { cls: 'danger', off: readOnly }],
+            [multi ? Tx('Detach {count} from order', { count: n }) : Tx('Detach from order'), () => bulkDetach(targetIds), { cls: 'danger' }],
+            own && [multi ? Tx('Delete {count} prompts', { count: n }) : Tx('Delete prompt'), () => bulkDelete(targetIds), { cls: 'danger', off: readOnly }],
         ], x, y);
     }
 
@@ -1375,7 +1375,7 @@
             if (it.head !== undefined) return el('div', 'ctx-hdr', it.head);
             if (it.field !== undefined) {
                 const i = el('input', 'd-inp');
-                i.value = it.field; i.setAttribute('data-guide', 'ui-plus-pe-versions'); i.setAttribute('aria-label', 'Name');
+                i.value = it.field; i.setAttribute('data-guide', 'ui-plus-pe-versions'); i.setAttribute('aria-label', Tx('Name'));
                 menuField = (keep, on) => { menuField = null; closeContextMenu(); it.done(keep ? i.value : null, on); };
                 i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); menuField?.(true, true); } });
                 return i;
@@ -1388,7 +1388,7 @@
             b.addEventListener('click', () => { closeContextMenu(); run(); });
             if (!more) return b;
             const line = el('div', 'ctx-line'), dots = el('button', 'ctx-more', '⋯');
-            dots.type = 'button'; dots.setAttribute('data-guide', 'ui-plus-pm-ctx'); dots.setAttribute('aria-label', `More for ${text}`);
+            dots.type = 'button'; dots.setAttribute('data-guide', 'ui-plus-pm-ctx'); dots.setAttribute('aria-label', Tx('More for {text}', { text }));
             dots.addEventListener('click', () => { closeContextMenu(); more(); });
             line.append(b, dots);
             return line;
@@ -1435,8 +1435,8 @@
         ovUi.migSearch.value = '';
         for (const r of ovUi.migBackdrop.querySelectorAll('input[type="radio"]')) r.checked = r.value === migrateMode;
         ovUi.migBackdrop.querySelectorAll('select.mig-sel').forEach(s => { s.selectedIndex = 0; });
-        ovUi.migRun.textContent = 'Copy';
-        ovUi.migTitle.textContent = `Copy ${list.length === 1 ? 'a prompt' : `${list.length} prompts`} to another preset`;
+        ovUi.migRun.textContent = Tx('Copy');
+        ovUi.migTitle.textContent = Tx('Copy a prompt to another preset|Copy {n} prompts to another preset', { n: list.length });
         migrateRegex = [];
         ovUi.migRegexRow.hidden = true; ovUi.migRegex.checked = true;
         ovUi.migBackdrop.hidden = false;
@@ -1455,7 +1455,7 @@
         const of = X.tiesOfEach(scripts, tied, all.map(p => ({ identifier: p.identifier, marker: p.marker, content: body(p) })));
         // (one of a version that waits is off here and isn't meant to be)
         migrateRegex = scripts.map((s, i) => ({ s: meant[i], ids: of.get(s) })).filter(r => r.ids?.some(id => ids.includes(id)));
-        ovUi.migRegexText.textContent = migrateRegex.length === 1 ? 'With its regex' : `With the ${migrateRegex.length} regexes that go with ${ids.length === 1 ? 'it' : 'them'}`;
+        ovUi.migRegexText.textContent = migrateRegex.length === 1 ? Tx('With its regex') : Tx('With the {migrateRegex} regexes that go with it|With the {migrateRegex} regexes that go with them', { n: ids.length, migrateRegex: migrateRegex.length });
         ovUi.migRegexRow.hidden = !migrateRegex.length;
     }
 
@@ -1477,7 +1477,7 @@
         const filtered = q ? allNames.filter(n => n.toLowerCase().includes(q)) : allNames;
         ovUi.migList.replaceChildren();
         if (!filtered.length) {
-            ovUi.migList.append(el('div', 'empty', 'No other Chat Completion presets found.'));
+            ovUi.migList.append(el('div', 'empty', Tx('No other Chat Completion presets found.')));
             ovUi.migRun.disabled = true;
             return;
         }
@@ -1494,8 +1494,8 @@
             row.setAttribute('data-guide', 'ui-plus-pm-migrate');
             row.append(el('span', '', name));
             const right = el('span', 'sel-acts');
-            right.append(el('span', 'badge', `${pCount} prompts`));
-            if (colls.length) right.append(el('span', 'badge warn', `${colls.length} conflict${colls.length === 1 ? '' : 's'}`));
+            right.append(el('span', 'badge', Tx('{count} prompts', { count: pCount })));
+            if (colls.length) right.append(el('span', 'badge warn', Tx('{n} conflict|{n} conflicts', { n: colls.length })));
             row.append(right);
             row.addEventListener('click', () => {
                 migrateTargetName = name;
@@ -1533,12 +1533,12 @@
         const pmMgr = ctx?.getPresetManager?.('openai');
         const data = await getPromptData();
         if (!pmMgr || !data) {
-            showToast('Preset manager unavailable.', { warn: true });
+            showToast(Tx('Preset manager unavailable.'), { warn: true });
             return false;
         }
         const targetObj = pmMgr.getCompletionPresetByName(migrateTargetName);
         if (!targetObj) {
-            showToast(`Target preset "${migrateTargetName}" not found.`, { warn: true });
+            showToast(Tx('Target preset "{name}" not found.', { name: migrateTargetName }), { warn: true });
             return false;
         }
         const srcPrompts = migrateSourceIds.map(id => data.byId.get(id)).filter(Boolean);
@@ -1555,7 +1555,7 @@
         const totalChanged = res.added.length + res.overwritten.length;
         if (!totalChanged) {
             closeMigrateDialog();
-            showToast(`Skipped all ${res.skipped.length} colliding prompt(s) in "${migrateTargetName}".`, { warn: true });
+            showToast(Tx('Skipped all {skipped} colliding prompt(s) in "{name}".', { skipped: res.skipped.length, name: migrateTargetName }), { warn: true });
             return false;
         }
 
@@ -1618,9 +1618,8 @@
             disallow: allowed ? () => engine.disallowPresetScripts('openai', lastTarget) : null,
         };
         closeMigrateDialog();
-        const verb = migrateMode === 'move' ? 'Moved' : 'Copied';
-        const skipTxt = res.skipped.length ? ` (${res.skipped.length} skipped)` : '';
-        const said = `${verb} ${totalChanged} prompt${totalChanged === 1 ? '' : 's'}${regexes ? ` and ${migrateMode === 'move' ? 'copied ' : ''}${regexes} regex${regexes === 1 ? '' : 'es'}` : ''} to "${migrateTargetName}"${skipTxt}.`;
+        const what = Tx('{n} prompt|{n} prompts', { n: totalChanged }), its = regexes ? Tx('{n} regex|{n} regexes', { n: regexes }) : '', skip = res.skipped.length ? ` ${Tx('({count} skipped)', { count: res.skipped.length })}` : '', words = { what, its, name: migrateTargetName, skip };
+        const said = migrateMode === 'move' ? (its ? Tx('Moved {what} and copied {its} to "{name}"{skip}.', words) : Tx('Moved {what} to "{name}"{skip}.', words)) : its ? Tx('Copied {what} and {its} to "{name}"{skip}.', words) : Tx('Copied {what} to "{name}"{skip}.', words);
         if (!kit.parts.prompteditor?.getState?.().open) showToast(said, { undo: true, ms: 12000 }); // (the prompt editor says it itself)
         tellEditor(said, movedIds.length > 0, undoLastMigration);
         syncSelectionDom();
@@ -1650,7 +1649,7 @@
         if (u.movedIds.length) {
             const curName = activePresetName();
             if (u.sourcePresetName && curName !== u.sourcePresetName) {
-                showToast(`Restored "${u.targetName}", but skipped source restore (switched away from "${u.sourcePresetName}").`, { warn: true });
+                showToast(Tx('Restored "{name}", but skipped source restore (switched away from "{source}").', { name: u.targetName, source: u.sourcePresetName }), { warn: true });
                 return true;
             }
             const data = await getPromptData();
@@ -1667,8 +1666,8 @@
                 await refreshPMRender(data.pm);
             }
         }
-        showToast(`"${u.targetName}" is as it was.`, { undo: false });
-        tellEditor(`"${u.targetName}" is as it was.`, u.movedIds.length > 0);
+        showToast(Tx('"{name}" is as it was.', { name: u.targetName }), { undo: false });
+        tellEditor(Tx('"{name}" is as it was.', { name: u.targetName }), u.movedIds.length > 0);
         return true;
     }
 
@@ -1687,7 +1686,7 @@
         // 1. Floating Bulk Action Bar
         const bulkBar = el('div', 'bulk-bar');
         bulkBar.hidden = true;
-        const bulkCnt = el('span', 'bulk-cnt', '0 selected');
+        const bulkCnt = el('span', 'bulk-cnt', Tx('0 selected'));
         const mkB = (lbl, fn, cls = '') => {
             const b = el('button', 'bbtn' + (cls ? ` ${cls}` : ''), lbl);
             b.type = 'button';
@@ -1695,16 +1694,16 @@
             b.addEventListener('click', fn);
             return b;
         };
-        const bulkAll = mkB('All visible', selectAllVisible);
-        const bulkClear = mkB('Clear', clearSelection);
-        const bulkEn = mkB('Enable', () => bulkSetEnabled([...selectedIds], 'enable'));
-        const bulkDis = mkB('Disable', () => bulkSetEnabled([...selectedIds], 'disable'));
-        const bulkInv = mkB('Invert', () => bulkSetEnabled([...selectedIds], 'invert'));
+        const bulkAll = mkB(Tx('All visible'), selectAllVisible);
+        const bulkClear = mkB(Tx('Clear'), clearSelection);
+        const bulkEn = mkB(Tx('Enable'), () => bulkSetEnabled([...selectedIds], 'enable'));
+        const bulkDis = mkB(Tx('Disable'), () => bulkSetEnabled([...selectedIds], 'disable'));
+        const bulkInv = mkB(Tx('Invert'), () => bulkSetEnabled([...selectedIds], 'invert'));
 
         const bulkMoveSel = el('select', 'bsel');
-        bulkMoveSel.setAttribute('aria-label', 'Move selected prompts');
+        bulkMoveSel.setAttribute('aria-label', Tx('Move selected prompts'));
         bulkMoveSel.setAttribute('data-guide', 'ui-plus-pm-bulk');
-        for (const [v, l] of [['', 'Move to…'], ['top', 'Top'], ['before:chatHistory', 'Before Chat History'], ['after:chatHistory', 'After Chat History'], ['bottom', 'Bottom']]) {
+        for (const [v, l] of [['', Tx('Move to…')], ['top', Tx('Top')], ['before:chatHistory', Tx('Before Chat History')], ['after:chatHistory', Tx('After Chat History')], ['bottom', Tx('Bottom')]]) {
             const o = el('option', '', l); o.value = v; bulkMoveSel.append(o);
         }
         bulkMoveSel.addEventListener('change', () => {
@@ -1713,17 +1712,17 @@
             if (v) bulkMoveTo([...selectedIds], v);
         });
 
-        const bulkGrp = mkB('Group…', () => openGroupDialog([...selectedIds]));
-        const bulkMigrate = mkB('Copy to…', () => openMigrateDialog([...selectedIds]), 'primary');
-        const bulkDetachBtn = mkB('Detach', () => bulkDetach([...selectedIds]), 'danger');
-        const bulkDelBtn = mkB('Delete', () => bulkDelete([...selectedIds]), 'danger');
+        const bulkGrp = mkB(Tx('Group…'), () => openGroupDialog([...selectedIds]));
+        const bulkMigrate = mkB(Tx('Copy to…'), () => openMigrateDialog([...selectedIds]), 'primary');
+        const bulkDetachBtn = mkB(Tx('Detach'), () => bulkDetach([...selectedIds]), 'danger');
+        const bulkDelBtn = mkB(Tx('Delete'), () => bulkDelete([...selectedIds]), 'danger');
         bulkBar.append(bulkCnt, bulkAll, bulkClear, bulkEn, bulkDis, bulkInv, bulkMoveSel, bulkGrp, bulkMigrate, bulkDetachBtn, bulkDelBtn);
 
         // 2. Toast
         const toast = el('div', 'toast');
         toast.hidden = true;
         const toastMsg = el('span', 'toast-msg', '');
-        const toastUndo = el('button', 'bbtn primary', 'Undo');
+        const toastUndo = el('button', 'bbtn primary', Tx('Undo'));
         toastUndo.type = 'button';
         toastUndo.setAttribute('data-guide', 'ui-plus-pm-migrate');
         toastUndo.addEventListener('click', () => undoLastMigration());
@@ -1745,7 +1744,7 @@
         migDialog.setAttribute('role', 'dialog');
         migDialog.setAttribute('aria-modal', 'true');
         const migHead = el('div', 'd-head');
-        const migTitle = el('span', '', 'Copy prompts to another preset');
+        const migTitle = el('span', '', Tx('Copy prompts to another preset'));
         const migClose = el('button', 'd-close', '×');
         migClose.type = 'button';
         migClose.setAttribute('data-guide', 'ui-plus-pm-migrate');
@@ -1755,7 +1754,7 @@
         const migBody = el('div', 'd-body');
         const migSearch = el('input', 'd-inp');
         migSearch.type = 'text';
-        migSearch.placeholder = 'Search target presets…';
+        migSearch.placeholder = Tx('Search target presets…');
         migSearch.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migSearch.addEventListener('input', () => { migrateSearch = migSearch.value; renderMigratePresets(); });
 
@@ -1763,24 +1762,24 @@
 
         const migGrid = el('div', 'mig-grid');
         // Action mode (Copy vs Move)
-        migGrid.append(el('span', 'mig-lbl', 'Action'));
+        migGrid.append(el('span', 'mig-lbl', Tx('Action')));
         const modeRadios = el('div', 'mig-radios');
-        for (const [val, lbl] of [['copy', 'Copy (keep in current)'], ['move', 'Move (copy & detach here)']]) {
+        for (const [val, lbl] of [['copy', Tx('Copy (keep in current)')], ['move', Tx('Move (copy & detach here)')]]) {
             const l = el('label');
             const inp = document.createElement('input');
             inp.type = 'radio'; inp.name = 'pm-mig-mode'; inp.value = val; inp.checked = val === 'copy';
             inp.setAttribute('data-guide', 'ui-plus-pm-migrate');
-            inp.addEventListener('change', () => { if (inp.checked) { migrateMode = val; migRun.textContent = val === 'move' ? 'Move' : 'Copy'; } });
+            inp.addEventListener('change', () => { if (inp.checked) { migrateMode = val; migRun.textContent = val === 'move' ? Tx('Move') : Tx('Copy'); } });
             l.append(inp, document.createTextNode(lbl));
             modeRadios.append(l);
         }
         migGrid.append(modeRadios);
 
         // Insert position
-        migGrid.append(el('span', 'mig-lbl', 'Insert position'));
+        migGrid.append(el('span', 'mig-lbl', Tx('Insert position')));
         const posSel = el('select', 'mig-sel');
         posSel.setAttribute('data-guide', 'ui-plus-pm-migrate');
-        for (const [v, l] of [['end', 'End of prompt order'], ['start', 'Start of prompt order'], ['beforeChatHistory', 'Before Chat History'], ['afterChatHistory', 'After Chat History'], ['afterId', 'After a specific prompt…']]) {
+        for (const [v, l] of [['end', Tx('End of prompt order')], ['start', Tx('Start of prompt order')], ['beforeChatHistory', Tx('Before Chat History')], ['afterChatHistory', Tx('After Chat History')], ['afterId', Tx('After a specific prompt…')]]) {
             const o = el('option', '', l); o.value = v; posSel.append(o);
         }
         posSel.addEventListener('change', () => {
@@ -1789,7 +1788,7 @@
         });
         migGrid.append(posSel);
 
-        const migAfterLbl = el('span', 'mig-lbl', 'After prompt');
+        const migAfterLbl = el('span', 'mig-lbl', Tx('After prompt'));
         const migAfterSel = el('select', 'mig-sel');
         migAfterSel.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migAfterSel.addEventListener('change', () => { migrateAfterId = migAfterSel.value; });
@@ -1800,10 +1799,10 @@
         migGrid.append(migAfterRow);
 
         // Collision policy
-        migGrid.append(el('span', 'mig-lbl', 'If name/ID exists'));
+        migGrid.append(el('span', 'mig-lbl', Tx('If name/ID exists')));
         const confSel = el('select', 'mig-sel');
         confSel.setAttribute('data-guide', 'ui-plus-pm-migrate');
-        for (const [v, l] of [['rename', 'Keep both (auto-rename)'], ['overwrite', 'Overwrite target prompt'], ['skip', 'Skip colliding prompt']]) {
+        for (const [v, l] of [['rename', Tx('Keep both (auto-rename)')], ['overwrite', Tx('Overwrite target prompt')], ['skip', Tx('Skip colliding prompt')]]) {
             const o = el('option', '', l); o.value = v; confSel.append(o);
         }
         confSel.addEventListener('change', () => { migrateConflict = confSel.value; });
@@ -1818,13 +1817,13 @@
         migBody.append(migSearch, migList, migGrid);
 
         const migFoot = el('div', 'd-foot');
-        migFoot.append(el('span', '', 'Target preset is backed up automatically (1-click Undo).'));
+        migFoot.append(el('span', '', Tx('Target preset is backed up automatically (1-click Undo).')));
         const migBtns = el('div', 'd-foot-r');
-        const migCancel = el('button', 'bbtn', 'Cancel');
+        const migCancel = el('button', 'bbtn', Tx('Cancel'));
         migCancel.type = 'button';
         migCancel.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migCancel.addEventListener('click', closeMigrateDialog);
-        const migRun = el('button', 'bbtn primary', 'Copy');
+        const migRun = el('button', 'bbtn primary', Tx('Copy'));
         migRun.type = 'button';
         migRun.setAttribute('data-guide', 'ui-plus-pm-migrate');
         migRun.addEventListener('click', () => executeMigration());
@@ -1839,7 +1838,7 @@
         grpBackdrop.hidden = true;
         const grpDialog = el('div', 'dialog mini');
         const grpHead = el('div', 'd-head');
-        const grpTitle = el('span', '', 'Group into section');
+        const grpTitle = el('span', '', Tx('Group into section'));
         const grpClose = el('button', 'd-close', '×');
         grpClose.type = 'button';
         grpClose.setAttribute('data-guide', 'ui-plus-pm-section');
@@ -1848,18 +1847,18 @@
         const grpBody = el('div', 'd-body');
         const grpInp = el('input', 'd-inp');
         grpInp.type = 'text';
-        grpInp.placeholder = 'Section name (e.g. Core Rules, Thinking)…';
+        grpInp.placeholder = Tx('Section name (e.g. Core Rules, Thinking)…');
         grpInp.setAttribute('data-guide', 'ui-plus-pm-section');
         grpInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commitGroupDialog(); } });
         grpBody.append(grpInp);
         const grpFoot = el('div', 'd-foot');
-        grpFoot.append(el('span', '', 'Saved locally; never edits preset JSON.'));
+        grpFoot.append(el('span', '', Tx('Saved locally; never edits preset JSON.')));
         const grpBtns = el('div', 'd-foot-r');
-        const grpCancel = el('button', 'bbtn', 'Cancel');
+        const grpCancel = el('button', 'bbtn', Tx('Cancel'));
         grpCancel.type = 'button';
         grpCancel.setAttribute('data-guide', 'ui-plus-pm-section');
         grpCancel.addEventListener('click', () => { grpBackdrop.hidden = true; });
-        const grpOk = el('button', 'bbtn primary', 'Create');
+        const grpOk = el('button', 'bbtn primary', Tx('Create'));
         grpOk.type = 'button';
         grpOk.setAttribute('data-guide', 'ui-plus-pm-section');
         grpOk.addEventListener('click', () => commitGroupDialog());

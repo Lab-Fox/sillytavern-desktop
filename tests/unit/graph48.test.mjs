@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import './small-dom.mjs';
 import * as PG from '../../shared/promptgraph.js';
 import * as PE from '../../shared/prompteditor.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const sleep = ms => new Promise(r => setTimeout(r, ms)), groups = {}, studio = {}, editors = [], heard = {};
 Object.assign(globalThis, { __stDesktopPromptGraph: PG, __stDesktopPromptEditor: PE });
@@ -18,6 +19,7 @@ const kit = globalThis.__stDesktopPageKit = { parts: { ide: { createEditor: asyn
 let saves = 0;
 const pm = globalThis.__stDesktopPM = { activeCharacter: { id: 100001 }, serviceSettings: {}, getPromptOrderForCharacter() { return this.serviceSettings.prompt_order[0].order; }, saveServiceSettings() { saves++; return new Promise(() => {}); }, render() {}, isPromptDeletionAllowed: p => p.system_prompt === false, isPromptToggleAllowed: p => p.identifier !== 'main' };
 const load = (name, prompts) => { globalThis.PRESET = name; pm.serviceSettings = { prompts: prompts.map(([identifier, content, more]) => ({ identifier, name: identifier, role: 'system', content, system_prompt: ['main', 'nsfw', 'jailbreak'].includes(identifier), ...more })), prompt_order: [{ character_id: 100001, order: prompts.map(p => ({ identifier: p[0], enabled: p[3] !== false })) }] }; };
+Object.assign(globalThis, { Tx, Nx });
 (0, eval)(fs.readFileSync(new URL('../../page/nodestudio.js', import.meta.url), 'utf8'));
 const ns = kit.parts.nodestudio; ns.enable({});
 const text = id => pm.serviceSettings.prompts.find(p => p.identifier === id)?.content, order = () => pm.getPromptOrderForCharacter().map(o => o.identifier).join(' ');

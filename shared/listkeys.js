@@ -3,18 +3,19 @@
 // Ctrl+/ (page/plus.js). Copy, cut and paste come as events of the clipboard (shared/promptclip.js).
 // Without a page, so the unit tests can ask it. Put into SillyTavern's page by pagekit.js as window.__stDesktopListKeys.
 
+import { Tx } from './say.js';
 export const KEYS = [
-    { id: 'rename', keys: 'F2', says: 'Rename' },
-    { id: 'delete', keys: 'Delete', short: 'Del', says: 'Delete, with Undo' },
-    { id: 'copy', keys: 'Ctrl + C / X / V', short: 'Ctrl+C', says: 'Copy, cut and paste prompts or lorebook entries, also into another preset or lorebook' },
-    { id: 'duplicate', keys: 'Ctrl + D', short: 'Ctrl+D', says: 'Duplicate (prompts, regexes, presets, lorebook entries)' },
-    { id: 'all', keys: 'Ctrl + A', short: 'Ctrl+A', says: 'Choose all (prompts, presets, lorebook entries)' },
-    { id: 'toggle', keys: 'Space', says: 'Switch on or off (prompts, regexes, lorebook entries)' },
-    { id: 'open', keys: 'Enter', says: 'Go into the text of a prompt or an entry, Esc comes back' },
-    { id: 'jump', keys: 'Home / End / letters', says: 'Go to the first, the last, or a name' },
-    { id: 'range', keys: 'Shift + arrows, Home, End', says: 'Choose several prompts or lorebook entries' },
-    { id: 'menu', keys: 'Shift + F10', says: 'The right-click menu (prompts, presets)' },
-    { id: 'drag', keys: 'Ctrl + Drag', says: 'Drag a copy of a prompt' },
+    { id: 'rename', keys: 'F2', says: Tx('Rename') },
+    { id: 'delete', keys: 'Delete', short: Tx('Del'), says: Tx('Delete, with Undo') },
+    { id: 'copy', keys: 'Ctrl + C / X / V', short: 'Ctrl+C', says: Tx('Copy, cut and paste prompts or lorebook entries, also into another preset or lorebook') },
+    { id: 'duplicate', keys: 'Ctrl + D', short: 'Ctrl+D', says: Tx('Duplicate (prompts, regexes, presets, lorebook entries)') },
+    { id: 'all', keys: 'Ctrl + A', short: 'Ctrl+A', says: Tx('Choose all (prompts, presets, lorebook entries)') },
+    { id: 'toggle', keys: 'Space', says: Tx('Switch on or off (prompts, regexes, lorebook entries)') },
+    { id: 'open', keys: 'Enter', says: Tx('Go into the text of a prompt or an entry, Esc comes back') },
+    { id: 'jump', keys: Tx('Home / End / letters'), says: Tx('Go to the first, the last, or a name') },
+    { id: 'range', keys: Tx('Shift + arrows, Home, End'), says: Tx('Choose several prompts or lorebook entries') },
+    { id: 'menu', keys: 'Shift + F10', says: Tx('The right-click menu (prompts, presets)') },
+    { id: 'drag', keys: 'Ctrl + Drag', says: Tx('Drag a copy of a prompt') },
 ];
 // In grey behind a line of a menu
 export const keyHint = id => { const k = KEYS.find(x => x.id === id); return k ? k.short || k.keys : ''; };

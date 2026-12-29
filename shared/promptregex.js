@@ -8,6 +8,7 @@
 // deleted because of it. Only a regex the user attached to a prompt (linksIn) follows it.
 
 // Tags of the page itself say nothing about a prompt.
+import { Tx } from './say.js';
 export const PAGE_TAGS = new Set('a abbr b big blockquote body br button center code dd del details div dl dt em font footer h1 h2 h3 h4 h5 h6 head header hr html i img input ins kbd label li main mark ol option p pre q s samp script section select small span strike strong style sub summary sup svg table tbody td textarea tfoot th thead tr tt u ul'.split(' '));
 
 // The find field of SillyTavern: /pattern/flags, or a bare pattern.
@@ -29,7 +30,7 @@ export function readable(find, most = 64) {
         while (s[i] === '|') { i++; all.push(run(deep)); }
         if (all.length < 2) return all[0];
         const words = [...new Set(all.map(tidy).filter(Boolean))], or = deep ? '/' : ' or ';
-        return !words.length ? (all.some(a => a.includes(ANY)) ? ANY : '') : words.length < 4 && words.join('').length < 44 ? words.join(or) : deep ? words[0] : `${words[0]} or others`;
+        return !words.length ? (all.some(a => a.includes(ANY)) ? ANY : '') : words.length < 4 && words.join('').length < 44 ? words.join(or) : deep ? words[0] : Tx('{words} or others', { words: words[0] });
     };
     function set() { // [abc]
         let j = i + 1;
@@ -75,12 +76,12 @@ export function readable(find, most = 64) {
 }
 export function inWords(s) {
     const kind = kindOf(s), put = String(s?.replaceString ?? ''), find = readable(s?.findRegex);
-    if (!put.trim()) return { find, does: { screen: 'hidden', ai: 'not sent', both: 'hidden, not sent', chat: 'deleted' }[kind] };
-    if (/<details[\s>]/i.test(put)) return { find, does: 'folded' };
-    if (/```html|<!doctype|<html[\s>]|<script[\s>]|<iframe[\s>]/i.test(put)) return { find, does: 'a page of its own' };
-    if (/<[a-z][\w-]*(?:\s[^<>]*)?\/?>/i.test(put)) return { find, does: 'in its own look' };
+    if (!put.trim()) return { find, does: { screen: Tx('hidden'), ai: Tx('not sent'), both: Tx('hidden, not sent'), chat: Tx('deleted') }[kind] };
+    if (/<details[\s>]/i.test(put)) return { find, does: Tx('folded') };
+    if (/```html|<!doctype|<html[\s>]|<script[\s>]|<iframe[\s>]/i.test(put)) return { find, does: Tx('a page of its own') };
+    if (/<[a-z][\w-]*(?:\s[^<>]*)?\/?>/i.test(put)) return { find, does: Tx('in its own look') };
     const t = put.slice(0, 400).replace(/\$<[^>]*>|\$\d+|\{\{match\}\}/gi, '…').replace(/\s+/g, ' ').trim();
-    return { find, does: /^[…\s]+$/.test(t) ? 'only what is inside' : `“${short(t, 40)}”` };
+    return { find, does: /^[…\s]+$/.test(t) ? Tx('only what is inside') : `“${short(t, 40)}”` };
 }
 
 // What must stand there word for word: runs of plain characters of a pattern. '\0' where something else can stand.
@@ -352,7 +353,7 @@ export function moveScripts(scripts, id, before) {
 }
 
 // ---- The same, copying, what changed ----
-const named = s => String(s?.scriptName ?? '').trim() || 'No name';
+const named = s => String(s?.scriptName ?? '').trim() || Tx('No name');
 const DOES = { findRegex: '', replaceString: '', trimStrings: [], placement: [], markdownOnly: false, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
 const does = s => JSON.stringify(Object.entries(DOES).map(([k, none]) => s?.[k] ?? none));
 export const sameRegex = (a, b) => does(a) === does(b);

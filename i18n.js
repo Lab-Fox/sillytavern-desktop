@@ -6,6 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { fill, pickForm } from './shared/say.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'locales');
 
@@ -55,36 +56,40 @@ export function detect(prefs = []) {
 
 export const readDict = id => files.get(id)?.strings || {};
 
+// The texts inside SillyTavern's pages have files of their own, so that the launcher doesn't carry them:
+// locales/page/<id>.json (SillyTavern+, page/ and shared/) and locales/guide/<id>.json (Ask mode, guide/map.json).
+const more = new Map(); // 'page/id' → strings
+export function readMore(kind, id = lang.id) {
+    const key = `${kind}/${id}`;
+    if (id === 'en' || !byId(id)) return {};
+    if (!more.has(key)) {
+        let strings = {};
+        try { strings = JSON.parse(fs.readFileSync(path.join(DIR, kind, `${id}.json`), 'utf8')).strings || {}; } catch { /* none yet: English */ }
+        more.set(key, strings);
+    }
+    return more.get(key);
+}
+
+// Ask mode's map in the app's language; what isn't translated stays English. en: the English name, for the search.
+export function translateMap(map, dict = readMore('guide')) {
+    const one = e => {
+        const name = dict[e.name] || e.name, text = dict[e.text] || e.text;
+        return name === e.name && text === e.text ? e : { ...e, name, text, ...(name !== e.name && { en: e.name }) };
+    };
+    return { ...map, page: (map?.page || []).map(one), bar: (map?.bar || []).map(one) };
+}
+
 export function setLanguage(id) {
     lang = byId(id) || LANGUAGES[0];
     dict = readDict(lang.id);
     plural = new Intl.PluralRules(lang.id);
 }
 
-// Plural forms in a translation follow CLDR's order (one|few|many|other for
-// Russian, a single form for Chinese); missing forms fall back to the last.
-const ORDER = ['zero', 'one', 'two', 'few', 'many', 'other'];
-export function pickForm(text, n, rules) {
-    if (!text.includes('|') || typeof n !== 'number') return text;
-    const forms = text.split('|');
-    const cats = ORDER.filter(c => rules.resolvedOptions().pluralCategories.includes(c));
-    return forms[cats.indexOf(rules.select(n))] ?? forms[forms.length - 1];
-}
-
-export function fill(text, vars, locale) {
-    if (!vars) return text;
-    return text.replace(/\{(\w+)\}/g, (m, k) => {
-        const v = vars[k];
-        if (v === undefined || v === null) return m;
-        return typeof v === 'number' ? v.toLocaleString(locale) : String(v);
-    });
-}
-
 export function t(key, vars) {
     const own = dict[key];
     const text = own || key;
     const rules = own ? plural : new Intl.PluralRules('en');
-    return fill(pickForm(text, vars?.n, rules), vars, lang.id);
+    return fill(pickForm(text, vars?.n, rules), vars, v => v.toLocaleString(lang.id));
 }
 
 // What a page needs to translate itself (launcher, top bar).

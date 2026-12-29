@@ -2,6 +2,7 @@
 // Zero external dependencies. Used by main.js, Node unit tests, and injected into page/tutorial.js
 // by pagekit.js as window.__stDesktopTutorialSteps.
 
+import { Tx } from './say.js';
 export const DEFAULT_TUTORIAL_STATE = Object.freeze({
     answered: false,
     track: null, // 'experienced' | 'new' | null
@@ -33,29 +34,29 @@ export function cleanTutorialState(raw) {
 export const TRACK_NEW = Object.freeze([
     {
         id: 'connection',
-        title: 'Connect an AI',
-        body: 'Choose the AI service you use, paste its key or address, and click Connect. No account anywhere? "AI apps" in the launcher runs a model on this PC.',
+        title: Tx('Connect an AI'),
+        body: Tx('Choose the AI service you use, paste its key or address, and click Connect. No account anywhere? "AI apps" in the launcher runs a model on this PC.'),
         mapIds: ['layout-open-ai', 'top-connection'],
         drawer: '#rm_api_block',
         doneCheck: 'connected',
-        doneLabel: 'Connected',
+        doneLabel: Tx('Connected'),
         placement: 'auto',
     },
     {
         id: 'characters',
-        title: 'Choose who to talk to',
-        body: 'Click a character to open its chat. Seraphina is there to try it out; drop character cards onto the window to add your own. Who you are yourself stands under "You".',
+        title: Tx('Choose who to talk to'),
+        body: Tx('Click a character to open its chat. Seraphina is there to try it out; drop character cards onto the window to add your own. Who you are yourself stands under "You".'),
         mapIds: ['layout-open-characters', 'top-characters'],
         drawer: '#right-nav-panel',
         doneCheck: 'hasCharacter',
-        doneLabel: 'Character open',
+        doneLabel: Tx('Character open'),
         placement: 'auto',
     },
     {
         id: 'write-send',
-        title: 'Write',
-        body: 'Type here and press Enter. Not happy with the answer? The arrow beside it asks for another one. Everything else a message can do is behind its ⋯.',
-        offlineNote: 'No AI is connected yet, so nothing is sent.',
+        title: Tx('Write'),
+        body: Tx('Type here and press Enter. Not happy with the answer? The arrow beside it asks for another one. Everything else a message can do is behind its ⋯.'),
+        offlineNote: Tx('No AI is connected yet, so nothing is sent.'),
         mapIds: ['send-textarea', 'send-button'],
         fallbackSel: '#send_textarea',
         drawer: null,
@@ -63,9 +64,9 @@ export const TRACK_NEW = Object.freeze([
     },
     {
         id: 'find',
-        title: 'Find everything else',
-        body: 'Ctrl+F finds settings, characters, chats and words in them. And Shift+F1 explains whatever you click, without pressing it.',
-        bodyOff: 'Shift+F1, or the ? in the top bar, explains whatever you click, without pressing it. SillyTavern+ also finds every setting, character and chat with Ctrl+F.',
+        title: Tx('Find everything else'),
+        body: Tx('Ctrl+F finds settings, characters, chats and words in them. And Shift+F1 explains whatever you click, without pressing it.'),
+        bodyOff: Tx('Shift+F1, or the ? in the top bar, explains whatever you click, without pressing it. SillyTavern+ also finds every setting, character and chat with Ctrl+F.'),
         mapIds: ['layout-find', 'top-settings'],
         drawer: null,
         placement: 'auto',
@@ -99,8 +100,8 @@ export function evaluateStepDone(step, env = {}) {
 
 // "Things moved", once, for those who had SillyTavern+ on before Batch 26: what is where now.
 export const MOVED = Object.freeze([
-    ['Model, preset, connection', 'AI, in the strip on the left'],
-    ['Zen and the edge panels', 'Focus: Alt+Z'],
-    ['Settings of SillyTavern+', 'Settings → SillyTavern+'],
-    ['The rest of a panel', '"All settings" at its end'],
+    [Tx('Model, preset, connection'), Tx('AI, in the strip on the left')],
+    [Tx('Zen and the edge panels'), Tx('Focus: Alt+Z')],
+    [Tx('Settings of SillyTavern+'), Tx('Settings → SillyTavern+')],
+    [Tx('The rest of a panel'), Tx('"All settings" at its end')],
 ]);

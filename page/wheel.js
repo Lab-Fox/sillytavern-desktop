@@ -29,58 +29,58 @@
     };
 
     const ACTION_CATALOG = [
-        { id: 'find', label: 'Search', icon: 'fa-magnifying-glass', group: 'Quick Actions' },
-        { id: 'chatSearch', label: 'Words in chat', icon: 'fa-search', group: 'Quick Actions' },
-        { id: 'presetPicker', label: 'Presets', icon: 'fa-sliders', group: 'Quick Actions' },
-        { id: 'promptStudio', label: 'Prompts', icon: 'fa-diagram-project', group: 'Quick Actions' },
-        { id: 'scrollOrZen', label: 'End / Focus', icon: 'fa-arrows-up-down', group: 'Quick Actions' },
-        { id: 'zen', label: 'Focus', icon: 'fa-expand', group: 'Quick Actions' },
-        { id: 'contextInspector', label: 'Context', icon: 'fa-gauge-high', group: 'Quick Actions' },
-        { id: 'askMode', label: 'Ask Mode', icon: 'fa-circle-question', group: 'Quick Actions' },
-        { id: 'newChat', label: 'New Chat', icon: 'fa-plus', group: 'Quick Actions' },
-        { id: 'wheelCustom', label: 'Edit Wheel', icon: 'fa-gear', group: 'Quick Actions' },
-        { id: 'characters', label: 'Characters', icon: 'fa-address-book', group: 'Drawers' },
-        { id: 'persona', label: 'Persona', icon: 'fa-face-smile', group: 'Drawers' },
-        { id: 'connection', label: 'Connection', icon: 'fa-plug-circle-exclamation', group: 'Drawers' },
-        { id: 'presets', label: 'AI Config', icon: 'fa-sliders', group: 'Drawers' },
-        { id: 'formatting', label: 'Formatting', icon: 'fa-font', group: 'Drawers' },
-        { id: 'lorebooks', label: 'Lorebooks', icon: 'fa-book-atlas', group: 'Drawers' },
-        { id: 'extensions', label: 'Extensions', icon: 'fa-cubes', group: 'Drawers' },
-        { id: 'background', label: 'Background', icon: 'fa-panorama', group: 'Drawers' },
-        { id: 'settings', label: 'Settings', icon: 'fa-user-gear', group: 'Drawers' },
-        { id: 'switchPreset', label: 'Use Preset', icon: 'fa-star', group: 'Switch / Insert', needsArg: true, argHint: 'Exact preset name' },
-        { id: 'switchPersona', label: 'Use Persona', icon: 'fa-user', group: 'Switch / Insert', needsArg: true, argHint: 'Persona name' },
-        { id: 'switchProfile', label: 'Use Profile', icon: 'fa-plug', group: 'Switch / Insert', needsArg: true, argHint: 'Connection profile name' },
-        { id: 'toggleLorebook', label: 'Toggle Lore', icon: 'fa-book', group: 'Switch / Insert', needsArg: true, argHint: 'Lorebook name' },
-        { id: 'insertCommand', label: 'Insert /cmd', icon: 'fa-terminal', group: 'Switch / Insert', needsArg: true, argHint: '/command text (never auto-sent)' },
-        { id: 'empty', label: 'Empty', icon: 'fa-ban', group: 'Other' },
+        { id: 'find', label: Nx('Search'), icon: 'fa-magnifying-glass', group: Nx('Quick Actions') },
+        { id: 'chatSearch', label: Nx('Words in chat'), icon: 'fa-search', group: Nx('Quick Actions') },
+        { id: 'presetPicker', label: Nx('Presets'), icon: 'fa-sliders', group: Nx('Quick Actions') },
+        { id: 'promptStudio', label: Nx('Prompts'), icon: 'fa-diagram-project', group: Nx('Quick Actions') },
+        { id: 'scrollOrZen', label: Nx('End / Focus'), icon: 'fa-arrows-up-down', group: Nx('Quick Actions') },
+        { id: 'zen', label: Nx('Focus'), icon: 'fa-expand', group: Nx('Quick Actions') },
+        { id: 'contextInspector', label: Nx('Context'), icon: 'fa-gauge-high', group: Nx('Quick Actions') },
+        { id: 'askMode', label: Nx('Ask Mode'), icon: 'fa-circle-question', group: Nx('Quick Actions') },
+        { id: 'newChat', label: Nx('New Chat'), icon: 'fa-plus', group: Nx('Quick Actions') },
+        { id: 'wheelCustom', label: Nx('Edit Wheel'), icon: 'fa-gear', group: Nx('Quick Actions') },
+        { id: 'characters', label: Nx('Characters'), icon: 'fa-address-book', group: Nx('Drawers') },
+        { id: 'persona', label: Nx('Persona'), icon: 'fa-face-smile', group: Nx('Drawers') },
+        { id: 'connection', label: Nx('Connection'), icon: 'fa-plug-circle-exclamation', group: Nx('Drawers') },
+        { id: 'presets', label: Nx('AI Config'), icon: 'fa-sliders', group: Nx('Drawers') },
+        { id: 'formatting', label: Nx('Formatting'), icon: 'fa-font', group: Nx('Drawers') },
+        { id: 'lorebooks', label: Nx('Lorebooks'), icon: 'fa-book-atlas', group: Nx('Drawers') },
+        { id: 'extensions', label: Nx('Extensions'), icon: 'fa-cubes', group: Nx('Drawers') },
+        { id: 'background', label: Nx('Background'), icon: 'fa-panorama', group: Nx('Drawers') },
+        { id: 'settings', label: Nx('Settings'), icon: 'fa-user-gear', group: Nx('Drawers') },
+        { id: 'switchPreset', label: Nx('Use Preset'), icon: 'fa-star', group: Nx('Switch / Insert'), needsArg: true, argHint: Tx('Exact preset name') },
+        { id: 'switchPersona', label: Nx('Use Persona'), icon: 'fa-user', group: Nx('Switch / Insert'), needsArg: true, argHint: Tx('Persona name') },
+        { id: 'switchProfile', label: Nx('Use Profile'), icon: 'fa-plug', group: Nx('Switch / Insert'), needsArg: true, argHint: Tx('Connection profile name') },
+        { id: 'toggleLorebook', label: Nx('Toggle Lore'), icon: 'fa-book', group: Nx('Switch / Insert'), needsArg: true, argHint: Tx('Lorebook name') },
+        { id: 'insertCommand', label: Nx('Insert /cmd'), icon: 'fa-terminal', group: Nx('Switch / Insert'), needsArg: true, argHint: '/command text (never auto-sent)' },
+        { id: 'empty', label: Nx('Empty'), icon: 'fa-ban', group: Nx('Other') },
     ];
     const ACTION_BY_ID = new Map(ACTION_CATALOG.map(a => [a.id, a]));
 
     const ICON_CHOICES = [
-        ['fa-magnifying-glass', 'Search'],
-        ['fa-search', 'Magnifier'],
-        ['fa-sliders', 'Sliders'],
-        ['fa-diagram-project', 'Nodes'],
-        ['fa-arrows-up-down', 'Scroll / Focus'],
-        ['fa-expand', 'Expand / Focus'],
-        ['fa-gauge-high', 'Gauge / Tokens'],
-        ['fa-filter', 'Filter'],
-        ['fa-circle-question', 'Question / Ask'],
-        ['fa-address-book', 'Characters'],
-        ['fa-face-smile', 'Persona'],
-        ['fa-plug-circle-exclamation', 'Connection'],
-        ['fa-font', 'Formatting'],
-        ['fa-book-atlas', 'Lorebooks'],
-        ['fa-cubes', 'Extensions'],
-        ['fa-panorama', 'Background'],
-        ['fa-user-gear', 'Settings'],
-        ['fa-wand-magic-sparkles', 'Magic'],
-        ['fa-plus', 'Plus / New'],
-        ['fa-star', 'Star'],
-        ['fa-terminal', 'Terminal'],
-        ['fa-gear', 'Gear'],
-        ['fa-ban', 'Empty'],
+        ['fa-magnifying-glass', Tx('Search')],
+        ['fa-search', Tx('Magnifier')],
+        ['fa-sliders', Tx('Sliders')],
+        ['fa-diagram-project', Tx('Nodes')],
+        ['fa-arrows-up-down', Tx('Scroll / Focus')],
+        ['fa-expand', Tx('Expand / Focus')],
+        ['fa-gauge-high', Tx('Gauge / Tokens')],
+        ['fa-filter', Tx('Filter')],
+        ['fa-circle-question', Tx('Question / Ask')],
+        ['fa-address-book', Tx('Characters')],
+        ['fa-face-smile', Tx('Persona')],
+        ['fa-plug-circle-exclamation', Tx('Connection')],
+        ['fa-font', Tx('Formatting')],
+        ['fa-book-atlas', Tx('Lorebooks')],
+        ['fa-cubes', Tx('Extensions')],
+        ['fa-panorama', Tx('Background')],
+        ['fa-user-gear', Tx('Settings')],
+        ['fa-wand-magic-sparkles', Tx('Magic')],
+        ['fa-plus', Tx('Plus / New')],
+        ['fa-star', Tx('Star')],
+        ['fa-terminal', Tx('Terminal')],
+        ['fa-gear', Tx('Gear')],
+        ['fa-ban', Tx('Empty')],
     ];
 
     const DEFAULT_CFG = {
@@ -598,7 +598,7 @@
             lbl.style.top = `${ly.toFixed(1)}px`;
             const ic = el('i', `fa-solid ${s.icon || 'fa-circle'}`);
             ic.setAttribute('aria-hidden', 'true');
-            lbl.append(ic, el('span', '', isEmpty ? '—' : (s.label || s.action)));
+            lbl.append(ic, el('span', '', isEmpty ? '—' : Tx(s.label || s.action)));
             labels.push(lbl);
         });
 
@@ -612,8 +612,8 @@
         const hub = el('div', 'hub-content');
         const hubIcon = el('i', 'hub-icon fa-solid fa-xmark');
         hubIcon.setAttribute('aria-hidden', 'true');
-        const hubText = el('span', 'hub-text', 'Cancel');
-        const hubSub = el('span', 'hub-sub', 'Release');
+        const hubText = el('span', 'hub-text', Tx('Cancel'));
+        const hubSub = el('span', 'hub-sub', Tx('Release'));
         hub.append(hubIcon, hubText, hubSub);
         container.append(hub);
 
@@ -623,12 +623,12 @@
             hubCircle.classList.toggle('active', idx >= 0);
             if (idx >= 0 && slices[idx] && slices[idx].action !== 'empty') {
                 hubIcon.className = `hub-icon fa-solid ${slices[idx].icon || 'fa-circle'}`;
-                hubText.textContent = slices[idx].label || slices[idx].action;
-                hubSub.textContent = 'Release';
+                hubText.textContent = Tx(slices[idx].label || slices[idx].action);
+                hubSub.textContent = Tx('Release');
             } else {
                 hubIcon.className = 'hub-icon fa-solid fa-xmark';
-                hubText.textContent = 'Cancel';
-                hubSub.textContent = 'Center';
+                hubText.textContent = Tx('Cancel');
+                hubSub.textContent = Tx('Center');
             }
         };
         syncActive(activeIdx);
@@ -727,7 +727,7 @@
             const curMode = kit.parts.layout?.getCompletionMode?.() || 'all';
             if (curMode === 'text') {
                 openDrawerSafe('#left-nav-panel');
-                showWheelToast('The prompt list is for Chat Completion: you are connected with Text Completion.');
+                showWheelToast(Tx('The prompt list is for Chat Completion: you are connected with Text Completion.'));
                 return;
             }
             if (kit.parts.prompteditor?.canOpen?.()) { kit.parts.prompteditor.open(); return; }
@@ -888,9 +888,9 @@
         }
         for (const [grp, items] of groups) {
             const og = document.createElement('optgroup');
-            og.label = grp;
+            og.label = Tx(grp);
             for (const a of items) {
-                const o = el('option', '', a.label);
+                const o = el('option', '', Tx(a.label));
                 o.value = a.id;
                 if (a.id === currentVal) o.selected = true;
                 og.append(o);
@@ -939,9 +939,9 @@
 
             const upBtn = el('button', 'wc-move');
             upBtn.type = 'button';
-            upBtn.title = 'Move slice earlier';
+            upBtn.title = Tx('Move slice earlier');
             upBtn.disabled = i === 0;
-            upBtn.setAttribute('aria-label', `Move slice ${i + 1} up`);
+            upBtn.setAttribute('aria-label', Tx('Move slice {i} up', { i: i + 1 }));
             upBtn.setAttribute('data-guide', 'ui-plus-wheel-custom');
             upBtn.append(el('i', 'fa-solid fa-chevron-up'));
             upBtn.addEventListener('click', () => {
@@ -955,9 +955,9 @@
 
             const dnBtn = el('button', 'wc-move');
             dnBtn.type = 'button';
-            dnBtn.title = 'Move slice later';
+            dnBtn.title = Tx('Move slice later');
             dnBtn.disabled = i >= count - 1;
-            dnBtn.setAttribute('aria-label', `Move slice ${i + 1} down`);
+            dnBtn.setAttribute('aria-label', Tx('Move slice {i} down', { i: i + 1 }));
             dnBtn.setAttribute('data-guide', 'ui-plus-wheel-custom');
             dnBtn.append(el('i', 'fa-solid fa-chevron-down'));
             dnBtn.addEventListener('click', () => {
@@ -973,9 +973,9 @@
             const lblInp = el('input', 'wc-inp lbl');
             lblInp.type = 'text';
             lblInp.maxLength = 28;
-            lblInp.value = s.label;
-            lblInp.placeholder = 'Label';
-            lblInp.setAttribute('aria-label', `Slice ${i + 1} label`);
+            lblInp.value = Tx(s.label); // (kept in English: another language shows it in its own words)
+            lblInp.placeholder = Tx('Label');
+            lblInp.setAttribute('aria-label', Tx('Slice {i} label', { i: i + 1 }));
             lblInp.setAttribute('data-guide', 'ui-plus-wheel-custom');
 
             const icoSel = makeIconSelect(s.icon);
@@ -985,9 +985,9 @@
             argInp.type = 'text';
             argInp.maxLength = 160;
             argInp.value = s.arg || '';
-            argInp.placeholder = def?.argHint || 'Target value';
+            argInp.placeholder = def?.argHint || Tx('Target value');
             argInp.hidden = !def?.needsArg;
-            argInp.setAttribute('aria-label', `Slice ${i + 1} target`);
+            argInp.setAttribute('aria-label', Tx('Slice {i} target', { i: i + 1 }));
             argInp.setAttribute('data-guide', 'ui-plus-wheel-custom');
 
             actSel.addEventListener('change', () => {
@@ -997,10 +997,10 @@
                 if (nextDef) {
                     s.label = nextDef.label;
                     s.icon = nextDef.icon;
-                    lblInp.value = s.label;
+                    lblInp.value = Tx(s.label);
                     icoSel.value = s.icon;
                     argInp.hidden = !nextDef.needsArg;
-                    argInp.placeholder = nextDef.argHint || 'Target value';
+                    argInp.placeholder = nextDef.argHint || Tx('Target value');
                 }
                 renderPreview();
             });
@@ -1076,7 +1076,7 @@
         const wheelGear = el('button', 'wheel-gear');
         wheelGear.type = 'button';
         wheelGear.setAttribute('data-guide', 'ui-plus-wheel-custom');
-        wheelGear.append(el('i', 'fa-solid fa-gear'), el('span', '', 'Customize wheel'));
+        wheelGear.append(el('i', 'fa-solid fa-gear'), el('span', '', Tx('Customize wheel')));
         wheelGear.addEventListener('click', e => { e.stopPropagation(); openCustomizer(); });
         wheelWrap.append(wheelBody, wheelGear);
 
@@ -1086,14 +1086,14 @@
         const wcDialog = el('div', 'wc-dialog');
         wcDialog.setAttribute('role', 'dialog');
         wcDialog.setAttribute('aria-modal', 'true');
-        wcDialog.setAttribute('aria-label', 'Customize radial pie wheel');
+        wcDialog.setAttribute('aria-label', Tx('Customize radial pie wheel'));
 
         const wcHead = el('div', 'wc-head');
-        wcHead.append(el('span', '', 'Radial Pie Wheel — Hold Right-Click'));
+        wcHead.append(el('span', '', Tx('Radial Pie Wheel — Hold Right-Click')));
         const wcClose = el('button', 'wc-close');
         wcClose.type = 'button';
-        wcClose.title = 'Close (Esc)';
-        wcClose.setAttribute('aria-label', 'Close customizer');
+        wcClose.title = Tx('Close (Esc)');
+        wcClose.setAttribute('aria-label', Tx('Close customizer'));
         wcClose.setAttribute('data-guide', 'ui-plus-wheel-custom');
         wcClose.append(el('i', 'fa-solid fa-xmark'));
         wcClose.addEventListener('click', closeCustomizer);
@@ -1107,10 +1107,10 @@
 
         const wcControls = el('div', 'wc-controls');
         const segRow = el('div', 'wc-row');
-        segRow.append(el('span', '', 'Slices'));
+        segRow.append(el('span', '', Tx('Slices')));
         const seg = el('div', 'wc-seg');
         const wcSegBtns = [4, 6, 8].map(n => {
-            const b = el('button', 'wc-seg-btn', `${n} slices`);
+            const b = el('button', 'wc-seg-btn', Tx('{count} slices', { count: n }));
             b.type = 'button';
             b.dataset.count = String(n);
             b.setAttribute('data-guide', 'ui-plus-wheel-custom');
@@ -1125,12 +1125,12 @@
         segRow.append(seg);
 
         const holdRow = el('label', 'wc-row');
-        holdRow.append(el('span', '', 'Hold delay'));
+        holdRow.append(el('span', '', Tx('Hold delay')));
         const holdWrap = el('div', 'wc-range-wrap');
         const wcHold = el('input', 'wc-range');
         wcHold.type = 'range'; wcHold.min = '140'; wcHold.max = '450'; wcHold.step = '10';
         wcHold.setAttribute('data-guide', 'ui-plus-wheel-custom');
-        const wcHoldVal = el('span', 'wc-val', '220 ms');
+        const wcHoldVal = el('span', 'wc-val', Tx('220 ms'));
         wcHold.addEventListener('input', () => {
             if (draftCfg) draftCfg.holdMs = Number(wcHold.value);
             wcHoldVal.textContent = `${wcHold.value} ms`;
@@ -1139,12 +1139,12 @@
         holdRow.append(holdWrap);
 
         const deadRow = el('label', 'wc-row');
-        deadRow.append(el('span', '', 'Cancel deadzone'));
+        deadRow.append(el('span', '', Tx('Cancel deadzone')));
         const deadWrap = el('div', 'wc-range-wrap');
         const wcDead = el('input', 'wc-range');
         wcDead.type = 'range'; wcDead.min = '16'; wcDead.max = '56'; wcDead.step = '2';
         wcDead.setAttribute('data-guide', 'ui-plus-wheel-custom');
-        const wcDeadVal = el('span', 'wc-val', '28 px');
+        const wcDeadVal = el('span', 'wc-val', Tx('28 px'));
         wcDead.addEventListener('input', () => {
             if (draftCfg) draftCfg.deadzonePx = Number(wcDead.value);
             wcDeadVal.textContent = `${wcDead.value} px`;
@@ -1157,25 +1157,25 @@
         wcInputs.type = 'checkbox';
         wcInputs.setAttribute('data-guide', 'ui-plus-wheel-custom');
         wcInputs.addEventListener('change', () => { if (draftCfg) draftCfg.allowInInputs = wcInputs.checked; });
-        inpLbl.append(wcInputs, el('span', '', 'Allow hold right-click inside text inputs (otherwise keeps spellcheck/paste menu)'));
+        inpLbl.append(wcInputs, el('span', '', Tx('Allow hold right-click inside text inputs (otherwise keeps spellcheck/paste menu)')));
 
         wcControls.append(segRow, holdRow, deadRow, inpLbl);
         wcTop.append(wcPreviewBox, wcControls);
 
         const wcSlices = el('div', 'wc-slices');
-        wcBody.append(wcTop, el('div', 'wc-sec-title', 'Wheel Slices (clockwise from top)'), wcSlices);
+        wcBody.append(wcTop, el('div', 'wc-sec-title', Tx('Wheel Slices (clockwise from top)')), wcSlices);
 
         const wcFoot = el('div', 'wc-foot');
-        const btnReset = el('button', 'wc-btn', 'Reset defaults');
+        const btnReset = el('button', 'wc-btn', Tx('Reset defaults'));
         btnReset.type = 'button';
         btnReset.setAttribute('data-guide', 'ui-plus-wheel-custom');
         btnReset.addEventListener('click', () => { resetCustomizer(); });
         const btns = el('div', 'wc-btns');
-        const btnCancel = el('button', 'wc-btn', 'Cancel');
+        const btnCancel = el('button', 'wc-btn', Tx('Cancel'));
         btnCancel.type = 'button';
         btnCancel.setAttribute('data-guide', 'ui-plus-wheel-custom');
         btnCancel.addEventListener('click', closeCustomizer);
-        const btnSave = el('button', 'wc-btn primary', 'Save');
+        const btnSave = el('button', 'wc-btn primary', Tx('Save'));
         btnSave.type = 'button';
         btnSave.setAttribute('data-guide', 'ui-plus-wheel-custom');
         btnSave.addEventListener('click', () => { saveCustomizer(); });

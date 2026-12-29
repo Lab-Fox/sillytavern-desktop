@@ -3,6 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { openJournal } from './changes.js';
+import { t } from './i18n.js';
 import { resolveChatFile } from './pluschatfind.js';
 
 const DAYS = 30, KIND = 'plus-chat-deleted';
@@ -75,8 +76,8 @@ export function list({ folder, person } = {}) {
 export async function back({ folder, id } = {}) {
     try {
         const e = journal?.get(id), f = e?.files[0];
-        if (!e || !fresh(e) || !folder || path.resolve(e.folder).toLowerCase() !== path.resolve(folder).toLowerCase()) return { error: 'That copy is gone.' };
-        if (fs.existsSync(f.path)) return { error: 'There is a chat with this name again.' };
+        if (!e || !fresh(e) || !folder || path.resolve(e.folder).toLowerCase() !== path.resolve(folder).toLowerCase()) return { error: t('That copy is gone.') };
+        if (fs.existsSync(f.path)) return { error: t('There is a chat with this name again.') };
         await journal.restoreFile(id, f.path, { force: true });
         if (Number(e.target?.time) > 0) { const at = new Date(e.target.time); try { fs.utimesSync(f.path, at, at); } catch { /* it only stands higher in the list then */ } }
         return { ok: true, file: e.target.file };

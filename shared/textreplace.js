@@ -4,6 +4,7 @@
 // Generalized from addons/copilot/replace.cjs with Regex, Match Case, Whole Word,
 // Preserve Case, ReDoS safety guards, chat scanning, and compact reversible undo.
 
+import { Tx } from './say.js';
 const MAX_QUERY_LEN = 500;
 const MAX_MATCHES_PER_TEXT = 5000;
 const SCRIPTS = '\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}';
@@ -57,19 +58,19 @@ export function compileQuery({ query = '', matchCase = false, wholeWord = false,
     const raw = String(query ?? '');
     if (!raw.length) return { ok: false, empty: true, error: '' };
     if (raw.length > MAX_QUERY_LEN) {
-        return { ok: false, empty: false, error: `Query too long (max ${MAX_QUERY_LEN} chars)` };
+        return { ok: false, empty: false, error: Tx('Query too long (max {max} chars)', { max: MAX_QUERY_LEN }) };
     }
     const flags = matchCase ? 'gu' : 'giu';
     if (regex) {
         if (hasNestedQuantifier(raw)) {
-            return { ok: false, empty: false, error: 'Regex rejected: nested quantifiers can freeze the page' };
+            return { ok: false, empty: false, error: Tx('Regex rejected: nested quantifiers can freeze the page') };
         }
         try {
             const body = wholeWord ? `(?<!${LETTER})(?:${raw})(?!${LETTER})` : raw;
             const re = new RegExp(body, flags);
             return { ok: true, re, regex: true, matchCase: !!matchCase, wholeWord: !!wholeWord, query: raw };
         } catch (err) {
-            const msg = String(err && err.message || 'Invalid regular expression');
+            const msg = String(err && err.message || Tx('Invalid regular expression'));
             return { ok: false, empty: false, error: msg.replace(/^Invalid regular expression:\s*/i, '') };
         }
     }
@@ -81,7 +82,7 @@ export function compileQuery({ query = '', matchCase = false, wholeWord = false,
         const re = new RegExp(body, flags);
         return { ok: true, re, regex: false, matchCase: !!matchCase, wholeWord: !!wholeWord, query: raw };
     } catch (err) {
-        return { ok: false, empty: false, error: String(err && err.message || 'Invalid query') };
+        return { ok: false, empty: false, error: String(err && err.message || Tx('Invalid query')) };
     }
 }
 

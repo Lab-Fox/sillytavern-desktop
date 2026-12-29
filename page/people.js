@@ -148,7 +148,7 @@
         return c?.avatar ? C.personKey('char', c.avatar) : '';
     }
     const currentChat = ctx => String(ctx?.getCurrentChatId?.() || ctx?.chatId || '');
-    const locale = ctx => { try { return ctx?.getCurrentLocale?.() || navigator.language; } catch { return navigator.language; } };
+    const locale = ctx => { if (Tx.locale) return Tx.locale; try { return ctx?.getCurrentLocale?.() || navigator.language; } catch { return navigator.language; } };
     // (its settings, and so the pins, are there before its characters)
     const pinsOf = ctx => {
         if (pins || !ctx?.characters?.length) return pins || {};
@@ -272,13 +272,13 @@
         own.forEach((c, i) => { c.label = names[i]; });
         rows = C.rowsOf(found, { open: key, chats: own, now: currentChat(ctx), all, folded, gone: gone.get(key) || [], showGone });
         owner = key;
-        const chosen = only === 'fav' ? 'Favorites' : only === 'groups' ? 'Groups' : only ? tags.find(t => t.id === only)?.name || '' : '';
+        const chosen = only === 'fav' ? Tx('Favorites') : only === 'groups' ? Tx('Groups') : only ? tags.find(t => t.id === only)?.name || '' : '';
         ui.chosen.hidden = !only;
         ui.chosen.querySelector('span').textContent = chosen;
         ui.filter.classList.toggle('set', !!only);
         ui.space.style.height = rows.length ? `${rows.at(-1).top + rows.at(-1).height + 8}px` : '0';
         ui.none.hidden = !!rows.length;
-        ui.none.textContent = query || only ? 'Nobody found' : 'No characters yet';
+        ui.none.textContent = query || only ? Tx('Nobody found') : Tx('No characters yet');
         at = Math.max(0, Math.min(at, rows.length - 1));
         if (seek) {
             const i = rows.findIndex(r => r.key === key);
@@ -388,9 +388,9 @@
             when.append(C.agoLabel(p.ts, now, loc));
             text.append(el('span', 'name', p.name), when);
             const unsent = waiting(p, isNow), said = unsent || wordsOf(p, isNow, ctx);
-            if (said) { const w = el('span', 'words'); if (unsent) w.append(el('span', 'draft', 'Draft'), ' '); w.append(said); text.append(w); }
+            if (said) { const w = el('span', 'words'); if (unsent) w.append(el('span', 'draft', Tx('Draft')), ' '); w.append(said); text.append(w); }
             b.append(face(p, ctx), text);
-            const pen = button('act', 'people-edit', `Edit ${p.name}`, () => editPerson(p.key));
+            const pen = button('act', 'people-edit', Tx('Edit {name}', { name: p.name }), () => editPerson(p.key));
             pen.append(icon('fa-solid fa-pencil'));
             e.append(b, pen);
         } else if (r.kind === 'chat') {
@@ -398,43 +398,43 @@
             e.className = 'row chat' + (isNow ? ' now' : '');
             if (naming?.file === c.file) { e.append(nameBox(c)); return; }
             const b = button('open', 'people-chat', '', () => openChat(c.file)), text = el('span', 'text');
-            b.title = `${c.file}\nDouble-click to rename`;
+            b.title = Tx('{file}\nDouble-click to rename', { file: c.file });
             if (isNow) b.setAttribute('aria-current', 'true');
             text.append(el('span', 'name', c.label));
-            if (draft(key, c.file)) text.append(el('span', 'draft', 'Draft'));
+            if (draft(key, c.file)) text.append(el('span', 'draft', Tx('Draft')));
             b.append(text);
             b.addEventListener('keydown', ev => { if (ev.key === 'F2') { ev.preventDefault(); startNaming(c); } });
-            const pen = button('act', 'people-rename', 'Rename', () => startNaming(c)), pin = button('act' + (c.pinned ? ' set' : ''), 'people-pin', c.pinned ? 'Unpin' : 'Keep on top', () => togglePin(c));
+            const pen = button('act', 'people-rename', Tx('Rename'), () => startNaming(c)), pin = button('act' + (c.pinned ? ' set' : ''), 'people-pin', c.pinned ? Tx('Unpin') : Tx('Keep on top'), () => togglePin(c));
             pen.append(icon('fa-solid fa-pencil'));
             pin.append(icon('fa-solid fa-thumbtack'));
             pin.setAttribute('aria-pressed', String(!!c.pinned));
-            const cut = button('act', 'people-delete', 'Delete (can be undone)', () => { at = Number(e.dataset.at) || 0; deleteChat(c); });
+            const cut = button('act', 'people-delete', Tx('Delete (can be undone)'), () => { at = Number(e.dataset.at) || 0; deleteChat(c); });
             cut.append(icon('fa-solid fa-trash-can'));
             e.append(b, pen, cut, pin);
         } else if (r.kind === 'more') {
             e.className = 'row more';
             const b = button('open', 'people-more', '', () => { all = true; rebuild(); });
-            b.append(el('span', 'name', `${r.count} more`));
+            b.append(el('span', 'name', Tx('{count} more', { count: r.count })));
             e.append(b);
         } else if (r.kind === 'gone') {
             e.className = 'row gone';
             const b = button('open', 'people-gone', '', () => { showGone = !showGone; rebuild(); });
-            b.title = 'The app keeps them for 30 days';
+            b.title = Tx('The app keeps them for 30 days');
             b.setAttribute('aria-expanded', String(!!r.on));
-            b.append(el('span', 'name', `Deleted lately (${r.count})`));
+            b.append(el('span', 'name', Tx('Deleted lately ({count})', { count: r.count })));
             e.append(b);
         } else if (r.kind === 'back') {
             e.className = 'row back';
             const g = r.item, t = el('span', 'open'), b = button('put', 'people-put-back', '', () => putBack(key, g));
             t.append(el('span', 'name', g.label || g.file));
             t.title = g.file;
-            b.append('Put back');
-            b.setAttribute('aria-label', `Put back ${g.label || g.file}`);
+            b.append(Tx('Put back'));
+            b.setAttribute('aria-label', Tx('Put back {g}', { g: g.label || g.file }));
             e.append(t, b);
         } else {
             e.className = 'row new';
-            const b = button('open', 'people-new-chat', '', newChat), m = button('act', 'people-manage', 'Search, export or delete chats', () => $('#option_select_chat')?.click());
-            b.append(el('span', 'name', 'New chat'));
+            const b = button('open', 'people-new-chat', '', newChat), m = button('act', 'people-manage', Tx('Search, export or delete chats'), () => $('#option_select_chat')?.click());
+            b.append(el('span', 'name', Tx('New chat')));
             m.append(icon('fa-solid fa-folder-open'));
             e.append(b, m);
         }
@@ -443,7 +443,7 @@
     // ---- doing something ----
     const say = text => { try { window.toastr?.info?.(text); } catch { /* no message then */ } };
     const writing = () => document.body.dataset.generating === 'true';
-    const STOP = 'An answer is being written. Stop it first.';
+    const STOP = Tx('An answer is being written. Stop it first.');
     const wait = ms => new Promise(r => setTimeout(r, ms));
     // One after the other (before 1.20 SillyTavern mixes two up), and not while it saves a chat: it
     // refuses then. (Its isChatLoading is no help: closing a chat leaves it on.)
@@ -537,7 +537,7 @@
         i.type = 'text';
         i.value = own;
         i.placeholder = c.label;
-        i.setAttribute('aria-label', 'Name of the chat');
+        i.setAttribute('aria-label', Tx('Name of the chat'));
         i.setAttribute('data-guide', 'people-rename');
         i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); endNaming(i.value); } });
         // A click elsewhere keeps the name. But SillyTavern also takes the cursor into its text
@@ -594,14 +594,14 @@
         const has = (sel, label, ic, run) => ($(sel) ? [{ id: sel.slice(1), label, icon: ic, run: run || click(sel) }] : []);
         const extra = [...document.querySelectorAll('#rm_buttons_container > *')].filter(b => b.style.display !== 'none' && nameOf(b)).map(b => ({ id: b.id, label: nameOf(b), icon: iconOf(b), run: () => b.click() }));
         kit.chatscreen?.popup?.({
-            label: 'New', guide: 'people-add-item', anchor: ui.add, byKey: e.detail === 0,
+            label: Tx('New'), guide: 'people-add-item', anchor: ui.add, byKey: e.detail === 0,
             groups: [
                 { name: '', rows: [
-                    ...has('#rm_button_create', 'New character', 'fa-solid fa-user-plus'),
-                    ...has('#character_import_button', 'From a file', 'fa-solid fa-file-import'),
-                    ...has('#external_import_button', 'From a link', 'fa-solid fa-cloud-arrow-down'),
-                    ...has('#rm_button_group_chats', 'New group', 'fa-solid fa-users'),
-                    { id: 'temporary', label: 'Temporary chat', icon: 'fa-solid fa-comment-dots', run: temporary },
+                    ...has('#rm_button_create', Tx('New character'), 'fa-solid fa-user-plus'),
+                    ...has('#character_import_button', Tx('From a file'), 'fa-solid fa-file-import'),
+                    ...has('#external_import_button', Tx('From a link'), 'fa-solid fa-cloud-arrow-down'),
+                    ...has('#rm_button_group_chats', Tx('New group'), 'fa-solid fa-users'),
+                    { id: 'temporary', label: Tx('Temporary chat'), icon: 'fa-solid fa-comment-dots', run: temporary },
                 ] },
                 { name: '', rows: extra },
             ].filter(g => g.rows.length),
@@ -615,11 +615,11 @@
         const pick = id => () => { only = only === id ? '' : id; ui.scroll.scrollTop = 0; rebuild(); };
         const row = (id, label, ic) => ({ id, label, icon: only === id ? 'fa-solid fa-check' : ic, run: pick(id) });
         const groups = [
-            { name: '', rows: [...(people.some(p => p.fav) ? [row('fav', 'Favorites', 'fa-solid fa-star')] : []), ...(people.some(p => p.kind === 'group') ? [row('groups', 'Groups', 'fa-solid fa-users')] : [])] },
-            { name: 'Folders', rows: list.filter(t => t.folder).map(t => row(t.id, t.name, 'fa-solid fa-folder')) },
-            { name: 'Tags', rows: list.filter(t => !t.folder).map(t => row(t.id, t.name, 'fa-solid fa-tag')) },
+            { name: '', rows: [...(people.some(p => p.fav) ? [row('fav', Tx('Favorites'), 'fa-solid fa-star')] : []), ...(people.some(p => p.kind === 'group') ? [row('groups', Tx('Groups'), 'fa-solid fa-users')] : [])] },
+            { name: Tx('Folders'), rows: list.filter(t => t.folder).map(t => row(t.id, t.name, 'fa-solid fa-folder')) },
+            { name: Tx('Tags'), rows: list.filter(t => !t.folder).map(t => row(t.id, t.name, 'fa-solid fa-tag')) },
         ].filter(g => g.rows.length);
-        kit.chatscreen?.popup?.({ label: 'Show only', guide: 'people-filter-item', anchor: ui.filter, byKey: e.detail === 0, groups });
+        kit.chatscreen?.popup?.({ label: Tx('Show only'), guide: 'people-filter-item', anchor: ui.filter, byKey: e.detail === 0, groups });
     }
 
     // ---- the three views of the panel ----
@@ -638,7 +638,7 @@
         if (p.getAttribute(VIEW) !== next) p.setAttribute(VIEW, next);
         ui.list.hidden = next !== 'list' && host.parentElement !== start;
         ui.back.hidden = next !== 'card' || host.parentElement === start;
-        ui.back.querySelector('span').textContent = p.dataset.menuType === 'create' ? 'New character' : p.dataset.menuType === 'group_create' ? 'New group' : cardName();
+        ui.back.querySelector('span').textContent = p.dataset.menuType === 'create' ? Tx('New character') : p.dataset.menuType === 'group_create' ? Tx('New group') : cardName();
         api.wide?.(next === 'card');
         if (next === 'list') rebuild();
         api.modeChanged?.(mode, view);
@@ -853,7 +853,7 @@
                 if (wasOpen && currentChat(getCtx()) === c.file) await getCtx().saveChat?.();
                 kept = await bin('keep', { chatRel: pathOf(key, c.file), person: key, file: c.file, label: c.label, userHandle: await userNow() });
             });
-            if (!kept?.id && !await ctx.Popup.show.confirm('Delete this chat?', `“${plain(c.label)}” can't be brought back.`, { okButton: 'Delete', cancelButton: 'Keep it' })) return;
+            if (!kept?.id && !await ctx.Popup.show.confirm(Tx('Delete this chat?'), Tx("“{plain}” can't be brought back.", { plain: plain(c.label) }), { okButton: Tx('Delete'), cancelButton: Tx('Keep it') })) return;
             await inTurn(async () => {
                 if (currentKey() !== key) return;
                 if (writing()) { say(STOP); return; }
@@ -866,12 +866,12 @@
                 if (alone && wasOpen && currentKey() === key) blank = currentChat(getCtx());
                 if (kept?.id) stayed = (await bin('done', { id: kept.id })).gone === false;
             });
-            if (stayed) { say('SillyTavern did not delete this chat.'); reload(); return; }
+            if (stayed) { say(Tx('SillyTavern did not delete this chat.')); reload(); return; }
             if (!went) return;
             stale.add(key); reload();
             for (let n = 0; n < 40 && visible() && rows.some(r => r.chat?.file === c.file); n++) await wait(75); // (until the list is without it)
             // (somebody may have put it back from the list meanwhile)
-            if (kept?.id && !returned.has(kept.id)) kit.chatscreen?.sayUndo?.('Chat deleted.', () => putBack(key, { id: kept.id, file: c.file }, { open: wasOpen, blank }));
+            if (kept?.id && !returned.has(kept.id)) kit.chatscreen?.sayUndo?.(Tx('Chat deleted.'), () => putBack(key, { id: kept.id, file: c.file }, { open: wasOpen, blank }));
         } finally { removing = false; if (visible() && [document.body, host].includes(document.activeElement)) goTo(Math.min(i, rows.length - 1)); }
     }
     // open: it was the open one, and is again; blank: the empty chat SillyTavern began meanwhile, which goes if nobody wrote in it
@@ -884,7 +884,7 @@
         try {
             const r = await bin('back', { id: item.id });
             if (r.ok) returned.add(item.id);
-            if (!r.ok) { say(r.error || 'It could not be put back.'); return; }
+            if (!r.ok) { say(r.error || Tx('It could not be put back.')); return; }
             await inTurn(async S => {
                 const ctx = getCtx(), G = key.startsWith('group:') ? await import('/scripts/group-chats.js') : null, g = G && ctx.groups.find(x => String(x.id) === key.slice(6));
                 if (g && !g.chats.includes(item.file)) { g.chats.push(item.file); await G.editGroup(g.id, true, false); }
@@ -973,22 +973,22 @@
         back.append(icon('fa-solid fa-arrow-left'), el('span'));
         back.hidden = true;
         input.type = 'search';
-        input.placeholder = 'Search';
-        input.setAttribute('aria-label', 'Search characters');
+        input.placeholder = Tx('Search');
+        input.setAttribute('aria-label', Tx('Search characters'));
         input.setAttribute('data-guide', 'people-search');
         input.addEventListener('input', () => { query = input.value; at = 0; ui.scroll.scrollTop = 0; rebuild(); });
         search.append(icon('fa-solid fa-magnifying-glass'), input);
-        const filter = button('tool', 'people-filter', 'Show only…', openFilter), add = button('tool', 'people-add', 'New character, import', openAdd);
+        const filter = button('tool', 'people-filter', Tx('Show only…'), openFilter), add = button('tool', 'people-add', Tx('New character, import'), openAdd);
         filter.append(icon('fa-solid fa-filter'));
         add.append(icon('fa-solid fa-plus'));
         tools.append(search, filter, add);
-        const chosen = el('div', 'chosen'), clear = button('', 'people-filter', 'Show all again', () => { only = ''; rebuild(); });
+        const chosen = el('div', 'chosen'), clear = button('', 'people-filter', Tx('Show all again'), () => { only = ''; rebuild(); });
         clear.append(el('span'), icon('fa-solid fa-xmark'));
         chosen.append(clear);
         chosen.hidden = true;
         const scroll = el('div', 'scroll'), space = el('div', 'space'), none = el('div', 'none');
         space.setAttribute('role', 'list');
-        space.setAttribute('aria-label', 'Characters and chats');
+        space.setAttribute('aria-label', Tx('Characters and chats'));
         none.hidden = true;
         scroll.append(space, none);
         scroll.addEventListener('scroll', drawSoon, { passive: true });

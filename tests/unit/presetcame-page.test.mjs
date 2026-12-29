@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import * as R from '../../shared/presetcame.js';
 import * as X from '../../shared/promptregex.js';
 import * as O from '../../presetorigins.js';
+import { Nx, Tx } from '../../shared/say.js'; // (pagekit.js puts them around each part)
 
 const HERE = path.join(import.meta.dirname, '..', '..'), code = fs.readFileSync(path.join(HERE, 'page', 'presetcame.js'), 'utf8').replace("import('/scripts/openai.js')", 'window.oai'), copy = o => JSON.parse(JSON.stringify(o));
 const dirs = [], FOLDER = 'F:/x'; after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -21,7 +22,7 @@ function stand({ old = {}, presets = {}, fail = 0 } = {}) {
     const w = { SillyTavern: { getContext: () => ({ mainApi: 'openai', eventSource: es, eventTypes: T, uuidv4: () => crypto.randomUUID(), getPresetManager: () => pm }) }, __stDesktopPageKit: {}, __stDesktopPresetCame: R, __stDesktopPromptRegex: X, setTimeout, clearTimeout, console, crypto, localStorage: { getItem: () => null, removeItem() {} }, requestIdleCallback: f => setTimeout(f, 5),
         __stDesktopPlus: { came: async (op, ...a) => { s.ops.push(op); if (s.fail > 0) { s.fail--; return { error: 'busy' }; } return O[op](FOLDER, ...copy(a)); } } };
     w.window = w; const body = () => copy(s.live); w.oai = Promise.resolve({ oai_settings: s.live, getChatCompletionPreset: body, promptManager: { activeCharacter: { id: 1 }, serviceSettings: s.live, getPromptOrderForCharacter: () => s.live.prompt_order?.[0]?.order || [] } });
-    vm.runInContext(code, vm.createContext(w)); s.kit = w.__stDesktopPageKit; s.came = s.kit.came; s.w = w;
+    vm.runInContext(code, vm.createContext(Object.assign(w, { Tx, Nx }))); s.kit = w.__stDesktopPageKit; s.came = s.kit.came; s.w = w;
     s.choose = async n => { const before = s.sel; s.sel = n; await emit('before', { presetNameBefore: before }); const b = copy(s.presets[n]); Object.assign(s.live, { prompts: b.prompts, prompt_order: b.prompt_order, extensions: b.extensions || {} }); await emit('after'); };
     s.save = async (n = s.sel) => { s.presets[n] = body(); await s.choose(n); }; s.rename = async n => { const was = s.sel; await s.save(n); delete s.presets[was]; await emit('renamed', { apiId: 'openai', oldName: was, newName: n }); await emit('deleted', { apiId: 'openai', name: was }); };
     s.import = async (n, b) => { const data = copy(b); await emit('import', { data, presetName: n }); s.presets[n] = data; await s.choose(n); };

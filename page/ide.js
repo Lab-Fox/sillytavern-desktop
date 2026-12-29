@@ -17,29 +17,29 @@
     const OWN_ATTR = 'data-stdesk-ide-own';
 
     const UNIVERSAL_SURFACES = [
-        { sel: '#world_popup_entries_list textarea[name="content"]', label: 'Lorebook Entry' },
-        { sel: '#description_textarea', label: 'Character Description' },
-        { sel: '#personality_textarea', label: 'Character Personality' },
-        { sel: '#scenario_pole', label: 'Scenario' },
-        { sel: '#firstmessage_textarea', label: 'First Message' },
-        { sel: '#system_prompt_textarea', label: 'Character System Prompt' },
-        { sel: '#post_history_instructions_textarea', label: 'Character Post-History' },
-        { sel: '#mes_example_textarea', label: 'Example Messages' },
-        { sel: '#depth_prompt_prompt', label: 'Character Note' },
-        { sel: '#creator_notes_textarea', label: 'Creator Notes' },
-        { sel: '.alternate_greeting_text', label: 'Alternate Greeting' },
-        { sel: '#persona_description', label: 'Persona Description' },
-        { sel: '#extension_floating_prompt', label: "Author's Note" },
-        { sel: '#extension_floating_chara', label: "Character Author's Note" },
-        { sel: '#extension_floating_default', label: "Default Author's Note" },
-        { sel: '#qr--modal-message', label: 'Quick Reply' },
-        { sel: '.qr--set-itemMessage', label: 'Quick Reply' },
-        { sel: 'textarea.regex_replace_string', label: 'Regex Replace String' },
-        { sel: '.find_regex', label: 'Regex Pattern', regexMode: true },
-        { sel: '#context_story_string', label: 'Story String Template' },
-        { sel: '#sysprompt_content', label: 'System Prompt' },
-        { sel: '#sysprompt_post_history', label: 'System Post-History' },
-        { sel: 'textarea.maximized_textarea[data-for]', label: 'Maximized Editor' },
+        { sel: '#world_popup_entries_list textarea[name="content"]', label: Tx('Lorebook Entry') },
+        { sel: '#description_textarea', label: Tx('Character Description') },
+        { sel: '#personality_textarea', label: Tx('Character Personality') },
+        { sel: '#scenario_pole', label: Tx('Scenario') },
+        { sel: '#firstmessage_textarea', label: Tx('First Message') },
+        { sel: '#system_prompt_textarea', label: Tx('Character System Prompt') },
+        { sel: '#post_history_instructions_textarea', label: Tx('Character Post-History') },
+        { sel: '#mes_example_textarea', label: Tx('Example Messages') },
+        { sel: '#depth_prompt_prompt', label: Tx('Character Note') },
+        { sel: '#creator_notes_textarea', label: Tx('Creator Notes') },
+        { sel: '.alternate_greeting_text', label: Tx('Alternate Greeting') },
+        { sel: '#persona_description', label: Tx('Persona Description') },
+        { sel: '#extension_floating_prompt', label: Tx("Author's Note") },
+        { sel: '#extension_floating_chara', label: Tx("Character Author's Note") },
+        { sel: '#extension_floating_default', label: Tx("Default Author's Note") },
+        { sel: '#qr--modal-message', label: Tx('Quick Reply') },
+        { sel: '.qr--set-itemMessage', label: Tx('Quick Reply') },
+        { sel: 'textarea.regex_replace_string', label: Tx('Regex Replace String') },
+        { sel: '.find_regex', label: Tx('Regex Pattern'), regexMode: true },
+        { sel: '#context_story_string', label: Tx('Story String Template') },
+        { sel: '#sysprompt_content', label: Tx('System Prompt') },
+        { sel: '#sysprompt_post_history', label: Tx('System Post-History') },
+        { sel: 'textarea.maximized_textarea[data-for]', label: Tx('Maximized Editor') },
     ];
     const SURFACE_SELECTOR = UNIVERSAL_SURFACES.map(s => s.sel).join(', ');
 
@@ -447,7 +447,7 @@
                     const res = await api('ensureCm6');
                     if (res && res.error) throw new Error(res.error);
                 }
-                if (!window.__stDesktopCM6) throw new Error('CodeMirror 6 did not load');
+                if (!window.__stDesktopCM6) throw new Error(Tx('CodeMirror 6 did not load'));
                 return window.__stDesktopCM6;
             })().catch(err => {
                 cm6Promise = null;
@@ -483,7 +483,7 @@
         if (!list.length) {
             for (const name of ['char', 'user', 'persona', 'scenario', 'description', 'personality', 'mesExamples', 'wiBefore', 'wiAfter', 'lastMessage', 'getvar', 'setvar', 'addvar', 'incvar', 'getglobalvar', 'setglobalvar', 'outlet', 'random', 'pick', 'roll', 'if', 'else', '/if']) {
                 names.add(name);
-                list.push({ name, args: name.includes('var') ? '::name' : '', category: 'macro', description: `SillyTavern macro {{${name}}}` });
+                list.push({ name, args: name.includes('var') ? '::name' : '', category: 'macro', description: Tx('SillyTavern macro {{{name}}}', { name }) });
             }
         }
         cachedMacros = { at: now, list, names };
@@ -620,7 +620,7 @@
         note.setAttribute('role', 'status');
         const say = t => { note.textContent = t || ''; note.hidden = !t; };
         function end(word) {
-            const e = el('div', 'mk-end'), no = el('button', '', word ? 'Cancel' : 'Close');
+            const e = el('div', 'mk-end'), no = el('button', '', word ? Tx('Cancel') : Tx('Close'));
             no.type = 'button';
             no.setAttribute('data-guide', 'ui-plus-ide-setform');
             no.addEventListener('click', () => { close(); view().focus(); });
@@ -645,25 +645,25 @@
 
         function make(range, wanted) {
             const doc = text(), g = SET.guessSetting(doc, range.from, range.to);
-            card.setAttribute('aria-label', 'Make a setting');
+            card.setAttribute('aria-label', Tx('Make a setting'));
             apply = null;
             if (g.error) { card.replaceChildren(el('div', 'mk-hint', g.error), end()); return; }
             let kind = wanted && g.kinds[wanted] ? wanted : g.kind;
-            const name = field('ui-plus-ide-setform', g.label, 'Response length'), min = field('ui-plus-ide-setform'), max = field('ui-plus-ide-setform'), unit = field('ui-plus-ide-setform', g.unit, 'words'), choices = field('ui-plus-ide-setform', '', 'Cozy, Slow burn');
-            for (const [i, l] of [[name, 'Name'], [min, 'From'], [max, 'To'], [unit, 'Unit'], [choices, 'Other choices']]) i.setAttribute('aria-label', l);
+            const name = field('ui-plus-ide-setform', g.label, Tx('Response length')), min = field('ui-plus-ide-setform'), max = field('ui-plus-ide-setform'), unit = field('ui-plus-ide-setform', g.unit, 'words'), choices = field('ui-plus-ide-setform', '', Tx('Cozy, Slow burn'));
+            for (const [i, l] of [[name, Tx('Name')], [min, Tx('From')], [max, Tx('To')], [unit, Tx('Unit')], [choices, Tx('Other choices')]]) i.setAttribute('aria-label', l);
             min.inputMode = max.inputMode = 'decimal';
             const seg = el('div', 'mk-seg'), what = el('div'), more = el('div');
             seg.setAttribute('role', 'group');
-            seg.setAttribute('aria-label', 'Kind');
+            seg.setAttribute('aria-label', Tx('Kind'));
             const pick = k => {
                 kind = k;
                 for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.kind === k));
-                what.replaceChildren(said('Text', doc.slice(...(k === 'switch' ? g.block : g.value))));
-                more.replaceChildren(...(k === 'number' ? [row('From', min, el('span', '', 'to'), max, unit)] : k === 'choice' ? [row('Others', choices)] : k === 'switch' ? [el('div', 'mk-hint', 'This text is only sent while it is on.')] : []));
+                what.replaceChildren(said(Tx('Text'), doc.slice(...(k === 'switch' ? g.block : g.value))));
+                more.replaceChildren(...(k === 'number' ? [row(Tx('From'), min, el('span', '', Tx('to')), max, unit)] : k === 'choice' ? [row(Tx('Others'), choices)] : k === 'switch' ? [el('div', 'mk-hint', Tx('This text is only sent while it is on.'))] : []));
                 more.hidden = k === 'text';
                 say('');
             };
-            for (const [k, t] of [['number', 'Number'], ['choice', 'List'], ['switch', 'On / off'], ['text', 'Text']]) {
+            for (const [k, t] of [['number', Tx('Number')], ['choice', Tx('List')], ['switch', Tx('On / off')], ['text', Tx('Text')]]) {
                 const b = el('button', '', t);
                 b.type = 'button'; b.dataset.kind = k; b.disabled = !g.kinds[k];
                 b.setAttribute('data-guide', 'ui-plus-ide-setform');
@@ -671,20 +671,20 @@
                 seg.append(b);
             }
             pick(kind);
-            card.replaceChildren(what, row('Name', name), row('Kind', seg), more, note, end('Make it'));
+            card.replaceChildren(what, row(Tx('Name'), name), row(Tx('Kind'), seg), more, note, end(Tx('Make it')));
             apply = () => {
                 const n = now(), taken = SET.variableNames(n.prompts.map(p => p.content)); // (not those of the chat: they stay there after a setting is gone)
                 const r = SET.makeSetting(doc, range.from, range.to, { label: name.value, kind, min: min.value, max: max.value, unit: unit.value, choices: choices.value }, { taken, labels: new Set(SET.readSettings(n.prompts, n.all).map(s => s.label.toLowerCase())), engineOff: n.engineOff });
                 if (r.error) { say(r.error); return; }
                 write(r.edits);
-                if (!toldPanel) { toldPanel = true; window.toastr?.info?.('Save the prompt, and it is in the small AI panel.', 'Setting made'); }
+                if (!toldPanel) { toldPanel = true; window.toastr?.info?.(Tx('Save the prompt, and it is in the small AI panel.'), Tx('Setting made')); }
             };
             (g.label ? (kind === 'number' ? min : name) : name).focus({ preventScroll: true });
         }
 
         function when(range) {
             const doc = text(), n = now(), list = SET.readSettings(n.prompts, n.order), NEW = '\nnew';
-            card.setAttribute('aria-label', 'Only when');
+            card.setAttribute('aria-label', Tx('Only when'));
             apply = null;
             const first = SET.onlyWhen(doc, range.from, range.to, { name: 'x', is: 'on', engineOff: n.engineOff });
             if (first.error) { card.replaceChildren(el('div', 'mk-hint', first.error), end()); return; }
@@ -696,18 +696,18 @@
             const ask = keep => {
                 const c = SET.conditions(s.kind);
                 if (!keep) { is = c[0][0]; value = s.kind === 'choice' ? s.choices[0] : ''; }
-                const parts = [choose('When', c.map(x => [x[0], x[1]]), is, v => { is = v; ask(true); })];
+                const parts = [choose(Tx('When'), c.map(x => [x[0], x[1]]), is, v => { is = v; ask(true); })];
                 if (c.find(x => x[0] === is)[2]) {
-                    if (s.kind === 'choice') parts.push(choose('Value', s.choices.map(v => [v, v]), value, v => { value = v; look(); }));
-                    else { const i = field('ui-plus-ide-setform', value, s.value); i.setAttribute('aria-label', 'Value'); i.inputMode = 'decimal'; i.addEventListener('input', () => { value = i.value; look(); }); parts.push(i); }
+                    if (s.kind === 'choice') parts.push(choose(Tx('Value'), s.choices.map(v => [v, v]), value, v => { value = v; look(); }));
+                    else { const i = field('ui-plus-ide-setform', value, s.value); i.setAttribute('aria-label', Tx('Value')); i.inputMode = 'decimal'; i.addEventListener('input', () => { value = i.value; look(); }); parts.push(i); }
                 }
                 line.replaceChildren(el('span', 'mk-lbl', ''), ...parts);
                 look();
             };
-            const which = choose('Setting', [...list.map(x => [x.name, x.label]), [NEW, 'A new on / off setting...']], list[0].name, v => { if (v === NEW) { make(range, 'switch'); return; } s = list.find(x => x.name === v); ask(); });
+            const which = choose(Tx('Setting'), [...list.map(x => [x.name, x.label]), [NEW, Tx('A new on / off setting...')]], list[0].name, v => { if (v === NEW) { make(range, 'switch'); return; } s = list.find(x => x.name === v); ask(); });
             s = list[0];
             ask();
-            card.replaceChildren(said('Text', doc.slice(range.from, range.to).trim()), row('When', which), line, note, end('Only send it then'));
+            card.replaceChildren(said(Tx('Text'), doc.slice(range.from, range.to).trim()), row(Tx('When'), which), line, note, end(Tx('Only send it then')));
             apply = () => { const r = result(); if (r.error) say(r.error); else write(r.edits); };
             which.focus({ preventScroll: true });
         }
@@ -722,7 +722,7 @@
         }
         function close() { mode = ''; apply = null; card.hidden = true; card.replaceChildren(); buttons.forEach(b => b.classList.remove('on')); }
         card.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); apply?.(); } });
-        const buttons = [button('Make a setting', 'Make the selected number or text changeable in the small AI panel', () => open('make')), button('Only when...', 'Send the selected text only with a certain setting', () => open('when'))];
+        const buttons = [button(Tx('Make a setting'), Tx('Make the selected number or text changeable in the small AI panel'), () => open('make')), button(Tx('Only when...'), Tx('Send the selected text only with a certain setting'), () => open('when'))];
         buttons.forEach((b, i) => b.setAttribute('data-guide', ['ui-plus-ide-setting', 'ui-plus-ide-when'][i]));
         return {
             card, buttons, close,
@@ -733,7 +733,7 @@
         };
     }
 
-    async function createEditor({ settings = null, mountEl, initialText = '', title = 'Prompt IDE', regexMode = false, quiet = false, readOnly = false, onChange = null, onToggleFullscreen = null }) {
+    async function createEditor({ settings = null, mountEl, initialText = '', title = Tx('Prompt IDE'), regexMode = false, quiet = false, readOnly = false, onChange = null, onToggleFullscreen = null }) {
         const CM = await ensureCm6();
         const host = document.createElement('div');
         host.setAttribute('data-stdesk-ide-editor', '1');
@@ -751,7 +751,7 @@
 
         // Header Toolbar
         const bar = el('div', 'ide-bar');
-        const titleEl = el('span', 'ide-title', title + (regexMode ? ' · Regex' : ''));
+        const titleEl = el('span', 'ide-title', (regexMode ? Tx('{title} · Regex', { title }) : `${title}`));
         const tools = el('div', 'ide-tools');
         let wordWrap = true;
         // (how somebody reads: kept for all quiet editors)
@@ -773,20 +773,20 @@
         };
 
         const wrapComp = new CM.Compartment();
-        const wrapBtn = mkTool('Wrap', 'Toggle word wrap', () => {
+        const wrapBtn = mkTool(Tx('Wrap'), Tx('Toggle word wrap'), () => {
             wordWrap = !wordWrap;
             wrapBtn.classList.toggle('on', wordWrap);
             view.dispatch({ effects: wrapComp.reconfigure(wordWrap ? CM.EditorView.lineWrapping : []) });
         }, 'on');
-        const decFont = mkTool('A-', 'Smaller font', () => {
+        const decFont = mkTool('A-', Tx('Smaller font'), () => {
             fontSize = Math.max(11, fontSize - 1); keepType({ size: fontSize });
             cmHost.style.setProperty('--ide-font-size', `${fontSize}px`);
         });
-        const incFont = mkTool('A+', 'Larger font', () => {
+        const incFont = mkTool('A+', Tx('Larger font'), () => {
             fontSize = Math.min(20, fontSize + 1); keepType({ size: fontSize });
             cmHost.style.setProperty('--ide-font-size', `${fontSize}px`);
         });
-        const prevBtn = mkTool('Dry-Run Preview', 'Read-only macro preview (never mutates variables or calls AI)', () => {
+        const prevBtn = mkTool(Tx('Dry-Run Preview'), Tx('Read-only macro preview (never mutates variables or calls AI)'), () => {
             previewOn = !previewOn;
             prevBtn.classList.toggle('on', previewOn);
             previewPane.hidden = !previewOn;
@@ -798,10 +798,10 @@
 
         let fullBtn = null;
         if (typeof onToggleFullscreen === 'function') {
-            fullBtn = mkTool('Fullscreen', 'Expand editor to full window', () => {
+            fullBtn = mkTool(Tx('Fullscreen'), Tx('Expand editor to full window'), () => {
                 fullOn = !fullOn;
                 fullBtn.classList.toggle('on', fullOn);
-                fullBtn.textContent = fullOn ? 'Exit Fullscreen' : 'Fullscreen';
+                fullBtn.textContent = fullOn ? Tx('Exit Fullscreen') : Tx('Fullscreen');
                 onToggleFullscreen(fullOn);
             });
             tools.append(fullBtn);
@@ -814,8 +814,8 @@
         const efFindWrap = el('div', 'ef-inp-wrap');
         const efFindInp = el('input', 'ef-inp');
         efFindInp.type = 'text';
-        efFindInp.placeholder = 'Find in prompt…';
-        efFindInp.setAttribute('aria-label', 'Find in prompt');
+        efFindInp.placeholder = Tx('Find in prompt…');
+        efFindInp.setAttribute('aria-label', Tx('Find in prompt'));
         efFindInp.setAttribute('data-guide', 'ui-plus-ide-find');
 
         let fCase = false, fWord = false, fRegex = false, fPreserve = false;
@@ -831,18 +831,18 @@
             b.addEventListener('click', fn);
             return b;
         };
-        const optCase = mkOpt('Aa', '', 'Match Case', () => { fCase = !fCase; optCase.classList.toggle('on', fCase); runEmbeddedFind(true); });
-        const optWord = mkOpt('ab', 'word', 'Whole Word', () => { fWord = !fWord; optWord.classList.toggle('on', fWord); runEmbeddedFind(true); });
-        const optRegex = mkOpt('.*', '', 'Regular Expression', () => { fRegex = !fRegex; optRegex.classList.toggle('on', fRegex); runEmbeddedFind(true); });
+        const optCase = mkOpt(Tx('Aa'), '', Tx('Match Case'), () => { fCase = !fCase; optCase.classList.toggle('on', fCase); runEmbeddedFind(true); });
+        const optWord = mkOpt('ab', 'word', Tx('Whole Word'), () => { fWord = !fWord; optWord.classList.toggle('on', fWord); runEmbeddedFind(true); });
+        const optRegex = mkOpt('.*', '', Tx('Regular Expression'), () => { fRegex = !fRegex; optRegex.classList.toggle('on', fRegex); runEmbeddedFind(true); });
         efFindWrap.append(efFindInp, optCase, optWord, optRegex);
 
         const efStat = el('span', 'ef-stat', '');
         const prevMatchBtn = el('button', 'ef-btn', '↑');
-        prevMatchBtn.type = 'button'; prevMatchBtn.title = 'Previous match (Shift+Enter)';
+        prevMatchBtn.type = 'button'; prevMatchBtn.title = Tx('Previous match (Shift+Enter)');
         prevMatchBtn.setAttribute('data-guide', 'ui-plus-ide-find');
         prevMatchBtn.addEventListener('click', () => stepEmbeddedFind(-1));
         const nextMatchBtn = el('button', 'ef-btn', '↓');
-        nextMatchBtn.type = 'button'; nextMatchBtn.title = 'Next match (Enter)';
+        nextMatchBtn.type = 'button'; nextMatchBtn.title = Tx('Next match (Enter)');
         nextMatchBtn.setAttribute('data-guide', 'ui-plus-ide-find');
         nextMatchBtn.addEventListener('click', () => stepEmbeddedFind(1));
         efRow1.append(efFindWrap, efStat, prevMatchBtn, nextMatchBtn);
@@ -851,18 +851,18 @@
         const efRepWrap = el('div', 'ef-inp-wrap');
         const efRepInp = el('input', 'ef-inp');
         efRepInp.type = 'text';
-        efRepInp.placeholder = 'Replace with…';
-        efRepInp.setAttribute('aria-label', 'Replace with');
+        efRepInp.placeholder = Tx('Replace with…');
+        efRepInp.setAttribute('aria-label', Tx('Replace with'));
         efRepInp.setAttribute('data-guide', 'ui-plus-ide-find');
-        const optPres = mkOpt('AB', '', 'Preserve Case', () => { fPreserve = !fPreserve; optPres.classList.toggle('on', fPreserve); });
+        const optPres = mkOpt('AB', '', Tx('Preserve Case'), () => { fPreserve = !fPreserve; optPres.classList.toggle('on', fPreserve); });
         efRepWrap.append(efRepInp, optPres);
 
-        const repOneBtn = el('button', 'ef-btn', 'Replace');
-        repOneBtn.type = 'button'; repOneBtn.title = 'Replace current match';
+        const repOneBtn = el('button', 'ef-btn', Tx('Replace'));
+        repOneBtn.type = 'button'; repOneBtn.title = Tx('Replace current match');
         repOneBtn.setAttribute('data-guide', 'ui-plus-ide-find');
         repOneBtn.addEventListener('click', () => doEmbeddedReplaceOne());
-        const repAllBtn = el('button', 'ef-btn', 'Replace all');
-        repAllBtn.type = 'button'; repAllBtn.title = 'Replace all matches in this prompt';
+        const repAllBtn = el('button', 'ef-btn', Tx('Replace all'));
+        repAllBtn.type = 'button'; repAllBtn.title = Tx('Replace all matches in this prompt');
         repAllBtn.setAttribute('data-guide', 'ui-plus-ide-find');
         repAllBtn.addEventListener('click', () => doEmbeddedReplaceAll());
         efRow2.append(efRepWrap, repOneBtn, repAllBtn);
@@ -875,8 +875,8 @@
         const previewPane = el('div', 'preview-pane');
         previewPane.hidden = true;
         const previewHdr = el('div', 'preview-hdr');
-        const previewBadge = el('span', '', 'Read-only · 0 writes');
-        previewHdr.append(el('span', '', 'Dry-Run Preview'), previewBadge);
+        const previewBadge = el('span', '', Tx('Read-only · 0 writes'));
+        previewHdr.append(el('span', '', Tx('Dry-Run Preview')), previewBadge);
         const previewBody = el('pre', 'preview-body', '');
         previewPane.append(previewHdr, previewBody);
         mainArea.append(cmHost, previewPane);
@@ -884,11 +884,11 @@
         // Footer
         const foot = el('div', 'ide-foot');
         const footL = el('div', 'ide-foot-l');
-        const posEl = el('span', '', 'Ln 1, Col 1');
-        const tokEl = el('span', '', '0 tokens');
+        const posEl = el('span', '', Tx('Ln 1, Col 1'));
+        const tokEl = el('span', '', Tx('0 tokens'));
         footL.append(posEl, tokEl);
         const footR = el('div', 'ide-foot-r');
-        const diagEl = el('span', 'diag-badge ok', '0 issues');
+        const diagEl = el('span', 'diag-badge ok', Tx('0 issues'));
         if (maker && quiet) { footR.append(...maker.buttons); for (const b of maker.buttons) b.hidden = true; }
         footR.append(diagEl);
         if (quiet) { posEl.hidden = true; tokEl.hidden = !!maker; efBar.hidden = true; } // (the prompt editor's list has the sizes)
@@ -927,7 +927,7 @@
                 const opts = [...bag].sort().map(v => ({
                     label: v,
                     type: 'variable',
-                    detail: isGlobal ? 'global var' : 'local var',
+                    detail: isGlobal ? Tx('global var') : Tx('local var'),
                 }));
                 return { from: context.pos - prefix.length, options: opts, validFor: /^[A-Za-z0-9_.-]*$/ };
             }
@@ -945,9 +945,9 @@
                     apply: m.args ? `${m.name}::` : `${m.name}}}`,
                 }));
                 options.unshift(CM.snippetCompletion('if ${condition}}}\n\t${body}\n{{/if}}', {
-                    label: 'if … /if',
+                    label: Tx('if … /if'),
                     type: 'keyword',
-                    detail: 'conditional block',
+                    detail: Tx('conditional block'),
                 }));
                 return { from: context.pos - prefix.length, options, validFor: /^[A-Za-z0-9_/-]*$/ };
             }
@@ -971,7 +971,7 @@
                 const unique = [...new Set(openTags.reverse())];
                 return {
                     from: context.pos - xmlM[1].length,
-                    options: unique.map(t => ({ label: `${t}>`, type: 'type', detail: 'close XML tag' })),
+                    options: unique.map(t => ({ label: `${t}>`, type: 'type', detail: Tx('close XML tag') })),
                     validFor: /^[A-Za-z0-9_.:-]*$/,
                 };
             }
@@ -997,13 +997,13 @@
             const warns = diags.filter(d => d.severity === 'warning').length;
             if (errs) {
                 diagEl.className = 'diag-badge err';
-                diagEl.textContent = `${errs} error${errs === 1 ? '' : 's'}${warns ? `, ${warns} warn` : ''}`;
+                diagEl.textContent = (warns ? Tx('{n} error, {warnings} warn|{n} errors, {warnings} warn', { n: errs, warnings: warns }) : Tx('{n} error|{n} errors', { n: errs }));
             } else if (warns) {
                 diagEl.className = 'diag-badge warn';
-                diagEl.textContent = `${warns} warning${warns === 1 ? '' : 's'}`;
+                diagEl.textContent = Tx('{n} warning|{n} warnings', { n: warns });
             } else {
                 diagEl.className = 'diag-badge ok';
-                diagEl.textContent = '0 issues';
+                diagEl.textContent = Tx('0 issues');
             }
             diagEl.title = diags.map(d => d.message).slice(0, 8).join('\n');
             return diags.map(d => ({
@@ -1032,11 +1032,11 @@
                     const ctx = getCtx();
                     if (typeof ctx?.getTokenCountAsync === 'function') {
                         const n = await ctx.getTokenCountAsync(text);
-                        tokEl.textContent = `${n} tokens`;
+                        tokEl.textContent = Tx('{count} tokens', { count: n });
                         return;
                     }
                 } catch { /* fallback */ }
-                tokEl.textContent = `~${Math.ceil(text.length / 4)} tokens`;
+                tokEl.textContent = Tx('~{ceil} tokens', { ceil: Math.ceil(text.length / 4) });
             }, 300);
         };
 
@@ -1045,8 +1045,8 @@
             const res = LANG.safeDryRunPreview(view.state.doc.toString(), getReadOnlyEnv());
             previewBody.textContent = res.text;
             previewBadge.textContent = res.skippedWrites.length
-                ? `Read-only · ${res.skippedWrites.length} write macro${res.skippedWrites.length === 1 ? '' : 's'} skipped`
-                : 'Read-only · 0 writes';
+                ? Tx('Read-only · {n} write macro skipped|Read-only · {n} write macros skipped', { n: res.skippedWrites.length })
+                : Tx('Read-only · 0 writes');
         };
 
         let internalUpdate = false;
@@ -1054,7 +1054,7 @@
             if (upd.selectionSet || upd.docChanged) {
                 const head = upd.state.selection.main.head;
                 const ln = upd.state.doc.lineAt(head);
-                posEl.textContent = `Ln ${ln.number}, Col ${head - ln.from + 1}`;
+                posEl.textContent = Tx('Ln {number}, Col {head}', { number: ln.number, head: head - ln.from + 1 });
             }
             if (quiet && maker && upd.selectionSet) { const none = upd.state.selection.main.empty; for (const b of maker.buttons) b.hidden = none && !maker.isOpen(); }
             if (upd.docChanged || upd.selectionSet) maker?.changed(upd.docChanged);
@@ -1167,11 +1167,11 @@
             if (!fCompiled.ok) {
                 fMatches = [];
                 fIdx = -1;
-                efStat.textContent = fCompiled.empty ? '' : 'Invalid regex';
+                efStat.textContent = fCompiled.empty ? '' : Tx('Invalid regex');
                 efStat.classList.toggle('none', !fCompiled.empty);
                 prevMatchBtn.disabled = true; nextMatchBtn.disabled = true;
                 repOneBtn.disabled = true; repAllBtn.disabled = true;
-                repAllBtn.textContent = 'Replace all';
+                repAllBtn.textContent = Tx('Replace all');
                 paintFindDecos(false);
                 return;
             }
@@ -1179,24 +1179,24 @@
             fMatches = TR.findMatches(doc, fCompiled, { maxMatches: 3000 });
             if (!fMatches.length) {
                 fIdx = -1;
-                efStat.textContent = 'No results';
+                efStat.textContent = Tx('No results');
                 efStat.classList.add('none');
             } else {
                 fIdx = fIdx >= 0 ? Math.min(fIdx, fMatches.length - 1) : 0;
-                efStat.textContent = `${fIdx + 1} of ${fMatches.length}`;
+                efStat.textContent = Tx('{i} of {count}', { i: fIdx + 1, count: fMatches.length });
                 efStat.classList.remove('none');
             }
             const has = fMatches.length > 0;
             prevMatchBtn.disabled = !has; nextMatchBtn.disabled = !has;
             repOneBtn.disabled = !has; repAllBtn.disabled = !has;
-            repAllBtn.textContent = has ? `All (${fMatches.length})` : 'Replace all';
+            repAllBtn.textContent = has ? Tx('All ({count})', { count: fMatches.length }) : Tx('Replace all');
             paintFindDecos(scroll);
         }
 
         function stepEmbeddedFind(delta) {
             if (!fMatches.length) return;
             fIdx = (fIdx + delta + fMatches.length) % fMatches.length;
-            efStat.textContent = `${fIdx + 1} of ${fMatches.length}`;
+            efStat.textContent = Tx('{i} of {count}', { i: fIdx + 1, count: fMatches.length });
             paintFindDecos(true);
         }
 
@@ -1213,7 +1213,7 @@
             if (fMatches.length) {
                 const nextI = fMatches.findIndex(x => x.start >= nextCursor);
                 fIdx = nextI >= 0 ? nextI : 0;
-                efStat.textContent = `${fIdx + 1} of ${fMatches.length}`;
+                efStat.textContent = Tx('{i} of {count}', { i: fIdx + 1, count: fMatches.length });
                 paintFindDecos(true);
             }
         }
@@ -1268,7 +1268,7 @@
             view,
             getValue: () => view.state.doc.toString(),
             setTitle: nextTitle => {
-                titleEl.textContent = String(nextTitle || 'Prompt IDE') + (regexMode ? ' · Regex' : '');
+                titleEl.textContent = (regexMode ? Tx('{nextTitle} · Regex', { nextTitle: String(nextTitle || Tx('Prompt IDE')) }) : `${String(nextTitle || Tx('Prompt IDE'))}`);
             },
             setValue: next => {
                 const str = String(next ?? '');
@@ -1306,13 +1306,13 @@
             back: () => { if (maker?.isOpen()) { maker.close(); view.focus(); return true; } return closeFindBar(); },
             // For a menu around it: [words, run, { small, on }]
             tools: () => [
-                ['Find in the text', () => onIdeFind({ detail: { replace: false } }), { small: 'Ctrl+F' }],
-                !readOnly && ['Replace in the text', () => onIdeFind({ detail: { replace: true } }), { small: 'Ctrl+H' }],
+                [Tx('Find in the text'), () => onIdeFind({ detail: { replace: false } }), { small: 'Ctrl+F' }],
+                !readOnly && [Tx('Replace in the text'), () => onIdeFind({ detail: { replace: true } }), { small: 'Ctrl+H' }],
                 ...(maker && !readOnly ? maker.buttons.map(b => [b.textContent, () => { b.hidden = false; b.click(); }]) : []),
-                ['With macros filled in', () => prevBtn.click(), { on: previewOn }],
-                ['Wrap long lines', () => wrapBtn.click(), { on: wordWrap }],
-                quiet && !regexMode && ['Fixed width letters', () => { keepType({ fixed: !type.fixed }); shell.classList.toggle('prose', !type.fixed); view.requestMeasure(); }, { on: !!type.fixed }],
-                ['Larger text', () => incFont.click()], ['Smaller text', () => decFont.click()],
+                [Tx('With macros filled in'), () => prevBtn.click(), { on: previewOn }],
+                [Tx('Wrap long lines'), () => wrapBtn.click(), { on: wordWrap }],
+                quiet && !regexMode && [Tx('Fixed width letters'), () => { keepType({ fixed: !type.fixed }); shell.classList.toggle('prose', !type.fixed); view.requestMeasure(); }, { on: !!type.fixed }],
+                [Tx('Larger text'), () => incFont.click()], [Tx('Smaller text'), () => decFont.click()],
             ].filter(Boolean),
             togglePreview: force => {
                 previewOn = force === undefined ? !previewOn : !!force;
@@ -1386,7 +1386,7 @@
             ta.after(promptHost);
         }
 
-        const nameVal = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || 'Prompt Edit IDE';
+        const nameVal = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || Tx('Prompt Edit IDE');
         if (!promptInst) {
             if (promptMounting) return;
             promptMounting = true;
@@ -1395,7 +1395,7 @@
                 promptInst = await createEditor({
                     mountEl: promptHost,
                     initialText: ta.value,
-                    title: nameVal || 'Prompt Edit IDE',
+                    title: nameVal || Tx('Prompt Edit IDE'),
                     settings: promptSource,
                     onChange: text => {
                         lastKnownPromptVal = text;
@@ -1429,7 +1429,7 @@
             ta.setAttribute('data-macros-autocomplete', 'hide');
             ta.classList.add('stdesk-ide-replaced');
             promptHost.hidden = false;
-            promptInst.setTitle(nameVal || 'Prompt Edit IDE');
+            promptInst.setTitle(nameVal || Tx('Prompt Edit IDE'));
             if (freshlyOpened || nameVal !== lastPromptName || ta.value !== lastKnownPromptVal) {
                 lastKnownPromptVal = ta.value;
                 lastPromptName = nameVal;
@@ -1454,7 +1454,7 @@
                     promptPollTimer = null;
                     return;
                 }
-                const curName = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || 'Prompt Edit IDE';
+                const curName = document.querySelector('#completion_prompt_manager_popup_entry_form_name')?.value || Tx('Prompt Edit IDE');
                 promptInst.setTitle(curName);
                 if (curName !== lastPromptName || promptTextarea.value !== lastKnownPromptVal) {
                     lastKnownPromptVal = promptTextarea.value;
@@ -1492,9 +1492,9 @@
         modalBackdrop.hidden = true;
         const card = el('div', 'modal-card'), head = el('div', 'modal-head'), title = el('span', 'modal-title'), menu = el('div', 'modal-menu');
         const mk = (name, tip, run) => { const b = el('button', 'modal-ico'), i = el('i', `fa-solid ${name}`); b.type = 'button'; b.title = tip; b.setAttribute('aria-label', tip); b.setAttribute('data-guide', 'ui-plus-ide-btn'); i.setAttribute('aria-hidden', 'true'); b.append(i); b.addEventListener('click', run); return b; };
-        const more = mk('fa-ellipsis', 'More', () => {
+        const more = mk('fa-ellipsis', Tx('More'), () => {
             if (!menu.hidden) { menu.hidden = true; return; }
-            menu.replaceChildren(...[...(modalInst?.tools() || []), modalInst && modalInst.getValue() !== modalInitialText && ['Put the old text back', () => { modalInst.setValue(modalInitialText); toField(modalInitialText); }]].filter(Boolean).map(([text, run, { small, on: ticked } = {}]) => {
+            menu.replaceChildren(...[...(modalInst?.tools() || []), modalInst && modalInst.getValue() !== modalInitialText && [Tx('Put the old text back'), () => { modalInst.setValue(modalInitialText); toField(modalInitialText); }]].filter(Boolean).map(([text, run, { small, on: ticked } = {}]) => {
                 const b = el('button', 'modal-item'); b.type = 'button'; b.setAttribute('data-guide', 'ui-plus-ide-btn');
                 b.append(el('span', '', text)); if (small) b.append(el('small', '', small)); if (ticked) { const i = el('i', 'fa-solid fa-check'); b.append(i); b.setAttribute('aria-pressed', 'true'); }
                 b.addEventListener('click', () => { menu.hidden = true; run(); });
@@ -1502,7 +1502,7 @@
             }));
             menu.hidden = false;
         });
-        head.append(title, more, mk('fa-xmark', 'Close (Esc)', () => closeModalIde(true)));
+        head.append(title, more, mk('fa-xmark', Tx('Close (Esc)'), () => closeModalIde(true)));
         menu.hidden = true;
         modalMount = el('div', 'modal-mount');
         card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
@@ -1527,14 +1527,14 @@
     function toField(text) {
         clearTimeout(modalTimer); modalTimer = 0;
         const f = fieldNow();
-        if (!f) { if (modalOpen && !modalWarned) modalUi.title.textContent = `${modalUi.title.textContent} (this field is gone: copy your text)`; modalWarned = true; return; }
+        if (!f) { if (modalOpen && !modalWarned) modalUi.title.textContent = Tx('{name} (this field is gone: copy your text)', { name: modalUi.title.textContent }); modalWarned = true; return; }
         modalWritten = text;
         if (fieldText(f) === text) return;
         if (f.isContentEditable) f.innerText = text; else f.value = text;
         f.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    async function openModalForTextarea(ta, label = 'Text', regexMode = false) {
+    async function openModalForTextarea(ta, label = Tx('Text'), regexMode = false) {
         if (!on || !ta || kit.dialogOpen?.() && !ta.closest('dialog')) return false;
         ensureModalHost();
         closeModalIde();
@@ -1589,7 +1589,7 @@
         const known = UNIVERSAL_SURFACES.find(s => { try { return field.matches(s.sel); } catch { return false; } });
         if (known) return known.label;
         const l = field.id && document.querySelector(`label[for="${CSS.escape(field.id)}"]`);
-        return (l?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '').trim().split('\n')[0].slice(0, 60) || 'Text';
+        return (l?.innerText || field.getAttribute('aria-label') || field.getAttribute('placeholder') || '').trim().split('\n')[0].slice(0, 60) || Tx('Text');
     }
 
     const hasMaximize = ta => !!(ta.id && document.querySelector(`.editor_maximize[data-for="${CSS.escape(ta.id)}"]`)) || ta.matches('textarea.maximized_textarea');
@@ -1611,8 +1611,8 @@
             icon.className = 'fa-solid fa-maximize';
             icon.setAttribute('aria-hidden', 'true');
             btn.append(icon);
-            btn.title = 'Open in the large editor';
-            btn.setAttribute('aria-label', `${cfg.label}: open in the large editor`);
+            btn.title = Tx('Open in the large editor');
+            btn.setAttribute('aria-label', Tx('{name}: open in the large editor', { name: cfg.label }));
             btn.setAttribute(OWN_ATTR, '1');
             btn.setAttribute('data-guide', 'ui-plus-ide-open');
             btn.addEventListener('click', e => {

@@ -5,6 +5,7 @@
 (() => {
     const bar = window.bar;
     if (!bar) return;
+    const T = window.I18N?.t || (s => s);
 
     const BLOCK = [
         'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick',
@@ -97,7 +98,7 @@
     }
 
     function fallbackName(info) {
-        return (info && (info.tooltip || info.label)) || 'Not in the map yet';
+        return (info && (info.tooltip || info.label)) || T('Not in the map yet');
     }
 
     function announce(text) {

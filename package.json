@@ -55,7 +55,7 @@
       "datadir.js",
       "folders.js",
       "preload.js",
-      "locales/*.json",
+      "locales/**/*.json",
       "i18n-dom.js",
       "i18n.js",
       "aiapps.js",

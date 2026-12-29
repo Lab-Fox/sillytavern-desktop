@@ -103,10 +103,10 @@
             const back = () => {
                 if (ctxOf()?.getCurrentChatId?.() !== chatId || ctxOf().chat[i] !== m || m.mes !== after) return;
                 // (not while the AI writes, and no text of a message being edited is lost: once more then)
-                if (busyNow()) { kit.chatscreen?.sayUndo?.('Finish the message first.', back); return; }
+                if (busyNow()) { kit.chatscreen?.sayUndo?.(Tx('Finish the message first.'), back); return; }
                 put(was.mes, was.extra);
             };
-            kit.chatscreen?.sayUndo?.('The thoughts are apart.', back);
+            kit.chatscreen?.sayUndo?.(Tx('The thoughts are apart.'), back);
             return true;
         }
 
@@ -114,15 +114,15 @@
         const button = (text, run, main) => { const b = el('button', main ? 'main' : '', text); b.type = 'button'; b.dataset.guide = 'ui-preset-thinking'; b.addEventListener('click', run); return b; };
         function tried(format) {
             const box = el('div', 'try'), at = lastReply(), r = at && F.split(at.m.mes, format), say = text => box.append(el('div', '', text));
-            if (!at) say('There is no reply to try it on.');
-            else if (at.m.extra?.reasoning && r.state !== 'apart') say('In the last reply the thoughts are apart already.');
-            else if (r.state === 'none') say(`The last reply has no ${format.prefix}.`);
-            else if (r.state === 'open') say(`The last reply has ${format.prefix}, but no ${format.suffix}.`);
-            else if (r.state === 'late') say(`Something stands before ${format.prefix}. SillyTavern only looks at the beginning of a reply.`);
+            if (!at) say(Tx('There is no reply to try it on.'));
+            else if (at.m.extra?.reasoning && r.state !== 'apart') say(Tx('In the last reply the thoughts are apart already.'));
+            else if (r.state === 'none') say(Tx('The last reply has no {prefix}.', { prefix: format.prefix }));
+            else if (r.state === 'open') say(Tx('The last reply has {prefix}, but no {suffix}.', { prefix: format.prefix, suffix: format.suffix }));
+            else if (r.state === 'late') say(Tx('Something stands before {prefix}. SillyTavern only looks at the beginning of a reply.', { prefix: format.prefix }));
             else {
-                for (const [name, text] of [['Thoughts', r.reasoning], ['Reply', r.content]]) box.append(el('b', '', name), el('p', '', text || '(nothing)'));
+                for (const [name, text] of [[Tx('Thoughts'), r.reasoning], [Tx('Reply'), r.content]]) box.append(el('b', '', name), el('p', '', text || Tx('(nothing)')));
                 const foot = el('div', 'foot');
-                foot.append(button('Put them apart', async () => { trying = false; await putApart(format); draw(true); }, true), button('Cancel', () => { trying = false; draw(true); }));
+                foot.append(button(Tx('Put them apart'), async () => { trying = false; await putApart(format); draw(true); }, true), button(Tx('Cancel'), () => { trying = false; draw(true); }));
                 box.append(foot);
             }
             return box;
@@ -133,26 +133,26 @@
             const sign = JSON.stringify([nameNow(), own, all, found, trying, writing, isChat()]);
             if (!always && sign === drawn) return;
             drawn = sign;
-            const select = el('select'), row = el('div', 'row'), label = el('label', '', 'Thinking format'), list = [], under = el('div', 'under'), body = [row];
+            const select = el('select'), row = el('div', 'row'), label = el('label', '', Tx('Thinking format')), list = [], under = el('div', 'under'), body = [row];
             const put = (parent, f, text) => { const o = el('option', '', text || F.words(f)); o.value = String(list.push(f) - 1); parent.append(o); if (own && F.same(f, own)) o.selected = true; return o; };
             const group = (name, items) => { if (!items.length) return null; const g = el('optgroup'); g.label = name; for (const f of items) put(g, f); select.append(g); return g; };
-            const every = el('optgroup'); every.label = 'All presets (Formatting)'; const o = put(every, null, F.words(all) || 'None'); if (!own) o.selected = true; select.append(every);
+            const every = el('optgroup'); every.label = Tx('All presets (Formatting)'); const o = put(every, null, F.words(all) || Tx('None')); if (!own) o.selected = true; select.append(every);
             const others = [];
             for (const f of [...(own ? [own] : []), ...templates(), ...['think', 'thinking', 'thought', 'cot', 'reasoning'].map(n => ({ prefix: `<${n}>`, suffix: `</${n}>` }))]) if (![...found, ...others].some(x => F.same(x, f))) others.push(f);
-            group('This preset names', found);
-            const mine = el('option', '', 'My own …'); mine.value = 'own'; const rest = group('Only this preset', others) || select.appendChild(Object.assign(el('optgroup'), { label: 'Only this preset' })); rest.append(mine); if (writing) mine.selected = true;
+            group(Tx('This preset names'), found);
+            const mine = el('option', '', Tx('My own …')); mine.value = 'own'; const rest = group(Tx('Only this preset'), others) || select.appendChild(Object.assign(el('optgroup'), { label: Tx('Only this preset') })); rest.append(mine); if (writing) mine.selected = true;
             select.id = label.htmlFor = 'thinking'; select.dataset.guide = 'ui-preset-thinking';
             select.addEventListener('change', () => { trying = false; writing = select.value === 'own'; if (writing) { draw(true); root.querySelector('.own input')?.focus(); } else keep(list[Number(select.value)]); });
             row.append(label, select);
             if (writing) {
-                const box = el('div', 'row own'), [a, b] = [['Begins with', now?.prefix], ['Ends with', now?.suffix]].map(([name, v]) => { const i = el('input'); i.type = 'text'; i.placeholder = name; i.setAttribute('aria-label', name); i.dataset.guide = 'ui-preset-thinking'; i.value = v || ''; i.maxLength = 60; return i; });
+                const box = el('div', 'row own'), [a, b] = [[Tx('Begins with'), now?.prefix], [Tx('Ends with'), now?.suffix]].map(([name, v]) => { const i = el('input'); i.type = 'text'; i.placeholder = name; i.setAttribute('aria-label', name); i.dataset.guide = 'ui-preset-thinking'; i.value = v || ''; i.maxLength = 60; return i; });
                 const done = () => { const f = F.clean({ prefix: a.value, suffix: b.value }); if (!f) return; writing = false; keep(f); };
                 for (const i of [a, b]) i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } });
-                box.append(a, b, button('Use it', done, true)); body.push(box);
+                box.append(a, b, button(Tx('Use it'), done, true)); body.push(box);
             } else if (own) {
-                under.append(el('span', '', found.some(f => f.in && F.same(f, own)) ? `Belongs to this preset, from “${found.find(f => F.same(f, own)).in}”` : 'Belongs to this preset'), button('Try on the last reply', () => { trying = !trying; draw(true); }));
+                under.append(el('span', '', found.some(f => f.in && F.same(f, own)) ? Tx('Belongs to this preset, from “{in}”', { in: found.find(f => F.same(f, own)).in }) : Tx('Belongs to this preset')), button(Tx('Try on the last reply'), () => { trying = !trying; draw(true); }));
             } else if (found.length && !F.same(found[0], all)) {
-                under.append(el('span', '', `This preset names ${found[0].prefix}${found[0].in ? ` in “${found[0].in}”` : ''}`), button('Use it', () => keep(found[0])));
+                under.append(el('span', '', (found[0].in ? Tx('This preset names {prefix} in “{in}”', { prefix: found[0].prefix, in: found[0].in }) : Tx('This preset names {prefix}', { prefix: found[0].prefix }))), button(Tx('Use it'), () => keep(found[0])));
             }
             if (under.childNodes.length) body.push(under);
             if (trying && own) body.push(tried(own));
@@ -189,7 +189,7 @@
             const c = ctxOf(), m = c?.chat?.[id], name = nameNow(), f = m && !m.is_user && !m.extra?.reasoning && isChat() && !use ? F.begins(m.mes) : null;
             if (!f || !name || id !== c.chat.length - 1 || asked().includes(name)) return;
             try { localStorage.setItem(ASKED_KEY, JSON.stringify([...asked(), name].slice(-200))); } catch { /* asked again next time */ }
-            kit.chatscreen?.sayUndo?.(`This preset writes its thoughts as ${f.prefix}.`, async () => { if (nameNow() !== name || !await keep(f)) return; const at = lastReply(); if (at?.m === m) putApart(f, at); }, 'Put them apart');
+            kit.chatscreen?.sayUndo?.(Tx('This preset writes its thoughts as {prefix}.', { prefix: f.prefix }), async () => { if (nameNow() !== name || !await keep(f)) return; const at = lastReply(); if (at?.m === m) putApart(f, at); }, Tx('Put them apart'));
         }
         function hear() {
             const c = ctxOf(), src = c?.eventSource, T = c?.eventTypes || c?.event_types;

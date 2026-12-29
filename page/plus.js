@@ -18,29 +18,29 @@
     const FLASH_CLASS = 'stdesk-plus-flash';
 
     const DRAWERS = [
-        { key: 'characters', label: 'Characters', sel: '#right-nav-panel' },
-        { key: 'persona', label: 'Persona', sel: '#PersonaManagement' },
-        { key: 'connection', label: 'Connection', sel: '#rm_api_block' },
-        { key: 'presets', label: 'Presets', sel: '#left-nav-panel' },
-        { key: 'formatting', label: 'Formatting', sel: '#AdvancedFormatting' },
-        { key: 'lorebooks', label: 'Lorebooks', sel: '#WorldInfo' },
-        { key: 'extensions', label: 'Extensions', sel: '#rm_extensions_block' },
-        { key: 'background', label: 'Background', sel: '#Backgrounds' },
-        { key: 'settings', label: 'Settings', sel: '#user-settings-block' },
+        { key: 'characters', label: Tx('Characters'), sel: '#right-nav-panel' },
+        { key: 'persona', label: Tx('Persona'), sel: '#PersonaManagement' },
+        { key: 'connection', label: Tx('Connection'), sel: '#rm_api_block' },
+        { key: 'presets', label: Tx('Presets'), sel: '#left-nav-panel' },
+        { key: 'formatting', label: Tx('Formatting'), sel: '#AdvancedFormatting' },
+        { key: 'lorebooks', label: Tx('Lorebooks'), sel: '#WorldInfo' },
+        { key: 'extensions', label: Tx('Extensions'), sel: '#rm_extensions_block' },
+        { key: 'background', label: Tx('Background'), sel: '#Backgrounds' },
+        { key: 'settings', label: Tx('Settings'), sel: '#user-settings-block' },
     ];
     const DRAWER_BY_ID = new Map(DRAWERS.map(d => [d.sel.slice(1), d]));
     const DRAWER_SELECTOR = DRAWERS.map(d => d.sel).join(', ');
 
     const PRESET_KIND_LABELS = {
-        openai: 'chat completion preset',
-        textgenerationwebui: 'text completion preset',
-        kobold: 'KoboldAI preset',
-        koboldhorde: 'KoboldAI preset',
-        novel: 'NovelAI preset',
-        context: 'context template',
-        instruct: 'instruct template',
-        sysprompt: 'system prompt',
-        reasoning: 'reasoning template',
+        openai: Tx('chat completion preset'),
+        textgenerationwebui: Tx('text completion preset'),
+        kobold: Tx('KoboldAI preset'),
+        koboldhorde: Tx('KoboldAI preset'),
+        novel: Tx('NovelAI preset'),
+        context: Tx('context template'),
+        instruct: Tx('instruct template'),
+        sysprompt: Tx('system prompt'),
+        reasoning: Tx('reasoning template'),
     };
 
     const KIND_ICON = { words: 'fa-comment', chat: 'fa-comment', preset: 'fa-sliders', setting: 'fa-gear', lorebook: 'fa-book-atlas', command: 'fa-terminal', character: 'fa-user', group: 'fa-users' };
@@ -259,24 +259,24 @@
         const dialog = el('div', 'dialog');
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
-        dialog.setAttribute('aria-label', 'Search');
+        dialog.setAttribute('aria-label', Tx('Search'));
 
         const head = el('div', 'head');
         const icon = el('i', 'head-icon fa-solid fa-magnifying-glass');
         icon.setAttribute('aria-hidden', 'true');
         const input = el('input', 'find-input');
         input.type = 'text';
-        input.placeholder = 'Search';
+        input.placeholder = Tx('Search');
         input.spellcheck = false;
         input.autocomplete = 'off';
         input.setAttribute('data-guide', 'ui-plus-find-input');
-        for (const [k, v] of [['role', 'combobox'], ['aria-label', 'Search'], ['aria-expanded', 'true'], ['aria-controls', 'hits'], ['aria-autocomplete', 'list']]) input.setAttribute(k, v);
+        for (const [k, v] of [['role', 'combobox'], ['aria-label', Tx('Search')], ['aria-expanded', 'true'], ['aria-controls', 'hits'], ['aria-autocomplete', 'list']]) input.setAttribute(k, v);
         head.append(icon, input);
 
         const list = el('div', 'list');
         list.id = 'hits';
         list.setAttribute('role', 'listbox');
-        list.setAttribute('aria-label', 'Results');
+        list.setAttribute('aria-label', Tx('Results'));
         const said = el('div', 'said');
         said.setAttribute('role', 'status');
 
@@ -377,8 +377,8 @@
                 kind: 'setting',
                 id: 'set:' + entry.id,
                 title: entry.name,
-                sub: `setting in ${drawer.label}`,
-                words: Array.isArray(entry.words) ? entry.words.join(' ') : String(entry.words || ''),
+                sub: Tx('setting in {drawer}', { drawer: drawer.label }),
+                words: `${Array.isArray(entry.words) ? entry.words.join(' ') : entry.words || ''} ${entry.en || ''}`.trim(), // (en: its English name, when the app speaks another language)
                 text: entry.text || '',
                 drawerSel: drawer.sel,
                 sels: entry.sel,
@@ -390,9 +390,9 @@
         for (const sel of document.querySelectorAll('select[data-preset-manager-for]')) {
             const kind = sel.getAttribute('data-preset-manager-for') || '';
             if (CM && !CM.isPresetKindAllowed(kind, mode)) continue;
-            const kindLabel = PRESET_KIND_LABELS[kind] || `${kind} preset`;
+            const kindLabel = PRESET_KIND_LABELS[kind] || Tx('{kind} preset', { kind });
             // (only one kind of preset in sight: the short word)
-            const sub = mode !== 'all' && /^(openai|textgenerationwebui|kobold|koboldhorde|novel)$/.test(kind) ? 'preset' : kindLabel;
+            const sub = mode !== 'all' && /^(openai|textgenerationwebui|kobold|koboldhorde|novel)$/.test(kind) ? Tx('preset') : kindLabel;
             for (const opt of sel.options) {
                 if (opt.disabled || opt.value === 'gui') continue;
                 const name = opt.textContent.trim();
@@ -424,7 +424,7 @@
                     kind: 'character',
                     id: `char:${ch.avatar || ch.name}`,
                     title: String(ch.name),
-                    sub: by ? `character by ${by}` : 'character',
+                    sub: by ? Tx('character by {by}', { by }) : Tx('character'),
                     who: ch.avatar || '',
                     pic: ch.avatar || '',
                     ts: Number(ch.date_last_chat) || 0,
@@ -442,7 +442,7 @@
                     kind: 'character',
                     id: `group:${g.id}`,
                     title: String(g.name),
-                    sub: 'group',
+                    sub: Tx('group'),
                     icon: KIND_ICON.group,
                     who: `group:${g.id}`,
                     ts: Number(g.date_last_chat) || 0,
@@ -473,7 +473,7 @@
                 kind: 'lorebook',
                 id: `wi:${name}`,
                 title: name,
-                sub: activeWi.has(name) ? 'lorebook in use' : 'lorebook',
+                sub: activeWi.has(name) ? Tx('lorebook in use') : Tx('lorebook'),
                 words: 'lorebook world info book memory',
                 text: '',
                 loreName: name,
@@ -494,7 +494,7 @@
                     kind: 'command',
                     id: `cmd:${cmd.name}`,
                     title: '/' + cmd.name,
-                    sub: 'command',
+                    sub: Tx('command'),
                     hint: help,
                     words: `command slash ${cmd.name} ${aliases.join(' ')}`,
                     text: help,
@@ -507,16 +507,16 @@
         const own = (id, title, words, runAction, boost = 25) => items.push({ kind: 'setting', id: `stplus:${id}`, title, sub: 'SillyTavern+', words, text: '', boost, runAction });
         const may = id => !CM || CM.isActionAllowedInMode(id, mode);
         const { wheel, chatfind, prompteditor, layout } = kit.parts;
-        if (wheel?.isOn?.()) own('wheel-customizer', 'Right-click wheel', 'customize radial pie wheel right click hold menu quick pick slices', () => wheel.openCustomizer?.());
+        if (wheel?.isOn?.()) own('wheel-customizer', Tx('Right-click wheel'), 'customize radial pie wheel right click hold menu quick pick slices', () => wheel.openCustomizer?.());
         if (chatfind?.isOn?.()) {
-            own('replace', 'Replace in this chat', 'search and replace find change words in chat ctrl h regex undo', () => chatfind.open({ replace: true }));
-            own('word-list', 'Word list', 'slop watchlist ai slop words overused phrases list scan replace', () => { chatfind.open({ replace: true }); chatfind.setScopeExpanded(true); });
+            own('replace', Tx('Replace in this chat'), 'search and replace find change words in chat ctrl h regex undo', () => chatfind.open({ replace: true }));
+            own('word-list', Tx('Word list'), 'slop watchlist ai slop words overused phrases list scan replace', () => { chatfind.open({ replace: true }); chatfind.setScopeExpanded(true); });
         }
-        if (prompteditor?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', 'Edit prompts', 'all prompts browse search prompt manager editor selector migrate copy multi select sections', () => prompteditor.open());
-        if (prompteditor?.isOn?.() && may('stplus:node-studio')) own('node-studio', 'Prompts as a graph', 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => prompteditor.open({ view: 'graph' }));
-        if (document.body.classList.contains('stdesk-plus-layout')) own('focus', layout.isFocus() ? 'Leave Focus' : 'Focus', 'focus zen only the chat full screen reading hide panels header strip slim minimal alt z', () => layout.setFocus(!layout.isFocus()));
-        own('page', 'SillyTavern+ settings', 'hub quick controls preferences names beside the icons start in focus open where i stopped resume right click wheel own custom css reset tutorial', () => openPage());
-        own('shortcuts', 'Keyboard shortcuts', 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl', () => openKeys());
+        if (prompteditor?.isOn?.() && may('stplus:prompt-selector')) own('prompt-selector', Tx('Edit prompts'), 'edit all prompts browse search prompt manager editor selector migrate copy multi select sections', () => prompteditor.open());
+        if (prompteditor?.isOn?.() && may('stplus:node-studio')) own('node-studio', Tx('Prompts as a graph'), 'advanced prompt studio node graph blender macro wires sockets frames visual editor', () => prompteditor.open({ view: 'graph' }));
+        if (document.body.classList.contains('stdesk-plus-layout')) own('focus', layout.isFocus() ? Tx('Leave Focus') : Tx('Focus'), 'leave focus zen only the chat full screen reading hide panels header strip slim minimal alt z', () => layout.setFocus(!layout.isFocus()));
+        own('page', Tx('SillyTavern+ settings'), 'settings hub quick controls preferences names beside the icons start in focus open where i stopped resume right click wheel own custom css reset tutorial', () => openPage());
+        own('shortcuts', Tx('Keyboard shortcuts'), 'keyboard shortcuts hotkeys gestures cheat sheet help keys ctrl', () => openKeys());
 
         return items;
     }
@@ -537,7 +537,7 @@
         for (const [name, data] of read) {
             for (const e of Object.values(data?.entries || {}).slice(0, 2000)) {
                 const keys = (Array.isArray(e?.key) ? e.key : []).map(String).filter(Boolean), title = String(e?.comment || '').trim() || keys.slice(0, 3).join(', ');
-                if (title && Number.isFinite(e.uid)) findItems.push({ kind: 'lorebook', id: `entry:${name}:${e.uid}`, title, sub: `in lorebook ${name}`, words: keys.join(' '), text: '', loreName: name, uid: e.uid });
+                if (title && Number.isFinite(e.uid)) findItems.push({ kind: 'lorebook', id: `entry:${name}:${e.uid}`, title, sub: Tx('in lorebook {name}', { name }), words: keys.join(' '), text: '', loreName: name, uid: e.uid });
             }
         }
         renderFindList(true);
@@ -591,7 +591,7 @@
         return P.chatLabels([{ file: c.chat_name, count: Number(c.chat_items) || 0, ts: parseTimeMs(c.last_mes) }], c.char_name || getCtx()?.name2, new Date(), getCtx()?.getCurrentLocale?.() || navigator.language)[0] || c.chat_name;
     }
 
-    const withWhom = c => (c.char_name ? `chat with ${c.char_name}` : 'chat');
+    const withWhom = c => (c.char_name ? Tx('chat with {name}', { name: c.char_name }) : 'chat');
     function chatItemsFromList(list, ctx) {
         const curChat = String(ctx?.getCurrentChatId?.() || ctx?.chatId || '');
         return list.filter(c => !(c.chat_name === curChat && (c.group || c.avatar) === (ctx.groupId || ctx.characters?.[ctx.characterId]?.avatar))).map(c => ({
@@ -637,7 +637,7 @@
             const entry = { ...c, chat_name: String(c.file_name), chat_items: c.message_count, char_name: (ch || g).name }, [item] = chatItemsFromList([entry], ctx);
             if (!item) continue;
             const text = String(c.match_message || '').replace(/^\.\.\.|\.\.\.$/g, ''), at = S.firstMark(text, q);
-            if (at) { const x = S.excerpt(text, at[0], at[1]); Object.assign(item, { name: item.title, title: x.text, at: x.mark, sub: `chat with ${(ch || g).name}`, hint: item.title, jump: q }); }
+            if (at) { const x = S.excerpt(text, at[0], at[1]); Object.assign(item, { name: item.title, title: x.text, at: x.mark, sub: Tx('chat with {name}', { name: (ch || g).name }), hint: item.title, jump: q }); }
             other.rows.push(item);
         }
         renderFindList(true);
@@ -734,7 +734,7 @@
         const hit = kit.parts.chatfind?.isOn?.() ? kit.parts.chatfind.peek?.(q) : null;
         if (!hit?.total) return null;
         const n = hit.total;
-        return { kind: 'words', id: 'words', title: hit.text, at: hit.mark, sub: `in this chat, ${n === 1 ? 'once' : `${n.toLocaleString()}${hit.capped ? '+' : ''} times`}`, fixed: 200, jump: q };
+        return { kind: 'words', id: 'words', title: hit.text, at: hit.mark, sub: (hit.capped ? Tx('in this chat, once|in this chat, {n}+ times', { n }) : Tx('in this chat, once|in this chat, {n} times', { n })), fixed: 200, jump: q };
     }
 
     const readUsed = () => { try { return JSON.parse(localStorage.getItem(USED_KEY)) || []; } catch { return []; } };
@@ -800,20 +800,20 @@
             row.setAttribute('role', 'option');
             row.append(picOf(item), titleOf(item), el('span', 'kind', item.sub));
             if (item.kind === 'words' && !kit.parts.chatfind.getState().readOnly) {
-                const act = el('button', 'act', 'Replace');
+                const act = el('button', 'act', Tx('Replace'));
                 act.type = 'button';
                 act.tabIndex = -1;
-                act.title = 'Replace (Ctrl+H)';
+                act.title = Tx('Replace (Ctrl+H)');
                 act.setAttribute('data-guide', 'ui-plus-find-item');
                 row.append(act);
             }
             return row;
         }));
         const empty = findQuery.trim() && !findMatches.length;
-        if (empty) findUi.list.append(el('div', 'empty', S.wordsFor(findQuery, 3) && other.query !== findQuery.trim() ? 'Looking in all chats…' : 'Nothing found'));
+        if (empty) findUi.list.append(el('div', 'empty', S.wordsFor(findQuery, 3) && other.query !== findQuery.trim() ? Tx('Looking in all chats…') : Tx('Nothing found')));
         findUi.list.hidden = !empty && !findMatches.length;
         if (keep) findUi.list.scrollTop = top;
-        findUi.said.textContent = findQuery.trim() ? `${findMatches.length} found` : '';
+        findUi.said.textContent = findQuery.trim() ? Tx('{count} found', { count: findMatches.length }) : '';
         showActive(!keep);
     }
 
@@ -1180,21 +1180,21 @@
     `;
 
     const SHORTCUTS_LIST = [
-        ['Ctrl + F', 'Search: words in the chat, characters, chats, presets, settings'],
-        ['Ctrl + Shift + K', 'The same, names first'],
-        ['Ctrl + H', 'Replace in this chat'],
-        ['Alt + Z', 'Focus: only the chat'],
-        ['Alt + X', 'The last chat, and back'],
-        ['Shift + F1', 'Ask mode: click anything to have it explained'],
-        ['Ctrl + /', 'This list'],
-        ['Hold right-click', 'The wheel', 'wheel'],
-        ['Ctrl / Shift + Click', 'Choose several prompts or presets'],
-        ['Alt + ↑ / ↓  (Prompts)', 'Move the chosen prompts'],
-        ['Alt + ← / →  (Prompts)', 'Other version of the prompt'],
-        ['Shift + A  (Graph)', 'New prompt'],
-        ['M  (Graph)', 'Switch the chosen prompt on or off'],
-        ['Ctrl + J  (Graph)', 'Put the chosen ones in a frame'],
-        ['Alt + Drag  (Graph)', 'Cut wires'],
+        ['Ctrl + F', Tx('Search: words in the chat, characters, chats, presets, settings')],
+        ['Ctrl + Shift + K', Tx('The same, names first')],
+        ['Ctrl + H', Tx('Replace in this chat')],
+        ['Alt + Z', Tx('Focus: only the chat')],
+        ['Alt + X', Tx('The last chat, and back')],
+        ['Shift + F1', Tx('Ask mode: click anything to have it explained')],
+        ['Ctrl + /', Tx('This list')],
+        [Tx('Hold right-click'), Tx('The wheel'), 'wheel'],
+        [Tx('Ctrl / Shift + Click'), Tx('Choose several prompts or presets')],
+        [Tx('Alt + ↑ / ↓  (Prompts)'), Tx('Move the chosen prompts')],
+        [Tx('Alt + ← / →  (Prompts)'), Tx('Other version of the prompt')],
+        ['Shift + A  (Graph)', Tx('New prompt')],
+        [Tx('M  (Graph)'), Tx('Switch the chosen prompt on or off')],
+        ['Ctrl + J  (Graph)', Tx('Put the chosen ones in a frame')],
+        ['Alt + Drag  (Graph)', Tx('Cut wires')],
     ];
     // (the same in our lists of prompts, regexes, presets and chats)
     const listKeys = () => (window.__stDesktopListKeys?.KEYS || []).map(k => [k.keys, k.says]);
@@ -1228,13 +1228,13 @@
         keysRoot = kit.shadow ? kit.shadow(keysHost) : keysHost.attachShadow({ mode: 'open' });
         const st = el('style'), bd = el('div', 'hub-bd'), dlg = el('div', 'hub-dlg'), head = el('div', 'hub-head'), body = el('div', 'hub-body'), x = el('button', 'hub-close', '×');
         st.textContent = KEYS_CSS;
-        for (const [k, v] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', 'Keys']]) dlg.setAttribute(k, v);
+        for (const [k, v] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', Tx('Keys')]]) dlg.setAttribute(k, v);
         x.type = 'button';
-        x.title = 'Close (Esc)';
+        x.title = Tx('Close (Esc)');
         x.setAttribute('data-guide', 'ui-plus-keys');
         x.addEventListener('click', closeKeys);
-        head.append(el('b', '', 'Keys'), x);
-        for (const [name, keys] of [['', SHORTCUTS_LIST.filter(([, , part]) => !part || kit.parts[part]?.isOn?.())], ['In the lists of prompts, regexes, presets and chats', listKeys()]]) {
+        head.append(el('b', '', Tx('Keys')), x);
+        for (const [name, keys] of [['', SHORTCUTS_LIST.filter(([, , part]) => !part || kit.parts[part]?.isOn?.())], [Tx('In the lists of prompts, regexes, presets and chats'), listKeys()]]) {
             if (!keys.length) continue;
             if (name) body.append(el('div', 'hub-sec', name));
             const list = el('div', 'keys-list');

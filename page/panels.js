@@ -83,7 +83,7 @@
                 root.append(css, b); (panel.querySelector(':scope > .scrollableInner') || panel).append(host);
                 foot.set(sel, f = { host, b });
             }
-            f.b.textContent = open ? 'Usual settings' : 'All settings'; f.b.setAttribute('aria-expanded', String(open));
+            f.b.textContent = open ? Tx('Usual settings') : Tx('All settings'); f.b.setAttribute('aria-expanded', String(open));
         }
         function set(sel, open) { if (open) all.add(sel); else all.delete(sel); keep(ALL_KEY, all); hidePin(); apply(sel); if (!open) foot.get(sel)?.host.scrollIntoView({ block: 'nearest' }); }
 
@@ -147,7 +147,7 @@
         function hidePin() { if (pin) pin.b.hidden = true; pinned = null; }
         function drawPin() {
             const yes = isIn(pinned), r = pinned.at.getBoundingClientRect(), p = pinned.panel.getBoundingClientRect();
-            pin.b.setAttribute('aria-pressed', String(yes)); pin.b.title = yes ? 'One of the usual settings. Click: only in All settings' : 'Show it with the usual settings'; pin.b.setAttribute('aria-label', pin.b.title);
+            pin.b.setAttribute('aria-pressed', String(yes)); pin.b.title = yes ? Tx('One of the usual settings. Click: only in All settings') : Tx('Show it with the usual settings'); pin.b.setAttribute('aria-label', pin.b.title);
             pin.b.style.left = `${Math.round(Math.min(r.right + 6, p.right - 40))}px`; pin.b.style.top = `${Math.round(r.top + Math.min(r.height, 26) / 2 - 12)}px`; pin.b.hidden = false;
         }
         function onOver(e) {
