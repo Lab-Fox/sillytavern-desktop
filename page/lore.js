@@ -20,7 +20,9 @@
         :host([data-wide]) .all { grid-column: 1; grid-row: 2 / span 2; overflow-y: auto; padding-right: 12px; border-right: 1px solid var(--line); } :host([data-wide]) .side { grid-column: 2; grid-row: 2 / span 2; display: flex; flex-direction: column; overflow-y: auto; padding: 0 10px 0 16px; } :host([data-wide]) .side.head { grid-row: 2; overflow: visible; } :host([data-wide]) .side .form { flex: 1 0 auto; width: 100%; max-width: 900px; }
         * { box-sizing: border-box; } [hidden] { display: none !important; }
         button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
-        .top { position: sticky; top: 0; z-index: 2; padding: 4px 2px 8px; background: var(--back); }
+        .top { position: sticky; top: 0; z-index: 2; padding: 4px 2px 8px; container-type: scroll-state; } .top:empty { padding: 0; }
+        /* (solid only over a scrolled list: at rest it would be a box on the picture behind the panel) */
+        .top::before { content: ''; position: absolute; z-index: -1; inset: -12px -6px 0; border-radius: 0 0 12px 12px; background: var(--back); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28); opacity: 0; pointer-events: none; } @container scroll-state(stuck: top) { .top::before { opacity: 1; } }
         .line { display: flex; align-items: center; gap: 8px; } .line + .line { margin-top: 8px; }
         .book { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--fg) 4%, transparent); } .book b { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .book::after { content: '▾'; opacity: 0.6; font-size: 0.8em; }
         .btn { flex: 0 0 auto; min-height: 38px; padding: 0 13px; border-radius: 9px; background: var(--soft); white-space: nowrap; } .btn:hover, .btn[aria-pressed="true"], .btn[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 17%, transparent); } .btn[aria-pressed="true"] { color: var(--hi); }

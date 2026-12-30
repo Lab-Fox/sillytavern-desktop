@@ -10,7 +10,9 @@
     const HIDE = 'stdesk-more-hide', FOLDED = 'stdesk-folded', HEAD = 'stdesk-fold', INFO = 'stdesk-info', BODY = 'stdesk-quiet', ALL = 'stdesk-all';
     const ALL_KEY = 'stdesk-panels-all', FOLD_KEY = 'stdesk-panels-folded', MINE_KEY = 'stdesk-panels-mine';
     const CONTROL = 'input:not([type=hidden]):not([type=file]), select, textarea, button, .menu_button', HEADING = 'h1, h2, h3, h4, h5, h6, .standoutHeader, .range-block-title', HINT = '.toggle-description, .neutral_warning';
-    const OURS = '[data-stdesk-part]';
+    const OURS = '[data-stdesk-part]', SUB = 'stdesk-sub'; // (page/plus.css makes it pale while its switch is off)
+    // Settings that only count while a switch is on: they stand under it. [the switch, a control of theirs, their box]
+    const SUBS = [['openai_function_calling', 'tool_call_recurse_limit', '#tool_call_recurse_limit_block'], ['openai_media_inlining', 'openai_inline_image_quality', '.marginTop10'], ['openai_request_images', 'request_image_resolution', '#request_images_settings']];
     const read = key => { try { const l = JSON.parse(localStorage.getItem(key)); return new Set(Array.isArray(l) ? l : []); } catch { return new Set(); } }, keep = (key, set) => { try { localStorage.setItem(key, JSON.stringify([...set])); } catch { /* it counts until the page is loaded again */ } };
 
     kit.panels = () => {
@@ -46,6 +48,8 @@
             const groups = new Map();
             for (const e of states.keys()) { const k = e.type === 'radio' && e.name ? `r ${e.name}` : e.id && /_counter(_|$)/.test(e.id) ? `s ${e.id.replace(/_counter/, '')}` : e.type === 'range' && e.id ? `s ${e.id}` : ''; if (k) groups.set(k, [...(groups.get(k) || []), e]); }
             for (const g of groups.values()) if (g.some(e => states.get(e) === 'show') && !g.some(e => mineOf(idOf(e)) === false)) for (const e of g) states.set(e, 'show');
+            // (nor does a setting stand there without the switch it belongs to)
+            for (const [sw, sub] of SUBS) { const e = document.getElementById(sw); if (states.get(document.getElementById(sub)) === 'show' && states.get(e) === 'hide' && mineOf(sw) !== false) states.set(e, 'show'); }
             const words = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()), kind = e => (e.matches(HEADING) ? 'head' : e.matches(HINT) ? 'hint' : '');
             const node = e => {
                 if (states.has(e)) return { ref: e, state: states.get(e) };
@@ -70,7 +74,7 @@
             if (!open && panel.classList.contains('openDrawer')) steady.add(sel); else steady.delete(sel);
             footer(panel, sel, some, open);
             if (U.PANELS[sel].folds) folds(panel, sel);
-            infos(panel);
+            infos(panel); if (sel === '#left-nav-panel') subs();
             if (sel === '#left-nav-panel') kit.fit?.drawn(); // (it counts what is in sight)
         }
         function footer(panel, sel, some, open) {
@@ -87,6 +91,10 @@
             f.b.textContent = open ? Tx('Usual settings') : Tx('All settings'); f.b.setAttribute('aria-expanded', String(open));
         }
         function set(sel, open) { if (open) all.add(sel); else all.delete(sel); keep(ALL_KEY, all); hidePin(); apply(sel); if (!open) foot.get(sel)?.host.scrollIntoView({ block: 'nearest' }); }
+
+        function subs() {
+            for (const [, sub, box] of SUBS) document.getElementById(sub)?.closest(box)?.classList.add(SUB);
+        }
 
         // ---- Headings fold: what follows them up to the next one ----
         const under = h => {
@@ -127,12 +135,14 @@
                 const unroll = e => { if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); const now = i.getAttribute('aria-expanded') !== 'true'; i.setAttribute('aria-expanded', String(now)); for (const x of box.querySelectorAll(':scope > [data-stdesk-info]')) x.dataset.stdeskInfo = now ? 'open' : '1'; };
                 i.addEventListener('click', unroll); i.addEventListener('keydown', unroll);
                 const say = () => { i.title = [...box.querySelectorAll(':scope > [data-stdesk-info]')].filter(x => x.style.display !== 'none').map(x => x.textContent.trim().replace(/\s+/g, ' ')).join('\n'); }; // (those SillyTavern shows for this service)
-                i.addEventListener('pointerenter', say); name.append(i); d.dataset.stdeskInfo = '1'; say();
+                i.addEventListener('pointerenter', say); const own = name.querySelector(':scope > .right_menu_button') && name.querySelector(':scope > span'); if (own) own.after(i); else name.append(i); // (the restore arrow stays at the end)
+                d.dataset.stdeskInfo = '1'; say();
             }
         }
 
         // ---- The pin: one for all, at the setting under the mouse while "All settings" are shown ----
-        let pin = null, pinned = null; // pinned: the control it stands at
+        const ICON = 'i, .fa-solid, .fa-regular, .fa-brands, .right_menu_button', PIN_W = 24, PIN_H = 22;
+        let pin = null, pinned = null, way = 0, wayTimer = 0; // pinned: the control it stands at; way: how far the mouse was from the pin
         const settingAt = t => {
             const sel = selOf(t), panel = sel && panelOf(sel);
             if (!panel || !all.has(sel) || t.closest(OURS)) return null;
@@ -144,29 +154,66 @@
             const words = document.querySelector(`label[for="${CSS.escape(id)}"]`) || e.closest('label, .range-block') || e;
             return { sel, panel, id, e, at: words.offsetParent ? words : e };
         };
+        // The first line of a setting's words, up to the first wide gap
+        function lineOf(el) {
+            const rects = [], w = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT), g = document.createRange();
+            for (let n = w.nextNode(); n; n = w.nextNode()) {
+                if (n.nodeType === 3) { if (!n.data.trim() || n.parentElement.closest('option, textarea, style, script')) continue; g.selectNodeContents(n); rects.push(...g.getClientRects()); } else if (n.matches(`${CONTROL}, ${ICON}`)) rects.push(n.getBoundingClientRect());
+            }
+            const l = rects.filter(r => r.width && r.height); if (!l.length) return el.getBoundingClientRect();
+            const top = Math.min(...l.map(r => r.top)), row = l.filter(r => r.top < top + 16).sort((x, y) => x.left - y.left); let right = row[0].right; for (const r of row) { if (r.left - right > 24) break; right = Math.max(right, r.right); }
+            return { left: row[0].left, right, mid: (row[0].top + row[0].bottom) / 2 };
+        }
+        // Is there nothing at this place: no control, no icon, no words?
+        function isFree(panel, x, y) {
+            const g = document.createRange(), seen = new Set();
+            for (let i = 0; i <= 3; i++) for (let j = 0; j <= 3; j++) {
+                const hit = document.elementFromPoint(x - 1 + i * (PIN_W + 2) / 3, y + j * PIN_H / 3); if (!hit || !panel.contains(hit)) return false; if (seen.has(hit)) continue; seen.add(hit);
+                const thing = hit.closest(`${CONTROL}, ${ICON}, ${OURS}, .select2, a, img`); if (thing && panel.contains(thing)) return false;
+                for (const n of hit.childNodes) if (n.nodeType === 3 && n.data.trim()) { g.selectNodeContents(n); for (const r of g.getClientRects()) if (r.left < x + PIN_W + 1 && r.right > x - 1 && r.top < y + PIN_H - 1 && r.bottom > y + 1) return false; }
+            }
+            return true;
+        }
+        // Behind the words when there is room, else in front of them, else the nearest free place in the lines around, else beside the panel
+        function placeOf({ at, panel }) {
+            const l = lineOf(at), p = panel.getBoundingClientRect(), mid = l.mid ?? l.top + Math.min(l.bottom - l.top, 26) / 2, y0 = Math.round(mid - PIN_H / 2), first = Math.max(p.left + 3, Math.min(l.right + 6, p.right - PIN_W - 12)), last = p.right - PIN_W - 12; // (its edge is for the mouse that makes the panel wider)
+            for (const dy of [0, -20, 20, -28, 28]) {
+                for (let x = first; x <= last; x += 6) if (isFree(panel, x, y0 + dy)) return [x, y0 + dy];
+                for (let x = dy ? first : Math.min(first, l.left - PIN_W - 5); x >= p.left + 3; x -= 6) if (isFree(panel, x, y0 + dy)) return [x, y0 + dy];
+            }
+            return p.right + 12 + PIN_W < innerWidth ? [p.right + 10, y0] : p.left - 12 - PIN_W > 0 ? [p.left - 10 - PIN_W, y0] : [last, y0];
+        }
         const isIn = s => { const m = mineOf(s.id); return m ?? (standard(document.getElementById(s.id), s.sel) || U.stateOf({ id: s.id, value: valueOf(document.getElementById(s.id)), mode: U.PANELS[s.sel].usual ? 'usual' : 'more', more: true, list: s.e.matches('select') }, U.ST_DEFAULTS) === 'show'); };
-        function hidePin() { if (pin) pin.b.hidden = true; pinned = null; }
-        function drawPin() {
-            const yes = isIn(pinned), r = pinned.at.getBoundingClientRect(), p = pinned.panel.getBoundingClientRect();
+        function hidePin() { if (pin) pin.b.hidden = true; pinned = null; way = 0; clearTimeout(wayTimer); }
+        // On its way to the pin the mouse can cross other settings: the pin waits for it
+        function onItsWay(e, s) {
+            clearTimeout(wayTimer); const r = pin.b.getBoundingClientRect(), far = Math.hypot(e.clientX - r.left - PIN_W / 2, e.clientY - r.top - PIN_H / 2), nearer = way && far < way; way = far;
+            if (nearer) wayTimer = setTimeout(() => { if (pinned && s.e.isConnected) { pinned = s; way = 0; drawPin(true); } }, 220);
+            return nearer;
+        }
+        function drawPin(anew) {
+            const yes = isIn(pinned);
             pin.b.setAttribute('aria-pressed', String(yes)); pin.b.title = yes ? Tx('One of the usual settings. Click: only in All settings') : Tx('Show it with the usual settings'); pin.b.setAttribute('aria-label', pin.b.title);
-            pin.b.style.left = `${Math.round(Math.min(r.right + 6, p.right - 40))}px`; pin.b.style.top = `${Math.round(r.top + Math.min(r.height, 26) / 2 - 12)}px`; pin.b.hidden = false;
+            if (!anew) return;
+            pin.b.hidden = true; const [x, y] = placeOf(pinned); pin.b.style.left = `${Math.round(x)}px`; pin.b.style.top = `${Math.round(y)}px`; pin.b.hidden = false;
         }
         function onOver(e) {
             if (!all.size && !pinned) return;
             if (pin && e.composedPath().includes(pin.host)) return;
             const s = e.target.closest ? settingAt(e.target) : null;
             if (!s) { if (pinned && !pinned.panel.contains(e.target)) hidePin(); return; } // (on the way to the pin it stays)
-            if (s.id === pinned?.id) return;
+            if (s.id === pinned?.id) { clearTimeout(wayTimer); if (pin) { const r = pin.b.getBoundingClientRect(); way = Math.hypot(e.clientX - r.left - PIN_W / 2, e.clientY - r.top - PIN_H / 2); } return; }
+            if (pinned && pin && onItsWay(e, s)) return;
             if (!pin) {
                 const host = document.createElement('div'), root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' }), css = document.createElement('style'), b = document.createElement('button');
                 host.setAttribute('data-stdesk-part', 'panel-pin'); b.type = 'button'; b.dataset.guide = 'ui-plus-panel-pin'; b.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M5 1.5h6l-.8 5 2.3 2.3v1.2H8.7L8 15l-.7-5H3.5V8.8l2.3-2.3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
-                css.textContent = ':host { position: fixed; z-index: 3010; inset: 0 auto auto 0; width: 0; height: 0; } button { position: fixed; display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, var(--SmartThemeBlurTintColor, #1f232c)); color: var(--SmartThemeBodyColor, #e8ebf0); cursor: pointer; } button[hidden] { display: none; } svg { fill: none; opacity: 0.75; } button:hover svg { opacity: 1; } button[aria-pressed="true"] { color: var(--SmartThemeQuoteColor, #e18a24); } button[aria-pressed="true"] svg { fill: currentColor; opacity: 1; }';
+                css.textContent = ':host { position: fixed; z-index: 3010; inset: 0 auto auto 0; width: 0; height: 0; } button { position: fixed; display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, var(--SmartThemeBlurTintColor, #1f232c)); color: var(--SmartThemeBodyColor, #e8ebf0); cursor: pointer; } button[hidden] { display: none; } svg { fill: none; opacity: 0.75; } button:hover svg { opacity: 1; } button[aria-pressed="true"] { color: var(--SmartThemeQuoteColor, #e18a24); } button[aria-pressed="true"] svg { fill: currentColor; opacity: 1; }';
                 b.addEventListener('click', () => { if (!pinned) return; setMine(pinned.id, !isIn(pinned)); drawPin(); });
                 // (SillyTavern closes a panel at a click beside it)
                 for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click']) host.addEventListener(t, e => e.stopPropagation(), { passive: true });
                 root.append(css, b); document.body.append(host); pin = { host, b };
             }
-            pinned = s; drawPin();
+            pinned = s; way = 0; drawPin(true);
         }
 
         // ---- When ----
@@ -185,7 +232,7 @@
                 on = true; document.body.classList.add(BODY);
                 const add = (t, fn) => { document.addEventListener(t, fn, true); offs.push(() => document.removeEventListener(t, fn, true)); };
                 add('change', e => { const s = selOf(e.target); if (!s) return; touched(e.target); soon(s); });
-                add('pointerover', onOver); add('pointermove', e => { if (!pinned && all.size) onOver(e); }); // (the page can change under a mouse that stays)
+                add('pointerover', onOver); add('pointermove', e => { if (all.size && (!pinned || !pin?.b.hidden)) onOver(e); }); // (the page can change under a mouse that stays)
                 add('scroll', () => { if (pinned) hidePin(); });
                 add('click', onFold); add('keydown', onFold);
                 add('input', e => { if (e.target.id === 'settingsSearch' && e.target.value.trim() && !all.has('#user-settings-block')) set('#user-settings-block', true); });
@@ -216,7 +263,7 @@
                 for (const [, f] of foot) f.host.remove(); foot.clear();
                 for (const c of [HIDE, FOLDED, ALL]) for (const e of document.querySelectorAll(`.${c}`)) e.classList.remove(c);
                 for (const h of document.querySelectorAll(`.${HEAD}`)) unfold(h);
-                for (const i of document.querySelectorAll(`.${INFO}`)) i.remove();
+                for (const i of document.querySelectorAll(`.${INFO}`)) i.remove(); for (const b of document.querySelectorAll(`.${SUB}`)) b.classList.remove(SUB);
                 for (const d of document.querySelectorAll('[data-stdesk-info]')) delete d.dataset.stdeskInfo;
             },
             state: () => ({ on, all: [...all], folded: [...folded], mine: [...mine] }),

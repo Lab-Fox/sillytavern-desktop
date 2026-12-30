@@ -53,6 +53,22 @@ body.stdesk-quiet .stdesk-info {
 
 body.stdesk-quiet .stdesk-info:hover { opacity: 1; }
 
+/* (name and ⓘ together, the restore arrows in one column at the end) */
+body.stdesk-quiet .openai_restorable > .right_menu_button,
+body.stdesk-quiet .title_restorable > .right_menu_button { margin-inline-start: auto; }
+
+/* What only counts while the switch above it is on */
+body.stdesk-quiet .stdesk-sub {
+    box-sizing: border-box;
+    width: calc(100% - 18px);
+    margin: 4px 0 8px 18px;
+    padding-inline-start: 12px;
+    border-inline-start: 2px solid color-mix(in srgb, var(--SmartThemeBodyColor) 22%, transparent);
+}
+
+body.stdesk-quiet .stdesk-sub .range-block-title { text-align: start; }
+#left-nav-panel label:has(> :is(#openai_function_calling, #openai_media_inlining, #openai_request_images):not(:checked)) ~ .stdesk-sub { opacity: 0.5; }
+
 body.stdesk-quiet .stdesk-fold { position: relative; cursor: pointer; padding-inline-end: 26px; }
 
 body.stdesk-quiet .stdesk-fold::after {
