@@ -127,9 +127,25 @@ async function searchSessions(q) {
     return out;
 }
 // A new session starts with the open chat's items ticked (when SillyTavern's page can tell).
+// What the user picked of a card, a preset, a lorebook or the chat last time: a new item starts with it.
+const pickName = (kind, name) => (kind === 'preset' || kind === 'lorebook' ? `${kind}:${name}` : kind);
+function withPick(item) {
+    const was = (api.storage.get('picks', {}) || {})[pickName(item.kind, item.ref?.name)], pick = was ? ctx.cleanPick(item.kind, was) : ctx.FIRST[item.kind] || null;
+    if (item.kind === 'messages' && item.ref?.follow && Number.isInteger(was?.last)) { item.ref.last = Math.max(1, Math.min(ctx.MAX_LAST, was.last)); item.label = ctx.relabel(item.ref.last); }
+    return pick ? { ...item, pick } : item;
+}
+function keepPick(item) {
+    const all = { ...(api.storage.get('picks', {}) || {}) }, key = pickName(item.kind, item.ref?.name), last = item.kind !== 'messages' ? null : item.ref?.follow ? item.ref.last : all[key]?.last, next = { ...(item.pick || {}), ...(last ? { last } : {}) };
+    delete all[key]; // (the newest at the end: the oldest go first)
+    all[key] = next;
+    api.storage.set('picks', Object.fromEntries(Object.entries(all).slice(-300)));
+}
+// May it look up what was left out?
+const mayLook = () => api.storage.get('lookLeft', true) !== false;
+const defaultItems = async () => (await ctx.defaults(page)).map(withPick);
 async function newSession() {
     let context = [];
-    try { context = await ctx.defaults(page); } catch { /* no page yet: start empty */ }
+    try { context = await defaultItems(); } catch { /* no page yet: start empty */ }
     const s = { id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, name: 'New session', createdAt: Date.now(), updatedAt: Date.now(), messages: [], context };
     saveSession(s);
     setOpen(s.id);
@@ -140,7 +156,7 @@ async function newSession() {
 // it is empty and the user chose nothing.
 async function withChat(s) {
     if (!s || s.messages.length || s.touched || (s.context || []).some(i => i.kind === 'messages')) return s;
-    const items = await ctx.defaults(page).catch(() => []);
+    const items = await defaultItems().catch(() => []);
     if (items.length > (s.context || []).length) { s.context = items; saveSession(s); }
     return s;
 }
@@ -333,6 +349,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     const c = { ...await page('context').catch(() => null) };
     const profile = await profileInfo();
     c.maxContext = profile.maxContext;
+    c.look = mayLook();
     const items = (s.context || []).filter(i => i.on);
     c.texts = items.filter(i => i.kind === 'text').length;
     const made = []; // each item's parts, or a note as text
@@ -434,6 +451,16 @@ function textOf(s, name) {
     // (another name, and there is only one: that one, and it says which)
     return item ? { text: texts.read(item.ref.text), note: same(item) ? '' : `(From the text "${item.ref.name}", the only one that is ticked.)\n` } : null;
 }
+// What the user left out and doesn't want looked up either (null: nothing of this kind).
+function heldOf(s, c) {
+    if (mayLook()) return undefined;
+    const on = (s?.context || []).filter(i => i.on);
+    return (kind, name = null) => {
+        if (kind === 'messages') { const l = on.filter(i => i.kind === 'messages'); return l.length && l.every(i => i.pick?.hidden === false) ? () => true : null; }
+        const l = on.filter(i => i.kind === kind && (name === null || (kind === 'card' ? (i.ref?.follow ? c?.characterAvatar : i.ref?.avatar) : i.ref?.name) === name));
+        return l.length && l.every(i => i.pick && (i.pick.mode !== 'all' || i.pick.no?.length)) ? (key, off) => !l.some(i => ctx.sent(i.pick, key, off)) : null;
+    };
+}
 // Runs a reply's lookups, with results as big as the next request has room for
 // (a text's tokens are only known once it is there: too big is read again, shorter).
 async function lookUp(wanted, { messages, limit, signal, attach, seen, session }) {
@@ -442,10 +469,11 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     const tokens = async texts => (await count(texts)).reduce((n, x) => n + x, 0);
     const reply = protocol.history(turn.slice(-1)).map(m => m.content);
     const may = budget.resultRoom({ left: messages.left, room: messages.room, reply: await tokens(reply), earlier: await tokens(turn.filter(m => m.role === 'lookup').map(m => m.content)) });
+    const held = heldOf(session, mayLook() ? null : await page('context').catch(() => null));
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name) });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -468,17 +496,18 @@ async function contextView() {
     const c = { ...await page('context').catch(() => null) };
     const profile = await profileInfo();
     c.maxContext = profile.maxContext;
+    c.look = mayLook();
     c.texts = (s.context || []).filter(i => i.on && i.kind === 'text').length;
     const tier = tierOf(s, profile);
     const mine = prompt.ownPlaybooks(books.list().filter(p => p.own));
     const { snap } = memoryOf(s), can = hasNotes(s, c);
     const notes = can ? `${memory.notesText(snap)}${memoryTail(s, c)}` : memoryTail(s, c);
     const { maxContext } = profile;
-    const key = JSON.stringify([s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules]);
+    const key = JSON.stringify([c.look, s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules]);
     if (view.key === key && Date.now() - view.at < 30000) return view.value;
     const items = [];
     for (const item of s.context || []) {
-        try { const { tokens, spare } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
+        try { const { tokens, spare, of } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, of, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
     const session = `${(await setupOf(s, profile)).text}${mine}${memory.rulesText(snap)}`;
     const now = prompt.nowText(await page('now').catch(() => null));
@@ -493,7 +522,7 @@ async function contextView() {
     const spare = Math.max(0, ...ticked.map(it => it.spare));
     // (then its memory, before anything is refused)
     const noMemory = can && short > spare && short <= spare + remembered;
-    const value = { items, system, conversation, total, maxContext, over: short > spare && !noMemory, shortened: short > 0 && short <= spare, noMemory };
+    const value = { look: c.look, items, system, conversation, total, maxContext, over: short > spare && !noMemory, shortened: short > 0 && short <= spare, noMemory };
     view = { key, at: Date.now(), value };
     return value;
 }
@@ -862,7 +891,7 @@ async function anotherVersion(id, part, n = null, wish = '') {
     busy = { sessionId: s.id, text: '', ctl, what: 'version', proposal: id };
     push({ type: 'step', sessionId: s.id });
     try {
-        const profile = mustExist(await profileInfo()), { maxContext } = profile, c = { ...await page('context').catch(() => null), maxContext };
+        const profile = mustExist(await profileInfo()), { maxContext } = profile, c = { ...await page('context').catch(() => null), maxContext, look: mayLook() };
         c.texts = (s.context || []).filter(i => i.on && i.kind === 'text').length;
         const blocks = [], inChat = /_message$|_story$/.test(p.op);
         // (a message needs the chat around it; what follows the open chat is left out when another one is open by now)
@@ -1508,12 +1537,29 @@ module.exports = {
         h('contextToggle', (id, on) => changeContext(list => list.map(i => (i.id === id ? { ...i, on: !!on } : i))));
         h('contextRemove', id => changeContext(list => { for (const i of list) if (i.id === id) dropText(i); return list.filter(i => i.id !== id); }));
         h('contextAdd', async spec => {
-            const item = await ctx.itemFrom(page, { ...spec, taken: (currentSession()?.context || []).filter(i => i.kind === 'text').map(i => i.ref.name) });
+            let item = await ctx.itemFrom(page, { ...spec, taken: (currentSession()?.context || []).filter(i => i.kind === 'text').map(i => i.ref.name) });
+            // (a number typed here counts, not the last one)
+            const { ref, label } = item;
+            item = { ...withPick({ ...item, ref: { ...ref } }), ref, label };
             // The same item twice would be sent twice.
             if ((currentSession()?.context || []).some(i => i.kind === item.kind && JSON.stringify(i.ref) === JSON.stringify(item.ref))) throw new Error('That is in the list already.');
             changeContext(list => [...list, item]);
             return item;
         });
+        // The parts of one item, and what is picked of them.
+        const itemOf = id => { const i = (currentSession()?.context || []).find(x => x.id === id); if (!i) throw new Error('That isn\'t in the list any more.'); return i; };
+        h('contextParts', async id => ctx.look(page, itemOf(id), count, { ...await page('context').catch(() => null), look: mayLook() }));
+        h('contextPick', (id, change) => {
+            const i = itemOf(id), next = { ...i, ref: { ...i.ref } }, x = change && typeof change === 'object' ? change : {};
+            if (i.kind === 'messages' && x.last != null) {
+                if (i.ref?.last == null) throw new Error('These are messages from one number to another.');
+                next.ref.last = Math.max(1, Math.min(ctx.MAX_LAST, Math.floor(Number(x.last)) || 1)); next.label = ctx.relabel(next.ref.last);
+            } else { const pick = ctx.changePick(i.kind, i.pick, x); if (pick) next.pick = pick; else delete next.pick; }
+            changeContext(list => list.map(y => (y.id === id ? next : y)));
+            keepPick(next);
+            return true;
+        });
+        h('contextLook', on => { api.storage.set('lookLeft', !!on); view.key = ''; return true; });
         h('contextChoices', kind => ctx.choices(page, String(kind)));
         // The exact messages the next request would send (with the text being written).
         // Messages that fell out of the context and stand in no story: the panel

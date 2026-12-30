@@ -45,7 +45,9 @@ const SUMMARY = {
 // api: the add-on's api (api.sillytavern.page / request).
 // playbook(name): attaches one to the running message and says so. Its text
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
-async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT } = {}) {
+// held(kind, name): what the user left out and doesn't want looked up, as (key, off) => true; null: nothing.
+const LEFT = 'left out by the user, who doesn\'t want it looked up: ask them to tick it if you need it';
+async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -59,8 +61,11 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             const c = await page('character', { avatar: a.avatar });
             const no = (a.fields || []).find(f => !Object.hasOwn(CARD, f));
             if (no !== undefined) throw new Error(`A card has no field "${no.slice(0, 40)}". Its fields: ${Object.keys(CARD).join(', ')}.`);
-            const { head, parts, empty } = show.cardParts(c, a.fields?.length ? a.fields : null);
-            return { head: [head, ...(empty.length ? [`empty: ${empty.join(', ')}`] : [])].join('\n'), parts, skip: true, more: left => `(No room for: ${left.join(', ')}. Read them with "fields".)` };
+            const no2 = held('card', a.avatar), key = k => (k.startsWith('alternate_greetings#') ? `${k}@${a.avatar}` : /^character_note_/.test(k) ? 'character_note' : k), gone = k => !!no2?.(key(k), false);
+            const { head, parts, empty } = show.cardParts(c, a.fields?.length ? a.fields : null, gone), stay = parts.filter(([k, text]) => !gone(k) && text), left = parts.filter(x => !stay.includes(x)).map(x => x[0]);
+            const some = parts.some(x => x[0] === 'alternate_greetings') && c.alternate_greetings.some((g, i) => gone(`alternate_greetings#${i + 1}`)) && !left.includes('alternate_greetings') ? ['some of the alternate greetings'] : [];
+            if (left.length && !stay.length) throw new Error(`${left.join(', ')}: ${LEFT}.`);
+            return { head: [head, ...(empty.length ? [`empty: ${empty.join(', ')}`] : []), ...(left.length + some.length ? [`(${[...left, ...some].join(', ')}: ${LEFT}.)`] : [])].join('\n'), parts: stay, skip: true, more: left => `(No room for: ${left.join(', ')}. Read them with "fields".)` };
         }
         case 'list_chats': {
             const r = await api.sillytavern.request('POST', '/api/characters/chats', { avatar_url: a.avatar });
@@ -72,10 +77,10 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         }
         case 'read_messages': {
             const from = Math.max(0, a.from), to = Math.min(a.to, from + 199);
-            const got = await page('chatMessages', { from, to, full: true });
+            const got = await page('chatMessages', { from, to, full: true }), noHidden = !!held('messages');
             if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
             const end = Math.min(a.to, got.total - 1);
-            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, show.message(m)]), marks: new Map(got.messages.map(m => [m.index, R.markOf(m)])),
+            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, noHidden && m.isSystem ? `#${m.index} (hidden from the AI: ${LEFT})` : show.message(m)]), marks: new Map(got.messages.filter(m => !(noHidden && m.isSystem)).map(m => [m.index, R.markOf(m)])),
                 more: left => `(More: read_messages with "from": ${left[0]}, "to": ${end}.)`, rest: end > to ? [to + 1] : [] };
         }
         case 'search_messages': {
@@ -89,7 +94,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
                     const at = m.text.toLowerCase().indexOf(q);
                     // (the part around the match: it may stand deep inside a long message)
                     const a0 = Math.max(0, at - 200), text = `${a0 ? '…' : ''}${m.text.slice(a0, at + q.length + 200)}${at + q.length + 200 < m.text.length ? '…' : ''}`;
-                    if (at >= 0) found.push({ ...m, text });
+                    if (at >= 0 && !(m.isSystem && held('messages'))) found.push({ ...m, text });
                     if (found.length >= limit) break;
                 }
             }
@@ -104,7 +109,10 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
                 if (!parts.length) return `${n ? `No regex of the preset "${p.name}" has "${a.regexes.slice(0, 60)}" in it; it has ${n} ("all": their names).` : `The preset "${p.name}" has no regexes.`}`;
                 return { head: `name: ${p.name}\nregexes, in the order they run:`, parts, more: left => `(No room for ${left.length} more. Look for a word instead, like a part of the name.)` };
             }
-            const { head, parts } = show.presetParts(p.name, p.preset);
+            const all = show.presetParts(p.name, p.preset), no2 = held('preset', p.name) || held('preset', a.name), gone = id => !!no2?.(id, all.states.get(id) !== 'on'), { parts } = all, left = no2 ? parts.filter(x => gone(x[0]) && !/ text="filled in by SillyTavern">$/.test(x[1])).map(x => x[0]) : [];
+            const head = no2?.('#settings', false) ? `name: ${p.name.replace(/[\r\n]/g, ' ')}\n(its settings: ${LEFT}.)` : all.head;
+            if (left.length && a.prompts?.length && a.prompts.every(id => left.includes(id))) throw new Error(`${a.prompts.join(', ')}: ${LEFT}.`);
+            if (left.length) return { head: `${head}\n(${left.join(', ')}: ${LEFT}.)`, parts: parts.filter(x => !left.includes(x[0]) && (!a.prompts?.length || a.prompts.includes(x[0]))), skip: true, more: rest => `(No room for the prompts: ${rest.join(', ')}. Read them with "prompts".)` };
             if (!a.prompts?.length) return { head, parts, skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read them with "prompts".)` };
             const no = a.prompts.find(id => !parts.some(x => x[0] === id));
             if (no !== undefined) throw new Error(`The preset "${p.name}" has no prompt "${no.slice(0, 60)}". Its prompts: ${parts.map(x => x[0]).join(', ')}.`);
@@ -116,7 +124,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'read_lorebook': {
             const b = await page('lorebook', { name: a.name }), n = b.entries.length, from = Math.max(0, a.from || 0);
             if (from && from >= n) throw new Error(`The lorebook ${a.name} has ${n} entries: "from" must be below ${n}.`);
-            return { head: `name: ${b.name.replace(/[\r\n]/g, ' ')}\n${n} entr${n === 1 ? 'y' : 'ies'}${from ? `, from number ${from + 1} on` : ''}`, parts: b.entries.slice(from).map((e, i) => [from + i, show.entry(e)]),
+            return { head: `name: ${b.name.replace(/[\r\n]/g, ' ')}\n${n} entr${n === 1 ? 'y' : 'ies'}${from ? `, from number ${from + 1} on` : ''}`, parts: b.entries.slice(from).map((e, i) => [from + i, heldEntry(held, a.name, e) ? `(entry ${e.uid}: ${LEFT})` : show.entry(e)]),
                 more: left => `(${left.length} more entries: read_lorebook with "from": ${left[0]}. Or look for one with search_lorebook.)` };
         }
         case 'search_lorebook': {
@@ -127,7 +135,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             const found = [];
             for (const name of books) {
                 const b = await page('lorebook', { name });
-                for (const e of b.entries) if ([e.comment, e.content, ...(e.keys || []), ...(e.secondaryKeys || [])].some(t => String(t).toLowerCase().includes(q))) found.push([e.uid, `lorebook: ${name.replace(/[\r\n]/g, ' ')}\n${show.entry(e)}`]);
+                for (const e of b.entries) if (!heldEntry(held, name, e) && [e.comment, e.content, ...(e.keys || []), ...(e.secondaryKeys || [])].some(t => String(t).toLowerCase().includes(q))) found.push([e.uid, `lorebook: ${name.replace(/[\r\n]/g, ' ')}\n${show.entry(e)}`]);
             }
             return { head: `${found.length} entr${found.length === 1 ? 'y' : 'ies'} with that text in ${books.map(b => `"${b}"`).join(', ')}.`, parts: found.slice(0, MAX_FOUND), more: left => `(${left.length} more: search for something more exact.)`, rest: found.slice(MAX_FOUND).map(x => x[0]) };
         }
@@ -151,6 +159,8 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'read_sent_prompt': {
             const said = String(a.part ?? '').trim().toLowerCase(), part = ({ '': null, all: null, full: null, everything: null, table: null, preset: 'other', rest: 'other', system: 'other', messages: 'chat', character: 'card', lorebook: 'lorebooks', world_info: 'lorebooks', note: 'notes' })[said] ?? (['', 'all', 'full', 'everything', 'table'].includes(said) ? null : said);
             if (part !== null && !sent.PARTS.includes(part)) throw new Error(`There is no part "${part.slice(0, 40)}". The parts: ${sent.PARTS.join(', ')}.`);
+            // (the whole text of a card, preset or lorebook stands in there, too)
+            if ({ card: held('card'), other: held('preset'), lorebooks: held('lorebook') }[part]) throw new Error(`The text of this part: ${LEFT}.`);
             const g = await sent.gather(page, a.index ?? null, { compare: part === null });
             if (part === null) return `${sent.text(g.analysis, g.tokens, g.before)}\n(The text of a part: read_sent_prompt with "index": ${g.index} and "part": ${g.analysis.parts.map(p => p.key).join(', ')}. Prompts of replies it can read: ${g.records.slice(-12).join(', ')}.)`;
             const p = g.analysis.parts.find(x => x.key === part), head = `${sent.sentLine(g.analysis)}\n${sent.LABEL[part]}, as sent for reply ${g.index}:`;
@@ -163,6 +173,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             const b = await page('lorebook', { name: a.name });
             const e = b.entries.find(x => x.uid === a.uid);
             if (!e) throw new Error(`The lorebook ${a.name} has no entry ${a.uid}.`);
+            if (heldEntry(held, a.name, e)) throw new Error(`Entry ${a.uid}: ${LEFT}.`);
             return show.entry(e);
         }
         case 'count_tokens': return { count: (await page('tokenCounts', { texts: [a.text] })).counts[0] };
@@ -175,6 +186,8 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         default: throw new Error(`Unknown tool ${tool}.`);
     }
 }
+
+const heldEntry = (held, book, e) => !!held('lorebook', book)?.(String(e.uid), !!e.disabled);
 
 // Whole parts as long as they fit; what didn't is named at the end. skip: a
 // part that is too big is passed over, the ones after it may fit (fields of a
@@ -204,7 +217,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // limit: characters this step may read (what the turn has left); each result
 // gets an equal share, at most MAX_RESULT. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
@@ -215,9 +228,9 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         const same = JSON.stringify([tool, args]);
         if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200 });
+            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held });
             const made = got?.parts ? assemble(got, each) : null;
-            if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)));
+            if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)).filter(Boolean));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);
             seen.set(same, (made ? !made.cut : text.length <= each) ? Infinity : each);
             if (!made && text.length > each) text = `${text.slice(0, each)}\n…(cut: ${text.length - each} more characters; ask for less)`;

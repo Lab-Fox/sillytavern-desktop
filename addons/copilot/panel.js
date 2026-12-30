@@ -790,7 +790,7 @@ function renderWhere() {
 
 // ---- actions ----
 async function act(fn) {
-    try { const s = await fn(); newest = null; st = s; render(); } catch (e) { showError(e); } // (newer than any refresh still on its way)
+    try { const s = await fn(); newest = null; st = s; drawAll(); } catch (e) { showError(e); } // (newer than any refresh still on its way; another session has its own list)
 }
 function showNote(text) {
     const log = $('#log');
@@ -1332,31 +1332,89 @@ async function loadTray() {
     try {
         do {
             trayAgain = false;
-            try { renderTray(await P.invoke('context')); } catch (e) { $('#trayTotal').textContent = String(e.message || e); }
+            try {
+                const v = await P.invoke('context');
+                for (const id of [...partsOpen.keys()]) if (!v.items.some(i => i.id === id)) partsOpen.delete(id);
+                await Promise.all([...partsOpen.keys()].map(async id => { try { partsOpen.set(id, await P.invoke('contextParts', id)); } catch (e) { partsOpen.set(id, { error: String(e.message || e) }); } }));
+                renderTray(v);
+            } catch (e) { $('#trayTotal').textContent = String(e.message || e); }
         } while (trayAgain);
     } finally { trayBusy = false; }
 }
+// What is sent of an item: open under its line. id → its parts as the add-on gave them (null: on their way)
+const partsOpen = new Map(), partsFind = new Map(), HAS_PARTS = ['messages', 'card', 'preset', 'lorebook'];
+const RULE = { on: ['Only what is on', 'Only what is switched on in SillyTavern. What is off is named to the co-pilot, not sent'], all: ['All', 'Everything, also what is off'], none: ['None', 'Nothing of it, to tick only a few'] };
+function partsBox(it, look) {
+    const v = partsOpen.get(it.id), box = el('div', 'parts'); box.dataset.of = it.id;
+    if (!v) { box.append(el('div', 'where', 'Reading…')); return box; }
+    if (v.error) { box.append(el('div', 'err', v.error)); return box; }
+    const pick = change => P.invoke('contextPick', it.id, change).then(loadTray, showError);
+    const tick = (key, text, on, run, title) => { const l = el('label', 'part'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.dataset.at = `${it.id}/${key}`; c.addEventListener('change', () => run(c.checked)); l.append(c, el('span', 'name', text)); if (title) l.title = title; return l; };
+    if (v.kind === 'messages') {
+        if (v.last != null) {
+            const row = el('label', 'row'), n = el('input'); n.type = 'number'; n.min = '1'; n.value = String(v.last); n.dataset.at = `${it.id}/last`; n.setAttribute('aria-label', 'How many messages');
+            n.addEventListener('change', () => pick({ last: n.value })); row.append('Last', n, 'messages'); box.append(row);
+        }
+        if (v.hidden || v.noHidden) box.append(tick('hidden', `Messages hidden from the AI too (${fmt(v.hidden)})`, !v.noHidden, on => pick({ hidden: on }), 'Messages with the ghost icon in SillyTavern'));
+        if (!box.childElementCount) box.append(el('div', 'where', 'Nothing to choose here.'));
+        return box;
+    }
+    const head = el('div', 'row'), rule = el('span', 'rule'); rule.setAttribute('role', 'group'); rule.setAttribute('aria-label', 'What is sent');
+    for (const m of v.modes) { const b = el('button', v.mode === m && !v.own ? 'on' : null, RULE[m][0]); b.title = RULE[m][1]; b.dataset.at = `${it.id}/mode:${m}`; b.setAttribute('aria-pressed', String(v.mode === m && !v.own)); b.addEventListener('click', () => pick({ mode: m })); rule.append(b); }
+    head.append(rule); box.append(head);
+    const list = el('div', 'part-list'), draw = () => {
+        const q = (partsFind.get(it.id) || '').trim().toLowerCase();
+        list.replaceChildren(...v.parts.filter(p => !q || p.label.toLowerCase().includes(q)).map(p => {
+            const l = tick(p.key, p.label, p.on, on => pick({ key: p.key, on, off: p.off }), p.label);
+            if (p.off) l.append(el('span', 'is-off', 'off'));
+            l.classList.toggle('left', !p.on); l.append(el('span', 'tokens', fmt(p.tokens))); return l;
+        }));
+        if (!list.childElementCount) list.append(el('div', 'where', q ? 'Nothing found.' : 'It has no text yet.'));
+    };
+    if (v.parts.length > 12) { const f = el('input', 'find'); f.type = 'search'; f.placeholder = 'Find'; f.setAttribute('aria-label', 'Find a part'); f.value = partsFind.get(it.id) || ''; f.dataset.at = `${it.id}/find`; f.addEventListener('input', () => { partsFind.set(it.id, f.value); draw(); }); head.append(f); }
+    draw(); box.append(list);
+    if (v.parts.some(p => !p.on)) box.append(tick('look', 'It may look up what I left out', look !== false, on => P.invoke('contextLook', on).then(loadTray, showError), 'On: when it needs a part, it reads it, which takes one more request. Off: it has to ask you'));
+    return box;
+}
+// Drawn anew, with the cursor and the lists where they were.
 function renderTray(v) {
+    const at = document.activeElement?.dataset?.at, sel = at && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null, tops = new Map([...document.querySelectorAll('#trayList .parts')].map(b => [b.dataset.of, b.querySelector('.part-list')?.scrollTop || 0])), top = $('#tray').scrollTop;
+    drawTray(v);
+    for (const b of document.querySelectorAll('#trayList .parts')) { const l = b.querySelector('.part-list'); if (l) l.scrollTop = tops.get(b.dataset.of) || 0; }
+    $('#tray').scrollTop = top;
+    const back = at && [...document.querySelectorAll('#trayList [data-at]')].find(n => n.dataset.at === at);
+    if (back) { back.focus({ preventScroll: true }); if (sel !== null) back.setSelectionRange(sel, sel); }
+}
+function drawTray(v) {
     const total = $('#trayTotal');
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
     total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
-    $('#trayList').replaceChildren(...v.items.map(it => {
+    $('#trayList').replaceChildren(...v.items.flatMap(it => {
         const row = el('div', `ctx${it.on ? '' : ' off'}`);
         row.dataset.id = it.id;
         const box = el('input');
         box.type = 'checkbox';
         box.checked = !!it.on;
+        box.dataset.at = `${it.id}/on`;
+        const has = HAS_PARTS.includes(it.kind), isOpen = partsOpen.has(it.id), more = el('button', 'more', has ? (isOpen ? '▾' : '▸') : '');
+        more.disabled = !has;
+        if (has) {
+            more.title = 'Choose what is sent of it'; more.setAttribute('aria-label', `${more.title}: ${it.label}`); more.setAttribute('aria-expanded', String(isOpen)); more.dataset.at = `${it.id}/more`;
+            more.addEventListener('click', () => { if (partsOpen.has(it.id)) partsOpen.delete(it.id); else partsOpen.set(it.id, null); renderTray(v); if (partsOpen.has(it.id)) loadTray(); });
+        }
         box.addEventListener('change', () => P.invoke('contextToggle', it.id, box.checked).then(loadTray, showError));
         const tokens = el('span', 'tokens', it.error ? '' : fmt(it.tokens));
         tokens.dataset.tokens = String(it.tokens || 0);
         const rm = el('button', 'rm', '×');
         rm.title = 'Remove';
         rm.addEventListener('click', () => P.invoke('contextRemove', it.id).then(loadTray, showError));
-        row.append(box, el('span', 'label', it.label), tokens);
+        row.append(more, box, el('span', 'label', it.label));
+        if (it.of && it.of[0] < it.of[1]) { const n = el('span', 'of', `${it.of[0]} of ${it.of[1]}`); n.title = `${it.of[0]} of its ${it.of[1]} parts are sent`; row.append(n); }
+        row.append(tokens);
         if (it.error) row.append(el('span', 'err', it.error));
         row.append(rm);
-        return row;
+        return isOpen ? [row, partsBox(it, v.look)] : [row];
     }));
 }
 

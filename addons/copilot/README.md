@@ -10,6 +10,10 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 2. Open SillyTavern and click the panel button in the window's top bar.
 3. Pick the **Connection Profile** it should use (made in SillyTavern's Connection Manager). The line under it says where your messages go. Without a profile it uses SillyTavern's current Chat Completion connection.
 4. Under the conversation, tick what the co-pilot should see: a new session starts with the last 20 messages of the open chat, its character's card and your persona. **+ Add** puts in other messages, cards, personas, chat completion presets or lorebooks. Each line shows its size in tokens, and the total says when it is too much for the profile. **Show request** shows exactly what the next message sends.
+   - **▸** before a line opens its parts, each with its tokens: the fields and greetings of a card, the settings and prompts of a preset, the entries of a lorebook, how many messages of the chat and whether hidden ones count.
+   - A preset starts with **Only what is on**: prompts that are switched off are named to the co-pilot, but their text isn't sent. Tick one to send it anyway.
+   - What you pick is kept, also for new sessions: for each preset and each lorebook, for cards in general, and for the greetings of each card.
+   - The co-pilot is told what you left out. When it can't do without a part it may read it, which takes one more request. Untick **It may look up what I left out**, and it has to ask you.
 5. Write and press Enter (Shift+Enter for a new line). Stop ends a reply early.
 
 You don't have to explain SillyTavern or what is open: the co-pilot starts every session knowing how cards, lorebooks, personas, presets and chats work, what you have, and which character, chat, persona and preset are in use. "Make this character's greeting shorter" is enough. Write in your own language; changes to existing things keep the language they are in.

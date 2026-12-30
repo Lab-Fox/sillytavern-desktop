@@ -17,7 +17,8 @@ const list = v => safe(JSON.stringify(v));
 
 // A card's fields as [name, text] (empty: the names of those without one).
 // fields: only these.
-function cardParts(c, fields = null) {
+// left(key): true for what the user left out (a greeting is "alternate_greetings#2").
+function cardParts(c, fields = null, left = () => false) {
     const parts = [], empty = [];
     for (const [k, s] of Object.entries(F.CARD)) {
         if (fields && !fields.includes(k)) continue;
@@ -25,13 +26,31 @@ function cardParts(c, fields = null) {
         if (/^character_note_/.test(k) && !c.character_note && !fields) continue;
         const v = c[k];
         if (s.kind === 'list' ? !v?.length : v === undefined || v === null || String(v) === '') { empty.push(k); continue; }
-        if (k === 'alternate_greetings') parts.push([k, v.map((g, i) => `<card_field name="${k}" number="${i + 1}">\n${safe(g)}\n</card_field>`).join('\n')]);
+        if (k === 'alternate_greetings') parts.push([k, v.map((g, i) => (left(`${k}#${i + 1}`) ? '' : `<card_field name="${k}" number="${i + 1}">\n${safe(g)}\n</card_field>`)).filter(Boolean).join('\n')]);
         else if (s.kind === 'list') parts.push([k, `${k}: ${list(v)}`]);
         else if (s.kind !== 'text' || k === 'lorebook') parts.push([k, `${k}: ${line(v)}`]);
         else parts.push([k, `<card_field name="${k}">\n${safe(v)}\n</card_field>`]);
     }
     const own = !fields && c.embeddedEntries && !c.lorebook ? `\n(The card carries a lorebook of its own with ${c.embeddedEntries} entries, not imported: it does nothing until the user imports it with the globe button.)` : '';
     return { head: `avatar: ${line(c.avatar)}\nname: ${line(c.name)}${own}`, parts, empty };
+}
+// ---- Parts one can pick (context.cjs) ----
+// A list of { text } (always sent) and { key, label, text, size, off?, short? } (sent when picked; short stands there when it
+// isn't). All of it, joined, is the same text as card(), preset() and lorebook().
+const CARD_LABEL = { description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First message', mes_example: 'Example messages', creator_notes: 'Creator\'s notes', system_prompt: 'Main prompt of the card',
+    post_history_instructions: 'Post-history instructions', tags: 'Tags', character_note: 'Character\'s note', lorebook: 'Name of its lorebook' };
+const size = v => String(v ?? '').length;
+function cardPicks(c) {
+    const { head, parts, empty } = cardParts(c), out = [{ text: head }];
+    for (const [k, text] of parts) {
+        if (k === 'alternate_greetings') c[k].forEach((g, i) => out.push({ key: `${k}#${i + 1}`, label: `Alternate greeting ${i + 1}`, text: `<card_field name="${k}" number="${i + 1}">\n${safe(g)}\n</card_field>`, size: size(g) }));
+        // (depth and role go with their note)
+        else if (/^character_note_/.test(k) && out.at(-1).key === 'character_note') out.at(-1).text += `\n${text}`;
+        else if (/^character_note_/.test(k)) out.push({ text });
+        else out.push({ key: k, label: CARD_LABEL[k] || k, text, size: size(c[k]) });
+    }
+    if (empty.length) out.push({ text: `empty: ${empty.join(', ')}` });
+    return out;
 }
 function card(c) {
     const { head, parts, empty } = cardParts(c);
@@ -48,6 +67,9 @@ function entry(e) {
     out.push('content:', safe(e.content), '</lore_entry>');
     return out.join('\n');
 }
+function lorebookPicks(b) {
+    return [{ text: `name: ${line(b.name)}\n${b.entries.length} entr${b.entries.length === 1 ? 'y' : 'ies'}` }, ...b.entries.map(e => ({ key: String(e.uid), label: String(e.comment || (e.keys || []).join(', ') || `Entry ${e.uid}`), text: entry(e), size: size(e.content), off: !!e.disabled }))];
+}
 const lorebook = b => [`name: ${line(b.name)}`, `${b.entries.length} entr${b.entries.length === 1 ? 'y' : 'ies'}`, ...b.entries.map(entry)].join('\n');
 
 // A message of a chat. Its later lines are indented (every kind of line break),
@@ -58,15 +80,14 @@ const message = m => `#${m.index} ${String(m.name).replace(BREAKS, ' ')}${m.isUs
 
 // Settings the co-pilot may change (never connection, proxy or keys), then
 // the prompts in the order Chat Completion uses, each on or off.
-function presetParts(name, p) {
-    const out = [`name: ${line(name)}`];
-    const empty = [];
+function presetRead(name, p) {
+    const settings = [], empty = [];
     for (const k of Object.keys(SETTINGS)) {
         if (p[k] === undefined) continue;
-        if (p[k] === '') empty.push(k); else out.push(`${k}: ${JSON.stringify(p[k])}`);
+        if (p[k] === '') empty.push(k); else settings.push(`${k}: ${JSON.stringify(p[k])}`);
     }
-    if (empty.length) out.push(`empty: ${empty.join(', ')}`);
-    const order = (p.prompt_order || []).find(e => String(e.character_id) === ORDER)?.order || [];
+    if (empty.length) settings.push(`empty: ${empty.join(', ')}`);
+    const out = [], order = (p.prompt_order || []).find(e => String(e.character_id) === ORDER)?.order || [];
     const regexes = p.extensions?.regex_scripts?.length;
     if (regexes) out.push(`regexes: ${regexes} (read them with "regexes")`);
     if (order.length) out.push(`order: ${order.map(x => line(x.identifier)).join(', ')}`);
@@ -77,9 +98,18 @@ function presetParts(name, p) {
         const o = order[x.at], v = x.v;
         const state = o ? (o.enabled ? 'on' : 'off') : order.length ? 'not in the order' : 'on';
         const head = `<preset_prompt identifier="${attr(v.identifier)}" name="${attr(v.name)}"${v.role ? ` role="${attr(v.role)}"` : ''}${v.injection_position === 1 ? ` in_chat_depth="${attr(v.injection_depth ?? 4)}"` : ''} state="${state}"`;
-        parts.push([v.identifier, v.marker ? `${head} text="filled in by SillyTavern">` : `${head}>\n${safe(v.content)}\n</preset_prompt>`]);
+        parts.push({ id: v.identifier, name: String(v.name || v.identifier), state, marker: !!v.marker, size: v.marker ? 0 : size(v.content), head, text: v.marker ? `${head} text="filled in by SillyTavern">` : `${head}>\n${safe(v.content)}\n</preset_prompt>` });
     }
-    return { head: out.join('\n'), parts };
+    return { name: `name: ${line(name)}`, settings, rest: out, parts };
+}
+function presetParts(name, p) { const r = presetRead(name, p); return { head: [r.name, ...r.settings, ...r.rest].join('\n'), parts: r.parts.map(x => [x.id, x.text]), states: new Map(r.parts.map(x => [x.id, x.state])) }; }
+const SETTINGS_KEY = '#settings';
+function presetPicks(name, p) {
+    const r = presetRead(name, p), out = [{ text: r.name }];
+    if (r.settings.length) out.push({ key: SETTINGS_KEY, label: 'Settings (temperature, context size, …)', text: r.settings.join('\n'), size: size(r.settings.join('\n')), short: 'settings: left out by the user' });
+    if (r.rest.length) out.push({ text: r.rest.join('\n') });
+    for (const x of r.parts) out.push(x.marker || !x.size ? { text: x.text } : { key: x.id, label: x.name, text: x.text, size: x.size, off: x.state !== 'on', short: `${x.head} text="left out by the user, ${x.size} characters">` });
+    return out;
 }
 // The regexes of a preset, one part each. word: "all" for their names, else whole the ones it is in.
 function regexParts(p, word) {
@@ -131,4 +161,4 @@ function scan(r, only = null) {
     return out.join('\n');
 }
 
-module.exports = { card, cardParts, entry, lorebook, message, preset, presetParts, regexParts, persona, details, scan };
+module.exports = { card, cardParts, cardPicks, presetPicks, lorebookPicks, entry, lorebook, message, preset, presetParts, regexParts, persona, details, scan };
