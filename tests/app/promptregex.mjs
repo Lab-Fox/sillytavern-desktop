@@ -86,9 +86,9 @@ try {
     await open('rx-status');
     check('a prompt with regexes has one quiet line', await text(AT) === '2 regexes Attach + Regex', await text(AT)); await shot('1-line');
     await on(`${AT}.querySelector('.fold')`);
-    check('a click shows them, and what they change', /Status box <status> … <\/status> → in its own look On screen Hide status <status> … <\/status> → not sent What the AI gets/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
+    check('a click shows them, and what they change', /Status box <status> … <\/status> → in its own look Chat Display Hide status <status> … <\/status> → not sent Outgoing Prompt/.test(await text(AT)), await text(AT)); await shot('2-at-prompt');
     await on(`${rx(AT, 'r-box')}.querySelector('.name')`);
-    check('a click on one shows what it does', /Finds \/<status>.*Puts there <b>Mood: \$1<\/b>/.test(await text(AT)), await text(AT)); await shot('3-open');
+    check('a click on one shows what it does', /Find Regex \/<status>.*Replace With <b>Mood: \$1<\/b>/.test(await text(AT)), await text(AT)); await shot('3-open');
     await on(`${rx(AT, 'r-box')}.querySelector('.sw')`);
     check('its switch', await live() === 'Weather line|-Status box|Hide status|No dashes' && (await text(AT)).startsWith('2 regexes, 1 off'), await live());
     check('it is not in the saved preset yet: Save is there', await until(`!${E}.querySelector('.save').disabled`, 4000) && await file() === 'Weather line|Status box|Hide status|No dashes', await file());
@@ -150,7 +150,7 @@ try {
     // ---- What changed, Save, the page behind the window ----
     await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(400); await open('rx-status');
     const place = await P.ev(`(b => { b.scrollTop = 40; return Math.round(b.scrollTop); })(document.querySelector('#chat'))`);
-    if (!/On screen/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`);
+    if (!/Chat Display/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`);
     await on(`${rx(AT, 'r-box')}.querySelector('.sw')`);
     await on(`${E}.querySelector('.head .more')`); await item(/^What changed/);
     check('"What changed" names the regex', /Regexes: Status box off/.test((await P.ev(`${E}.querySelector('.changes').innerText`)).replace(/\s+/g, ' ')), await P.ev(`${E}.querySelector('.changes').innerText`)); await shot('8-changed');
@@ -160,7 +160,7 @@ try {
     check('closed: the messages are drawn again, where they were', !(await st()).open && await until(`!document.querySelector('#chat .last_mes .mes_text').textContent.includes('Mood: calm')`, 5000) && Math.abs(await P.ev(`document.querySelector('#chat').scrollTop`) - place) < 3, `${place} ${await P.ev(`document.querySelector('#chat').scrollTop`)} ${await lastMes()}`);
     const panel = `document.querySelector('#saved_preset_scripts [id="r-box"]')`;
     check('SillyTavern\'s own panel knows it', await until(`${panel}?.querySelector('.disable_regex').checked === true`, 4000));
-    await open('rx-status'); if (!/On screen/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); check('Undo is still there after closing', (await st()).undo > 0, String((await st()).undo));
+    await open('rx-status'); if (!/Chat Display/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); check('Undo is still there after closing', (await st()).undo > 0, String((await st()).undo));
     await list(); await drag(`${rx(ALL, 'r-dash')}.querySelector('.grip')`, rx(ALL, 'r-weather')); await on(`${E}.querySelector('.save')`);
     check('Save writes them into the preset', await until(`${pm}.getCompletionPresetByName(${JSON.stringify(NAME)}).extensions.regex_scripts[0].id === 'r-dash'`, 6000) && await file() === 'No dashes|Weather line|-Status box|Hide status' && await until(`${E}.querySelector('.save').disabled`, 5000), await file());
     check('and into its file', await until(`true`, 100) && JSON.parse(fs.readFileSync(path.join(DIR, `${NAME}.json`), 'utf8')).extensions.regex_scripts.map(r => r.id).join() === 'r-dash,r-weather,r-box,r-hide');
@@ -169,7 +169,7 @@ try {
     // ---- Taller messages above: what is read stays where it is ----
     await P.ev(`await (async () => { const c = ${C}, S = await import('/script.js'), m = mes => ({ name: 'Seraphina', is_user: false, is_system: false, mes, extra: {}, send_date: Date.now() }); for (let i = 0; i < 6; i++) c.chat.push(m('<status>tall ' + i + '</status>'), m('She walks on. '.repeat(60))); await c.saveChat(); const O = ${S}; O.extensions = { ...O.extensions, regex_scripts: O.extensions.regex_scripts.map(r => (r.id === 'r-box' ? { ...r, disabled: true, replaceString: '<p>box</p><p>box</p><p>box</p><p>box</p><p>box</p><p>$1</p>' } : r)) }; await S.reloadCurrentChat(); })(); 'ok'`); await sleep(600);
     const seenNow = () => P.ev(`(() => { const b = document.querySelector('#chat'), t = b.getBoundingClientRect().top, m = [...b.querySelectorAll('.mes')].find(x => x.getBoundingClientRect().bottom > t); return { id: m.getAttribute('mesid'), y: Math.round(m.getBoundingClientRect().top - t), end: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop), tall: Math.round(b.scrollHeight) }; })()`);
-    const flip = async () => { await open('rx-status'); if (!/On screen/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); await on(`${rx(AT, 'r-box')}.querySelector('.sw')`); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(700); };
+    const flip = async () => { await open('rx-status'); if (!/Chat Display/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); await on(`${rx(AT, 'r-box')}.querySelector('.sw')`); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(700); };
     await P.ev(`(b => { b.scrollTop = b.scrollHeight; return 'ok'; })(document.querySelector('#chat'))`); await sleep(200); const e1 = await seenNow(); await flip(); const e2 = await seenNow();
     check('at the end of the chat: still at the end', e1.end < 4 && e2.end < 4 && e2.tall > e1.tall + 200, JSON.stringify([e1, e2]));
     await P.ev(`(b => { const m = [...b.querySelectorAll('.mes')].at(-9); b.scrollTop += m.getBoundingClientRect().top - b.getBoundingClientRect().top + 30; return 'ok'; })(document.querySelector('#chat'))`); await sleep(200); const m1 = await seenNow(); await flip(); const m2 = await seenNow();

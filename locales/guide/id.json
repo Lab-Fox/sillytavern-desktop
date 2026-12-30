@@ -2,7 +2,6 @@
   "note": "The texts of Ask mode. English text is the key. Names of SillyTavern's own controls stay English on purpose. See locales/README.md.",
   "strings": {
     "SillyTavern Desktop": "SillyTavern Desktop",
-    "Shows the active theme's icon and brings the SillyTavern Desktop launcher window to the front.": "Menampilkan ikon tema yang aktif dan membawa jendela launcher SillyTavern Desktop ke depan.",
     "Search": "Cari",
     "One search for everything: words in this chat and in all others, characters, presets, settings, lorebooks and commands (Ctrl+F). Ctrl+H replaces words in this chat.": "Satu pencarian untuk semuanya: kata di obrolan ini dan semua obrolan lain, karakter, preset, pengaturan, lorebook, dan perintah (Ctrl+F). Ctrl+H mengganti kata di obrolan ini.",
     "Ask mode": "Mode Tanya",
@@ -265,11 +264,7 @@
     "Regex": "Regex",
     "The line says what it finds and what becomes of it. Click for more. In the list of all regexes, drag it to another place.": "Barisnya menyebut apa yang dicari dan jadi apa hasilnya. Klik untuk detailnya. Di daftar semua regex, seret untuk memindahkannya.",
     "Show texts": "Tampilkan teks",
-    "Shows below each regex what it finds and what it puts there, without opening it.": "Menampilkan di bawah tiap regex apa yang dicarinya dan apa yang ditaruhnya di sana, tanpa membukanya.",
-    "New regex": "Regex baru",
-    "Makes a regex for a format the AI writes, such as a status block, without knowing regex. Choose how it looks on screen and whether the AI gets it back. … stands for anything. It is attached to the prompt.": "Membuat regex untuk format yang ditulis AI, misalnya blok status, tanpa perlu paham regex. Pilih tampilannya di layar dan apakah AI menerimanya kembali. … berarti apa saja. Regex ini dipasangkan ke prompt-nya.",
     "Change a regex": "Ubah regex",
-    "What the regex finds, what it puts there and what it changes. A field counts when you leave it. “The chat itself, for good” changes saved messages and can't be undone.": "Apa yang dicari regex, apa yang ditaruhnya, dan apa yang diubahnya. Isian berlaku saat kamu meninggalkan kolomnya. “Obrolannya sendiri, permanen” mengubah pesan yang tersimpan dan tidak bisa diurungkan.",
     "Try it": "Coba",
     "The last reply that has this format, or type your own text. Beside it stands what becomes of it.": "Balasan terakhir yang punya format ini, atau ketik teksmu sendiri. Hasilnya muncul di sebelahnya.",
     "For which versions": "Untuk versi yang mana",
@@ -1808,6 +1803,13 @@
     "Documentation link": "",
     "Add quick reply from clipboard": "",
     "Add quick reply from JSON file": "",
-    "Quick Reply action": ""
+    "Quick Reply action": "",
+    "Shows Find Regex and Replace With below each one, without opening it.": "Menampilkan Find Regex dan Replace With di bawah masing-masing, tanpa membukanya.",
+    "Quick Regex": "Quick Regex",
+    "Makes a regex for a format the AI writes, such as a status block, without knowing regex. Choose how it looks in the chat and whether the AI gets it back. … stands for anything. It is attached to the prompt. “Full editor” opens it with every field of SillyTavern's own regex editor.": "Membuat regex untuk format yang ditulis AI, misalnya blok status, tanpa perlu paham regex. Pilih tampilannya di obrolan dan apakah AI menerimanya lagi. … berarti apa saja. Regex ini dipasangkan ke prompt-nya. “Editor lengkap” membukanya dengan semua kolom editor regex milik SillyTavern.",
+    "The same fields and numbers as in SillyTavern's own regex editor; the ? beside each says what it does. A field counts when you leave it. With neither box of Ephemerality ticked, new messages are changed for good.": "Kolom dan angkanya sama seperti di editor regex milik SillyTavern; tanda ? di samping masing-masing menjelaskan fungsinya. Isi kolom berlaku saat kamu meninggalkannya. Kalau kedua kotak Ephemerality tidak dicentang, pesan baru diubah permanen.",
+    "Brings the launcher: updates, backups, settings. While SillyTavern is open it stays out of the taskbar and comes back by itself when you close SillyTavern. Key: Ctrl+Shift+`.": "Membuka launcher: pembaruan, cadangan, pengaturan. Selama SillyTavern terbuka, launcher tidak ada di taskbar dan muncul lagi sendiri saat kamu menutup SillyTavern. Tombol: Ctrl+Shift+`.",
+    "Console": "Konsol",
+    "Opens the console below the page: what SillyTavern's server and this app say, requests to the AI and errors, with search and filters. A dot means there was an error. Key: Ctrl+`.": "Membuka konsol di bawah halaman: pesan dari server SillyTavern dan aplikasi ini, permintaan ke AI, dan error, lengkap dengan pencarian dan filter. Titik berarti ada error. Tombol: Ctrl+`."
   }
 }

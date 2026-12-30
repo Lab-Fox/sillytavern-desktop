@@ -2,7 +2,8 @@
 // page/prompteditor.js (pagekit.js readPart), which calls kit.promptRegex(api) for its window.
 //   at a prompt      one line "2 regexes"; a click shows them with their switches
 //   "All regexes"    all of the preset in the order they run: switch, drag, find, change, delete, sort like the prompts
-//   "+ Regex"        makes one from a format the prompt names (R2, rules in shared/regexmaker.js), attached to the prompt
+//   "+ Regex"        "Quick Regex": makes one from a format the prompt names (R2, rules in shared/regexmaker.js), attached to the prompt
+//   the full editor  every field of SillyTavern's own regex editor, with its names and its numbers (Batch 58)
 // Which prompt a regex goes with is a guess (shared/promptregex.js) and only used to show and to hint: moving,
 // switching off or deleting a prompt changes no such regex. One the user attached follows its prompt: it is
 // moved (when messages look the same after it) and deleted with it. The list in SillyTavern's settings is never
@@ -11,7 +12,27 @@
     const kit = window.__stDesktopPageKit, X = window.__stDesktopPromptRegex, Y = window.__stDesktopVersionRegex, M = window.__stDesktopRegexMaker, LK = window.__stDesktopListKeys;
     if (!kit || kit.promptRegex || !X || !Y || !M || !LK) return;
 
-    const KIND = { screen: Tx('On screen'), ai: Tx('What the AI gets'), both: Tx('On screen and what the AI gets'), chat: Tx('The chat itself') };
+    // SillyTavern's own names (public/scripts/extensions/regex/editor.html), so nobody has to learn two; HELP is what the "?" beside them says.
+    const KIND = { screen: Tx('Chat Display'), ai: Tx('Outgoing Prompt'), both: Tx('Chat Display and Outgoing Prompt'), chat: Tx('Saved messages') };
+    const HELP = {
+        name: Tx('Only for you, to find it again.'),
+        find: Tx('What it looks for: a regular expression, for example /<status>([\\s\\S]*?)<\\/status>/gi. What stands in ( ) can be used in Replace With.'),
+        put: Tx('What stands there instead. {{match}} is all that was found, $1, $2 … what stood in the first, second … ( ). Empty: it is taken out.'),
+        attached: Tx('The prompt it belongs to: it moves, is copied and gets deleted with it. SillyTavern itself doesn\'t have this.'),
+        affects: Tx('Whose texts it looks at.'),
+        user: Tx('Messages you send'), ai: Tx('Messages the AI writes'), slash: Tx('Messages sent with STscript commands'), world: Tx('Entries of lorebooks. Works only with Alter Outgoing Prompt.'), reasoning: Tx('The thoughts of the AI'),
+        ephemeral: Tx('With one or both ticked your saved messages stay as they are. With none, new messages are changed for good when they are saved.'),
+        screen: Tx('Changes only what you see in the chat.'), prompt: Tx('Changes only what is sent to the AI.'),
+        trim: Tx('Words to cut out of what was found, before it is put into Replace With. One per line.'),
+        min: Tx('Leaves the newest messages alone. 0 is the last message, 1 the one before it: with 2 the last two stay as they are. Yours count too.'),
+        max: Tx('Leaves old messages alone. 0 is the last message, 1 the one before it: with 3 only the last four are changed. Yours count too.'),
+        macros: Tx('What happens to {{macros}} such as {{user}} in Find Regex before it looks. Escaped: signs like . and ? in a name count as plain letters.'),
+        edit: Tx('It also runs when you edit a message.'),
+        quickFind: Tx('The format it looks for. The buttons are what this prompt tells the AI to write. Or type it the way it looks; … stands for anything.'),
+        quickScreen: Tx('How it looks in the chat. Your saved messages stay as they are.'),
+        quickPrompt: Tx('Whether the AI gets it back with the next message. Taking it out saves tokens.'),
+        made: Tx('The regular expression this makes for you. You can change it in the full editor.'),
+    };
     const LOOK = `
         /* (never squeezed: beside a long text only a line of 11 pixels was left of it; --rxh: the line below it was dragged) */
         .regex { flex: 0 0 auto; max-height: var(--rxh, 50%); overflow-y: auto; padding: 0 16px 8px; font-size: 13px; }
@@ -45,9 +66,9 @@
         .rxmore p { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; } .rxmore p :last-child { margin-left: auto; }
         .rxdiff { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px 16px; font-size: 13px; }
         .rxdiff .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); } .rxdiff span { opacity: 0.6; }
-        .rxform { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px 14px; align-items: center; margin: 4px 0 12px; } .rxform > span, .rxtry span { margin: 0; opacity: 0.6; } .rxform > .top { align-self: start; margin-top: 7px; }
+        .rxform { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 8px 14px; align-items: center; margin: 4px 0 12px; } .rxform > span, .rxtry span { margin: 0; opacity: 0.6; } .rxform > .top { align-self: start; margin-top: 7px; }
         .rxform :is(input[type=text], input[type=number], textarea, select), .rxtry textarea { min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); color: inherit; outline: none; } .rxform select { justify-self: start; max-width: 100%; height: 32px; } .rxform option { background: var(--SmartThemeBlurTintColor, #1f232c); } .rxform :is(input, textarea, select):focus, .rxtry textarea:focus { border-color: var(--hot); }
-        .rxform textarea, .rxtry textarea { display: block; width: 100%; resize: vertical; } .rxform textarea { font: 12.5px/1.45 Consolas, monospace; } .rxform input[type=number] { width: 58px; }
+        .rxform textarea, .rxtry textarea { display: block; width: 100%; resize: vertical; } .rxform textarea { font: 12.5px/1.45 Consolas, monospace; } .rxform input[type=number] { width: 58px; } .rxform .set input[placeholder][type=number] { width: 104px; }
         .rxform .set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .rxform .set label { display: flex; align-items: center; gap: 7px; margin-right: 10px; cursor: pointer; } .rxform input[type=checkbox] { margin: 0; accent-color: var(--hot); }
         .rxform .set button { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--soft); opacity: 0.8; } .rxform .set button:hover { opacity: 1; } .rxform .set button.on { opacity: 1; background: var(--hot); color: #14161a; } .rxform .set input[type=text] { flex: 1 1 170px; height: 30px; }
         .rxmake { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 16px 14px; font-size: 13px; }
@@ -55,7 +76,13 @@
         .rxtry .shown { max-height: 260px; margin: 4px 0 10px; padding: 6px 9px; overflow: auto; contain: content; border-radius: 7px; border: 1px solid transparent; overflow-wrap: anywhere; line-height: 1.5; user-select: text; } .rxtry pre.shown { white-space: pre-wrap; font: inherit; line-height: 1.5; }
         .shown > :first-child { margin-top: 0; } .shown > :last-child { margin-bottom: 0; } .shown p { margin: 0 0 8px; } .shown p:empty { display: none; } .shown q { color: var(--SmartThemeQuoteColor); quotes: none; } .shown em { color: var(--SmartThemeEmColor); } .shown ul { margin: 4px 0; padding-left: 20px; } .shown summary { cursor: pointer; } .shown img { max-width: 100%; }
         .rxfound { grid-column: 1 / -1; min-height: 20px; opacity: 0.72; } .rxfound.bad { opacity: 1; color: var(--hot); }
-        .rxgo .away { margin-left: auto; } .rxgo button:disabled { opacity: 0.4; } .rxgo .hot { color: var(--hot); }
+        .rxgo button:disabled { opacity: 0.4; } .rxgo .hot { color: var(--hot); }
+        .rxq { margin-left: 5px; font-size: 11px; opacity: 0.7; } .rxform [title] { cursor: help; } .rxform label[title], .rxform button[title] { cursor: pointer; }
+        .rxtop .rxfull { margin-left: auto; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--soft); white-space: nowrap; display: flex; align-items: center; gap: 7px; } .rxtop .rxfull i { font-size: 11px; opacity: 0.8; } .rxtop .rxfull:disabled { opacity: 0.4; }
+        .rxform code { max-height: 4.4em; overflow: auto; font: 12px/1.45 Consolas, monospace; opacity: 0.75; overflow-wrap: anywhere; user-select: text; }
+        .rxform small.rxwarn { flex-basis: 100%; color: var(--hot); font-size: 12.5px; }
+        .rxfound button { margin-left: 8px; color: var(--hot); text-decoration: underline; }
+        .rxsays_ { margin: 0 0 12px; opacity: 0.72; } .rxtop b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .rxgo { flex: 0 0 auto; display: flex; gap: 10px; padding: 0 16px 10px; } .rxgo button { height: 30px; padding: 0 14px; border-radius: 8px; background: var(--soft); }
     `;
 
@@ -64,7 +91,7 @@
         let engine = null, st = null, ext = null;
         const keep = X.tieKeeper(), known = new Map();     // own: regex -> its prompts; known: preset -> what each regex went with last; keyed: regex -> the name of its row
         let tied = null, own = new Map(), keyed = new Map(), atPrompt = false, open = '', query = '', compare = null, picking = null, drag = null;
-        let making = null, tester = null, testerFor = '', moreOpen = false, quiet = false; // making: a new regex ({ id: its prompt, formats, f, typed, screen, ai, last }); tester: the part to try it
+        let making = null, tester = null, testerFor = '', moreOpen = null, quiet = false; // making: a new regex ({ id: its prompt, formats, f, typed, screen, ai, last }); tester: the part to try it
         const keyOf = new WeakMap(), checking = new Set(); // keyOf: also of those that were changed since; checking: patterns changed here, not tried yet
         let links = Object.create(null), moving = null;    // links: what the user attached; moving: prompts were moved, their regexes may follow
         let first = null, firstOk = true, visit = 0;                  // the list as the window found it
@@ -103,7 +130,7 @@
         const said_ = new WeakMap(), saysOf = s => { let w = said_.get(s); if (!w) said_.set(s, w = X.inWords(s)); return w; };
         const cut = t => (t.length > 1200 ? `${t.slice(0, 1200)}…` : t);
         function saysLine(s) { const w = saysOf(s), n = el('div', 'rxsays'); if (w.find) n.append(el('b', '', w.find), el('span', '', ` → ${w.does}`)); else n.append(el('span', '', w.does)); n.title = n.textContent; return n; }
-        const textsButton = () => { const yes = api.texts(), b = btn('rxtexts', yes ? Tx('Hide texts') : Tx('Show texts'), 'ui-plus-pe-regex-texts', () => api.showTexts(!yes), Tx('What each of them finds and puts there')); b.setAttribute('aria-pressed', String(yes)); return b; };
+        const textsButton = () => { const yes = api.texts(), b = btn('rxtexts', yes ? Tx('Hide texts') : Tx('Show texts'), 'ui-plus-pe-regex-texts', () => api.showTexts(!yes), Tx('Find Regex and Replace With of each')); b.setAttribute('aria-pressed', String(yes)); return b; };
         const nameOf = s => String(s.scriptName ?? '').trim() || Tx('No name');
         const count = n => Tx('{n} regex|{n} regexes', { n });
 
@@ -213,7 +240,7 @@
             if (open === key) {
                 const more = el('div', 'rxmore'), foot = el('p');
                 if (full) more.append(fields(s, key));
-                else more.append(el('span', '', Tx('Finds')), el('pre', '', String(s.findRegex ?? '')), el('span', '', Tx('Puts there')), el('pre', '', String(s.replaceString ?? '') || Tx('Nothing')));
+                else more.append(el('span', '', Tx('Find Regex')), el('pre', '', String(s.findRegex ?? '')), el('span', '', Tx('Replace With')), el('pre', '', String(s.replaceString ?? '') || Tx('Nothing')));
                 if (full) for (const id of goes(s)) { const p = api.promptOf(id); if (p) foot.append(btn('hot', api.plainName(p), 'ui-plus-pe-regex', () => api.select(id))); }
                 const del = btn('', Tx('Delete'), 'ui-plus-pe-regex', () => remove(s)); del.disabled = api.readOnly();
                 if (!full) { const b = links[s.id] ? btn('hot', Tx('Detach'), 'ui-plus-pe-regex-attach', () => link([[s, links[s.id].filter(id => id !== api.at())]], Tx('Detached. It stays when the prompt goes.'))) : btn('hot', Tx('Attach'), 'ui-plus-pe-regex-attach', () => attach([s], api.at())); b.disabled = api.readOnly(); foot.append(b); if (!api.readOnly()) foot.append(btn('hot', Tx('Edit'), 'ui-plus-pe-regex-edit', () => api.all(key))); }
@@ -253,8 +280,11 @@
             look();
             setTimeout(() => { if (api.isOpen()) api.draw(); }, 0); // (the next field gets the focus first)
         }
-        const flags = kind => ({ markdownOnly: kind === 'screen' || kind === 'both', promptOnly: kind === 'ai' || kind === 'both' });
         const depthOf = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? -1 : Number(v));
+        // A name with a "?" that explains it, as in SillyTavern's own editor.
+        const named = (words, help, cls = '') => { const n = el('span', cls, words); if (help) { const q = icon('fa-circle-question'); q.classList.add('rxq'); n.append(q); n.title = help; } return n; };
+        // Something behind "More" is set: then it is open by itself, or nobody would see why the regex does what it does.
+        const usesMore = s => (Array.isArray(s.trimStrings) && s.trimStrings.length > 0) || depthOf(s.minDepth) > 0 || depthOf(s.maxDepth) >= 0 || !!Number(s.substituteRegex);
         // A pattern that hangs must not get at the messages.
         function tried(key, slow) {
             const s = byKey(key);
@@ -262,39 +292,45 @@
             change(s, { disabled: true }, Tx('“{name}” takes too long, so it is off.', { name: nameOf(s) }));
         }
         function fields(s, key) {
-            const from = api.preset(), form = el('div', 'rxform'), row = (words, node, top) => { form.append(el('span', top ? 'top' : '', words), node); return node; };
+            const from = api.preset(), form = el('div', 'rxform'), row = (words, node, top, help) => { form.append(named(words, help, top ? 'top' : ''), node); if (help) (node.matches('input, textarea, select') ? node : node.querySelector('input[type=number]'))?.setAttribute('aria-description', help); return node; };
             const input = (n, name, words) => { n.dataset.f = name; n.dataset.guide = FIELD; n.disabled = api.readOnly(); n.setAttribute('aria-label', words); n.addEventListener('input', () => { api.typed(); tester?.run(); }); return n; };
-            const write = (words, name, value, { lines = 1, empty, clean = v => v } = {}) => {
+            const write = (words, name, value, { lines = 1, empty, help, clean = v => v } = {}) => {
                 const n = input(el(lines ? 'textarea' : 'input'), name, words);
                 if (lines) n.rows = Math.min(8, Math.max(lines, String(value).split('\n').length, Math.ceil(String(value).length / 70))); else n.type = 'text';
                 n.value = value; n.defaultValue = n.value; n.spellcheck = false; if (empty) n.placeholder = empty;
                 n.addEventListener('blur', () => { if (n.value !== n.defaultValue) { n.defaultValue = n.value; commit(key, { [name]: clean(n.value) }, from); } });
-                return row(words, n, lines > 0);
+                return row(words, n, lines > 0, help);
             };
-            const choose = (words, name, options, value, set) => { const n = input(el('select'), name, words); for (const [v, t] of options) { const o = el('option', '', t); o.value = v; n.append(o); } n.value = String(value); n.addEventListener('change', () => commit(key, set(n.value), from)); return row(words, n); };
-            write(Tx('Name'), 'scriptName', nameOf(s) === 'No name' ? '' : nameOf(s), { lines: 0 });
-            const find = write(Tx('Finds'), 'findRegex', String(s.findRegex ?? ''), { clean: v => v.replace(/[\r\n]+/g, '') });
+            const choose = (words, name, options, value, set, help) => { const n = input(el('select'), name, words); for (const [v, t] of options) { const o = el('option', '', t); o.value = v; n.append(o); } n.value = String(value); n.addEventListener('change', () => commit(key, set(n.value), from)); return row(words, n, false, help); };
+            const tick = (name, words, on, set, help) => { const l = el('label'), t = input(el('input'), name, words); t.type = 'checkbox'; t.checked = on; if (help) { l.title = help; t.setAttribute('aria-description', help); } t.addEventListener('change', () => commit(key, set(t.checked), from)); l.append(t, words); return l; };
+            write(Tx('Script Name'), 'scriptName', String(s.scriptName ?? '').trim(), { lines: 0, help: HELP.name });
+            const find = write(Tx('Find Regex'), 'findRegex', String(s.findRegex ?? ''), { help: HELP.find, clean: v => v.replace(/[\r\n]+/g, '') });
             find.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }); // (SillyTavern reads one line)
-            write(Tx('Puts there'), 'replaceString', String(s.replaceString ?? ''), { empty: Tx('Nothing') });
-            choose(Tx('Changes'), 'kind', [['screen', KIND.screen], ['ai', KIND.ai], ['both', KIND.both], ['chat', Tx('The chat itself, for good')]], X.kindOf(s), flags);
-            row(Tx('Attached to'), attachTo(s));
+            write(Tx('Replace With'), 'replaceString', String(s.replaceString ?? ''), { empty: Tx('Nothing: it is taken out'), help: HELP.put });
+            const on = Array.isArray(s.placement) ? s.placement : [], places = el('div', 'set'), only = el('div', 'set');
+            for (const [n, words, help] of [[1, Tx('User Input'), HELP.user], [2, Tx('AI Output'), HELP.ai], [3, Tx('Slash Commands'), HELP.slash], [5, Tx('World Info'), HELP.world], [6, Tx('Reasoning'), HELP.reasoning]])
+                places.append(tick(`place${n}`, words, on.includes(n), yes => { const now = byKey(key), was = Array.isArray(now?.placement) ? now.placement : []; return { placement: yes ? [...was, n].sort((a, b) => a - b) : was.filter(x => x !== n) }; }, help));
+            places.style.paddingTop = '6px'; row(Tx('Affects'), places, true, HELP.affects);
+            only.append(tick('markdownOnly', Tx('Alter Chat Display'), !!s.markdownOnly, yes => ({ markdownOnly: yes }), HELP.screen), tick('promptOnly', Tx('Alter Outgoing Prompt'), !!s.promptOnly, yes => ({ promptOnly: yes }), HELP.prompt));
+            if (X.kindOf(s) === 'chat') only.append(el('small', 'rxwarn', Tx('None ticked: new messages are changed for good.')));
+            only.style.paddingTop = '6px'; row(Tx('Ephemerality'), only, true, HELP.ephemeral);
+            row(Tx('Attached to'), attachTo(s), false, HELP.attached);
             { const which = forVersions(s); if (which) row(Tx('For'), which); }
-            const fold = btn('', moreOpen ? Tx('Less') : Tx('More'), FIELD, () => { moreOpen = !moreOpen; api.draw(); }); fold.setAttribute('aria-expanded', String(moreOpen));
+            const wide = moreOpen ?? usesMore(s), fold = btn('', wide ? Tx('Less') : Tx('More'), FIELD, () => { moreOpen = !wide; api.draw(); }); fold.setAttribute('aria-expanded', String(wide)); if (!wide) fold.title = [Tx('Trim Out'), Tx('Min Depth'), Tx('Max Depth'), Tx('Macros in Find Regex'), Tx('Run On Edit')].join(', ');
             const at = el('div', 'set'); at.append(fold); row('', at);
-            if (!moreOpen) return form;
-            const on = Array.isArray(s.placement) ? s.placement : [], places = el('div', 'set');
-            for (const [n, words] of [[2, Tx('Replies')], [1, Tx('What you write')], [6, Tx('Reasoning')], [5, Tx('Lorebooks')], [3, Tx('Commands')]]) {
-                const l = el('label'), t = input(el('input'), `place${n}`, words); t.type = 'checkbox'; t.checked = on.includes(n);
-                t.addEventListener('change', () => { const now = byKey(key), was = Array.isArray(now?.placement) ? now.placement : []; commit(key, { placement: t.checked ? [...was, n].sort((a, b) => a - b) : was.filter(x => x !== n) }, from); });
-                l.append(t, words); places.append(l);
-            }
-            places.style.paddingTop = '6px'; row(Tx('Works on'), places, true);
-            const number = (words, name, shown, value) => { const box = el('div', 'set'), n = input(el('input'), name, Tx('{words} … messages', { words })); n.type = 'number'; n.min = 1; n.value = n.defaultValue = shown > 0 ? shown : ''; n.addEventListener('blur', () => { if (n.value === n.defaultValue) return; const v = Math.round(Number(n.value)); n.defaultValue = n.value; commit(key, { [name]: n.value !== '' && v > 0 ? value(v) : null }, from); }); box.append(n, Tx('messages')); return row(words, box); };
-            number(Tx('Not in the last'), 'minDepth', depthOf(s.minDepth), v => v);
-            number(Tx('Only in the last'), 'maxDepth', depthOf(s.maxDepth) + 1, v => v - 1);
-            write(Tx('Cuts out'), 'trimStrings', (Array.isArray(s.trimStrings) ? s.trimStrings : []).join('\n'), { empty: Tx('One per line'), clean: v => v.split('\n').filter(x => x.length) });
-            choose('{{names}}', 'substituteRegex', [['0', Tx('Stay as they are in “Finds”')], ['1', Tx('Are filled in')], ['2', Tx('Are filled in, as plain text')]], Number(s.substituteRegex) || 0, v => ({ substituteRegex: Number(v) }));
-            const edit = el('div', 'set'), l = el('label'), t = input(el('input'), 'runOnEdit', Tx('Also when a message is edited')); t.type = 'checkbox'; t.checked = !!s.runOnEdit; t.addEventListener('change', () => commit(key, { runOnEdit: t.checked }, from)); l.append(t, Tx('Also when a message is edited')); edit.append(l); row('', edit);
+            if (!wide) return form;
+            write(Tx('Trim Out'), 'trimStrings', (Array.isArray(s.trimStrings) ? s.trimStrings : []).join('\n'), { empty: Tx('One per line'), help: HELP.trim, clean: v => v.split('\n').filter(x => x.length) });
+            // (the same numbers as in SillyTavern: 0 is the last message)
+            const number = (words, name, help) => {
+                const box = el('div', 'set'), n = input(el('input'), name, words), now = depthOf(s[name]);
+                n.type = 'number'; n.min = 0; n.max = 9999; n.placeholder = Tx('Unlimited'); n.value = n.defaultValue = now >= 0 ? now : '';
+                n.addEventListener('blur', () => { if (n.value === n.defaultValue) return; const v = Math.round(Number(n.value)); n.defaultValue = n.value; commit(key, { [name]: n.value !== '' && v >= 0 ? v : null }, from); });
+                box.append(n); return row(words, box, false, help);
+            };
+            number(Tx('Min Depth'), 'minDepth', HELP.min);
+            number(Tx('Max Depth'), 'maxDepth', HELP.max);
+            choose(Tx('Macros in Find Regex'), 'substituteRegex', [['0', Tx('Don\'t substitute')], ['1', Tx('Substitute (raw)')], ['2', Tx('Substitute (escaped)')]], Number(s.substituteRegex) || 0, v => ({ substituteRegex: Number(v) }), HELP.macros);
+            const edit = el('div', 'set'); edit.append(tick('runOnEdit', Tx('Run On Edit'), !!s.runOnEdit, yes => ({ runOnEdit: yes }), HELP.edit)); row('', edit);
             return form;
         }
         // The regex as its fields say now, also while somebody types.
@@ -332,14 +368,14 @@
         }
         let keepText = null; // (typed while it was made: the opened one goes on with it)
         function makeTester(first) {
-            const node = el('div', 'rxtry'), left = el('div'), head = el('span', '', Tx('A reply')), text = el('textarea'), right = el('div'), say = el('div', 'rxfound'), me = { node, get: () => null, done: null, slow: false };
+            const node = el('div', 'rxtry'), left = el('div'), head = el('span', '', Tx('AI Output')), text = el('textarea'), right = el('div'), say = el('div', 'rxfound'), me = { node, get: () => null, done: null, slow: false };
             let own = first, timer = 0, stop = null, pending = false, after = [];
             text.value = own || ''; me.own = () => own;
-            text.dataset.f = 'try'; text.dataset.guide = 'ui-plus-pe-regex-try'; text.setAttribute('aria-label', Tx('A reply to try it on')); say.setAttribute('role', 'status');
+            text.dataset.f = 'try'; text.dataset.guide = 'ui-plus-pe-regex-try'; text.setAttribute('aria-label', Tx('A message to try it on')); say.setAttribute('role', 'status');
             text.addEventListener('input', () => { own = text.value || null; me.run(); });
             text.addEventListener('blur', () => { if (own === null && !text.value) me.run(0); }); // (emptied: a message comes back when it is left)
             left.append(head, text); node.append(say, left, right);
-            const tell = (words, bad) => { say.textContent = words; say.classList.toggle('bad', !!bad); };
+            const tell = (words, bad, go) => { say.textContent = words; say.classList.toggle('bad', !!bad); if (go) say.append(btn('', Tx('Show it'), 'ui-plus-pe-regex', go)); };
             me.stop = () => { clearTimeout(timer); stop?.(); };
             me.run = (wait = 160) => { pending = true; me.slow = false; clearTimeout(timer); timer = setTimeout(go, wait); };
             me.when = run => { if (pending) after.push(run); else run(me.slow); }; // (as soon as it was tried)
@@ -360,24 +396,24 @@
                     w.onerror = () => { end(); tell(''); settle(false); };
                     w.onmessage = e => {
                         if (e.data === 0) { clearTimeout(limit); limit = setTimeout(late, 400); w.postMessage(data); return; }
-                        end(); show(e.data, job, wrong); settle(false);
+                        end(); show(e.data, job, wrong, list); settle(false);
                     };
                 } catch { end(); settle(false); }
             }
-            function show(r, job, wrong) {
+            function show(r, job, wrong, ran) {
                 if (own === null && text.value !== calm(r.text) && (text.value || text.getRootNode().activeElement !== text)) text.value = calm(r.text);
-                head.textContent = r.from >= 0 ? (job.place === 1 ? Tx('What you wrote') : job.place === 6 ? Tx('Reasoning') : Tx('A reply')) : r.from === -1 ? Tx('An example') : Tx('Your text');
+                head.textContent = r.from >= 0 ? (job.place === 1 ? Tx('User Input') : job.place === 6 ? Tx('Reasoning') : Tx('AI Output')) : r.from === -1 ? Tx('An example') : Tx('Your text');
                 const kinds = new Set(job.mine.map(X.kindOf)), kids = [];
-                if (kinds.has('screen') || kinds.has('both')) kids.push(el('span', '', (r.later.screen ? Tx('On screen, later') : Tx('On screen'))), drawn(calm(r.screen)));
-                if (kinds.has('ai') || kinds.has('both')) kids.push(el('span', '', (r.later.ai ? Tx('What the AI gets, later') : Tx('What the AI gets'))), el('pre', 'shown', calm(r.ai)));
-                if (kinds.has('chat')) kids.push(el('span', '', (r.later.chat ? Tx('The message, later, for good') : Tx('The message, for good'))), el('pre', 'shown', calm(r.chat)));
+                if (kinds.has('screen') || kinds.has('both')) kids.push(el('span', '', (r.later.screen ? Tx('Chat Display, later') : Tx('Chat Display'))), drawn(calm(r.screen)));
+                if (kinds.has('ai') || kinds.has('both')) kids.push(el('span', '', (r.later.ai ? Tx('Outgoing Prompt, later') : Tx('Outgoing Prompt'))), el('pre', 'shown', calm(r.ai)));
+                if (kinds.has('chat')) kids.push(el('span', '', (r.later.chat ? Tx('Saved message, later') : Tx('Saved message'))), el('pre', 'shown', calm(r.chat)));
                 right.replaceChildren(...kids);
                 const missing = job.mine.map(M.missesGroup).find(Boolean), reply = job.place === 2, seen = { found: r.found, of: r.of }, times = reply ? Tx('{found} of the last {of} replies', seen) : Tx('{found} of the last {of} messages', seen);
                 if (wrong === 'broken') tell(Tx('This pattern is broken, so it does nothing.'), true);
                 else if (wrong === 'nothing') tell(Tx('This pattern also fits where nothing stands, so its text comes between all letters.'), true);
                 else if (wrong === 'empty') tell(Tx('It looks for nothing yet.'));
                 else if (missing) tell(Tx('“${missing}” needs its own ( ) in the pattern.', { missing }), true);
-                else if (r.blocked) tell(Tx('“{blocked}” changes it before, so there is nothing left to find.', { blocked: r.blocked }), true);
+                else if (r.blocked) { const by = keyed.get(ran[r.blockedAt]); tell(Tx('“{blocked}” changes it before, so there is nothing left to find.', { blocked: r.blocked }), true, by && (() => { making = null; api.all(by); })); }
                 else if (r.wide) tell(Tx('It takes almost all of it. Found in {times}.', { times }), true);
                 else tell(!r.of ? '' : r.found ? Tx('Found in {times}.', { times }) : reply ? Tx('Not in the last reply.|Not in the last {n} replies.', { n: r.of }) : Tx('Not in the last message.|Not in the last {n} messages.', { n: r.of }));
             }
@@ -408,14 +444,18 @@
         }
         const makeNow = newId => M.makeRegexes(making.f, making, newId);
         function placed(made) { const l = all(), at = X.placeFor(l, tied, making.id ? [making.id] : [], api.order()); return [...l.slice(0, at), ...made, ...l.slice(at)]; }
-        // open: to write the rest by hand. A pattern that hangs is not added: it waits until it was tried.
+        // An empty one for the full editor: only what you see changes until somebody says otherwise.
+        const blank = p => ({ id: api.newId(), scriptName: p ? api.plainName(p) : Tx('New regex'), findRegex: '', replaceString: '', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null });
+        function fresh(id = '') { if (!works() || api.readOnly()) return; look(); compare = picking = null; making = { id, f: null }; addNow(true); }
+        // open: on to the full editor. A pattern that hangs is not added: it waits until it was tried.
         function add(open_) {
             const m = making;
             tester.when(slow => { if (making === m && !slow) addNow(open_); });
         }
         function addNow(open_) {
-            const made = makeNow(api.newId), id = making.id && api.promptOf(making.id) ? making.id : '', others = list().length > 0;
-            if (!made.length) return;
+            const id = making.id && api.promptOf(making.id) ? making.id : '', others = list().length > 0;
+            let made = makeNow(api.newId); const empty = !made.length;
+            if (empty) { if (!open_) return; made = [blank(id && api.promptOf(id))]; }
             const next = placed(made), to = { ...attached(), ...(id ? Object.fromEntries(made.map(s => [s.id, [id]])) : {}) };
             // (the first one of a preset: nobody was asked about its regexes yet)
             if (!allowed() && !others) try { engine.allowPresetScripts('openai', api.preset()); } catch { /* the line says it */ }
@@ -423,27 +463,30 @@
             api.act(() => put(next, to), !allowed() ? Tx('Added, but the regexes of this preset are off.') : made.length === 1 ? Tx('Added.') : Tx('Added, {made} regexes.', { made: made.length }), allowed() ? true : [[Tx('Switch on'), allow], [Tx('Undo'), api.undo]]);
             look();
             if (open_ || !id) api.all(open_ ? keyed.get(made[0]) : ''); else api.text();
+            if (open_ && empty) setTimeout(() => tester?.node.getRootNode().querySelector('.rxall .rx.open [data-f="findRegex"]')?.focus({ preventScroll: true }), 0);
         }
         function drawMaking(into) {
             const m = making, p = m.id && api.promptOf(m.id), top = el('div', 'rxtop'), body = el('div', 'rxmake'), form = el('div', 'rxform'), go = el('div', 'rxgo'), guide = 'ui-plus-pe-regex-new', again = () => drawAll(into);
-            const row = (words, name, options, value, set) => {
-                const box = el('div', 'set'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', words);
-                for (const [v, t] of options) { const b = btn(v === value ? 'on' : '', t, guide, () => { set(v); again(); }); b.setAttribute('aria-pressed', String(v === value)); box.append(b); }
-                form.append(el('span', '', words), box); return box;
+            const row = (words, name, options, value, set, help) => {
+                const box = el('div', 'set'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', words); box.setAttribute('aria-description', help);
+                for (const [v, t, says] of options) { const b = btn(v === value ? 'on' : '', t, guide, () => { set(v); again(); }); if (says) { b.title = says; b.setAttribute('aria-description', says); } b.setAttribute('aria-pressed', String(v === value)); box.append(b); }
+                form.append(named(words, help), box); return box;
             };
             const same_ = (a, b) => !!a && !!b && a.kind === b.kind && a.name === b.name;
-            const which = row(Tx('Finds'), 'f', m.formats.map((f, i) => [i, f.shown]), m.typed ? -1 : m.formats.findIndex(f => same_(f, m.f)), i => { m.f = m.formats[i]; m.typed = ''; }), typed = el('input');
+            const which = row(Tx('Find'), 'f', m.formats.map((f, i) => [i, f.shown]), m.typed ? -1 : m.formats.findIndex(f => same_(f, m.f)), i => { m.f = m.formats[i]; m.typed = ''; }, HELP.quickFind), typed = el('input');
             typed.type = 'text'; typed.value = m.typed; typed.placeholder = m.formats.length ? Tx('or type it') : Tx('<status> or (Mood: …)'); typed.dataset.f = 'typed'; typed.dataset.guide = guide; typed.setAttribute('aria-label', Tx('What it finds; … stands for anything')); typed.title = Tx('… stands for anything'); typed.spellcheck = false;
             const typing = e => { m.typed = typed.value; m.f = M.formatOf(typed.value) || (typed.value.trim() ? null : m.formats[0] || null); if (e.isComposing) return; [...which.querySelectorAll('button')].forEach((b, i) => { const yes = !typed.value.trim() && same_(m.formats[i], m.f); b.classList.toggle('on', yes); b.setAttribute('aria-pressed', String(yes)); }); tester?.run(); able(); };
             typed.addEventListener('input', typing); typed.addEventListener('compositionend', () => typing({}));
             typed.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!run.disabled) add(); } });
             which.append(typed);
-            row(Tx('On screen'), 'screen', [['as', Tx('As it is')], ['hide', Tx('Hidden')], ['fold', Tx('Folded')], ['box', Tx('In a box')]], m.screen, v => { m.screen = v; });
-            const ai = row(Tx('The AI gets it'), 'ai', [['all', Tx('Always')], ['last', Tx('Only the last')], ['never', Tx('Never')]], m.ai, v => { m.ai = v; });
+            row(Tx('Chat Display'), 'screen', [['as', Tx('Unchanged'), Tx('You see it as the AI wrote it')], ['hide', Tx('Hidden'), Tx('You don\'t see it')], ['fold', Tx('Folded'), Tx('One line, a click opens it')], ['box', Tx('In a box'), Tx('With a frame around it')]], m.screen, v => { m.screen = v; }, HELP.quickScreen);
+            const ai = row(Tx('Outgoing Prompt'), 'ai', [['all', Tx('Kept'), Tx('The AI gets it back every time')], ['last', Tx('Only the last'), Tx('The AI gets it back only from its last replies, as many as you say')], ['never', Tx('Removed'), Tx('The AI never gets it back')]], m.ai, v => { m.ai = v; }, HELP.quickPrompt);
             if (m.ai === 'last') { const n = el('input'); n.type = 'number'; n.min = 1; n.max = 1000; n.value = m.last; n.dataset.f = 'last'; n.dataset.guide = guide; n.setAttribute('aria-label', Tx('So many of the last replies')); n.addEventListener('input', () => { m.last = n.value; tester?.run(); }); ai.children[1].after(n); }
-            const run = btn('hot', Tx('Add'), guide, () => add()), own = btn('away', Tx('Write it myself'), guide, () => add(true)), able = () => { const made = makeNow(() => 'x'); run.disabled = own.disabled = !made.length || M.findsWhat(made[0].findRegex) === 'broken' || !!tester?.slow; };
-            able(); go.append(btn('', Tx('Cancel'), guide, () => { making = null; if (m.id) api.text(); else api.draw(); }), run, own);
-            top.append(el('b', '', p ? Tx('New regex for “{name}”', { name: api.plainName(p) }) : Tx('New regex')));
+            const run = btn('hot', Tx('Add'), guide, () => add()), own = btn('rxfull', undefined, guide, () => add(true), Tx('Opens this one in the full editor, with every field of SillyTavern\'s regex editor. Nothing chosen: an empty one.')), code = el('code'), able = () => { const made = makeNow(() => 'x'), no = !!made.length && M.findsWhat(made[0].findRegex) === 'broken' || !!tester?.slow; code.textContent = [...new Set(made.map(s => s.findRegex))].join('\n') || '–'; run.disabled = no || !made.length; own.disabled = no; };
+            own.removeAttribute('aria-label'); own.append(icon('fa-pen'), Tx('Full editor')); code.dataset.guide = guide; form.append(named(Tx('Find Regex'), HELP.made), code);
+            able(); go.append(btn('', Tx('Cancel'), guide, () => { making = null; if (m.id) api.text(); else api.draw(); }), run);
+            const title = el('b', '', p ? Tx('Quick Regex for “{name}”', { name: api.plainName(p) }) : Tx('Quick Regex')); title.title = title.textContent;
+            top.append(title, own); body.append(el('div', 'rxsays_', Tx('For simple formats, without knowing regex. The full editor has all of SillyTavern\'s fields.')));
             body.append(form, testing(`new ${m.id}`, () => { if (!making) return null; let n = 0; const made = makeNow(() => `new ${++n}`); return making.f ? { list: placed(made), mine: made, place: 2, example: M.exampleOf(making.f), prompts: p ? [api.body(p)] : [] } : null; }, able));
             fill(into, [top, body, go]);
             if (m.fresh) { m.fresh = false; setTimeout(() => (m.formats.length ? body.querySelector('.set button.on') : typed)?.focus({ preventScroll: true }), 0); }
@@ -465,7 +508,7 @@
         const offLine = () => { const n = el('div', 'hint', (Tx('The regexes of this preset are off.') + ' ')); const b = btn('hot', Tx('Switch on'), 'ui-plus-pe-regexes', allow); b.disabled = api.readOnly(); n.append(b); return n; };
 
         // ---- At a prompt ----
-        const plus = p => btn('hot', Tx('+ Regex'), 'ui-plus-pe-regex-new', () => make(p.identifier), Tx('Make a regex for this prompt'));
+        const plus = p => btn('hot', Tx('+ Regex'), 'ui-plus-pe-regex-new', () => make(p.identifier), Tx('Quick Regex for this prompt'));
         function drawAt(into, p) {
             if (!works() || !tied || p.marker || (!list().length && api.readOnly())) { into.replaceChildren(); return false; }
             const now = look(), mine = at(p.identifier), off = mine.filter(s => s.disabled).length, kids = [];
@@ -508,7 +551,7 @@
             // (while a word is put together from several keys the field must stay)
             const search = e => { if (e.isComposing) return; query = find.value; drawAll(into); };
             find.addEventListener('input', search); find.addEventListener('compositionend', () => search({}));
-            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([[Tx('New regex'), () => make(), { off: api.readOnly() }], [Tx('Attach to their prompts'), () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], [Tx('Sort like the prompts'), sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, Tx('More for the regexes'));
+            const more = btn('ico', undefined, 'ui-plus-pe-regexes', e => { if (!api.closeMenu()) api.openMenu([[Tx('Quick Regex'), () => make(), { off: api.readOnly() }], [Tx('New regex'), () => fresh(), { off: api.readOnly(), small: Tx('Full editor') }], [Tx('Attach to their prompts'), () => { picking = { list: clear(), off: new Set() }; api.draw(); }, { off: api.readOnly() || !clear().length }], [Tx('Sort like the prompts'), sort, { off: api.readOnly() || !unsorted() }]], null, e.currentTarget); }, Tx('More for the regexes'));
             more.append(icon('fa-ellipsis'));
             const read = textsButton(); read.hidden = !list().length;
             top.append(el('b', '', count(list().length)), find, read, more);
@@ -773,7 +816,7 @@
                 if (seen) await redrawChat();
             },
             total: () => list().length, changes, drawAt, drawAll,
-            make, canMake,
+            make, fresh, canMake,
             show(id) { compare = picking = making = null; query = ''; open = id || ''; },
             // regexes that seem to go with these prompts and no other: they stay
             staying(ids) { if (!tied) return 0; look(); return list().filter(s => !s.disabled && !links[s.id] && goes(s).length && goes(s).every(id => ids.includes(id))).length; },

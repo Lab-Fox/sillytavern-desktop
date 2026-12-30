@@ -159,7 +159,7 @@ try {
         const h = await hiddenState(a);
         return pids.length === 0 && h.hidden.length === 0 && h.pages.length === 0 ? { pids, h } : null;
     }, 15000, 500);
-    const lowLog = await a.launcher.ev(`(await D.getState()).logs.some(l => /kept ready stopped/i.test(l))`);
+    const lowLog = await a.launcher.ev(`(await D.getState()).logs.some(l => /kept ready stopped/i.test(l.text))`);
     check('free memory below 4 GB: hidden window closed and kept-ready server stopped', !!low && lowLog, JSON.stringify({ low: !!low, lowLog }));
     await setFreeGB(a, null);
 

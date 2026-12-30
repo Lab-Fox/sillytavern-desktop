@@ -102,7 +102,8 @@
   #btnAsk { position: relative; }
   #btnAsk .ask-q { position: absolute; right: 3px; bottom: 2px; font: 600 11px/1 "Pixelify Sans", "Segoe UI", sans-serif; color: var(--accent); pointer-events: none; }
   #btnAsk.on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
-  #btnPanel { position: relative; }
+  #btnPanel, #btnConsole { position: relative; }
+  #btnConsole .dot { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; background: var(--accent); }
   .panel-badge {
     min-width: 16px; height: 16px; padding: 0 4px;
     border-radius: 999px; background: #f0a93a; color: #1a1204;
@@ -123,7 +124,7 @@
 </head>
 <body>
   <div class="bar" id="bar" data-part="topbar">
-    <button id="barLogo" title="SillyTavern Desktop — Show launcher" aria-label="SillyTavern Desktop" data-guide="bar-logo" hidden><img id="barLogoImg" alt=""></button>
+    <button id="barLogo" title="Back to the launcher (Ctrl+Shift+`)" aria-label="SillyTavern Desktop" data-guide="bar-logo" hidden><img id="barLogoImg" alt=""></button>
     <div class="tabs" id="tabs" data-part="tab-strip"><button id="btnNewTab" title="New tab (Ctrl+T)" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="btnNewMenu" title="New SillyTavern: another tab, a read-only copy, another port or another install"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button></div>
     <div class="info" id="info" data-part="tab-info"></div>
     <div id="crx"></div>
@@ -131,6 +132,7 @@
     <button id="btnSearch" title="Search (Ctrl+F)" aria-label="Search" data-guide="bar-search" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button>
     <button id="btnAsk" title="Ask mode (Shift+F1)" aria-label="Ask mode" aria-pressed="false" data-guide="bar-ask"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span class="ask-q" aria-hidden="true">?</span></button>
     <button id="btnReload" title="Reload (F5)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+    <button id="btnConsole" title="Console (Ctrl+`)" aria-label="Console" aria-pressed="false" data-guide="bar-console"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM7 9l3 3-3 3M12 15h5"/></svg><i class="dot" id="consoleDot" hidden></i></button>
     <button id="btnLayer" title="Window layer"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5zM3 13l9 5 9-5"/></svg><span id="layerText" hidden></span></button>
     <button id="btnFull" title="Full screen (F11)"><svg viewBox="0 0 24 24" id="icoFull"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fullText" hidden>Exit full screen</span></button>
     <button id="btnMenu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
@@ -145,6 +147,7 @@
   const LAYER_TEXT = { top: t('On top'), bottom: t('In background') };
   $('barLogo').onclick = () => bar.action('focus-launcher');
   $('btnReload').onclick = () => bar.action('reload');
+  $('btnConsole').onclick = () => bar.action('console');
   $('btnSearch').onclick = () => bar.action('chat-search');
   $('btnAsk').onclick = () => bar.action('guide-ask');
   $('btnPanel').onclick = () => bar.action('side-panel', { at: below($('btnPanel')) });
@@ -325,6 +328,10 @@
     $('panelBadge').hidden = totalBadge <= 0;
     $('panelBadge').textContent = totalBadge > 99 ? '99+' : String(totalBadge);
     $('btnSearch').hidden = !s.chatSearch;
+    $('btnConsole').classList.toggle('on', !!s.console?.open);
+    $('btnConsole').setAttribute('aria-pressed', String(!!s.console?.open));
+    $('btnConsole').title = s.console?.error ? t('Console: there was an error (Ctrl+`)') : t('Console (Ctrl+`)');
+    $('consoleDot').hidden = !s.console?.error || !!s.console?.open;
     $('btnAsk').classList.toggle('on', !!s.ask);
     $('btnAsk').setAttribute('aria-pressed', s.ask ? 'true' : 'false');
     $('fullText').hidden = !s.fullScreen;

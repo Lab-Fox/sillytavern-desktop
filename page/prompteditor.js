@@ -954,7 +954,7 @@
     function ownMenu(e) {
         const p = promptOf(current), own = p && !p.marker && mgr.configuration?.defaultPrompts?.[current];
         const text = ed && !p?.marker ? ed.tools() : [];
-        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && [Tx("SillyTavern's own text"), () => { act(() => { p.content = own; edFor = null; }, Tx('The text is as SillyTavern has it.')); }], rx?.canMake(p) && [Tx('New regex'), () => rx.make(current)], ...promptItems([current])], null, e.currentTarget);
+        openMenu([...text, text.length && '-', own !== undefined && own !== null && own !== false && typeof own === 'string' && [Tx("SillyTavern's own text"), () => { act(() => { p.content = own; edFor = null; }, Tx('The text is as SillyTavern has it.')); }], rx?.canMake(p) && [Tx('Quick Regex'), () => rx.make(current)], rx?.canMake(p) && [Tx('New regex'), () => rx.fresh(current), { small: Tx('Full editor') }], ...promptItems([current])], null, e.currentTarget);
     }
     function moreMenu(e) {
         const list = view === 'list', graph = view === 'graph' ? kit.parts.nodestudio?.tools?.() || [] : [];

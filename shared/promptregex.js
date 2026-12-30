@@ -76,6 +76,7 @@ export function readable(find, most = 64) {
 }
 export function inWords(s) {
     const kind = kindOf(s), put = String(s?.replaceString ?? ''), find = readable(s?.findRegex);
+    if (!String(s?.findRegex ?? '').trim()) return { find: '', does: Tx('looks for nothing yet') };
     if (!put.trim()) return { find, does: { screen: Tx('hidden'), ai: Tx('not sent'), both: Tx('hidden, not sent'), chat: Tx('deleted') }[kind] };
     if (/<details[\s>]/i.test(put)) return { find, does: Tx('folded') };
     if (/```html|<!doctype|<html[\s>]|<script[\s>]|<iframe[\s>]/i.test(put)) return { find, does: Tx('a page of its own') };

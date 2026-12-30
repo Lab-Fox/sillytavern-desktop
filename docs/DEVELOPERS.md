@@ -65,6 +65,8 @@ Like the exe, `npm start` finds your SillyTavern install by itself or shows the 
 | `shell.js` | The SillyTavern window: frameless window, tabs, top bar, full screen, shortcuts |
 | `perfmode.js` | Performance modes (`Off`, `Auto`, `High`, `Custom`): PC facts, limits, server environment/args, priority/cores, GPU switch, PC line |
 | `serverrescue.js` | When a server that ended by itself starts again (two tries in ten minutes), and what the open pages are asked and told |
+| `consolelog.js`, `consoleview.js`, `consoleview.css` | The console: its rules (which lines belong together, how serious, what an error means, search, colours) and how it is drawn. Plain scripts, used by `launcher.html` and by `console.html` |
+| `stconsole.js`, `console.html`, `console-preload.cjs` | The console inside a SillyTavern window, docked below the page (`StWindow.setConsole`). A log line is `{ at, src: 'app' \| 'out' \| 'err', text }` (`logLine` in `main.js`) |
 | `logtext.js` | The log file without the texts of requests: `createLogFilter()` turns them into `‹123 characters›`; `logLine` in `main.js` uses it for the file only |
 | `pagekit.js`, `page/smooth.js`, `page/smooth.css` | Page parts put into SillyTavern pages at runtime (never web tabs); Batch 12/13 smooth long chats and Show more in pieces |
 | `page/later.js` | Stands in for the prompt list, the prompt editor and the graph until they are used; `pagekit.need()` puts them into the page then |

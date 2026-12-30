@@ -22,6 +22,8 @@ import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
+import * as stconsole from './stconsole.js';
+import './consolelog.js';
 import * as capture from './capture.js';
 import { client as stClient } from './stclient.js';
 import * as stpage from './stpage.js';
@@ -120,6 +122,9 @@ const DEFAULT_SETTINGS = {
     desktopExtensions: {},      // id → true for desktop extensions the user turned on
     consoleFont: '',            // console/log font; '' = the built-in pixel font
     consoleFontSize: 18,
+    consoleColors: {},          // the user's colours for the console: { err: '#rrggbb', … } (consolelog.js, COLOURS); {} = the theme's
+    stConsoleHeight: stconsole.DEFAULT_HEIGHT, // the console inside the SillyTavern window (stconsole.js), px
+    oneWindow: true,            // while a SillyTavern window is open the launcher is out of the way and has no taskbar button
     uiFont: '',                 // the app's font: '' = Departure Mono, a built-in id (themes.UI_FONTS) or an installed font
     uiZoom: 100,                // launcher size in percent (themes.ZOOMS)
     autoStart: true,      // start server + open ST window immediately on app launch
@@ -211,9 +216,10 @@ if (!gotLock) {
 } else {
     app.on('second-instance', (_e, argv) => {
         if (!argv.includes('--quit')) {
-            showLauncher();
             // "Open with SillyTavern Desktop" while the app runs.
-            const files = importArgs(argv);
+            const files = importArgs(argv), w = !files.length && oneWindowNow() && [...stWins].find(x => !x.isDestroyed() && !x.hidden);
+            // (its icon clicked again while SillyTavern is open: back to SillyTavern)
+            if (w) w.focus(); else showLauncher();
             if (files.length) offerImport(files);
             return;
         }
@@ -277,16 +283,27 @@ function flushLog({ sync = false } = {}) {
         if (logBytes > LOG_MAX_BYTES) rotateLog();
     }
     if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send('server-log', lines);
+    stconsole.send(lines);
+    // An error nobody has seen: a dot on the console's button in the SillyTavern window.
+    const { added, changed } = seenLog.add(lines);
+    if (!consoleError && !stconsole.anyOpen() && [...added, ...changed].some(e => e.level === 'err')) { consoleError = true; stWins.forEach(w => { if (!w.isDestroyed()) w.push(); }); }
 }
+const seenLog = globalThis.StConsoleLog.createLog();
+let consoleError = false;
+const LOG_KEPT = 6000, LOG_LINE_MAX = 20000; // (one line can be a picture of several MB)
+let clearedAt = 0; // the SillyTavern window's console was emptied then
 
-function logLine(line) {
+// src: 'app' (this app), 'out' or 'err' (what SillyTavern's server prints). The console tells them apart; a line keeps
+// its spaces at the front, they say what belongs together (consolelog.js).
+function logLine(line, src) {
     // Strip ANSI color codes — the server colors its output for terminals.
-    const at = `[${new Date().toLocaleTimeString()}] `, text = line.replace(/\x1b\[[0-9;]*m/g, ''), entry = at + text;
+    const now = new Date(), at = `[${now.toLocaleTimeString()}] `, server = src === 'out' || src === 'err', text = String(line).replace(/\x1b\[[0-9;]*m/g, '');
+    const entry = { at: now.getTime(), src: server ? src : 'app', text: (text.length > LOG_LINE_MAX ? `${text.slice(0, LOG_LINE_MAX)} …` : text).trimEnd() };
     serverState.logs.push(entry);
-    if (serverState.logs.length > 500) serverState.logs.shift();
+    if (serverState.logs.length > LOG_KEPT) serverState.logs.splice(0, LOG_KEPT / 10);
     if (!pendingLog.length) setTimeout(flushLog, LOG_FLUSH_MS);
     pendingLog.push(entry);
-    pendingFile.push(at + forFile(text)); // (the file is what people send along: no chats in it)
+    pendingFile.push(at + forFile(server ? `${src === 'err' ? '[stderr] ' : ''}${text.trim()}` : text)); // (the file is what people send along: no chats in it)
 }
 pagekit.init({ logLine });
 if (recorder.init({ userData: USER_DATA, version: app.getVersion(), env: process.env, on: settings.recorder !== false, logLine })) { recorder.watchApp(); pagekit.setRecorder(recorder.isOn()); app.on('will-quit', () => recorder.flush(true)); }
@@ -577,8 +594,8 @@ async function startServerNow() {
         onMainServerGone();
         broadcast('server-stopped');
     });
-    mx.onLines(child.stdout, l => { if (l.trim()) { if (!child.up && /is listening on/.test(l)) child.up = true; logLine(l.trim()); } });
-    mx.onLines(child.stderr, l => { if (l.trim()) logLine(`[stderr] ${l.trim()}`); });
+    mx.onLines(child.stdout, l => { if (l.trim()) { if (!child.up && /is listening on/.test(l)) child.up = true; logLine(l, 'out'); } });
+    mx.onLines(child.stderr, l => { if (l.trim()) logLine(l, 'err'); });
     child.on('exit', (code) => {
         if (serverState.child !== child) { // its 'error' already ran, or a newer server took over
             if (serverState.child) logLine(`An older server exited with code ${code}.`);
@@ -693,7 +710,7 @@ function waitForServerThenOpen({ reload = false, openVisible = true, then = null
                 waitingForServer = false;
                 if (reload) stWins.forEach(w => w.reloadAll(onThisPc));
                 then?.();
-                if (openVisible) openSillyTavernWindow();
+                if (openVisible) openSillyTavernWindow({ tuck: !reload }); // (a task that started it again: whoever is in the launcher stays there)
                 // A task restarted a server that only had a hidden kept-ready page.
                 else ensureKeptReady().catch(e => logLine(`ERROR: kept ready failed: ${e.message}`));
             }
@@ -1047,6 +1064,8 @@ function createLauncherWindow() {
         }
     });
     // Windows shutting down or signing out must not be held up by the tray.
+    launcherWin.on('minimize', () => { if (oneWindowNow()) setTimeout(() => { if (launcherWin && !launcherWin.isDestroyed() && launcherWin.isMinimized()) { launcherTucked = true; launcherWin.hide(); } }, 0); });
+    launcherWin.on('show', () => { if (consoleError) { consoleError = false; stWins.forEach(w => w.push()); } });
     launcherWin.on('query-session-end', () => { isQuitting = true; });
     launcherWin.on('session-end', () => { isQuitting = true; });
     launcherWin.on('closed', () => {
@@ -1096,6 +1115,7 @@ function setAppLanguage(id) {
     mainInstance();
     if (readOnlyInst) readOnlyInstance();
     for (const w of stWins) w.reloadBar();
+    stconsole.reload();
     updateTray();
     return true;
 }
@@ -1164,7 +1184,7 @@ function syncTray() {
         tray.destroy();
         tray = null;
         // A launcher hidden to the tray would be unreachable without it.
-        if (launcherWin && !launcherWin.isVisible()) showLauncher();
+        if (launcherWin && !launcherWin.isVisible() && !launcherTucked) showLauncher();
     }
 }
 
@@ -1467,6 +1487,7 @@ function openInstance(inst, from) {
         : ([...stWins].find(x => !x.isDestroyed() && !x.hidden) || [...stWins].find(x => !x.isDestroyed()));
     if (settings.tabs && w) { w.newTab(inst); w.focus(); }
     else createStWindow(inst);
+    if (!from) tuckLauncher();
 }
 
 async function openSecondServer(from) {
@@ -1535,7 +1556,11 @@ function profileMenu() {
     }));
 }
 
-function openSillyTavernWindow() {
+function openSillyTavernWindow({ tuck = true } = {}) {
+    openMainWindow();
+    if (tuck) tuckLauncher();
+}
+function openMainWindow() {
     const wins = [...stWins];
     const w = wins.find(x => x.tabs.some(t => t.instance.kind === 'main'));
     // Only other SillyTavern open (a remote one, a read-only copy): add this PC's as a tab.
@@ -1585,6 +1610,8 @@ function createStWindow(instance, extra = {}) {
         icon: currentThemeIcon().img || path.join(__dirname, 'icon.ico'),
         appLogo: () => currentThemeIcon().dataUrl,
         focusLauncher: showLauncher,
+        toggleConsole: w => stconsole.toggle(w),
+        consoleState: w => ({ open: stconsole.isOpen(w), error: consoleError }),
         setupPage: lockToServer,
         tabsEnabled: () => settings.tabs,
         menu: stWindowMenu,
@@ -1631,8 +1658,10 @@ function createStWindow(instance, extra = {}) {
     w.win.on('restore', pushWindowState);
     w.win.on('closed', () => {
         side.windowClosed(w);
+        stconsole.windowClosed(w);
         stWins.delete(w);
         pushWindowState();
+        syncOneWindow();
         // Closing the last visible SillyTavern window: kept ready waits hidden again
         // only when the launcher or tray is still around to reopen it.
         if (!w.hidden && (launcherWin || tray)) scheduleKeptReady();
@@ -1725,7 +1754,8 @@ function stWindowMenu(w) {
         { label: t('Open new pages as tabs'), type: 'checkbox', checked: settings.tabs, click: () => setTabs(!settings.tabs) },
         { label: `${t('Language')} (Language)`, submenu: languageMenu() },
         { type: 'separator' },
-        { label: t('Show launcher'), click: showLauncher },
+        { label: t('Console'), type: 'checkbox', checked: stconsole.isOpen(w), accelerator: 'Ctrl+`', registerAccelerator: false, click: () => stconsole.toggle(w) },
+        { label: t('Show launcher'), accelerator: 'Ctrl+Shift+`', registerAccelerator: false, click: () => showLauncher() },
     ];
 }
 
@@ -1768,15 +1798,39 @@ function setLayer(mode) {
 let pendingNavigate = null;
 function showLauncher(page) {
     if (typeof page === 'string' && page) pendingNavigate = page; // (as a click's handler it gets the event)
-    if (!launcherWin) return createLauncherWindow();
+    if (!launcherWin) { createLauncherWindow(); launcherTaskbar(); return; }
+    launcherTucked = false;
     if (launcherWin.isMinimized()) launcherWin.restore();
     launcherWin.show();
     launcherWin.focus();
+    launcherTaskbar(); // (showing it gives it its button back)
     if (pendingNavigate && !launcherWin.webContents.isLoading()) {
         const p = pendingNavigate;
         pendingNavigate = null;
         launcherWin.webContents.send('navigate', p);
     }
+}
+
+// ---------- one window (Batch 59) ----------
+// While a SillyTavern window is open the launcher hides, so the taskbar has one button and one click leads back to
+// SillyTavern. Brought back by hand it still has no button of its own, and minimizing hides it again (without a button it
+// would shrink to a stub above the taskbar). It returns when the last SillyTavern window closes. Settings → SillyTavern window.
+let launcherTucked = false; // hidden by us, not by the tray
+const oneWindowNow = () => settings.oneWindow !== false && visibleStWindow();
+function launcherTaskbar() { if (launcherWin && !launcherWin.isDestroyed()) launcherWin.setSkipTaskbar(oneWindowNow()); }
+function tuckLauncher() {
+    if (!launcherWin || launcherWin.isDestroyed() || !launcherWin.isVisible() || !oneWindowNow()) return;
+    launcherTucked = true;
+    launcherWin.hide();
+}
+function syncOneWindow() {
+    if (isQuitting || !launcherWin || launcherWin.isDestroyed()) return;
+    if (!oneWindowNow() && launcherTucked) {
+        launcherTucked = false;
+        if (launcherWin.isMinimized()) launcherWin.restore();
+        if (visibleStWindow()) launcherWin.showInactive(); else launcherWin.show();
+    }
+    launcherTaskbar();
 }
 
 function notifyAddonsChanged() {
@@ -2232,7 +2286,8 @@ ipcMain.handle('open-link', (_e, key) => {
     const link = Object.hasOwn(LINKS, key) ? LINKS[key] : null;
     if (link) shell.openExternal(typeof link === 'function' ? link() : link);
 });
-ipcMain.handle('copy-logs', (_e, id) => { clipboard.writeText((id ? ai.logOf(id) : serverState.logs).join('\n')); });
+ipcMain.handle('copy-logs', (_e, text) => { clipboard.writeText(String(text ?? '')); });
+ipcMain.handle('show-st', () => { const w = [...stWins].find(x => !x.isDestroyed() && !x.hidden); if (!w) return false; w.focus(); tuckLauncher(); return true; });
 ipcMain.handle('set-layer', (_e, mode) => setLayer(mode));
 
 // ---------- phone & tablet access ----------
@@ -2695,7 +2750,7 @@ ipcMain.handle('app-update-check', () => appUpdate.check({ fresh: true }));
 // Switching the channel asks GitHub again right away.
 // Settings → About → Reset: look, start-up, updates and window options go back to the
 // defaults. Folders, profiles, phone access, server options, programs and add-ons stay.
-const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
+const RESETTABLE = ['theme', 'themeAnimations', 'themeOptions', 'uiFont', 'uiZoom', 'consoleFont', 'consoleFontSize', 'consoleColors', 'oneWindow', 'autoStart', 'confirmBeforeQuit', 'closeToTray',
     'backupBeforeUpdate', 'backupKeep', 'checkUpdatesOnLaunch', 'updateOnLaunch', 'checkAppUpdates', 'appPreview', 'windowLayer', 'tabs', 'searchEngine', 'inspectMenu', 'syncStLanguage', 'performance', 'plus', 'plusParts'];
 ipcMain.handle('settings-reset', async () => {
     if (!(await confirm(t('Reset this app\'s settings?'),
@@ -2716,6 +2771,8 @@ ipcMain.handle('settings-reset', async () => {
     stWins.forEach(w => w.setLayer(settings.windowLayer));
     fitLauncherToZoom();
     syncTray();
+    syncOneWindow();
+    stconsole.look();
     stWins.forEach(w => w.push());
     broadcast('settings', publicSettings());
     logLine('Settings reset to the defaults.');
@@ -2833,7 +2890,10 @@ ipcMain.handle('save-settings', async (_e, s) => {
         }
     }
     if ('plusParts' in s) settings.plusParts = pagekit.cleanPlusParts({ ...prevPlusParts, ...(s.plusParts || {}) });
+    if ('consoleColors' in s) settings.consoleColors = globalThis.StConsoleLog.cleanColours(s.consoleColors);
     saveSettings(settings);
+    if (['consoleColors', 'consoleFont', 'consoleFontSize', 'uiFont'].some(k => k in s)) stconsole.look();
+    if ('oneWindow' in s) syncOneWindow();
     if ('port' in s || 'https' in s || 'host' in s) {
         mainInstance();
         if (readOnlyInst) readOnlyInstance();
@@ -3595,6 +3655,7 @@ function setTheme(id) {
     saveSettings(settings);
     stWins.forEach(w => w.setColors(themes.get(settings.theme).colors));
     applyThemeIcons();
+    stconsole.look();
     watchActiveTheme();
     return refreshThemeCss().then(() => broadcast('theme'));
 }
@@ -3937,6 +3998,17 @@ if (gotLock) {
             openAddons: () => showLauncher('extensions:desktop'),
             panelChanged: () => notifyAddonsChanged(),
             capture: (stWin, from, panelId) => capture.start({ win: stWin.win, stWin, from: from || 'sidepanel', panelId: panelId || '' }),
+        });
+        stconsole.init({
+            lines: () => { flushLog(); return serverState.logs.filter(l => l.at > clearedAt); }, // (what waits is in it, and must not come a second time)
+            clear: () => { clearedAt = Date.now(); },
+            look: () => {
+                const c = themes.get(activeThemeId()).colors, theme = Object.fromEntries(Object.entries(c).map(([k, v]) => [k.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`), v]));
+                return { theme, font: settings.consoleFont, size: settings.consoleFontSize || 18, uiFont: themes.uiFontCss(settings.uiFont), colours: settings.consoleColors };
+            },
+            height: () => settings.stConsoleHeight, saveHeight: n => { settings.stConsoleHeight = n; saveSettings(settings); },
+            copy: text => clipboard.writeText(text), launcher: page => showLauncher(page),
+            changed: w => { consoleError = false; stWins.forEach(x => { if (!x.isDestroyed()) x.push(); }); if (!w.isDestroyed()) w.push(); },
         });
         // Before any SillyTavern window: tabs register with it as they open.
         initChrome();

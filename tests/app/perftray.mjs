@@ -64,7 +64,7 @@ try {
 
     // Phone access on: the server listens for the local network and logs it.
     const listen = await ps(`(Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalAddress) -join ','`);
-    const logs0 = await a.launcher.ev(`(await D.getState()).logs.join('\\n')`);
+    const logs0 = await a.launcher.ev(`(await D.getState()).logs.map(l => l.text).join('\\n')`);
     check('phone access on: server listens on all addresses and says phone access is on', /(^|,)(0\.0\.0\.0|::)(,|$)/.test(listen) && /Phone access is on/.test(logs0), listen);
     // A phone opens SillyTavern straight from the server: plain page, none of the app's parts in it.
     const phone = await fetch(ST_URL);

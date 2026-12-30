@@ -1,0 +1,54 @@
+/* consoleview.css — the console (consoleview.js), in the launcher and in the SillyTavern window.
+   In the launcher's layer "app", so a theme's CSS still wins. The colours are --log-* (consolelog.js, COLOURS). */
+@layer app {
+  .l-err { color: var(--log-err, var(--bad)); }
+  .l-warn { color: var(--log-warn, var(--warn)); }
+  .l-ok { color: var(--log-ok, var(--good)); }
+  .l-ai { color: var(--log-ai, color-mix(in srgb, #5fa0ff 65%, var(--text))); }
+  .l-app { color: var(--log-app, var(--title)); }
+  .l-time { color: var(--log-time, var(--muted)); }
+
+  #console { color: var(--log-text, var(--text)); }
+  #console mark { background: color-mix(in srgb, var(--log-found, var(--warn)) 38%, transparent); color: inherit; }
+  #console mark.now { background: var(--log-found, var(--warn)); color: #111; }
+  .log-row { position: relative; content-visibility: auto; contain-intrinsic-size: auto 1.3em; }
+  .log-row > .head { display: flex; align-items: baseline; gap: .55em; }
+  .log-row > .head > .text { flex: 0 1 auto; min-width: 0; }
+  .log-row.fold > .head { cursor: pointer; }
+  .log-row.fold > .head:hover > .text { text-decoration: underline; text-underline-offset: 3px; }
+  .log-row .l-time { flex: none; opacity: .85; user-select: text; }
+  .log-row .sign { flex: none; width: .8em; margin-left: -.25em; color: var(--log-time, var(--muted)); transition: none; }
+  .log-row .facts { flex: 0 1 auto; min-width: 0; color: var(--log-time, var(--muted)); }
+  .log-row .count { flex: none; padding: 0 .45em; border: 1px solid var(--border); color: var(--log-time, var(--muted)); font-size: .86em; }
+  .log-row.open { content-visibility: visible; }
+  .log-row.open > .head { position: sticky; top: -8px; z-index: 1; padding: 2px 0; background: var(--console-bg); }
+  .log-row > .body { margin: 2px 0 8px .3em; padding-left: 1em; border-left: 2px solid var(--border); }
+  .log-row > .body > div { content-visibility: auto; contain-intrinsic-size: auto 400px; }
+  .log-row .k { color: var(--log-ai, color-mix(in srgb, #5fa0ff 65%, var(--text))); }
+  .log-row .s { color: var(--log-text, var(--text)); }
+  .log-row .d { color: var(--log-ok, var(--good)); }
+  .log-row > .means { margin: 1px 0 6px .3em; padding: 2px 0 2px 1em; border-left: 2px solid currentColor; }
+  .log-row > .means span { color: var(--log-text, var(--text)); }
+  .log-row .acts { position: absolute; right: 0; top: 0; display: none; gap: 2px; background: var(--console-bg); }
+  .log-row:hover .acts, .log-row:focus-within .acts { display: flex; }
+  .log-row .acts button { display: inline-flex; align-items: center; height: 22px; padding: 0 6px; background: none; border: 1px solid var(--border); color: var(--muted); font: 13px/1 var(--body-font, inherit); cursor: pointer; }
+  .log-row .acts button:hover { color: var(--title); border-color: var(--accent); }
+  .log-row.here { animation: log-here 1.6s ease-out; }
+  @keyframes log-here { 0%, 40% { background: color-mix(in srgb, var(--log-found, var(--warn)) 30%, transparent); } }
+  .log-more { position: sticky; bottom: 0; display: block; width: max-content; margin: 0 auto; padding: 2px 12px; background: var(--accent); color: var(--on-accent, #111); border: 0; cursor: pointer; font: 14px/1.5 var(--body-font, inherit); }
+
+  .log-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1; min-width: 0; }
+  .log-tools .seg { flex: none; }
+  .log-tools .seg button { padding: 2px 9px; white-space: nowrap; }
+  .log-tools .seg i { font-style: normal; margin-left: 5px; opacity: .8; }
+  .log-tools .seg button.bad:not(.on) i { color: var(--log-err, var(--bad)); opacity: 1; }
+  .log-find { position: relative; flex: 0 1 280px; min-width: 110px; display: flex; align-items: center; }
+  .log-tools .log-find input { flex: 1; width: 100%; min-width: 0; margin: 0; padding: 2px 8px; font-size: 14px; }
+  .log-find.on input { padding-right: 104px; }
+  .log-find .hits { position: absolute; right: 4px; display: flex; align-items: center; gap: 1px; color: var(--muted); font-size: 13px; }
+  .log-find .hits button { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: inherit; cursor: pointer; }
+  .log-find .hits button:hover { color: var(--title); }
+  .log-find .hits svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
+  @media (max-width: 1080px) { .log-tools .seg button[data-f="app"] { display: none; } }
+  @media (max-width: 900px) { .log-tools .seg button[data-f="ai"]:not(.on) { display: none; } }
+}

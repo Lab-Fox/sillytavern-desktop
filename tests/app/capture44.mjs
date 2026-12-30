@@ -267,6 +267,8 @@ try {
     check('150% scale narrow window keeps annotation toolbar inside viewport', barOk);
 
     // 5. F8 from launcher window -> from === 'launcher'
+    // (it is out of the way while SillyTavern is open, Batch 59: brought back first, as with the logo in the top bar)
+    await a.main.ev(`(() => { const w = require('electron').BrowserWindow.getAllWindows().find(x => /launcher/.test(x.webContents.getURL())); w.show(); return 1; })()`); await sleep(500);
     await pressF8Main('launcher.html');
     C = await waitCap();
     check('F8 works from launcher window', !!C && (await C.ev(`window.__stCaptureState().phase`)) === 'select');

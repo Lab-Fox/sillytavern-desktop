@@ -89,6 +89,7 @@ export class StWindow {
         this.tabs = [];     // { view, id, instance, title, favicon, loading }
         this.active = null; // the shown tab
         this.side = null;   // an add-on's side panel: { view, width, id } (sidepanel.js)
+        this.below = null;  // the console below the page: { view, height } (stconsole.js)
         this.ask = false;   // Ask mode: click a control to have it explained (Batch 16)
         this.appLogo = opts.appLogo?.() || '';
 
@@ -385,6 +386,19 @@ export class StWindow {
         this.push();
     }
 
+    // The console docked below the page and the side panel (null: none).
+    setConsole(view, height) {
+        const old = this.below?.view;
+        if (old && old !== view) this.win.contentView.removeChildView(old);
+        this.below = view ? { view, height } : null;
+        if (view && view !== old) {
+            this.win.contentView.addChildView(view);
+            this.win.contentView.addChildView(this.bar); // keep the bar on top
+        }
+        this.layout();
+        if (view !== old) this.push();
+    }
+
     // ---------- layout ----------
     layout() {
         const [width, height] = this.win.getContentSize();
@@ -392,8 +406,10 @@ export class StWindow {
         // The page keeps at least half the window (it may have shrunk since).
         const side = this.side ? Math.min(this.side.width, Math.round(width / 2)) : 0;
         const top = full ? 0 : BAR_H;
-        this.active?.view.setBounds({ x: 0, y: top, width: width - side, height: height - top });
-        this.side?.view.setBounds({ x: width - side, y: top, width: side, height: height - top });
+        const below = this.below ? Math.min(this.below.height, Math.round((height - top) * 0.7)) : 0, tall = height - top - below;
+        this.active?.view.setBounds({ x: 0, y: top, width: width - side, height: tall });
+        this.side?.view.setBounds({ x: width - side, y: top, width: side, height: tall });
+        this.below?.view.setBounds({ x: 0, y: height - below, width, height: below });
         // Hidden by moving it above the window, so it keeps painting.
         const shown = !full || this.revealed;
         this.bar.setBounds({ x: 0, y: shown ? 0 : -BAR_H, width, height: BAR_H });
@@ -466,6 +482,7 @@ export class StWindow {
             // Add-on side panels: the button shows when there is one.
             panels: this.opts.panels?.() ?? [],
             panelOpen: this.side?.id || null,
+            console: this.opts.consoleState?.(this) ?? null,
             // Chrome extension buttons: the active tab's session ('' = main), null = none
             chromePartition: this.active ? this.opts.chromePartition?.(this.active.view.webContents) ?? null : null,
         });
@@ -485,6 +502,19 @@ export class StWindow {
             { type: 'separator' },
             ...this.opts.menu(this),
         ], at);
+    }
+    // Ctrl+` opens and closes the console, with Shift the launcher comes.
+    consoleKey(e, input) {
+        if (!input.control || input.alt || input.meta || input.code !== 'Backquote') return false;
+        e.preventDefault();
+        if (!input.isAutoRepeat) { if (input.shift) this.opts.focusLauncher?.(); else this.opts.toggleConsole?.(this); }
+        return true;
+    }
+    // Keys while the console has the focus: only the window's own, or Ctrl+F would search the chat.
+    onConsoleKey(e, input) {
+        if (input.type !== 'keyDown' || this.consoleKey(e, input)) return;
+        if (input.key === 'F11' || (input.key === 'F8' && !input.control && !input.alt && !input.meta && !input.shift)) this.onKey(e, input);
+        else if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) e.preventDefault();
     }
     onKey(e, input) {
         if (input.type !== 'keyDown') return;
@@ -510,6 +540,7 @@ export class StWindow {
             this.opts.capture?.(this, 'st');
             return;
         }
+        if (this.consoleKey(e, input)) return;
         if (input.key === 'F11') return handled() && this.toggleFullScreen();
         if (input.key === 'F5' || (input.control && key === 'r' && !input.alt)) return handled() && this.reload();
         if (!input.control || input.alt) return;
@@ -631,6 +662,7 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     if (!w) return;
     const tab = w.tabById(data.id);
     if (action === 'focus-launcher') w.opts.focusLauncher?.();
+    else if (action === 'console') w.opts.toggleConsole?.(w);
     else if (action === 'menu') w.popupMenu(undefined, data.at);
     else if (action === 'layer-menu') w.popupMenu(w.opts.menu(w).filter(i => i.layerItem), data.at);
     else if (action === 'reload') w.reload();

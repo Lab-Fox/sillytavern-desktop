@@ -208,7 +208,8 @@ contextBridge.exposeInMainWorld('desktop', {
     // places, links, misc
     openPlace: key => invoke('open-place', key),
     openLink: key => invoke('open-link', key),
-    copyLogs: id => invoke('copy-logs', id),
+    copyLogs: text => invoke('copy-logs', text),
+    showST: () => invoke('show-st'),
     saveSettings: s => invoke('save-settings', s),
     // performance modes (perfmode.js)
     perfInfo: () => invoke('perf-info'),

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Console</title>
+<style>
+  @font-face { font-family: "Pixelify Sans"; src: url("fonts/pixelify-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Departure Mono"; src: url("fonts/departure-mono-400.woff2") format("woff2"); }
+  @font-face { font-family: "DotGothic16"; src: url("fonts/dotgothic16-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "VT323"; src: url("fonts/vt323-latin-400-normal.woff2") format("woff2"); }
+  @layer guard, app;
+  @layer guard { [hidden] { display: none !important; } }
+  @layer app {
+  /* The launcher's base colours (set from st-console:look), and the few of its tokens that are needed here. */
+  :root {
+    --bg: #1c1d21; --panel: #26272d; --border: #3d3e47; --accent: #d65a52; --text: #d9d7d0; --title: #efede6; --muted: #9c9ba4;
+    --on-accent: #1d0f0e; --good: #8fcf8f; --warn: #e6c36a; --bad: #f28a6c;
+    --accent2: color-mix(in srgb, var(--accent) 62%, #fff); --console-bg: color-mix(in srgb, var(--bg) 80%, #000);
+    --console-pixel: "VT323", "Cascadia Code", Consolas, monospace; --mono: "Departure Mono", "Cascadia Code", Consolas, monospace;
+    --log-font: var(--console-pixel); --log-size: 18px; --body-font: "Departure Mono", "Segoe UI", system-ui, sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; background: var(--panel); color: var(--text); font: 14px/1.4 var(--body-font); user-select: none; -webkit-font-smoothing: none; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  #grip { position: absolute; left: 0; right: 0; top: 0; height: 6px; cursor: ns-resize; z-index: 5; }
+  #grip:hover, #grip.on { background: var(--accent); }
+  .head-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 8px 4px 12px; border-top: 2px solid var(--border); }
+  .head-bar b { color: var(--title); font-weight: 600; }
+  input { width: 100%; background: var(--console-bg); color: var(--title); border: 2px solid var(--border); font: inherit; outline: none; user-select: text; }
+  input:focus { border-color: var(--accent); }
+  .seg { display: flex; background: var(--bg); padding: 2px; }
+  .seg button { background: none; border: 0; cursor: pointer; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: var(--on-accent); }
+  .ico { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--muted); cursor: pointer; }
+  .ico:hover { color: var(--title); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; shape-rendering: crispEdges; }
+  #console { flex: 1; min-height: 0; overflow-y: auto; background: var(--console-bg); padding: 8px 14px; font-family: var(--log-font); font-size: var(--log-size); line-height: 1.25; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  #console .muted { color: var(--muted); }
+  ::-webkit-scrollbar { width: 12px; } ::-webkit-scrollbar-track { background: var(--bg); } ::-webkit-scrollbar-thumb { background: var(--border); }
+  }
+</style>
+<link rel="stylesheet" href="consoleview.css">
+</head>
+<body>
+  <div id="grip" title="Drag to resize"></div>
+  <div class="head-bar"><b>Console</b><div id="tools"></div></div>
+  <div id="console" tabindex="-1"></div>
+<script src="i18n-dom.js"></script>
+<script src="consolelog.js"></script>
+<script src="consoleview.js"></script>
+<script>
+  I18N.apply();
+  const T = I18N.t, S = window.stConsole, $ = id => document.getElementById(id);
+  const ico = (title, d, run) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ico'; b.title = title; b.setAttribute('aria-label', title); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`; b.onclick = () => run(b); return b; };
+  const view = StConsoleView.create({
+    box: $('console'), tools: $('tools'), t: T, lang: I18N.lang, copy: text => S.act('copy', text),
+    buttons: [
+      ico(T('Colours and font'), 'M12 4a8 8 0 1 0 0 16c2 0 2-1 1.5-2-.6-1.300.2-2.500 1.700-2.500H18a2 2 0 0 0 2-2A8 8 0 0 0 12 4zM8 11h.01M11 8h.01M15 9h.01', () => S.act('colours')),
+      ico(T('Copy what is shown'), 'M9 9h11v11H9zM5 15H4V4h11v1', () => S.act('copy', view.text())),
+      ico(T('Clear view'), 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', () => { view.clear(); S.act('clear'); }),
+      ico(T('Open the launcher'), 'M4 11 12 4l8 7v9h-5v-6H9v6H4z', () => S.act('launcher')),
+      ico(T('Close (Ctrl+`)'), 'M6 6l12 12M18 6 6 18', () => S.act('close')),
+    ],
+  });
+  const cssFont = name => (name ? `"${name.replace(/["\\]/g, '')}", var(--mono)` : 'var(--console-pixel)');
+  function look(l) {
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(l.theme || {})) root.setProperty(`--${k}`, v);
+    root.setProperty('--log-font', cssFont(l.font)); root.setProperty('--log-size', `${l.size}px`); if (l.uiFont) root.setProperty('--body-font', l.uiFont);
+    StConsoleView.colours(l.colours);
+  }
+  S.onLook(look);
+  S.onFind(() => view.focusFind());
+  // Lines that come before the first answer are in it already.
+  let ready = false; S.onLines(lines => { if (ready) view.add(lines); });
+  S.state().then(s => { look(s.look); view.set(s.lines); ready = true; });
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); view.focusFind(); }
+    else if (e.key === 'Escape' && !e.defaultPrevented) S.act('close');
+  });
+  // The top edge moves with the drag: the height follows the pointer on the screen.
+  $('grip').onpointerdown = e => {
+    const grip = e.currentTarget, y0 = e.screenY; let last = 0; e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add('on'); S.act('drag-start');
+    const move = ev => { if (ev.screenY !== last) { last = ev.screenY; S.act('drag', y0 - ev.screenY); } };
+    const end = () => { grip.classList.remove('on'); grip.removeEventListener('pointermove', move); S.act('drag-end'); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('lostpointercapture', end, { once: true });
+  };
+  $('grip').ondblclick = () => S.act('reset');
+</script>
+</body>
+</html>

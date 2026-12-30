@@ -247,7 +247,7 @@ try {
         && /--max-old-space-size=2048/.test(extraServer.cmd || ''), JSON.stringify(extraServer));
     const extraLogOk = await until(async () => {
         const logs = JSON.parse(await a.launcher.ev(`JSON.stringify((await D.getState()).logs || [])`));
-        return logs.some(l => /:8124\] Performance: custom .*cache 320 MB.*memory limit 2048 MB.*priority above normal.*4 cores/.test(l)) && logs.length > 0;
+        return logs.some(l => /:8124\] Performance: custom .*cache 320 MB.*memory limit 2048 MB.*priority above normal.*4 cores/.test(l.text)) && logs.length > 0;
     }, 8000);
     check('extra server: performance line in the log (cache 320 MB plus main values)', !!extraLogOk);
     // Main server is still on its old values until its own restart: same pid.

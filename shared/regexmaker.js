@@ -139,18 +139,18 @@ export function tryOut({ list, mine, text, replies, example, prompts = [], depth
     const has = (replies || []).map(r => own.some(s => hit(s, r))), first = has.indexOf(true);
     const from = () => { for (const p of prompts) for (const s of own) { const it = runOne({ ...s, trimStrings: [], replaceString: '\u0001{{match}}\u0002' }, p).match(/\u0001([^\u0002]+)\u0002/)?.[1].trim(); if (it && it.length < 1500) return `${String(example ?? '').split('\n\n')[0]}\n\n${it}`; } return example; };
     const now = text ?? (first >= 0 ? replies[first] : from()) ?? '';
-    const out = { text: now, from: text != null ? -2 : first, found: has.filter(Boolean).length, of: has.length, blocked: '', wide: false, later: {} };
+    const out = { text: now, from: text != null ? -2 : first, found: has.filter(Boolean).length, of: has.length, blocked: '', blockedAt: -1, wide: false, later: {} };
     out.wide = first >= 0 && replies.some((r, i) => has[i] && r.length > 80 && own.some(s => runOne({ ...s, replaceString: '', trimStrings: [] }, r).trim().length < r.length * 0.1));
     for (const on of ['screen', 'ai', 'chat']) {
-        let t = now, by = '';
+        let t = now, by = '', byAt = -1;
         const deep = Math.max(depth, ...own.filter(s => (on === 'screen' ? s.markdownOnly : on === 'ai' ? s.promptOnly : !s.markdownOnly && !s.promptOnly)).map(s => Number(s.minDepth) || 0)), waits = own.filter(s => runsOn(s, on, { place, depth: deep }) && hit(s, now));
         out.later[on] = deep > depth;
-        for (const s of list) {
+        for (const [i, s] of list.entries()) {
             if (!runsOn(s, on, { place, depth: deep })) continue;
-            if (waits.includes(s) && !hit(s, t) && by) out.blocked ||= by;
+            if (waits.includes(s) && !hit(s, t) && by && !out.blocked) { out.blocked = by; out.blockedAt = byAt; }
             let next = t;
             try { next = runOne(s, t); } catch { /* SillyTavern stops here too */ }
-            if (!by && !mine.includes(s.id) && waits.some(w => hit(w, t) && !hit(w, next))) by = String(s.scriptName || Tx('No name'));
+            if (!by && !mine.includes(s.id) && waits.some(w => hit(w, t) && !hit(w, next))) { by = String(s.scriptName || Tx('No name')); byAt = i; }
             t = next;
         }
         out[on] = t;

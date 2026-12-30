@@ -88,6 +88,7 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/thinking30.mjs
     node tests/app/snap.mjs
     node tests/app/recorder.mjs
+    node tests/app/onewindow59.mjs
     node tests/app/focus.mjs
     node tests/app/pluspage.mjs
     node tests/app/kind.mjs

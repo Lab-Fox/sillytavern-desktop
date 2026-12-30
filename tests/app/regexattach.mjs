@@ -191,7 +191,7 @@ try {
     // ---- Closed while a move is being looked at; ask mode ----
     await P.ev(`${row('rx-status')}.querySelector('.name').focus(); 'ok'`); const kept = (await live()).split('|').sort().join(); await key('ArrowDown', 1); await P.ev(`${K}.prompteditor.close(); 'ok'`); await sleep(900);
     check('closed right after a move: nothing lost, nothing hangs', (await live()).split('|').sort().join() === kept && !(await st()).open && !(await st()).regex.following, await live());
-    await open('rx-status'); if (!/On screen/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); await on(`${rx(AT, 'r-box')}.querySelector('.name')`);
+    await open('rx-status'); if (!/Chat Display/.test(await text(AT))) await on(`${AT}.querySelector('.fold')`); await on(`${rx(AT, 'r-box')}.querySelector('.name')`);
     const known = new Set(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'guide', 'map.json'), 'utf8')).page.map(e => e.id)), guide = async () => (await P.ev(`[...${E}.querySelectorAll('button, input, select')].map(e => e.dataset.guide || e.closest('[data-guide]')?.dataset.guide || 'none: ' + e.className)`)).filter(i => !known.has(i));
     const g1 = await guide(); await list(); await on(`${rx(ALL, 'r-dash')}.querySelector('.name')`); const g2 = await guide(); check('ask mode knows every control', !g1.length && !g2.length, [...new Set([...g1, ...g2])].join('|'));
     // (the clone is used again: back to its own preset, and SillyTavern has saved that)
