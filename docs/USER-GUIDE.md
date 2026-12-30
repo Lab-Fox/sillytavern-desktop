@@ -129,6 +129,7 @@ Only **Windows 10 or 11**. SillyTavern needs [Node.js](https://nodejs.org/) 20 o
 - **What an error means:** below the common ones stands in plain words what is wrong and what helps, for example a wrong API key, too many requests, or a port that is taken.
 - **Find:** **Ctrl+F**. Every word counts, "in quotes" as it stands, also inside closed requests. **Enter** goes to an older place, **Shift+Enter** to a newer one. When you clear the search, the line you found stays in sight with everything around it.
 - **All, Problems, AI, App:** only errors and warnings, only the requests to the AI and its replies, or only what this app says.
+- **The arrows at the right:** the outer two jump to the very top and to the newest line, the two around **AI** stop at one request to the AI after the other, one per click (**Ctrl+↑**, **Ctrl+↓**, **Ctrl+Home**, **Ctrl+End**). Inside an opened request, up first goes to its beginning.
 - **Reading further up:** new lines don't pull you away. A button says how many there are and leads to them.
 - **Colours:** Settings → Appearance → Console: a ready-made set, or each colour by itself. They count for both consoles.
 
@@ -333,6 +334,7 @@ The history lives in `st-history.json` in the app's data folder; release notes c
 |---|---|
 | Go full screen | **F11**. Move the mouse to the top edge to show the bar. |
 | Open and close the console | **Ctrl+`**, or `>_` in the top bar |
+| In the console: previous and next request to the AI, very top, newest line | **Ctrl+↑**, **Ctrl+↓**, **Ctrl+Home**, **Ctrl+End** |
 | Back to the launcher | **Ctrl+Shift+`**, or the logo at the left of the top bar. The same keys lead back |
 | Keep it above or behind other apps | Right-click the top bar → **Always on top** or **Stay in background** (back with **Normal window**) |
 | Open a tab | **+** or **Ctrl+T** |

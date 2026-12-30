@@ -21,6 +21,7 @@
     const BAD = /\b(?:error|errors|exception|failed|fails|failure|cannot|can't|could not|couldn't|refused|denied|unauthorized|forbidden|not found|crashed|E(?:ACCES|PERM|NOENT|BUSY|ADDRINUSE|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|NOSPC|AI_AGAIN|INVAL|MFILE|PIPE))\b/, BAD_ANY = /\b(?:\w*error|exception|failed|refused|cannot|could not|unauthorized|forbidden)\b/i;
     const WARN = /\bwarn(?:ing)?\b|deprecat/i, OK = /\b(?:complete|completed|finished|listening|up to date|loaded|restored|ready|installed)\b/i;
     function levelOf(src, text) {
+        if (text.includes('/api/desktop-is-this-read-only')) return ''; // (this app asks that on purpose, and the refusal is the answer)
         const t = text.slice(0, 400).replace(NONE, '');
         if (/^\s*(?:ERROR|ERR!|npm error)\b/.test(t)) return 'err';
         if (/^\s*WARN(?:ING)?\b|^npm warn\b/i.test(t)) return 'warn';
@@ -97,6 +98,14 @@
     // ---- Which are shown ----
     const fits = (e, filter) => (filter === 'problems' ? e.level === 'err' || e.level === 'warn' : filter === 'ai' ? e.kind === 'req' || e.kind === 'res' || /^(?:Streaming request|Generation|Sending request to)\b/i.test(e.lines[0].trim()) : filter === 'app' ? e.src === 'app' : true);
     const lower = e => (e.low ??= e.lines.join('\n').toLowerCase());
+    // Where an arrow leads: list = the requests that are shown, oldest first, [{ id, top }] with top counted from the upper edge
+    // of the view; by: -1 up, 1 down. stop: the one it led to last, as long as it can be seen. null: no more that way.
+    function nextStop(list, by, { stop = 0, end = false, height = 0 } = {}) {
+        const i = list.findIndex(r => r.id === stop && r.top > -4 && r.top < height);
+        if (i >= 0) return list[i + by] || null;
+        if (by < 0) return (end ? list.at(-1) : list.findLast(r => r.top < -3)) || null;
+        return end ? null : list.find(r => r.top > 3) || null;
+    }
     // Every word somewhere in it; "in quotes" as it stands.
     const wordsOf = q => [...String(q ?? '').toLowerCase().matchAll(/"([^"]+)"|(\S+)/g)].map(m => m[1] || m[2]).filter(Boolean);
     const has = (e, words) => !words.length || words.every(w => lower(e).includes(w));
@@ -187,5 +196,5 @@
     const setOf = c => { const j = JSON.stringify(cleanColours(c)); return Object.keys(SETS).find(k => JSON.stringify(cleanColours(SETS[k])) === j) || 'own'; };
     const cssOf = c => { const own = cleanColours(c); return Object.fromEntries(Object.keys(COLOURS).map(k => [`--log-${k}`, own[k] || COLOURS[k]])); };
 
-    globalThis.StConsoleLog = { createLog, read, fits, wordsOf, has, hits, title, meaning, timeOf, asText, COLOURS, SETS, cleanColours, setOf, cssOf, MEANS, MAX_LINES };
+    globalThis.StConsoleLog = { createLog, read, fits, wordsOf, has, hits, nextStop, title, meaning, timeOf, asText, COLOURS, SETS, cleanColours, setOf, cssOf, MEANS, MAX_LINES };
 })();

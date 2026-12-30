@@ -220,11 +220,27 @@ const retryMsgs = lastReq();
 // (the retry quotes the bad reply in the same user message)
 check('an empty reply is retried with a placeholder', (await lastText()) === 'After an empty reply.' && retryMsgs.at(-1)?.role === 'user' && retryMsgs.at(-1).content.includes('(empty reply)') && retryMsgs.at(-2)?.role === 'assistant', JSON.stringify(retryMsgs.slice(-2)).slice(-300));
 
+// A model that only writes plain text: its answer is shown, and from then on it isn't asked twice.
 fake.reply({ text: 'Still just prose.' });
-fake.reply({ text: 'Prose again, no JSON.' });
+fake.reply({ text: 'The card is **clear**, but {{char}} has no goal.' });
+await sendAndWait('Try once more');
+const wordsShown = () => Q.ev(`(() => { const m = [...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1); return { invalid: m.classList.contains('invalid'), text: m.querySelector('.text')?.textContent || '', note: !!m.querySelector('.note.plain'), err: m.querySelector('.err')?.textContent || '' }; })()`);
+let words = await wordsShown();
+check('plain text twice is the answer, with a note', !words.invalid && words.text.includes('has no goal') && words.note && !words.err, JSON.stringify(words));
+const asked0 = fake.requests.length;
+fake.reply({ text: 'Plain once more.' });
+await sendAndWait('And now?');
+words = await wordsShown();
+check('and then it is asked only once', words.text.includes('Plain once more.') && words.note && fake.requests.length === asked0 + 1, `${fake.requests.length - asked0} ${JSON.stringify(words)}`);
+fake.reply({ text: J('In the format again.') });
+await sendAndWait('Once more');
+check('one in the format has no note', (await lastText()) === 'In the format again.' && !(await wordsShown()).note);
+
+fake.reply({ text: '{"answer": "not the format"}' });
+fake.reply({ text: '{"answer": "again not"}' });
 await sendAndWait('Try once more');
 const inv = await Q.ev(`(() => { const m = [...document.querySelectorAll('#log .msg[data-role=assistant]')].at(-1); return { invalid: m.classList.contains('invalid'), raw: m.querySelector('.raw pre')?.textContent || '', err: m.querySelector('.err')?.textContent || '' }; })()`);
-check('invalid twice shows the raw text', inv.invalid && inv.raw === 'Prose again, no JSON.' && /couldn't produce a valid reply/.test(inv.err), JSON.stringify(inv));
+check('invalid twice shows the raw text', inv.invalid && inv.raw === '{"answer": "again not"}' && /couldn't produce a valid reply/.test(inv.err), JSON.stringify(inv));
 
 fake.reply({ text: J('Which one do you mean?', { ask: { question: 'Which card?', choices: ['Seraphina', 'Desktop big card'] } }) });
 await sendAndWait('Change the card');

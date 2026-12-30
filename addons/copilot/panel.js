@@ -275,6 +275,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
     if (m.playbooks?.length) d.append(el('span', 'guide', `📖 ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
     if (m.limit && !st.busy && st.current?.messages.at(-1) === m) { const b = el('button', 'goon', 'Continue'); b.addEventListener('click', goOn); d.append(b); }
+    if (m.plain) d.append(el('span', 'note plain', 'This model answered in plain text instead of the co-pilot\'s format: it can talk here, but not look things up or suggest changes. Another model can.'));
     if (m.unasked) d.append(el('span', 'note', `Ask only is on: ${m.unasked === 1 ? 'a change was' : `${m.unasked} changes were`} left out.`));
     if (lost) d.append(el('span', 'note', `${lost === 1 ? 'One change was' : `${lost} changes were`} left out: ${lost === 1 ? 'it' : 'they'} didn't fit what is in SillyTavern, or the co-pilot's format.`));
     if (m.stopped) d.append(el('span', 'note', 'Stopped.'));

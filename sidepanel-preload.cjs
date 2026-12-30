@@ -33,8 +33,12 @@ window.addEventListener('DOMContentLoaded', () => {
     const host = document.createElement('div');
     host.setAttribute('data-desktop-grip', '');
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = '<style>:host{all:initial;position:fixed;left:0;top:0;bottom:0;width:6px;z-index:2147483647;cursor:ew-resize}div{width:100%;height:100%}div:hover,div.on{background:rgba(128,128,128,.35)}</style><div></div>';
-    const grip = root.querySelector('div');
+    // (a sheet, not a <style>: a page whose own policy forbids inline styles would leave the grip without a size)
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(':host{all:initial;position:fixed;left:0;top:0;bottom:0;width:8px;z-index:2147483647;cursor:ew-resize}div{width:100%;height:100%}div:hover,div.on{background:rgba(128,128,128,.45)}');
+    root.adoptedStyleSheets = [sheet];
+    const grip = document.createElement('div');
+    root.append(grip);
     // The width follows the pointer's move on the screen: the panel's own
     // left edge moves with it, so page coordinates would chase themselves.
     let dragging = false, startX = 0;

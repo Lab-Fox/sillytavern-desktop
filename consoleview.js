@@ -1,7 +1,8 @@
 // consoleview.js — draws the console (Batch 60): the launcher's, and the one in the SillyTavern window (console.html).
 // The rules (what belongs together, how serious, what it means) are in consolelog.js. A plain script, like that one.
-//   StConsoleView.create({ box, tools, t, lang, onCounts(counts), copy(text), buttons })
-//     box     the list; tools: where search and filters go; buttons: elements put after them
+//   StConsoleView.create({ box, tools, t, lang, onCounts(counts), copy(text), buttons, keys })
+//     box     the list; tools: where search and filters go; buttons: elements put after them;
+//             keys: where the arrows' keys are heard (without it: in the console itself)
 //     → { add(lines), set(lines), clear(), focusFind(), setFilter(f), text(), last(), redraw(), counts() }
 (() => {
     const R = globalThis.StConsoleLog;
@@ -11,7 +12,7 @@
 
     function colours(c, root = document.documentElement) { for (const [k, v] of Object.entries(R.cssOf(c))) root.style.setProperty(k, v); }
 
-    function create({ box, tools, t, lang, onCounts, copy, buttons = [] }) {
+    function create({ box, tools, t, lang, onCounts, copy, buttons = [], keys = null }) {
         let log = R.createLog(), filter = 'all', words = [], open = new Set(), shut = new Set(), rows = new Map(), at = -1, unseen = 0, dirty = false, timer = 0;
 
         // ---- Search and filters ----
@@ -46,7 +47,13 @@
         function show(id) {
             const n = rows.get(id);
             if (!n) return;
-            toSight(n); n.classList.remove('here'); void n.offsetWidth; n.classList.add('here'); setTimeout(() => n.classList.remove('here'), 1700);
+            toSight(n); flash(n);
+        }
+        // One at a time: the last one is the one that is meant.
+        let lit = null, litTimer = 0;
+        function flash(n) {
+            clearTimeout(litTimer); lit?.classList.remove('here'); lit = n; void n.offsetWidth;
+            n.classList.add('here'); litTimer = setTimeout(() => n.classList.remove('here'), 1700);
         }
         function search() { const id = here(), was = words.length; words = R.wordsOf(input.value); shut.clear(); if (!words.length && was) { leave(id); return; } draw(); if (words.length) go(0); }
         // by: -1 older, 1 newer, 0 the newest
@@ -106,7 +113,7 @@
             n.append(head);
             if (folds) {
                 head.tabIndex = 0; head.setAttribute('role', 'button'); head.setAttribute('aria-expanded', String(isOpen));
-                const flip = () => { if (getSelection()?.toString()) return; if (isOpen) { open.delete(e.id); if (words.length) shut.add(e.id); } else { open.add(e.id); shut.delete(e.id); } const now = row(e), top = n.getBoundingClientRect().top < box.getBoundingClientRect().top; n.replaceWith(now); rows.set(e.id, now); now.querySelector('.head').focus({ preventScroll: true }); if (top) now.scrollIntoView({ block: 'nearest' }); };
+                const flip = () => { if (getSelection()?.toString()) return; if (isOpen) { open.delete(e.id); if (words.length) shut.add(e.id); } else { open.add(e.id); shut.delete(e.id); } const now = row(e), top = n.getBoundingClientRect().top < box.getBoundingClientRect().top; n.replaceWith(now); rows.set(e.id, now); now.querySelector('.head').focus({ preventScroll: true }); if (top) now.scrollIntoView({ block: 'nearest' }); if (e.kind === 'req') stop = e.id; held = false; railSoon(); };
                 head.addEventListener('click', flip); head.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flip(); } });
             }
             const means = R.meaning(e, t);
@@ -120,15 +127,61 @@
 
         // ---- The list ----
         const atEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-        const more = el('button', 'log-more'); more.type = 'button'; more.addEventListener('click', () => { box.scrollTop = box.scrollHeight; seen(); });
+        const more = el('button', 'log-more'); more.type = 'button'; more.addEventListener('click', () => toEnd());
         const seen = () => { unseen = 0; more.remove(); };
-        box.addEventListener('scroll', () => { if (unseen && atEnd()) seen(); }, { passive: true });
+        box.addEventListener('scroll', () => { if (unseen && atEnd()) seen(); railSoon(); }, { passive: true });
+
+        // ---- The arrows: to the very top, to the newest line, and from one request to the AI to the next ----
+        // stop: the request they led to last. held: it stays where it is, also when new lines come.
+        let stop = 0, held = false, jump = 0, railRaf = 0;
+        const rail = el('div', 'log-rail'), arrow = (cls, title, d, run) => { const b = el('button', cls); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.append(svg(d)); b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('click', () => run()); return b; };
+        const railUp = arrow('up', t('Previous request to the AI (Ctrl+↑)'), 'm5 15 7-7 7 7', () => toRequest(-1)), railAi = el('span', 'l-ai', 'AI'), railDown = arrow('down', t('Next request to the AI (Ctrl+↓)'), 'm5 9 7 7 7-7', () => toRequest(1));
+        const railTop = arrow('top', t('To the very top (Ctrl+Home)'), 'M5 4h14M12 20V9m-6 6 6-6 6 6', () => toStart()), railEnd = arrow('end', t('To the newest line (Ctrl+End)'), 'M5 20h14M12 4v11m-6-6 6 6 6-6', () => toEnd());
+        railAi.setAttribute('aria-hidden', 'true'); rail.setAttribute('role', 'group'); rail.setAttribute('aria-label', t('Jump')); rail.hidden = true;
+        rail.append(railTop, railUp, railAi, railDown, railEnd); box.classList.add('railed'); box.after(rail);
+        const requests = () => { const top = box.getBoundingClientRect().top + box.clientTop; return log.all().filter(e => e.kind === 'req' && rows.has(e.id)).map(e => ({ id: e.id, top: rows.get(e.id).getBoundingClientRect().top - top })); };
+        // Again in the next frames until it stands: heights that were only guessed at become real as they are drawn.
+        function settle(place, done) {
+            const mine = ++jump; let n = 0;
+            const go = () => { if (mine !== jump) return; const was = box.scrollTop; place(); railSoon(); if (++n < 12 && (n < 4 || Math.abs(box.scrollTop - was) > 1)) requestAnimationFrame(go); else done?.(); };
+            go();
+        }
+        const toStart = () => { stop = 0; held = false; settle(() => { box.scrollTop = 0; }); };
+        const toEnd = () => { stop = 0; held = false; settle(() => { box.scrollTop = box.scrollHeight; }, () => { if (atEnd()) seen(); }); };
+        function toRequest(by, focus = false) {
+            const next = R.nextStop(requests(), by, { stop, end: atEnd(), height: box.clientHeight });
+            if (!next) { if (by < 0) toStart(); else toEnd(); return; }
+            stop = next.id; held = true; flash(rows.get(stop));
+            settle(() => { const n = rows.get(next.id); if (n) box.scrollTop += n.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop; });
+            if (focus) rows.get(stop)?.querySelector('.head').focus({ preventScroll: true });
+        }
+        const letGo = () => { stop = 0; held = false; jump++; };
+        box.addEventListener('wheel', e => { if (!e.ctrlKey) letGo(); }, { passive: true }); box.addEventListener('pointerdown', e => { if (e.target === box) letGo(); });
+        for (const n of keys ? [keys] : [box, tools, rail]) n.addEventListener('keydown', e => {
+            if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.shiftKey) return;
+            const typing = e.target.matches?.('input, textarea, select');
+            if (!e.ctrlKey) { if (!typing && /^(?:Page(?:Up|Down)|Home|End|Arrow(?:Up|Down))$/.test(e.key)) letGo(); return; }
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); toRequest(e.key === 'ArrowUp' ? -1 : 1, !typing); }
+            else if (!typing && (e.key === 'Home' || e.key === 'End')) { e.preventDefault(); if (e.key === 'Home') toStart(); else toEnd(); }
+        });
+        // Beside the text, never over it; only when there is something to scroll.
+        function drawRail() {
+            railRaf = 0;
+            const high = box.clientHeight, on = high > 0 && box.scrollHeight > high + 4, low = high < 150;
+            rail.hidden = !on; if (!on) return;
+            const ai = log.all().some(e => e.kind === 'req' && rows.has(e.id)), end = atEnd(), start = box.scrollTop < 3;
+            rail.classList.toggle('low', low); box.classList.toggle('low', low); rail.style.right = `${box.offsetWidth - box.clientWidth + 5}px`;
+            railUp.hidden = railDown.hidden = !ai; railAi.hidden = !ai || low;
+            for (const [b, off] of [[railTop, start], [railEnd, end && !stop], [railUp, start], [railDown, end && !stop]]) { b.classList.toggle('off', off); b.setAttribute('aria-disabled', String(off)); }
+        }
+        const railSoon = () => { railRaf ||= requestAnimationFrame(drawRail); };
+        new ResizeObserver(railSoon).observe(box);
         function draw() {
             if (document.hidden) { dirty = true; count(); return; }
-            dirty = false; at = -1; rows = new Map(); seen();
+            dirty = false; at = -1; rows = new Map(); seen(); letGo();
             const l = log.all().filter(shown); for (const e of l) rows.set(e.id, row(e));
             if (l.length) box.replaceChildren(...rows.values()); else nothing();
-            box.scrollTop = box.scrollHeight; count(); tell();
+            box.scrollTop = box.scrollHeight; count(); tell(); railSoon();
         }
         function nothing() { box.replaceChildren(el('div', 'muted', words.length || filter !== 'all' ? t('Nothing here.') : t('Nothing yet.'))); }
         function add(lines) {
@@ -145,9 +198,9 @@
                 rows.set(e.id, r); n++;
             }
             if (!rows.size) nothing();
-            count();
+            count(); railSoon();
             if (words.length) { const l = [...box.querySelectorAll('mark')], m = now && rows.get(now)?.querySelector('mark'); if (at >= l.length || !l[at]?.classList.contains('now')) { at = m ? l.indexOf(m) : -1; l[at]?.classList.add('now'); } tell(l.length); }
-            if (end && !words.length) { box.scrollTop = box.scrollHeight; return; }
+            if (end && !words.length && !held) { box.scrollTop = box.scrollHeight; return; }
             if (n && !atEnd()) { unseen += n; more.textContent = t('↓ {n} new line|↓ {n} new lines', { n: unseen }); box.append(more); }
         }
         document.addEventListener('visibilitychange', () => { if (!document.hidden && dirty) draw(); });
@@ -159,7 +212,7 @@
             focusFind() { input.focus(); input.select(); },
             text: () => log.all().filter(shown).map(e => R.asText(e, lang)).join('\n'),
             last() { const e = log.all().at(-1); if (!e) return null; const { text, facts } = R.title(e, t, lang); return { text: [`[${R.timeOf(e, lang)}] ${text}`, ...facts].join(' · '), cls: e.level ? `l-${e.level}` : e.kind === 'req' || e.kind === 'res' ? 'l-ai' : '' }; },
-            state: () => ({ filter, words, at, open: [...open], rows: rows.size, unseen }),
+            state: () => ({ filter, words, at, open: [...open], rows: rows.size, unseen, stop }),
         };
     }
     globalThis.StConsoleView = { create, colours };

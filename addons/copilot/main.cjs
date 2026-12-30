@@ -1043,6 +1043,10 @@ async function run(s) {
                 // Only reasoning came back (SillyTavern split it off): the reply ran out while thinking.
                 const onlyThought = x => !String(x.text || '').trim() && !!String(x.reasoning || '').trim();
                 if (!parsed.ok && onlyThought(r)) parsed = { ...parsed, cut: true, error: 'The reply was cut off while still thinking, before the JSON object.' };
+                // A model that has shown it only writes plain text isn't asked (and paid) twice for each answer.
+                let plain = false;
+                const asWords = x => { const t = protocol.proseOf(x.text, x.reasoningTemplate); return t ? protocol.parse(JSON.stringify({ say: t })) : null; };
+                { const now = readSession(s.id, dir), words = !parsed.ok && !parsed.cut && now?.plain ? asWords(r) : null; if (words?.ok) { parsed = words; plain = true; } else if (parsed.ok && now?.plain) { delete now.plain; saveSession(now, dir); } }
                 if (!parsed.ok) {
                     // One more try, told what was wrong (with the start of the bad
                     // reply, never all of it); the bad reply isn't kept. It is fitted
@@ -1063,6 +1067,8 @@ async function run(s) {
                     let p2 = protocol.parse(again.text, again.reasoningTemplate);
                     // The answer is fine, only its changes aren't: the answer is shown.
                     if (!p2.ok && p2.answer) { p2 = { ok: true, reply: p2.answer, dropped: p2.dropped, notes: [] }; fixed = true; }
+                    // Plain text again: it is the answer, only without changes. Better read than thrown away.
+                    if (!p2.ok && !p2.cut) { const words = asWords(again); if (words?.ok) { p2 = words; plain = true; const now = readSession(s.id, dir); if (now) { now.plain = true; saveSession(now, dir); } } }
                     if (!p2.ok) {
                         const error = onlyThought(again) ? 'The model used all its room for thinking and never got to an answer. Turn its reasoning down, or raise the context size in the profile\'s preset if the model can take more.'
                             : !String(again.text || '').trim() ? 'The model sent an empty reply, twice. The provider may have had an error it didn\'t pass on: check the model, your credit and SillyTavern\'s console, or try again.'
@@ -1093,6 +1099,7 @@ async function run(s) {
                 const told = say || (given && plan && !proposals.length && !wanted.length && !ask ? plan.map((x, i) => `${i + 1}. ${x.text}`).join('\n') : '');
                 last = { role: 'assistant', content: told, raw: r.text, at: Date.now() };
                 if (unasked) last.unasked = unasked;
+                if (plain) last.plain = true;
                 if (think) last.think = think; // shown in the panel, never sent back
                 if (r.fallback) last.fallback = true;
                 if (wanted.length) last.lookups = wanted;

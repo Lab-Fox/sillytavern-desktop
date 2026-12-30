@@ -37,6 +37,17 @@
   @keyframes log-here { 0%, 40% { background: color-mix(in srgb, var(--log-found, var(--warn)) 30%, transparent); } }
   .log-more { position: sticky; bottom: 0; display: block; width: max-content; margin: 0 auto; padding: 2px 12px; background: var(--accent); color: var(--on-accent, #111); border: 0; cursor: pointer; font: 14px/1.5 var(--body-font, inherit); }
 
+  /* The arrows, beside the text */
+  #console.railed { padding-right: 40px; } #console.railed.low { padding-right: 66px; }
+  .log-rail { position: absolute; bottom: 8px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 12px/1 var(--body-font, inherit); user-select: none; }
+  .log-rail.low { display: grid; grid-template-columns: auto auto; grid-auto-flow: column; grid-template-rows: auto auto; }
+  .log-rail.low .up { order: 1; } .log-rail.low .down { order: 2; } .log-rail.low .top { order: 3; } .log-rail.low .end { order: 4; }
+  .log-rail button { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: var(--panel); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
+  .log-rail button:hover { color: var(--title); border-color: var(--accent); }
+  .log-rail button.off { opacity: .4; cursor: default; } .log-rail button.off:hover { color: var(--text); border-color: var(--border); }
+  .log-rail .up, .log-rail .down { color: var(--log-ai, var(--text)); }
+  .log-rail span { padding: 1px 0; } .log-rail svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+
   .log-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1; min-width: 0; }
   .log-tools .seg { flex: none; }
   .log-tools .seg button { padding: 2px 9px; white-space: nowrap; }

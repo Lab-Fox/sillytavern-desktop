@@ -736,6 +736,14 @@ function history(messages, { current = true, newest = false } = {}) {
 // What a retry sends: the reason, the start of the bad reply (never all of it:
 // it may be long), and the format reminder. A cut-off reply asks for less.
 const RETRY_QUOTE = 1500;
+// An answer in plain words, without any try at the format: some models never write JSON. '' when there was a try
+// (half a reply, a tool call), or nothing whole to read.
+function proseOf(text, template) {
+    const state = {}, t = clean(text, template, state).trim();
+    if (!t || state.thinking || t.length > MAX_RAW) return '';
+    return /[{[]\s*["'“]\w+["'”]\s*:|"(?:say|lookups|proposals|ask|op|tool)"\s*:|<\/?(?:tool|function|invoke|parameter)|<\|/i.test(t) ? '' : t;
+}
+
 function retryMessage(error, badText = '', { cut = false } = {}) {
     if (cut) return 'Your last reply was cut off before the JSON object ended. Send fewer proposals (at most 3) or shorter texts, and continue in your next reply. Reply with only the JSON object, in the format from the instructions.';
     const bad = String(badText || '');
@@ -745,4 +753,4 @@ function retryMessage(error, badText = '', { cut = false } = {}) {
     return `Your last reply couldn't be used: ${error}${quote}\nReply again with only the JSON object, in the format from the instructions.`;
 }
 
-module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, retryMessage, answerText, history };
+module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };

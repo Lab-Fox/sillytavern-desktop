@@ -774,6 +774,12 @@ test('a tag broken for the request is whole again in what the model writes', () 
     assert.equal(odd.reply.proposals[0].set, 'Uses <memory> and C:\\docs.');
 });
 
+test('proseOf: an answer in plain words, never half a reply or a tool call', () => {
+    assert.equal(p.proseOf('**The card:** {{char}} is clear, {{user}} is not. "Say" less.'), '**The card:** {{char}} is clear, {{user}} is not. "Say" less.');
+    assert.equal(p.proseOf('<think>hm</think>\nIt reads well.'), 'It reads well.');
+    for (const bad of ['', '  ', '<think>never done', '{"answer": "x"}', 'Sure: {"say": "x"', '"say": "x"', '[{"op": "edit_card"}]', '<tool_call>read</tool_call>', '<|tool_calls_begin|>', "{'say': 'x'}"]) assert.equal(p.proseOf(bad), '', bad);
+});
+
 // ---- Regexes of a preset ----
 test('add_preset_regex and edit_preset_regex: what they take, words for where, and what is refused', () => {
     const rx = { op: 'add_preset_regex', name: 'P', title: 'Status: box', pattern: '/<s>(.*?)<\\/s>/g', replacement: '<b>$1</b>', where: 'screen' };

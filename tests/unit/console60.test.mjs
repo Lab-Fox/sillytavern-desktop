@@ -94,6 +94,20 @@ test('an AI app\'s lines are texts with their time', () => {
     assert.equal(C.timeOf(log.all()[0]), '12:03:04'); assert.equal(log.all()[0].lines[0], 'Ready on http://127.0.0.1:5001/'); assert.equal(C.asText(log.all()[0]), '[12:03:04] Ready on http://127.0.0.1:5001/'); assert.equal(log.all()[1].lines[0], '[stderr] odd');
 });
 
+test('the arrows go from request to request', () => {
+    const l = [{ id: 3, top: -900 }, { id: 7, top: -200 }, { id: 9, top: 240 }, { id: 12, top: 700 }], go = (by, o = {}, list = l) => C.nextStop(list, by, { height: 400, ...o })?.id ?? null;
+    assert.equal(go(-1), 7, 'inside a request: its own beginning first'); assert.equal(go(1), 9);
+    assert.equal(go(-1, { end: true }), 12, 'at the end: the newest one, also when it can be seen'); assert.equal(go(1, { end: true }), null);
+    const at = [{ id: 3, top: -700 }, { id: 7, top: 0 }, { id: 9, top: 440 }]; assert.equal(go(-1, { stop: 7 }, at), 3); assert.equal(go(1, { stop: 7 }, at), 9);
+    // The last few can't be brought to the top: the one it led to counts, not where the view stands.
+    const low = [{ id: 3, top: -700 }, { id: 7, top: 100 }, { id: 9, top: 130 }, { id: 12, top: 160 }]; assert.equal(go(-1, { stop: 12, end: true }, low), 9); assert.equal(go(-1, { stop: 9, end: true }, low), 7); assert.equal(go(1, { stop: 9, end: true }, low), 12); assert.equal(go(1, { stop: 12, end: true }, low), null);
+    assert.equal(go(-1, { stop: 3 }), 7, 'scrolled away from it: where the view stands counts'); assert.equal(go(-1, {}, []), null); assert.equal(go(-1, { stop: 3 }, [{ id: 3, top: 0 }]), null);
+});
+
+test('the refusal this app asks for on purpose is no warning', () => {
+    const log = C.createLog(); clock += 5000; assert.equal(log.add(lines('Request rejected: POST /api/desktop-is-this-read-only: Invalid CSRF token. Please refresh the page and try again.', 'err')).added[0].level, ''); assert.notEqual(log.add(lines('Request rejected: POST /api/chats/save: Invalid CSRF token.', 'err')).added[0].level, '');
+});
+
 test('colours: only real ones, a set is recognised', () => {
     assert.deepEqual(C.cleanColours({ err: '#FF0000', warn: 'red', nothing: '#000000', ok: 'url(x)' }), { err: '#ff0000' });
     assert.equal(C.setOf({}), 'theme'); assert.equal(C.setOf(C.SETS.soft), 'soft'); assert.equal(C.setOf({ ...C.SETS.soft, err: '#010203' }), 'own');

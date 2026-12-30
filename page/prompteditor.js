@@ -1772,7 +1772,7 @@
             : panelRoot?.activeElement?.matches?.('.act-rx') ? '.act-rx'
             : panelRoot?.activeElement?.matches?.('.act-dup') ? '.act-dup'
             : panelRoot?.activeElement?.matches?.('.act-more') ? '.act-more' : '.name';
-        const had = panelRoot?.activeElement;
+        const had = panelRoot?.activeElement, focusFold = had?.matches?.('.fold') && had.closest('.sec')?.dataset.section;
         panelRows = panelShownRows();
         versNow = vs?.all() || {};
         oddNow = sm?.odd() || new Map(); rv?.look();
@@ -1792,12 +1792,18 @@
             finally { panelSwapping = false; }
         } else {
             panelSwapping = true;
-            try { panelUi.list.replaceChildren(...next); }
-            finally { panelSwapping = false; }
+            // Only what is new comes and only what is gone goes, in this order: a list that is empty for a moment (losing the focus
+            // makes others look at the page in between) lets the panel jump to its top.
+            try {
+                const stays = new Set(next); let spot = was[0] || null;
+                const skip = () => { while (spot && !stays.has(spot)) spot = spot.nextSibling; };
+                for (const n of next) { skip(); if (n === spot) spot = spot.nextSibling; else panelUi.list.insertBefore(n, spot); }
+                for (const n of was) if (!stays.has(n)) n.remove();
+            } finally { panelSwapping = false; }
         }
         if (focusRow && !panelNaming && panelRoot.activeElement !== had) {
             panelRowEl(focusRow)?.querySelector(focusSel)?.focus({ preventScroll: true });
-        }
+        } else if (focusFold && !panelNaming && !had.isConnected) panelUi.list.querySelector(`.sec[data-section="${CSS.escape(focusFold)}"] .fold`)?.focus({ preventScroll: true });
         drawPanelMany();
     }
     // Its name as SillyTavern writes the others in this panel, and what all prompts take together

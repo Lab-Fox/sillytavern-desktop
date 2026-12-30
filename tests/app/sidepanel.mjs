@@ -29,7 +29,8 @@ module.exports = { activate(api) {
     api.on('profile-switched', p => fs.writeFileSync(path.join(api.dir, 'profile.json'), JSON.stringify(p)));
     api.on('quit', async () => { await new Promise(r => setTimeout(r, 300)); const up = await fetch('http://localhost:8123/').then(r => r.status < 500, () => false); fs.writeFileSync(path.join(api.dir, 'quit.txt'), up ? 'up' : 'down'); });
 } };`,
-        'panel.html': `<!doctype html><meta charset="utf-8"><title>Panel test</title><body>Panel
+        // (style-src as our own add-ons have it: the grip has to work there too)
+        'panel.html': `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="style-src 'self'"><title>Panel test</title><body>Panel
 <script>window.got = []; window.desktopPanel?.onMessage(m => window.got.push(m)); window.tabs = 0; window.desktopPanel?.onTab(() => window.tabs++);</script>`,
     });
     write(OTHER, {
