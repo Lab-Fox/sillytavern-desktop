@@ -10,7 +10,7 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 2. Open SillyTavern and click the panel button in the window's top bar.
 3. Pick the **Connection Profile** it should use (made in SillyTavern's Connection Manager). The line under it says where your messages go. Without a profile it uses SillyTavern's current Chat Completion connection.
 4. Under the conversation, tick what the co-pilot should see: a new session starts with the last 20 messages of the open chat, its character's card and your persona. **+ Add** puts in other messages, cards, personas, chat completion presets or lorebooks. Each line shows its size in tokens, and the total says when it is too much for the profile. **Show request** shows exactly what the next message sends.
-   - **▸** before a line opens its parts, each with its tokens: the fields and greetings of a card, the settings and prompts of a preset, the entries of a lorebook, how many messages of the chat and whether hidden ones count.
+   - **▸** before a line opens its parts, each with its tokens: the fields and greetings of a card, the settings and prompts of a preset, the entries of a lorebook, how many messages of the chat (the last so many, or **All**), whether hidden ones count, and what the AI was thinking before it wrote them (**AI thinking**: the last so many, or all; only where SillyTavern kept it).
    - A preset starts with **Only what is on**: prompts that are switched off are named to the co-pilot, but their text isn't sent. Tick one to send it anyway.
    - What you pick is kept, also for new sessions: for each preset and each lorebook, for cards in general, and for the greetings of each card.
    - The co-pilot is told what you left out. When it can't do without a part it may read it, which takes one more request. Untick **It may look up what I left out**, and it has to ask you.
@@ -40,6 +40,7 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 **Not quite right?**
 
+- **⧉** in the corner of a message copies it, **Copy all** under the last reply copies the whole conversation.
 - **Try again** replaces the last reply, **Edit my message** replaces your last message and its reply. (Not while a change from that reply is applied: undo it first.)
 - **Edit** on a change lets you rewrite its text before you apply it.
 - **As a new version** on a change to a prompt of a preset keeps the text there is now as another version of that prompt. You can switch between them in the prompt editor.

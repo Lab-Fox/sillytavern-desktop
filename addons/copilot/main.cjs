@@ -131,7 +131,7 @@ async function searchSessions(q) {
 const pickName = (kind, name) => (kind === 'preset' || kind === 'lorebook' ? `${kind}:${name}` : kind);
 function withPick(item) {
     const was = (api.storage.get('picks', {}) || {})[pickName(item.kind, item.ref?.name)], pick = was ? ctx.cleanPick(item.kind, was) : ctx.FIRST[item.kind] || null;
-    if (item.kind === 'messages' && item.ref?.follow && Number.isInteger(was?.last)) { item.ref.last = Math.max(1, Math.min(ctx.MAX_LAST, was.last)); item.label = ctx.relabel(item.ref.last); }
+    if (item.kind === 'messages') { if (item.ref?.follow) item.ref.last = ctx.lastOf(was?.last, item.ref.last); item.label = ctx.relabel({ ref: item.ref, pick }); }
     return pick ? { ...item, pick } : item;
 }
 function keepPick(item) {
@@ -456,6 +456,7 @@ function heldOf(s, c) {
     if (mayLook()) return undefined;
     const on = (s?.context || []).filter(i => i.on);
     return (kind, name = null) => {
+        if (kind === 'thinking') return on.some(i => i.kind === 'messages' && i.pick?.think) ? null : () => true;
         if (kind === 'messages') { const l = on.filter(i => i.kind === 'messages'); return l.length && l.every(i => i.pick?.hidden === false) ? () => true : null; }
         const l = on.filter(i => i.kind === kind && (name === null || (kind === 'card' ? (i.ref?.follow ? c?.characterAvatar : i.ref?.avatar) : i.ref?.name) === name));
         return l.length && l.every(i => i.pick && (i.pick.mode !== 'all' || i.pick.no?.length)) ? (key, off) => !l.some(i => ctx.sent(i.pick, key, off)) : null;
@@ -1541,6 +1542,7 @@ module.exports = {
             // (a number typed here counts, not the last one)
             const { ref, label } = item;
             item = { ...withPick({ ...item, ref: { ...ref } }), ref, label };
+            if (item.kind === 'messages') item.label = ctx.relabel(item);
             // The same item twice would be sent twice.
             if ((currentSession()?.context || []).some(i => i.kind === item.kind && JSON.stringify(i.ref) === JSON.stringify(item.ref))) throw new Error('That is in the list already.');
             changeContext(list => [...list, item]);
@@ -1553,8 +1555,9 @@ module.exports = {
             const i = itemOf(id), next = { ...i, ref: { ...i.ref } }, x = change && typeof change === 'object' ? change : {};
             if (i.kind === 'messages' && x.last != null) {
                 if (i.ref?.last == null) throw new Error('These are messages from one number to another.');
-                next.ref.last = Math.max(1, Math.min(ctx.MAX_LAST, Math.floor(Number(x.last)) || 1)); next.label = ctx.relabel(next.ref.last);
+                next.ref.last = ctx.lastOf(x.last, 1);
             } else { const pick = ctx.changePick(i.kind, i.pick, x); if (pick) next.pick = pick; else delete next.pick; }
+            if (i.kind === 'messages') next.label = ctx.relabel(next);
             changeContext(list => list.map(y => (y.id === id ? next : y)));
             keepPick(next);
             return true;

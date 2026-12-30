@@ -150,18 +150,30 @@ $('#btnStepsClose').addEventListener('click', () => P.invoke('stepsDismiss').the
 
 // ---- the last turn once more ----
 let replacing = null; // the last message being changed: { id: its session, at: when it was sent, draft: what was in the box }
+// Copies a text, and says so for a moment on the button itself (its sign is in panel.css: it is no word of the message)
+function copyButton(name, text, words = '') {
+    const b = el('button', 'copy', words); b.title = name; if (!words) b.setAttribute('aria-label', name);
+    b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(text()); } catch (e) { showError(e); return; }
+        b.classList.add('done'); if (words) b.textContent = 'Copied'; setTimeout(() => { b.classList.remove('done'); b.textContent = words; }, 1400);
+    });
+    return b;
+}
+// The whole conversation, as somebody would paste it somewhere: who said what, without the look-ups
+const allText = msgs => msgs.filter(m => m.role !== 'lookup' && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
 function turnActions(msgs) {
     const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
+    row.append(copyButton('Copy the whole conversation', () => allText(msgs), 'Copy all'));
     // (an applied change keeps its reply: its Undo is there)
     if (at < 0 || msgs.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) return row;
     const b = el('button', 'again', '↻ Try again');
     b.title = 'Ask the same once more: the last reply is replaced';
     b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at, sid: sid() }).then(refresh, e => { b.disabled = false; showError(e); }); });
-    row.append(b);
+    row.prepend(b);
     if (!msgs[at].answer) {
         const e = el('button', 'change', '✎ Edit my message');
         e.addEventListener('click', () => { const i = $('#input'); replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
-        row.append(e);
+        b.after(e);
     }
     return row;
 }
@@ -282,6 +294,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
     if (m.fallback) d.append(el('span', 'note', 'Sent through SillyTavern\'s current connection (no Connection Profile).'));
     if (m.error) d.append(el('span', 'err', m.error));
     if (end && m.role === 'assistant' && m.cost?.requests) d.append(costLine(m.cost));
+    if (!pending && m.content) d.prepend(copyButton('Copy', () => m.content));
     return d;
 }
 
@@ -1344,6 +1357,17 @@ async function loadTray() {
 // What is sent of an item: open under its line. id → its parts as the add-on gave them (null: on their way)
 const partsOpen = new Map(), partsFind = new Map(), HAS_PARTS = ['messages', 'card', 'preset', 'lorebook'];
 const RULE = { on: ['Only what is on', 'Only what is switched on in SillyTavern. What is off is named to the co-pilot, not sent'], all: ['All', 'Everything, also what is off'], none: ['None', 'Nothing of it, to tick only a few'] };
+// A choice of how many: buttons, and a number beside "Last" while that counts
+function howMany(name, id, key, now, choices, run, title = '') {
+    const row = el('div', 'row many'), rule = el('span', 'rule'), is = now === 'all' ? 'all' : now ? 'last' : 'none'; if (title) row.title = title;
+    rule.setAttribute('role', 'group'); rule.setAttribute('aria-label', name); row.append(el('span', 'what', name), rule);
+    for (const [k, text, n] of choices) {
+        const b = el('button', is === k ? 'on' : null, text); b.dataset.at = `${id}/${key}:${k}`; b.setAttribute('aria-pressed', String(is === k)); b.addEventListener('click', () => run(k === 'last' ? n : k === 'none' ? null : 'all')); rule.append(b);
+        if (k !== 'last' || is !== 'last') continue;
+        const i = el('input'); i.type = 'number'; i.min = '1'; i.value = String(n); i.dataset.at = `${id}/${key}`; i.setAttribute('aria-label', `${name}: how many`); i.addEventListener('change', () => run(i.value)); row.append(i);
+    }
+    return row;
+}
 function partsBox(it, look) {
     const v = partsOpen.get(it.id), box = el('div', 'parts'); box.dataset.of = it.id;
     if (!v) { box.append(el('div', 'where', 'Reading…')); return box; }
@@ -1352,9 +1376,9 @@ function partsBox(it, look) {
     const tick = (key, text, on, run, title) => { const l = el('label', 'part'), c = el('input'); c.type = 'checkbox'; c.checked = on; c.dataset.at = `${it.id}/${key}`; c.addEventListener('change', () => run(c.checked)); l.append(c, el('span', 'name', text)); if (title) l.title = title; return l; };
     if (v.kind === 'messages') {
         if (v.last != null) {
-            const row = el('label', 'row'), n = el('input'); n.type = 'number'; n.min = '1'; n.value = String(v.last); n.dataset.at = `${it.id}/last`; n.setAttribute('aria-label', 'How many messages');
-            n.addEventListener('change', () => pick({ last: n.value })); row.append('Last', n, 'messages'); box.append(row);
+            box.append(howMany('Messages', it.id, 'last', v.last, [['last', 'Last', v.last === 'all' ? 20 : v.last], ['all', v.count ? `All ${fmt(v.count)}` : 'All']], n => pick({ last: n })));
         }
+        if (v.thinks || v.think) box.append(howMany('AI thinking', it.id, 'think', v.think, [['none', 'None'], ['last', 'Last', v.think && v.think !== 'all' ? v.think : 3], ['all', `All ${fmt(v.thinks)}`]], n => pick({ think: n }), 'What the AI thought before it wrote its messages. Often longer than the messages themselves'));
         if (v.hidden || v.noHidden) box.append(tick('hidden', `Messages hidden from the AI too (${fmt(v.hidden)})`, !v.noHidden, on => pick({ hidden: on }), 'Messages with the ghost icon in SillyTavern'));
         if (!box.childElementCount) box.append(el('div', 'where', 'Nothing to choose here.'));
         return box;

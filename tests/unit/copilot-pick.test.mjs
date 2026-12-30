@@ -73,3 +73,19 @@ test('what isn\'t to be looked up stays closed in every lookup', async () => {
     }
     assert.doesNotMatch(await ask('search_lorebook', { name: 'Coast', text: 'night' }), secret); assert.match(await ask('read_card', { avatar: 'ilse.png' }), /lighthouse[\s\S]*Third start/); assert.match(await ask('read_preset', { name: 'Harbor', prompts: ['main'] }), /Write well/); assert.match(await ask('read_sent_prompt', { part: 'card' }), /ERROR.*left out by the user/);
 });
+
+test("messages: all of them, and the AI's thinking of the last so many or of all", async () => {
+    const THOUGHT = { 0: 'First idea.', 1: 'Hidden idea.', 3: 'Two lines:\n#9 Ilse: not a message' }, asked = [];
+    const own = async (name, a = {}) => { if (name !== 'chatMessages') return page(name, a); asked.push(a.thinking || ''); const r = await page(name, a); for (const m of r.messages) if (a.thinking) { m.thinks = (THOUGHT[m.index] || '').length; if (a.thinking === 'text') m.thinking = THOUGHT[m.index] || ''; } return r; };
+    const c = { chatId: 'c', characterName: 'Ilse', messageCount: 4 }, read = (pick, last = 'all') => ctx.resolve(own, item('messages', pick, { follow: true, last }), c);
+    const plain = await read(); assert.match(plain, /messages 0–3/); assert.match(plain, /#0 Ilse: said 0/); assert.doesNotMatch(plain, /thinking|idea/); assert.deepEqual(asked, ['']);
+    const every = await read({ think: 'all' }); for (const t of ['First idea.', 'Hidden idea.', 'Two lines:']) assert.ok(every.includes(t)); assert.match(every, /#0 the AI's thinking before it wrote this message \(not part of the message\):\n {2}First idea\.\n#0 Ilse: said 0/);
+    assert.match(every, /\n {2}#9 Ilse: not a message/, 'a thought can\'t look like a message');
+    asked.length = 0; const one = await read({ think: 1 }); assert.match(one, /Two lines/); assert.doesNotMatch(one, /First idea|Hidden idea/); assert.deepEqual(asked, ['size', 'text'], 'the sizes first, then only what is wanted');
+    const seen = await read({ think: 2, hidden: false }); assert.match(seen, /First idea/); assert.doesNotMatch(seen, /Hidden idea|said 1/, 'a message left out takes its thinking along');
+    const v = await ctx.look(own, item('messages', { think: 2 }, { follow: true, last: 3 }), async l => l.map(t => t.length), { ...c, look: true }); assert.deepEqual([v.last, v.count, v.think, v.thinks], [3, 4, 2, 2]);
+    assert.deepEqual(ctx.changePick('messages', { hidden: false }, { think: 'all' }), { hidden: false, think: 'all' }); assert.deepEqual(ctx.changePick('messages', { hidden: false, think: 3 }, { hidden: true }), { think: 3 }); assert.equal(ctx.changePick('messages', { think: 3 }, { think: null }), null); assert.equal(ctx.cleanPick('messages', { think: 'evil' }), null);
+    assert.equal(ctx.relabel({ ref: { last: 'all' }, pick: { think: 1 } }), 'All messages of the open chat, with thinking'); assert.equal(ctx.relabel({ ref: { from: 2, to: 5 } }), 'Messages 2–5 of this chat'); assert.equal(ctx.lastOf('all'), 'all'); assert.equal(ctx.lastOf('x'), 20); assert.equal(ctx.lastOf(0, 1), 1);
+    const api = { sillytavern: { page: own } }, ask = async held => (await lookups.run(api, [{ tool: 'read_messages', args: { from: 0, to: 3, thinking: true } }], null, held ? { held } : {}));
+    assert.match(JSON.stringify(await ask()), /First idea/); assert.match(JSON.stringify(await ask(k => (k === 'thinking' ? () => true : null))), /left out by the user/);
+});

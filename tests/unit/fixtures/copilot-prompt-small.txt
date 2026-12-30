@@ -34,7 +34,7 @@ Each is {"tool": "<name>", "args": {...}}, at most 8 at once (? = optional):
 - list_characters(search?): characters (avatar file + name), filtered by search
 - read_card(avatar, fields? [list]): a card's fields (all, or those named)
 - list_chats(avatar): the chat files of a character
-- read_messages(from (number), to (number)): messages of the open chat by index
+- read_messages(from (number), to (number), thinking? (true/false)): messages of the open chat by index (thinking: and the AI's thoughts)
 - search_messages(text, limit? (number)): messages of the open chat containing the text
 - list_presets(): chat completion preset names
 - read_preset(name, prompts? [list], regexes?): a chat completion preset: settings and prompts (all, or the identifiers named); or its regexes ("all": id and name; a word: whole, those with it)

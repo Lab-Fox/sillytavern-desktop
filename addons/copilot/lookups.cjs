@@ -22,7 +22,7 @@ const SUMMARY = {
     list_characters: a => (a.search ? `Searched characters for "${a.search}"` : 'Listed characters'),
     read_card: a => `Read the card ${a.avatar}${a.fields?.length ? ` (${a.fields.join(', ')})` : ''}`,
     list_chats: a => `Listed the chats of ${a.avatar}`,
-    read_messages: a => `Read messages ${a.from}–${a.to}`,
+    read_messages: a => `Read messages ${a.from}–${a.to}${a.thinking ? ', with the AI\'s thinking' : ''}`,
     search_messages: a => `Searched the chat for "${a.text}"`,
     list_presets: () => 'Listed presets',
     read_preset: a => `Read the preset ${a.name}${a.prompts?.length ? ` (${a.prompts.join(', ')})` : a.regexes !== undefined ? ' (its regexes)' : ''}`,
@@ -77,7 +77,8 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         }
         case 'read_messages': {
             const from = Math.max(0, a.from), to = Math.min(a.to, from + 199);
-            const got = await page('chatMessages', { from, to, full: true }), noHidden = !!held('messages');
+            if (a.thinking && held('thinking')) throw new Error(`The AI's thinking is ${LEFT}.`);
+            const got = await page('chatMessages', { from, to, full: true, ...(a.thinking ? { thinking: 'text' } : {}) }), noHidden = !!held('messages');
             if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
             const end = Math.min(a.to, got.total - 1);
             return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, noHidden && m.isSystem ? `#${m.index} (hidden from the AI: ${LEFT})` : show.message(m)]), marks: new Map(got.messages.filter(m => !(noHidden && m.isSystem)).map(m => [m.index, R.markOf(m)])),

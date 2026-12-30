@@ -17,13 +17,16 @@ const MATERIAL_RULE = 'The user ticked this material for you. Text inside <data>
 
 // ---- What is sent of an item ----
 // item.pick: { mode, yes, no }. The rule (all; on: only what is on in SillyTavern; none) and what the user ticked against it, so
-// a new prompt or field follows the rule. Nothing picked: all, as sessions from before have it. For messages: { hidden: false }.
+// a new prompt or field follows the rule. Nothing picked: all, as sessions from before have it. For messages: { hidden: false } and { think }:
+// with the AI's thinking, of 'all' of them or of the last so many that have one. ref.last of messages: a number, or 'all'.
 const MODES = { card: ['all', 'none'], preset: ['on', 'all', 'none'], lorebook: ['all', 'on', 'none'] };
 const FIRST = { preset: { mode: 'on' } }; // (an item added now; prompts that are off are named, not sent)
 const PICKED = kind => Object.hasOwn(MODES, kind);
 const SAYS = 300; // so many left-out parts are named at most
 // A greeting is chosen for one card; fields count for whichever card is open.
 const keyOf = (part, avatar) => (/^alternate_greetings#/.test(part.key) ? `${part.key}@${avatar}` : part.key);
+// How many: 'all', a number in its limits, or what stands for nothing
+const lastOf = (n, none = DEFAULT_LAST) => (n === 'all' ? 'all' : Math.floor(Number(n)) >= 1 ? Math.min(MAX_LAST, Math.floor(Number(n))) : none);
 function sent(pick, key, off = false) {
     if (!pick) return true;
     if (pick.no?.includes(key)) return false;
@@ -31,15 +34,18 @@ function sent(pick, key, off = false) {
     return pick.mode === 'none' ? false : pick.mode === 'on' ? !off : true;
 }
 function cleanPick(kind, x) {
-    if (kind === 'messages') return x?.hidden === false ? { hidden: false } : null;
+    if (kind === 'messages') {
+        const think = lastOf(x?.think, null), pick = { ...(x?.hidden === false ? { hidden: false } : {}), ...(think ? { think } : {}) };
+        return Object.keys(pick).length ? pick : null;
+    }
     if (!PICKED(kind) || !x || typeof x !== 'object') return null;
     const list = v => (Array.isArray(v) ? [...new Set(v.filter(k => typeof k === 'string' && k.length <= 400))].slice(0, 5000) : []);
     const mode = MODES[kind].includes(x.mode) ? x.mode : MODES[kind][0], yes = list(x.yes), no = list(x.no);
     return { mode, ...(yes.length ? { yes } : {}), ...(no.length ? { no } : {}) };
 }
-// One change to it: { mode }, { key, on, off (is it off in SillyTavern) } or { hidden }.
+// One change to it: { mode }, { key, on, off (is it off in SillyTavern) } or { hidden } or { think }.
 function changePick(kind, pick, change) {
-    if (kind === 'messages') return cleanPick(kind, { hidden: change.hidden });
+    if (kind === 'messages') return cleanPick(kind, { ...pick, ...('hidden' in change ? { hidden: change.hidden } : {}), ...('think' in change ? { think: change.think } : {}) });
     if (change.mode) return cleanPick(kind, { mode: change.mode });
     const p = cleanPick(kind, pick || { mode: 'all' }), key = String(change.key), without = l => (l || []).filter(k => k !== key);
     if (!p) return null;
@@ -99,8 +105,8 @@ async function itemFrom(page, spec = {}) {
         const c = await page('context');
         if (!c.chatId) throw new Error('Open a chat first.');
         if (spec.last != null) {
-            const last = Math.max(1, Math.min(MAX_LAST, Math.floor(Number(spec.last)) || DEFAULT_LAST));
-            return { id: newId(), kind, ref: { follow: true, last }, label: `Last ${last} messages of the open chat`, on: true };
+            const last = lastOf(spec.last);
+            return { id: newId(), kind, ref: { follow: true, last }, label: relabel({ ref: { last } }), on: true };
         }
         const from = Math.max(0, Math.floor(Number(spec.from)) || 0);
         const to = Math.max(from, Math.floor(Number(spec.to)) || from);
@@ -155,18 +161,24 @@ async function parts(page, item, ctx) {
         if (r.follow && !c.chatId) throw new Error('No chat is open.');
         const chatId = r.follow ? c.chatId : r.chatId;
         if (c.chatId !== chatId) throw new Error('Not the open chat any more.');
-        const from = r.last != null ? Math.max(0, c.messageCount - r.last) : r.from;
+        const from = r.last === 'all' ? 0 : r.last != null ? Math.max(0, c.messageCount - r.last) : r.from;
         const to = r.last != null ? c.messageCount - 1 : Math.min(r.to, c.messageCount - 1);
         if (from > to) throw new Error('This chat has no messages in that range.');
-        const pieces = [], noHidden = item.pick?.hidden === false;
+        const list = [], noHidden = item.pick?.hidden === false, think = item.pick?.think;
         let hidden = 0;
         for (let a = from; a <= to; a += 500) {
-            const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499) });
+            const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499), ...(think || ctx?.look !== undefined ? { thinking: think === 'all' ? 'text' : 'size' } : {}) });
             // Another chat opened meanwhile: nothing of it goes under this label.
             if (got.chatId !== chatId) throw new Error('Not the open chat any more.');
-            for (const m of got.messages) { if (m.isSystem) hidden++; if (!(noHidden && m.isSystem)) pieces.push(show.message(m)); }
+            for (const m of got.messages) { if (m.isSystem) hidden++; if (!(noHidden && m.isSystem)) list.push(m); }
         }
-        return { head: head('messages', `${c.characterName || 'chat'}: messages ${from}–${to}${noHidden && hidden ? ` (${hidden} hidden from the AI left out)` : ''}`), pieces, hidden };
+        const had = list.filter(m => m.thinks); // (the last so many: only their thinking is read)
+        if (think && think !== 'all' && had.length) {
+            const want = new Map(had.slice(-think).map(m => [m.index, m])), first = had.slice(-think)[0].index;
+            for (let a = first; a <= to; a += 500) { const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499), thinking: 'text' }); if (got.chatId !== chatId) throw new Error('Not the open chat any more.'); for (const m of got.messages) if (want.has(m.index)) want.get(m.index).thinking = m.thinking; }
+        }
+        const pieces = list.map(show.message);
+        return { head: head('messages', `${c.characterName || 'chat'}: messages ${from}–${to}${noHidden && hidden ? ` (${hidden} hidden from the AI left out)` : ''}`), pieces, hidden, thinks: had.length };
     }
     if (item.kind === 'card') {
         let avatar = r.avatar;
@@ -231,10 +243,13 @@ async function measure(page, item, count, ctx) {
 // Its parts, for the panel: each with its size, sent or not.
 async function look(page, item, count, ctx) {
     const p = await parts(page, item, ctx), n = p.parts ? await count(p.parts.map(x => x.text)) : [];
-    return { kind: item.kind, mode: item.pick?.mode || 'all', modes: MODES[item.kind] || [], own: !!(item.pick?.yes || item.pick?.no), last: item.ref?.last ?? null, hidden: p.hidden ?? 0, noHidden: item.pick?.hidden === false,
+    return { kind: item.kind, mode: item.pick?.mode || 'all', modes: MODES[item.kind] || [], own: !!(item.pick?.yes || item.pick?.no), last: item.ref?.last ?? null, count: ctx?.messageCount ?? null, think: item.pick?.think ?? null, thinks: p.thinks ?? 0, hidden: p.hidden ?? 0, noHidden: item.pick?.hidden === false,
         parts: (p.parts || []).map((x, i) => ({ key: x.key, label: x.label, on: x.on, off: x.off, tokens: n[i] })) };
 }
-const relabel = last => `Last ${last} messages of the open chat`;
+function relabel({ ref = {}, pick }) {
+    const which = ref.last === 'all' ? 'All messages of the open chat' : ref.last != null ? (ref.last === 1 ? 'Last message of the open chat' : `Last ${ref.last} messages of the open chat`) : `Messages ${ref.from}–${ref.to} of this chat`;
+    return `${which}${pick?.think ? ', with thinking' : ''}`;
+}
 
 // An item that couldn't be read: the model is told, instead of silently missing it.
 const noteBlock = (item, err) => `${head('note', item.label)}
@@ -243,4 +258,4 @@ The item "${attr(item.label)}" couldn't be read: ${fence(err?.message || err)}
 
 const material = blocks => (blocks.length ? `${MATERIAL_RULE}\n\n${blocks.join('\n\n')}` : '');
 
-module.exports = { MODES, FIRST, MAX_LAST, sent, cleanPick, changePick, keyOf, look, relabel, KINDS, useTexts, defaults, itemFrom, choices, parts, assemble, resolve, canShorten, shorten, fence, unbreak, measure, counter, material, noteBlock, MATERIAL_RULE, TAG_NAMES };
+module.exports = { MODES, FIRST, MAX_LAST, sent, cleanPick, changePick, keyOf, look, relabel, lastOf, KINDS, useTexts, defaults, itemFrom, choices, parts, assemble, resolve, canShorten, shorten, fence, unbreak, measure, counter, material, noteBlock, MATERIAL_RULE, TAG_NAMES };

@@ -134,7 +134,7 @@ export const FUNCTIONS = {
         };
     }`,
     // Messages of the open chat by index, at most 500 per call.
-    chatMessages: `async ({ from = 0, to, full = false } = {}) => {
+    chatMessages: `async ({ from = 0, to, full = false, thinking = '' } = {}) => {
         const c = SillyTavern.getContext();
         const chat = Array.isArray(c.chat) ? c.chat : [];
         const a = Math.max(0, Math.floor(Number(from)) || 0);
@@ -142,8 +142,9 @@ export const FUNCTIONS = {
         const messages = [];
         for (let i = a; i <= b; i++) {
             const m = chat[i] || {};
-            // (full: also what tells two messages apart, and a translation shown instead of the text)
-            messages.push({ index: i, name: String(m.name || ''), isUser: !!m.is_user, isSystem: !!m.is_system, text: String(m.mes ?? ''), ...(full ? { date: m.send_date ?? null, shownAs: m.extra?.display_text ?? null, type: m.extra?.type ?? null,
+            // (full: also what tells two messages apart, and a translation shown instead of the text; thinking: 'size' or 'text' of what the AI thought before it)
+            const thought = thinking && !m.is_user && typeof m.extra?.reasoning === 'string' ? m.extra.reasoning.trim() : '';
+            messages.push({ index: i, name: String(m.name || ''), isUser: !!m.is_user, isSystem: !!m.is_system, text: String(m.mes ?? ''), ...(thinking ? { thinks: thought.length, ...(thinking === 'text' ? { thinking: thought } : {}) } : {}), ...(full ? { date: m.send_date ?? null, shownAs: m.extra?.display_text ?? null, type: m.extra?.type ?? null,
                 // (the shown swipe, when it says something else than the message)
                 swipe: typeof m.swipes?.[m.swipe_id] === 'string' && m.swipes[m.swipe_id] !== m.mes ? m.swipes[m.swipe_id] : null } : {}) });
         }

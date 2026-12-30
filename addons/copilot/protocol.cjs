@@ -22,7 +22,7 @@ const TOOLS = {
     list_characters: { args: { search: 'string?' }, about: 'characters (avatar file + name), filtered by search' },
     read_card: { args: { avatar: 'string', fields: 'string[]?' }, about: 'a card\'s fields (all, or those named)' },
     list_chats: { args: { avatar: 'string' }, about: 'the chat files of a character' },
-    read_messages: { args: { from: 'int', to: 'int' }, about: 'messages of the open chat by index' },
+    read_messages: { args: { from: 'int', to: 'int', thinking: 'bool?' }, about: 'messages of the open chat by index (thinking: and the AI\'s thoughts)' },
     search_messages: { args: { text: 'string', limit: 'int?' }, about: 'messages of the open chat containing the text' },
     list_presets: { args: {}, about: 'chat completion preset names' },
     read_preset: { args: { name: 'string', prompts: 'string[]?', regexes: 'string?' }, about: 'a chat completion preset: settings and prompts (all, or the identifiers named); or its regexes ("all": id and name; a word: whole, those with it)' },
