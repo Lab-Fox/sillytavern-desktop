@@ -47,6 +47,7 @@
     const MIN_W = 240;
     const MIN_CHAT = 360;        // what a panel leaves the chat
     const ROOMY_W = 900;         // from here on SillyTavern's own columns fit
+    const PERSONA_W = 800, BESIDE_W = 620, BESIDE_CLASS = 'stdesk-layout-beside'; // the personas: the text of the chosen one stands beside the list from BESIDE_W on
     const DEFAULT_W = 400;
 
     // Each panel is SillyTavern's own drawer (a .drawer-content inside a
@@ -368,6 +369,11 @@
         .ptab { min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.78; }
         .ptab:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .ptab.active { opacity: 1; font-weight: 600; }
+        /* (several: one button with parts, so one sees that they can be clicked) */
+        .ptabs.many { flex: 0 1 auto; margin-inline-end: auto; gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+        .ptabs.many .ptab { height: 28px; padding: 0 11px; border-radius: 7px; opacity: 1; }
+        .ptabs.many .ptab:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 13%, transparent); }
+        .ptabs.many .ptab.active { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 34%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--SmartThemeQuoteColor) 65%, transparent); }
         .ptab.active:only-child { font-size: 15px; pointer-events: none; }
         .pbtn { flex: 0 0 auto; width: 28px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 13px; opacity: 0.55; }
         .pbtn:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
@@ -790,7 +796,7 @@
         if (pu.movingUI) return 'movable UI is on';
         const strip = cfgOverride && typeof cfgOverride === 'object' ? cfgOverride.strip !== false : showStrip;
         if (!strip && nativePinned()) return 'native pinned panels are in use'; // (with the strip they rest: restNativePins)
-        if (!allowCss && String(pu.custom_css || '').trim() && pu.custom_css_enabled !== false) return 'custom CSS is on';
+        if (!allowCss && String(pu.custom_css || '').replace(/\/\* Look by Co-pilot \*\/[\s\S]*?\/\* End of the look \*\//, '').trim() && pu.custom_css_enabled !== false) return 'custom CSS is on'; // (a look by the co-pilot keeps to the layout)
         if (pu.waifuMode) return 'visual novel mode is on';
         return '';
     }
@@ -881,7 +887,7 @@
     // allows: the chat keeps 360 pixels. What was dragged stays as it is when the window is too
     // small for it; only what is shown is less.
     const widthKey = key => groupOf(key)?.key || key;
-    const ownWidth = key => widths[widthKey(key)] ?? firstWidth;
+    const ownWidth = key => widths[widthKey(key)] ?? (key === 'persona' ? Math.max(firstWidth, Math.min(PERSONA_W, Math.round((window.innerWidth || 1280) * 0.45))) : firstWidth);
     const budget = () => Math.max(MIN_W, (window.innerWidth || 1280) - stripWidth() - MIN_CHAT);
     function shownWidths() {
         // (the character's form needs room: a width of its own while it is open)
@@ -907,11 +913,11 @@
     function markPanels() {
         const now = new Map();
         const w = shownWidths(), isBig = !!big && big.key === leftKey;
-        for (const [key, px] of [[leftKey, isBig ? (window.innerWidth || 1280) - stripWidth() : w.left], [pinnedKey, w.right]]) { const e = key && drawerElOf(panelByKey(key)); if (e) now.set(e, [px >= ROOMY_W, isBig && key === leftKey]); }
+        for (const [key, px] of [[leftKey, isBig ? (window.innerWidth || 1280) - stripWidth() : w.left], [pinnedKey, w.right]]) { const e = key && drawerElOf(panelByKey(key)); if (e) now.set(e, [px >= ROOMY_W, isBig && key === leftKey, key === 'persona' && px >= BESIDE_W]); }
         for (const e of new Set([...marked, ...now.keys()])) {
-            const [roomy, whole] = now.get(e) || [false, false];
-            e.classList.toggle(ROOMY_CLASS, roomy); e.classList.toggle(BIG_CLASS, whole);
-            if (roomy || whole) marked.add(e); else marked.delete(e);
+            const [roomy, whole, beside] = now.get(e) || [];
+            e.classList.toggle(ROOMY_CLASS, !!roomy); e.classList.toggle(BIG_CLASS, !!whole); e.classList.toggle(BESIDE_CLASS, !!beside);
+            if (roomy || whole || beside) marked.add(e); else marked.delete(e);
         }
         host?.classList.toggle('big', isBig);
     }
@@ -1160,7 +1166,7 @@
                 }
                 const titleName = el('span', 'ptitle-name', Tx('Characters'));
                 titleName.setAttribute('data-guide', 'layout-tab-characters');
-                wrap.replaceChildren(titleName, seg);
+                wrap.replaceChildren(titleName, seg); wrap.classList.remove('many');
                 continue;
             }
             wrap.replaceChildren(...tabs.map(k => {
@@ -1181,6 +1187,7 @@
                 b.addEventListener('click', () => { if (on) kit.parts.plus?.openPage?.(); });
                 wrap.append(b);
             }
+            wrap.classList.toggle('many', wrap.childElementCount > 1);
         }
     }
 
@@ -2794,7 +2801,7 @@
         allowCustomCss = false;
         focus = false;
         big = null;
-        for (const e of marked) e.classList.remove(ROOMY_CLASS, BIG_CLASS);
+        for (const e of marked) e.classList.remove(ROOMY_CLASS, BIG_CLASS, BESIDE_CLASS);
         marked.clear();
         watchEdges();
         focusBack = focusPin = null;

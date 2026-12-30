@@ -209,13 +209,13 @@ body.stdesk-mode-text [data-stdesk-part="promptmgr-bar"] {
 
 /* One column in the panels (Batch 26). SillyTavern lays them out for the whole width of the window:
    a panel that is wide enough (roomy: page/layout.js markPanels) keeps its columns. */
-body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy) :is(#user-settings-block-content, #persona-management-block, #wiTopBlock, #AdvancedFormatting > .flex-container, #rm_extensions_block .flex-container:has(> #extensions_settings)) {
+body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy, .stdesk-layout-beside) :is(#user-settings-block-content, #persona-management-block, #wiTopBlock, #AdvancedFormatting > .flex-container, #rm_extensions_block .flex-container:has(> #extensions_settings)) {
     flex-direction: column !important;
     flex-wrap: nowrap !important;
     gap: 12px;
 }
 
-body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy) :is(#UI-Theme-Block, #UI-Customization, #power-user-options-block, #power-user-option-checkboxes, .persona_management_left_column, .persona_management_right_column, #wiTopBlock > *, #ContextSettings, #InstructSettingsColumn, #SystemPromptColumn, #extensions_settings, #extensions_settings2) {
+body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roomy, .stdesk-layout-beside) :is(#UI-Theme-Block, #UI-Customization, #power-user-options-block, #power-user-option-checkboxes, .persona_management_left_column, .persona_management_right_column, #wiTopBlock > *, #ContextSettings, #InstructSettingsColumn, #SystemPromptColumn, #extensions_settings, #extensions_settings2) {
     width: 100% !important;
     max-width: none !important;
     flex: 0 0 auto !important;
@@ -223,6 +223,42 @@ body.stdesk-plus-layout.stdesk-plus-strip .drawer-content:not(.stdesk-layout-roo
 
 body.stdesk-plus-layout.stdesk-plus-strip #top-settings-holder > .drawer > .drawer-content :is(h3, h4, .standoutHeader) {
     margin-block: 12px 6px;
+}
+
+/* The personas (Batch 67a): the text of the chosen one stands beside the list and stays there while the list scrolls. In a
+   narrow panel the list scrolls in its own box, so the text below it is always in sight. */
+body.stdesk-plus-layout.stdesk-plus-strip #PersonaManagement.stdesk-layout-beside #persona-management-block {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-start;
+    gap: 16px;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #PersonaManagement.stdesk-layout-beside .persona_management_left_column {
+    flex: 0 0 clamp(250px, 42%, 420px) !important;
+    width: auto !important;
+    min-width: 0;
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #PersonaManagement.stdesk-layout-beside .persona_management_right_column {
+    position: sticky;
+    top: 0;
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0;
+    max-height: calc(100dvh - 70px);
+    overflow-y: auto;
+    padding-inline: 12px 4px;
+    border-inline-start: 1px solid var(--SmartThemeBorderColor);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #PersonaManagement.stdesk-layout-beside #persona_description {
+    height: clamp(180px, calc(100dvh - 420px), 1100px);
+}
+
+body.stdesk-plus-layout.stdesk-plus-strip #PersonaManagement:not(.stdesk-layout-beside) #user_avatar_block {
+    max-height: 40dvh;
+    overflow-y: auto;
 }
 
 /* (the list behind the field "Active worlds", out of sight: names with rare letters take long to lay out) */
