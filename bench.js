@@ -55,7 +55,18 @@ require('module').syncBuiltinESMExports();
 `;
 
 // In front of its page: an error that is only logged says where it came from too (SillyTavern catches those of extensions and logs them).
-const PRELOAD = `require('electron').contextBridge.executeInMainWorld({ func: () => { for (const k of ['error', 'warn']) { const f = console[k].bind(console); console[k] = (...a) => f(...a.map(x => (x instanceof Error && x.stack ? x.stack : x))); } } });\n`;
+const PRELOAD = `require('electron').contextBridge.executeInMainWorld({ func: () => { for (const k of ['error', 'warn']) { const f = console[k].bind(console); console[k] = (...a) => f(...a.map(x => (x instanceof Error && x.stack ? x.stack : x))); }
+    // (when each extension began and had run: SillyTavern loads them one after the other)
+    const T = window.__benchTimes = {}; new MutationObserver(l => { for (const m of l) for (const e of m.addedNodes) { const n = e.tagName === 'SCRIPT' && /\\/scripts\\/extensions\\/((?:third-party\\/)?[^/]+)\\//.exec(e.src)?.[1]; if (n) { T[n] = [performance.now(), 0]; e.addEventListener('load', () => { T[n][1] = performance.now(); }); } } }).observe(document, { childList: true, subtree: true }); } });\n`;
+
+// The time of each sample of a profile goes to the extension nearest to where the code was, up its callers ('': SillyTavern itself).
+export function cpuOf(profile) {
+    const by = new Map(profile.nodes.map(n => [n.id, n])), up = new Map(), who = new Map(), out = {};
+    for (const n of profile.nodes) for (const c of n.children || []) up.set(c, n.id);
+    const of = id => { const path = []; let w = null; for (let i = id; i !== undefined && w === null; i = up.get(i)) { if (who.has(i)) { w = who.get(i); break; } path.push(i); const m = /\/third-party\/([^/]+)\//.exec(by.get(i)?.callFrame.url || ''); if (m) w = decodeURIComponent(m[1]); } for (const i of path) who.set(i, w ?? ''); return w ?? ''; };
+    (profile.samples || []).forEach((id, i) => { const f = by.get(id)?.callFrame.functionName; if (f === '(idle)' || f === '(program)') return; const w = of(id); out[w] = (out[w] || 0) + Math.max(0, profile.timeDeltas[i + 1] ?? 0) / 1000; });
+    return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Math.round(v)]));
+}
 
 export function createBench({ userData, stRoot, freePort, startServer, stopServer, startAi, log, BrowserWindow, session, title = 'Test SillyTavern', changed = () => {}, quitting = () => false }) {
     const root = path.join(userData, 'bench'), code = path.join(root, 'SillyTavern'), data = path.join(root, 'data'), stampFile = path.join(root, 'stamp.json');
@@ -176,7 +187,8 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
     // How its data was when it had started: what is tried begins from there each time, whatever was done in it before.
     const base = path.join(root, 'base'), own = path.join(data, 'default-user'), parts = ['settings.json', 'chats', 'characters'];
     function keepBase() { fs.rmSync(base, { recursive: true, force: true }); for (const p of parts) if (fs.existsSync(path.join(own, p))) fs.cpSync(path.join(own, p), path.join(base, p), { recursive: true }); }
-    function toBase() { if (fs.existsSync(path.join(base, 'settings.json'))) for (const p of parts) { fs.rmSync(path.join(own, p), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, p))) fs.cpSync(path.join(base, p), path.join(own, p), { recursive: true }); } }
+    // (and none of the copies SillyTavern makes of its settings: the user's own for their extensions may be in them)
+    function toBase() { fs.rmSync(path.join(own, 'backups'), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, 'settings.json'))) for (const p of parts) { fs.rmSync(path.join(own, p), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, p))) fs.cpSync(path.join(base, p), path.join(own, p), { recursive: true }); } }
     async function openPage() {
         const partition = 'bench', home = `http://127.0.0.1:${port}`;
         ses = session.fromPartition(partition); // not "persist:": nothing kept
@@ -200,8 +212,51 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         wc.on('will-navigate', e => { if (!e.url.startsWith(`${home}/`)) e.preventDefault(); });
         wc.on('will-prevent-unload', e => e.preventDefault()); // (no question of the page holds it up)
         wc.on('console-message', e => { if (e.message.startsWith('[bench answer]')) { ai?.next?.push(e.message.slice(14)); return; } const level = e.level === 'error' ? 'error' : e.level === 'warning' ? 'warning' : ''; if (level) note('page', level, e.message, e.sourceId ? `${e.sourceId.replace(home, '')}:${e.lineNumber}` : ''); });
-        wc.on('render-process-gone', (_e, d) => note('page', 'error', `The page crashed (${d.reason}).`));
+        wc.on('render-process-gone', (_e, d) => quietCrash || note('page', 'error', `The page crashed (${d.reason}).`));
         await load();
+    }
+    // (an answer that never comes, from a page that hangs)
+    const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The page doesn\'t answer.')), ms); t.unref?.(); })]).finally(() => clearTimeout(t)); };
+    // Extensions of the user (copies of their code, never the ones they use) for a check: which of them breaks or slows the page.
+    let guests = false;
+    const guestsAt = path.join(data, 'default-user', 'extensions');
+    async function borrow(list) {
+        await win.webContents.loadURL('about:blank'); fs.rmSync(guestsAt, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = true;
+        for (const x of list) {
+            if (!/^[^\\/:*?"<>|]{1,120}$/.test(x.folder) || /^\.+$/.test(x.folder)) throw new Error('A name that can\'t be used.');
+            const from = path.resolve(x.from);
+            await fs.promises.cp(from, path.join(guestsAt, x.folder), { recursive: true, filter: async f => !/^(\.git|node_modules)$/.test(path.basename(f)) && !(await fs.promises.lstat(f)).isSymbolicLink() });
+        }
+    }
+    // One start of its page with some of them off. → { ready, ms, times: { name: ms }, error }
+    async function round({ off = [], settings = null, limit = 30000 } = {}) {
+        if (!guests) throw new Error('There are no extensions to check in it.');
+        const wc = win.webContents; await wc.loadURL('about:blank'); toBase();
+        const file = path.join(own, 'settings.json'), s = JSON.parse(fs.readFileSync(file, 'utf8'));
+        s.extension_settings = { ...settings, ...s.extension_settings, disabledExtensions: [...off] }; fs.writeFileSync(file, JSON.stringify(s));
+        entries = []; last = null; ai.seen?.splice(0); const t0 = Date.now(); let ready = false, error = '';
+        wc.loadURL(`http://127.0.0.1:${port}/`).catch(() => {});
+        while (!ready && Date.now() - t0 < limit) { await new Promise(r => setTimeout(r, 60)); ready = !!await within(wc.executeJavaScript(READY), 5000).catch(() => false); }
+        const ms = Date.now() - t0; let times = {};
+        if (ready) {
+            const T = await within(wc.executeJavaScript('window.__benchTimes || {}'), 5000).catch(() => ({})), l = Object.entries(T).sort((a, b) => a[1][0] - b[1][0]);
+            times = Object.fromEntries(l.map(([n, [a, b]], i) => [n, Math.max(0, Math.round((l[i + 1]?.[1][0] ?? (b || a)) - a))]));
+            await within(wc.executeJavaScript(SEED), 20000).catch(e => { error = String(e.message || e).slice(0, 300); }); await new Promise(r => setTimeout(r, 400));
+        } else { quietCrash = true; wc.forcefullyCrashRenderer(); await new Promise(r => setTimeout(r, 300)); quietCrash = false; }
+        changed(); return { ready, ms, times, error };
+    }
+    let quietCrash = false;
+    // Runs code in its page and says who used the processor meanwhile. → { value, cpu: { folder of an extension or '': ms }, style (ms for style and layout), script }
+    async function measure(codeText, ms = 60000) {
+        const wc = win.webContents, d = wc.debugger, cmd = (m, p) => d.sendCommand(m, p), sum = l => Object.fromEntries(l.metrics.map(m => [m.name, m.value * 1000]));
+        if (!d.isAttached()) d.attach('1.3');
+        try {
+            await cmd('Performance.enable'); await cmd('Profiler.enable'); await cmd('Profiler.setSamplingInterval', { interval: 500 }); await cmd('Profiler.start');
+            const a = sum(await cmd('Performance.getMetrics')); let value = null, error = '';
+            try { value = await within(wc.executeJavaScript(String(codeText), true), ms); } catch (e) { error = String(e.message || e).slice(0, 300); }
+            const b = sum(await within(cmd('Performance.getMetrics'), 10000)), { profile } = await within(cmd('Profiler.stop'), 20000);
+            return { value, error, cpu: cpuOf(profile), style: Math.round(b.RecalcStyleDuration - a.RecalcStyleDuration + b.LayoutDuration - a.LayoutDuration), script: Math.round(b.ScriptDuration - a.ScriptDuration) };
+        } finally { try { d.detach(); } catch { /* gone */ } }
     }
     async function load() {
         await win.webContents.loadURL(`http://127.0.0.1:${port}/`);
@@ -242,11 +297,12 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
             const wc = live(), at = path.join(own, 'extensions');
             if (files && (!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(folder) || Object.keys(files).some(f => !/^[a-z0-9][a-z0-9_-]{0,40}\.[a-z0-9]{1,5}$/i.test(f)))) throw new Error('A name that can\'t be used.');
             await wc.loadURL('about:blank'); await new Promise(r => setTimeout(r, 150));
-            fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); toBase();
+            fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = false; toBase();
             if (files) { fs.mkdirSync(path.join(at, folder), { recursive: true }); for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(at, folder, f), text); }
             entries = []; last = null; ai.seen?.splice(0); ai.next?.splice(0);
             await load(); await wc.executeJavaScript(SEED); await new Promise(r => setTimeout(r, 700)); changed(); return info();
         }),
+        borrow: list => alone(() => { live(); return borrow(list); }), round: o => alone(() => { live(); return round(o); }), measure: (c, ms) => alone(() => { live(); return measure(c, ms); }),
         sent: () => (ai?.seen || []).map(s => s.text),
         show() { live(); win.show(); win.focus(); changed(); return info(); },
         hide() { if (info().visible) win.hide(); changed(); return info(); },

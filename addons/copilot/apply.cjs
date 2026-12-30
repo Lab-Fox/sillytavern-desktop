@@ -24,6 +24,7 @@ const persona = require('./apply-persona.cjs');
 const preset = require('./apply-preset.cjs');
 const looks = require('./looks.cjs');
 const build = require('./build.cjs');
+const repair = require('./repair.cjs');
 const MAX_NAME = 100;
 
 const cardRel = (h, avatar) => `data/${h}/characters/${avatar}`;
@@ -114,6 +115,7 @@ async function currentOf(api, p, turn = {}) {
         if (chat.OPS.has(p.op)) return await chat.currentOf(api, p, turn);
         if (looks.OPS.has(p.op)) return await looks.currentOf(api, p);
         if (persona.OPS.has(p.op)) return await persona.currentOf(api, p, turn);
+        if (repair.OPS.has(p.op)) return await repair.currentOf(api, p);
         if (preset.OPS.has(p.op)) return await preset.currentOf(api, p);
         if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) {
             const c = await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar });
@@ -139,6 +141,7 @@ async function applyProposal(api, p) {
         if (chat.OPS.has(p.op)) return await chat.applyChat(api, p);
         if (looks.OPS.has(p.op)) return await looks.applyLook(api, p);
         if (build.OPS.has(p.op)) return await build.apply(api, p);
+        if (repair.OPS.has(p.op)) return await repair.apply(api, p);
         if (persona.OPS.has(p.op)) return await persona.applyPersona(api, p);
         if (preset.OPS.has(p.op)) return await preset.applyPreset(api, p);
         switch (p.op) {
@@ -302,6 +305,7 @@ async function undoChange(api, change, { choice } = {}) {
         if (choice === 'file') return fail('Put back just the messages: the whole chat file can\'t be put back while SillyTavern holds it.');
         return chat.undoChat(api, change, e, { choice });
     }
+    if (repair.OPS.has(change.op)) { try { return await repair.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (build.OPS.has(change.op)) { try { return await build.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (looks.OPS.has(change.op)) return choice === 'file' ? fail('Put back just the look: settings.json holds every other setting too.') : looks.undoLook(api, change, e, { choice });
     if (persona.OPS.has(change.op)) {

@@ -45,6 +45,8 @@ const TOOLS = {
     // (told in the playbook make-extension: build.cjs)
     try_extension: { args: { name: 'string?', files: 'object?', edits: 'object[]?', test: 'string?' }, about: 'tries an extension in the test SillyTavern', quiet: true },
     read_extension: { args: { name: 'string?' }, about: 'the files of an extension you made', quiet: true },
+    // (and in the playbook find-fault: repair.cjs)
+    check_extensions: { args: { again: 'bool?' }, about: 'which of the user\'s extensions break or slow SillyTavern', quiet: true },
     read_st_code: { args: { search: 'string?', file: 'string?', from: 'int?', guide: 'string?' }, about: 'SillyTavern\'s own code and guides', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
@@ -91,6 +93,7 @@ const OPS = {
     // (quiet: told only in its playbook, make-look)
     change_look: { args: { name: 'string?', values: 'object', css: 'string?' }, quiet: true },
     install_extension: { args: {}, quiet: true },
+    switch_extension: { args: { folder: 'string', on: 'bool' }, quiet: true },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but

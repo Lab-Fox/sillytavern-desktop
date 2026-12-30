@@ -47,6 +47,10 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 - While it builds, only your words and texts you added are sent, not the chat or the card that is open.
 - It takes more requests than a question. The line under the reply tells how many requests and tokens it took. Stop ends it at any time.
 
+**A faulty extension.** **⋯ → Check my extensions** finds the one that breaks or slows SillyTavern. Copies of your extensions run in the test SillyTavern with a made-up chat: first none, then all, and when SillyTavern doesn't come up with all, halves of them until the guilty one is found. You see for each whether it works, how long it takes to load, how long it keeps the processor busy, and its errors. **Turn off** uses SillyTavern's own switch, also when SillyTavern's page doesn't come up any more. It works without an AI; **Ask the co-pilot about it** sends the result (names of your extensions, times and errors) to the AI you picked.
+- Your settings of the extensions go along if you want, without keys and passwords. The copies are deleted after the check.
+- The test has no internet, no server plugins and only a short chat: an extension that is slow only in your long chats may look fine here.
+
 **Big jobs.** For a job with many parts ("a lorebook with 15 entries for this town") it first tells its plan and asks. The step it is at stands at the top, with how far the job is; a click on **Step 2 of 5** shows them all. A step with changes is done when you applied them. **Continue** goes on with the next one, **Drop the plan** ends it.
 
 **Not quite right?**

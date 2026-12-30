@@ -3996,6 +3996,8 @@ if (gotLock) {
                     if (!wc) throw new Error(t('Open SillyTavern first.'));
                     return stpage.run(wc, name, args, opts);
                 },
+                // Its page anew, though it hangs (a script that never ends keeps an ordinary reload waiting)
+                restartPage: () => { const wc = mainStPage(); if (!wc) throw new Error(t('Open SillyTavern first.')); wc.forcefullyCrashRenderer(); wc.reload(); return true; },
             },
         });
         addons.initAddons({ logLine, userData: USER_DATA, extensionsDir: ext.extensionsDir() });

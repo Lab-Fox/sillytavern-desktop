@@ -17,7 +17,7 @@ fs.rmSync(DATA, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, 'addons', 'copilot'), path.join(DATA, 'extensions', 'copilot'), { recursive: true, filter: src => !/[\\/](user|downloads)$|data\.json$/.test(src) });
 fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({ ...TEST_SETTINGS, sillytavernPath: CLONE, desktopExtensions: { copilot: true }, plus: true, performance: { mode: 'off', custom: {} } }));
 
-let a, P, Q, fake;
+let lastPort = 20432, a, P, Q, fake;
 const waitFor = async (fn, ms = 10000) => { let r; for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { r = await fn().catch(() => null); if (r) return r; } return r; };
 const until = (e, ms) => waitFor(() => P.ev(e), ms);
 const shot = async n => { if (SHOTS) { const [w, h] = await Q.ev(`[innerWidth, innerHeight]`); await Q.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false }); await sleep(200); fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${n}.png`), Buffer.from((await Q.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); if (n !== '4-narrow') await Q.send('Emulation.clearDeviceMetricsOverride'); } };
@@ -83,9 +83,9 @@ try {
     check('the user\'s SillyTavern: not one file is different', snap() === before);
     await press('#btnBenchReset'); check('Start anew asks once', /sure\?/.test(await Q.ev(`document.querySelector('#btnBenchReset').textContent`))); await press('#btnBenchReset'); await waitFor(async () => /isn't running/.test(await line()), 20000); check('its data is gone, its files stay', !fs.existsSync(path.join(BENCH, 'data')) && fs.existsSync(path.join(CODE, 'server.js')));
     await press('#btnBenchRemove'); await press('#btnBenchRemove'); await waitFor(async () => /isn't made yet/.test(await line()), 20000); check('Remove: all of it, and the user\'s modules are untouched', !fs.existsSync(BENCH) && fs.readdirSync(path.join(CLONE, 'node_modules')).length === modules && fs.existsSync(path.join(CLONE, 'node_modules', 'express', 'package.json')), await line());
-    await press('#btnBenchStart'); await runs(); check('(running while the app quits)', /^It runs/.test(await line()), await line());
+    await press('#btnBenchStart'); await runs(); lastPort = (await Q.ev(`await desktopPanel.invoke('bench')`)).info.port; check('(running while the app quits)', /^It runs/.test(await line()), await line());
 } catch (e) { check('test ran to the end without an exception', false, `${String(e.stack || e).slice(0, 700)} ${await Q?.ev("document.querySelector('#log')?.innerText.slice(-600)").catch(() => '')}`); } finally {
-    { const t = Date.now(); let ok = true; try { await a?.quit(); } catch { ok = false; } check('the app quits with it, in good time', ok && Date.now() - t < 20000, String(Date.now() - t)); await sleep(1500); check('and no server of it is left', !await fetch('http://127.0.0.1:20432/', { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)); }
+    { const t = Date.now(); let ok = true; try { await a?.quit(); } catch { ok = false; } check('the app quits with it, in good time', ok && Date.now() - t < 20000, String(Date.now() - t)); await sleep(1500); check('and no server of it is left', !await fetch(`http://127.0.0.1:${lastPort}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)); }
     try { await fake?.close(); } catch { /* closed */ }
     fs.rmSync(FILE, { force: true });
     if (own) fs.writeFileSync(OWN, own);

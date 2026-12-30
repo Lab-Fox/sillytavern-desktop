@@ -216,4 +216,4 @@ async function undo(api, change, e, { choice } = {}) {
     return { ok: true, how: 'item', reload: true };
 }
 
-module.exports = { nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };
+module.exports = { HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };

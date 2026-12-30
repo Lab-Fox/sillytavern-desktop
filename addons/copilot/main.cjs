@@ -13,6 +13,7 @@ const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const looks = require('./looks.cjs');
 const build = require('./build.cjs');
+const repair = require('./repair.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const textFiles = require('./texts.cjs');
@@ -483,6 +484,30 @@ function textOf(s, name) {
 const pictures = new Map(); // session or proposal id → data: PNG
 const stores = new Map(); // (one object per session)
 const draftStore = (sid, dir) => ({ of: stores.get(sid) || (stores.set(sid, {}), stores.get(sid)), get: () => readSession(sid, dir)?.build || null, set: (d, picture) => { const s = readSession(sid, dir); if (!s) return; s.build = d; saveSession(s, dir); if (picture) pictures.set(sid, picture); else pictures.delete(sid); if (pictures.size > 20) pictures.delete(pictures.keys().next().value); } });
+// ---- which extension breaks or slows SillyTavern (repair.cjs) ----
+let checking = null; // { step, ctl, run }
+function checkUp({ mine = true, signal = null } = {}) {
+    if (checking) return checking.run;
+    if (busy?.what === 'try') throw new Error('The co-pilot is trying an extension in the test SillyTavern: wait a moment.');
+    const ctl = new AbortController(); signal?.addEventListener('abort', () => ctl.abort());
+    checking = { step: { what: 'start' }, ctl, error: '' };
+    checking.run = repair.check(api, { mine, signal: ctl.signal, step: x => { if (checking) { checking.step = x; push({ type: 'repair' }); } } })
+        .then(r => { api.storage.set('checkUp', { ...r, st: hashOf(folder()) }); return r; }).finally(() => { checking = null; push({ type: 'repair' }); });
+    push({ type: 'repair' }); return checking.run;
+}
+// SillyTavern's page anew; one that hangs doesn't answer, and is started again from outside.
+async function reloadPage() {
+    const r = await Promise.race([page('reloadPage').catch(() => null), new Promise(x => { setTimeout(() => x(null), 6000); })]);
+    if (r?.refused) return { ok: false, error: r.refused };
+    if (!r?.ok && api.sillytavern.restartPage) api.sillytavern.restartPage(); else if (!r?.ok) return { ok: false, error: 'SillyTavern\'s page doesn\'t answer. Close its tab and open it again.' };
+    return { ok: true };
+}
+const lastCheck = () => { const r = api.storage.get('checkUp', null); return r?.st === hashOf(folder()) ? r : null; };
+// (for the model: the last one when it is fresh and the extensions are the same)
+async function checkForModel(again, signal) {
+    const last = lastCheck(), now = (await repair.installed(api)).list, same = last && now.length === last.list.length && now.every(x => last.list.some(y => y.folder === x.folder && y.on === x.on && y.version === x.version));
+    return repair.inWords(!again && same && Date.now() - last.at < 30 * 60000 ? last : await checkUp({ signal }));
+}
 const isBuilding = s => !!s?.messages.findLast(m => m.role === 'user')?.playbooks?.some(p => p.name === BUILDER);
 // What the user left out and doesn't want looked up either (null: nothing of this kind).
 function heldOf(s, c) {
@@ -507,7 +532,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()) });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -1236,7 +1261,7 @@ async function run(s) {
                     append({ role: 'assistant', content: '', limit: true, note: isBuilding(readSession(s.id, dir)) ? `Stopped after ${step} rounds: it doesn't work yet. "Continue" lets it go on; another model may do better.` : `Stopped after ${step} rounds of looking things up.`, at: Date.now() });
                     break;
                 }
-                if (wanted.some(l => l.tool === 'try_extension')) { busy.what = 'try'; }
+                if (wanted.some(l => l.tool === 'try_extension')) { if (checking) await checking.run.catch(() => {}); busy.what = 'try'; } else if (wanted.some(l => l.tool === 'check_extensions')) busy.what = 'check';
                 push({ type: 'step', sessionId: s.id });
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
@@ -1419,7 +1444,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1432,6 +1457,7 @@ function targetKey(p) {
         case 'update_story': return 'story';
         case 'change_look': return 'look';
         case 'install_extension': return `extension:${p.shown?.folder}`;
+        case 'switch_extension': return `extension:${p.folder}`;
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1735,7 +1761,7 @@ module.exports = {
         h('buildPicture', id => pictures.get(String(id)) || null);
         // The extension of a card in the test SillyTavern's own window, to try it by hand
         h('buildOpen', async id => { const { p } = locate(String(id)); if (p.op !== 'install_extension' || !p.shown?.files) throw new Error('That isn\'t an extension.'); if (busy?.what === 'try') throw new Error('The co-pilot is trying something in it: wait a moment.'); await api.bench.start(); await api.bench.trial(p.shown.folder, p.shown.files); api.bench.show(); return { ok: true }; });
-        h('buildReload', async id => { const { at } = locate(String(id)); const r = await page('reloadPage'); if (r?.refused) return { ok: false, error: r.refused }; withProposal(at, String(id), x => { delete x.reload; }); return { ok: true }; });
+        h('buildReload', async id => { const { at } = locate(String(id)); const r = await reloadPage(); if (!r.ok) return r; withProposal(at, String(id), x => { delete x.reload; }); return { ok: true }; });
         h('lookTry', async (id, on) => { const { p } = locate(String(id)); if (p.op !== 'change_look' || !p.shown?.values) throw new Error('That isn\'t a look.'); return tryLook(p, on !== false); });
         h('undo', (id, choice) => undoOne(String(id), choice));
         // A click on one of the co-pilot's choices: sent as the user's answer to that question.
@@ -1743,6 +1769,12 @@ module.exports = {
         // Stop only the reply of the session it was pressed in.
         h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
         // The test SillyTavern (the app's bench.js). An older app has none.
+        // The page "Check my extensions"
+        h('repair', async () => { const r = lastCheck(), now = api.bench?.round ? (await repair.installed(api).catch(() => ({ list: [] }))).list : []; return { old: !api.bench?.round, running: checking?.step || null, count: now.filter(x => x.on).length, result: r && { ...r, list: r.list.filter(x => now.some(y => y.folder === x.folder)).map(x => ({ ...x, on: now.find(y => y.folder === x.folder).on })) } }; });
+        h('repairRun', async o => { await checkUp({ mine: o?.mine !== false }); return { ok: true }; });
+        h('repairStop', () => { checking?.ctl.abort(); return { ok: true }; });
+        h('repairSwitch', async (f, on) => { const r = await repair.turn(api, String(f), on === true); push({ type: 'repair' }); return r; });
+        h('repairReload', () => reloadPage());
         h('bench', () => (api.bench ? { info: api.bench.info(), errors: api.bench.errors().slice(-40).reverse() } : { info: { state: 'stopped', old: true }, errors: [] }));
         h('benchPicture', () => api.bench.picture({ width: 760 }));
         h('benchDo', what => { if (!['start', 'stop', 'show', 'reset', 'remove'].includes(what)) throw new Error('Unknown.'); return api.bench[what](); });

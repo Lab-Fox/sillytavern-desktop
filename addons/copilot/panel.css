@@ -362,3 +362,20 @@ textarea { flex: 1; resize: none; padding: 8px 11px; min-height: 44px; max-heigh
 .powers .hot { color: var(--warn); font-weight: 600; }
 .code pre .plus { background: color-mix(in srgb, var(--good) 22%, transparent); display: inline-block; min-width: 100%; }
 .code pre .minus { background: color-mix(in srgb, var(--bad) 22%, transparent); display: inline-block; min-width: 100%; }
+
+/* the check of the extensions */
+#repairState { font-weight: 600; overflow-wrap: anywhere; }
+#repairState.bad { color: var(--bad); }
+#repairState.warn { color: var(--warn); }
+#repairState.good { color: var(--good); }
+#repairList { display: flex; flex-direction: column; gap: 10px; }
+#repairList[hidden] { display: none; }
+.extrow { padding-left: 10px; border-left: 2px solid var(--border); font-size: 13px; }
+.extrow .row { justify-content: space-between; align-items: flex-start; }
+.extrow .row b { font-size: 14px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.extrow .row button { font-size: 13px; padding: 3px 10px; flex: none; }
+.extrow.bad { border-color: var(--bad); }
+.extrow.bad .says { color: var(--bad); }
+.extrow.warn { border-color: var(--warn); }
+.extrow.warn .says { color: var(--warn); }
+.extrow.good { border-color: var(--good); }

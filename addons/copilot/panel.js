@@ -84,7 +84,7 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : '') }, true));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
@@ -370,6 +370,7 @@ const TARGET = {
     delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     update_story: p => `Story so far, up to message #${p.to}`,
+    switch_extension: p => `Switch ${p.on ? 'on' : 'off'} "${p.shown?.name || p.folder}"`,
     install_extension: p => `Extension "${p.shown?.name || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
@@ -543,7 +544,7 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
@@ -793,7 +794,7 @@ function proposal(p) {
     if (p.change && p.state === 'undone' && p.undoRest) row.append(act('Undo the rest', '', () => P.invoke('undo', p.id)));
     if (p.reload && ['applied', 'undone'].includes(p.state)) row.prepend(act('Reload SillyTavern', 'primary', () => P.invoke('buildReload', p.id)));
     c.append(row);
-    if (p.reload && ['applied', 'undone'].includes(p.state)) c.append(el('div', 'note', p.state === 'applied' ? 'It starts when SillyTavern\'s page is loaded anew.' : 'It is gone when SillyTavern\'s page is loaded anew.'));
+    if (p.reload && ['applied', 'undone'].includes(p.state)) c.append(el('div', 'note', p.op === 'switch_extension' ? 'It counts when SillyTavern\'s page is loaded anew.' : p.state === 'applied' ? 'It starts when SillyTavern\'s page is loaded anew.' : 'It is gone when SillyTavern\'s page is loaded anew.'));
     if (isOpen(p) && againOn?.id === p.id && !st.busy) c.append(againBox(p));
     if (p.note && p.state === 'applied') c.append(el('div', 'note', p.note));
     if (p.error && p.state === 'failed') c.append(el('div', 'err', p.error));
@@ -804,7 +805,7 @@ function proposal(p) {
         const MADE = { create_card: 'Delete the card anyway', create_lorebook: 'Delete the lorebook anyway', create_persona: 'Delete the persona anyway', create_preset: 'Delete the preset anyway' };
         const made = Object.hasOwn(MADE, p.op);
         // SillyTavern holds these and saves them whole: only the item can go back.
-        const pageHeld = /_message|_in_chat$|_story$|persona|preset|playbook|extension/.test(p.op);
+        const pageHeld = /_message|_in_chat$|_story$|persona|preset|playbook|_extension/.test(p.op);
         const box = el('div', 'conflict');
         box.append(el('div', 'q', 'This changed after the co-pilot\'s change. What should Undo do?'));
         box.append(el('div', 'label', 'Now:'), el('div', 'now', show(p.conflict.current)));
@@ -899,7 +900,7 @@ $('#btnDeleteYes').addEventListener('click', () => {
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
 // ---- the pages: the job, and one other at a time over it ----
-const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', bench: '#benchBox', request: '#previewBox' };
+const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', bench: '#benchBox', repair: '#repairBox', request: '#previewBox' };
 const TABS = { job: '#btnJob', sees: '#btnSees', changes: '#btnChanges', books: '#btnBooks' };
 const pageOpen = () => Object.keys(PAGES).find(k => !$(PAGES[k]).hidden) || 'job';
 function goJob() { for (const s of Object.values(PAGES)) $(s).hidden = true; }
@@ -944,6 +945,33 @@ async function loadBench({ picture = false } = {}) {
     if (job === benchPic && src) { $('#benchPicture').src = src; $('#benchPicture').hidden = false; }
 }
 const benchDo = what => { P.invoke('benchDo', what).then(() => loadBench({ picture: true }), async e => { await loadBench(); if (benchNow?.info.state !== 'broken') $('#benchState').textContent = String(e.message || e); }); setTimeout(loadBench, 150); };
+// ---- which extension breaks or slows SillyTavern ----
+const STEP = { start: () => 'Starting the test SillyTavern…', copy: x => `Copying ${num(x.n, 'extension')}…`, none: () => 'Trying it without extensions…', all: x => `Trying it with ${x.n === 1 ? 'the one' : `all ${x.n}`}…`, halves: x => `Looking for the one: ${x.n} of them switched on…`, rest: x => `Trying it with the other ${x.n}…` };
+const VERDICT = { stops: ['bad', 'SillyTavern doesn\'t come up with it'], breaks: ['bad', 'Writing or changing chats stops working with it'], together: ['bad', 'SillyTavern doesn\'t come up when these are on together'], errors: ['warn', 'Has errors'], slow: ['warn', 'Slow'], unknown: ['', 'Couldn\'t be checked'], cut: ['', 'Only errors that may come from the test: it has no internet and no server plugins'], fine: ['good', 'Fine'], off: ['', 'Switched off, not checked'] };
+const secs = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+let repairNow = null, repairError = '', repairTurned = false;
+async function loadRepair() { try { repairNow = await P.invoke('repair'); } catch (e) { repairError = String(e.message || e); } drawRepair(); }
+function drawRepair() {
+    const v = repairNow; if (!v) return; const r = v.result, run = v.running, worst = r?.list.filter(x => ['stops', 'breaks', 'together', 'errors', 'slow'].includes(x.verdict)) || [];
+    $('#btnRepairRun').hidden = !!run; $('#btnRepairRun').disabled = !!v.old || !v.count; $('#btnRepairRun').textContent = r ? 'Check again' : 'Check them'; $('#btnRepairStop').hidden = !run; $('#repairMine').disabled = !!run;
+    $('#repairState').className = run ? '' : repairError ? 'bad' : r ? (worst.length ? 'warn' : 'good') : '';
+    $('#repairState').textContent = v.old ? 'This needs a newer SillyTavern Desktop.' : run ? STEP[run.what](run) : repairError || (r?.none ? `${worst.length ? `${num(worst.length, 'extension')} to look at.` : 'Nothing found: they all work here.'} SillyTavern's page was ready after ${secs(r.none.ms)} without extensions${r.all ? `, ${secs(r.all.ms)} with ${r.without ? 'the others' : 'all of them'}` : ''}.` : v.count ? `${num(v.count, 'extension')} switched on.` : 'You have no extensions that are switched on.');
+    $('#repairList').hidden = !!run; $('#repairList').replaceChildren(...(r?.list || []).map(x => {
+        const [cls, says] = VERDICT[x.verdict], d = el('div', `extrow ${cls}`), top = el('div', 'row'), b = el('button', '', x.on ? 'Turn off' : 'Turn on');
+        b.setAttribute('aria-label', `${b.textContent}: ${x.name}`); b.addEventListener('click', async () => { b.disabled = true; repairError = ''; const a = await P.invoke('repairSwitch', x.folder, !x.on).catch(e => ({ ok: false, error: String(e.message || e) })); if (a.ok) repairTurned = true; else repairError = a.error; await loadRepair(); });
+        top.append(el('b', null, x.name), b); d.append(top, el('div', 'says', says));
+        if (!['off', 'stops', 'together', 'unknown'].includes(x.verdict)) d.append(el('div', 'msgline', `Loading ${secs(x.start)}, at work ${secs(x.use)}${x.draw ? `, drawing the page ${secs(x.draw)} more` : ''}`));
+        if (x.errors.length) { const e = el('details', 'code'); e.append(el('summary', 'msgline', num(x.errors.length, 'error')), el('pre', null, x.errors.map(y => y.text + (y.count > 1 ? ` (${y.count} times)` : '')).join('\n\n'))); d.append(e); }
+        return d;
+    }));
+    $('#btnRepairReload').hidden = !repairTurned || !!run; $('#btnRepairAsk').hidden = !r?.none || !!run || !st?.available;
+}
+$('#btnRepair').addEventListener('click', () => { $('#repairBox').hidden = false; loadRepair(); });
+$('#btnRepairClose').addEventListener('click', () => { $('#repairBox').hidden = true; });
+$('#btnRepairRun').addEventListener('click', async () => { repairError = ''; const p = P.invoke('repairRun', { mine: $('#repairMine').checked }).catch(e => { repairError = String(e.message || e).replace(/^Stopped\.$/, 'Stopped.'); }); await loadRepair(); await p; await loadRepair(); });
+$('#btnRepairStop').addEventListener('click', () => { $('#btnRepairStop').disabled = true; P.invoke('repairStop').finally(() => { $('#btnRepairStop').disabled = false; }); });
+$('#btnRepairReload').addEventListener('click', async () => { const a = await P.invoke('repairReload').catch(e => ({ ok: false, error: String(e.message || e) })); if (a.ok) repairTurned = false; repairError = a.ok ? '' : a.error; drawRepair(); });
+$('#btnRepairAsk').addEventListener('click', () => { goJob(); const i = $('#input'); i.value = '/find-fault What did the check of my extensions find, and what should I do?'; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); });
 $('#btnBench').addEventListener('click', () => { $('#benchBox').hidden = false; loadBench({ picture: true }); });
 $('#btnBenchClose').addEventListener('click', () => { $('#benchBox').hidden = true; });
 for (const [s, what] of [['Start', 'start'], ['Stop', 'stop'], ['Show', 'show']]) $(`#btnBench${s}`).addEventListener('click', () => benchDo(what));
@@ -1056,6 +1084,7 @@ P.onMessage(m => {
     }
     if (m?.type === 'state') { profiles = null; loadTheme(); refresh(); return; }
     if (m?.type === 'step' || m?.type === 'sessions') { refresh(); return; }
+    if (m?.type === 'repair') { if (!$('#repairBox').hidden) loadRepair(); return; }
     if (m?.type === 'bench') { if (!$('#benchBox').hidden) loadBench(); return; }
     if (m?.type !== 'turn' || !st) return;
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }

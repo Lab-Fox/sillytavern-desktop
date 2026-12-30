@@ -118,7 +118,16 @@ export const FUNCTIONS = {
         const s = await import('/script.js');
         if (s.isGenerating?.() || document.body.dataset.generating) return { refused: 'The AI is still answering. Try again when it has finished.' };
         if (document.querySelector('#curEditTextarea')) return { refused: 'A message is being edited. Save it first.' };
-        await s.saveSettings(); setTimeout(() => location.reload(), 60);
+        if (s.settingsReady) await s.saveSettings(); setTimeout(() => location.reload(), 60);
+        return { ok: true };
+    }`,
+    // SillyTavern's own switch for an extension; the page is loaded anew by the user. A page that isn't ready says nothing.
+    extensionSwitch: `async ({ name, on }) => {
+        const s = await import('/script.js'), e = await import('/scripts/extensions.js');
+        if (!s.settingsReady) return { ok: false };
+        if (!e.extensionNames.includes(name)) return { refused: 'SillyTavern doesn\\'t know that extension: reload its page first.' };
+        const off = e.extension_settings.disabledExtensions.includes(name);
+        if (off === !!on) await (on ? e.enableExtension : e.disableExtension)(name, false);
         return { ok: true };
     }`,
     lookSet: `async ({ values = {}, css = null, theme = null, saveAs = null } = {}) => {
