@@ -51,13 +51,16 @@ const MEANS = [
     ['settings', /bad request|(?:^|(?:status|code|error|http)(?: code)?[\s:(\[]{0,3})400\b|unsupported (parameter|value)|not permitted|invalid (parameter|value|argument|request)|unrecognized|: range:|invalid type|validation error|extra (inputs|fields)|(unknown|unexpected|extra) (field|parameter|property|argument)|must be (of type|one of|an? (boolean|bool|number|integer|string|object))/i],
 ];
 // tr: SillyTavern's translation of its own texts. null: nobody knows, it stays as it is.
+// about: { id, name } of a setting that was sent and that the message names.
 // extras: extra parameters went out with the request (page/params.js) and it can be sent again.
-export function explain({ title, message } = {}, tr = s => s, { extras = false } = {}) {
+export function explain({ title, message } = {}, tr = s => s, { extras = false, about = null } = {}) {
     const head = typeof title === 'string' ? title.trim() : '', text = typeof message === 'string' ? message.trim() : '', is = (s, x) => !!x && (x === s || x === tr(s));
     let id = '';
     for (const [s, k] of Object.entries(TITLES)) if (is(s, head)) id = k;
     for (const [s, k] of Object.entries(TEXTS)) if (is(s, text)) id = k;
     if (!id && text && API_TITLES.some(s => is(s, head))) id = (MEANS.find(([, re]) => re.test(text)) || [''])[0];
+    // (one of the settings is named: page/modelfit.js can leave it out)
+    if (id === 'settings' && about) return { id, ...KNOWN[id], hint: Tx('It is about {name}.', { name: about.name }), step: { label: Tx('Leave it out for this model and try again'), act: 'leave' }, about: about.id };
     if (id === 'settings' && extras) return { id, ...KNOWN[id], hint: Tx('Extra parameters were sent with it.'), step: { label: Tx('Try without them'), act: 'bare' } };
     return id ? { id, ...KNOWN[id] } : null;
 }

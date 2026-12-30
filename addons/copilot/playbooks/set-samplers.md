@@ -13,6 +13,7 @@ What they do
 - top_p: 1 is off; 0.9 to 0.95 cuts the strangest words. top_k: 0 is off. min_p: 0 is off; 0.02 to 0.1 does the same job better for local models. Use one of the three, not all.
 - frequency_penalty and presence_penalty: 0 is off; 0.1 to 0.4 against repeated words. Above 0.7 the language gets odd.
 - repetition_penalty: 1 is off; 1.05 to 1.15 for local models. Not together with the two above.
+- "default" as the value of any of these: it isn't sent at all and the model's own value counts. Good for newer models whose maker says to leave the samplers alone. A number switches it on again.
 - openai_max_tokens: the longest reply. Raise it when replies stop in the middle of a sentence.
 - openai_max_context: how much is sent. It must fit the model. Too small and the model forgets the start of the chat.
 
@@ -23,6 +24,6 @@ Symptom, first try
 - Cut off: openai_max_tokens up.
 
 Say it when it applies
-- Not every provider takes every setting: many ignore top_k, min_p and repetition_penalty, and reasoning models may ignore temperature.
+- Not every provider takes every setting: many ignore top_k, min_p and repetition_penalty, and reasoning models may ignore temperature. SillyTavern Desktop hides the ones the model in use doesn't take and doesn't send them.
 - These are the settings of chat completion presets. If <now> says Text Completion, its samplers are in another preset you can't change.
 - Length, style and writing for the user are prompt problems, not sampler problems.

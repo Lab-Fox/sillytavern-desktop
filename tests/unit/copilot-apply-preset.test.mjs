@@ -20,7 +20,7 @@ const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('
 const J = JSON.stringify;
 const copy = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 // Preset key → working copy key, as SillyTavern's settingsToUpdate maps a few of them.
-const MAP = { temperature: 'temp_openai', top_p: 'top_p_openai', openai_max_tokens: 'openai_max_tokens', stream_openai: 'stream_openai', impersonation_prompt: 'impersonation_prompt' };
+const MAP = { temperature: 'temp_openai', top_p: 'top_p_openai', openai_max_tokens: 'openai_max_tokens', stream_openai: 'stream_openai', reasoning_effort: 'reasoning_effort', impersonation_prompt: 'impersonation_prompt' };
 
 function preset(extra = {}) {
     return { temperature: 1, top_p: 1, openai_max_tokens: 300, stream_openai: true, impersonation_prompt: 'Write as {{user}}.', reverse_proxy: '', custom_url: '',
@@ -59,11 +59,11 @@ function fakePresets() {
             async page(n, a = {}) {
                 if (n === 'presetState') {
                     const exists = Object.hasOwn(st.memory, a.name);
-                    const out = { ready: true, names: Object.keys(st.memory), selected: st.selected, exists, isSelected: exists && st.selected === a.name, saved: exists ? copy(st.memory[a.name]) : null, characters: st.characters, groups: st.groups, controls: { temperature: { tag: 'input', type: 'range', min: 0, max: 2, options: null } } };
+                    const out = { ready: true, names: Object.keys(st.memory), selected: st.selected, exists, isSelected: exists && st.selected === a.name, saved: exists ? copy(st.memory[a.name]) : null, characters: st.characters, groups: st.groups, ...(st.fits === undefined ? {} : { fits: st.fits }), controls: { temperature: { tag: 'input', type: 'range', min: 0, max: 2, options: null } } };
                     if (a.regex && !st.oldApp) out.regex = { place: st.place ?? (st.working.extensions.regex_scripts || []).length, extensions: out.isSelected ? copy(st.working.extensions) : null };
                     if (out.isSelected) {
                         out.working = {}; for (const k of a.keys || []) if (MAP[k]) out.working[k] = copy(st.working[MAP[k]]);
-                        out.workingPrompts = copy(st.working.prompts); if (!st.oldApp) out.versions = copy(st.working.extensions?.st_desktop_versions || {}); out.workingOrder = copy(st.working.prompt_order.find(e => String(e.character_id) === '100001'));
+                        out.workingPrompts = copy(st.working.prompts); if (!st.oldApp) { out.versions = copy(st.working.extensions?.st_desktop_versions || {}); out.samplers = copy(st.working.extensions?.st_desktop_samplers || {}); } out.workingOrder = copy(st.working.prompt_order.find(e => String(e.character_id) === '100001'));
                     }
                     return out;
                 }
@@ -79,6 +79,10 @@ function fakePresets() {
                         for (const id of a.working.prompts || []) { const p = a.preset.prompts.find(x => x.identifier === id); const i = st.working.prompts.findIndex(x => x.identifier === id); if (p && i >= 0) st.working.prompts[i] = copy(p); else if (p) st.working.prompts.push(copy(p)); else if (i >= 0) st.working.prompts.splice(i, 1); }
                         if (a.working.order) { const i = st.working.prompt_order.findIndex(e => String(e.character_id) === '100001'); st.working.prompt_order[i] = copy(a.preset.prompt_order.find(e => String(e.character_id) === '100001')); }
                         if (a.working.versions) { const { st_desktop_versions: _was, ...ext } = st.working.extensions || {}, v = a.preset.extensions?.st_desktop_versions; st.working.extensions = { ...ext, ...(v ? { st_desktop_versions: copy(v) } : {}) }; }
+                        if (a.working.samplers) {
+                            const { st_desktop_samplers: was = {}, ...ext } = st.working.extensions || {}, want = a.preset.extensions?.st_desktop_samplers || {}, its = k => a.working.samplers.includes(k), off = [...(was.off || []).filter(k => !its(k)), ...(want.off || []).filter(its)], effort = its('reasoning_effort') ? want.effort : was.effort;
+                            st.working.extensions = off.length || effort ? { ...ext, st_desktop_samplers: { ...(off.length ? { off } : {}), ...(effort ? { effort } : {}) } } : ext;
+                        }
                         if (a.working.regex) { st.working.extensions = copy(a.preset.extensions); st.redrawn = (st.redrawn || 0) + 1; out.regex = { allowed: st.allowed ?? true }; }
                         out.working = {}; for (const k of Object.keys(a.working.settings || {})) out.working[k] = copy(st.working[MAP[k]]);
                     }
@@ -450,4 +454,49 @@ test('regexes: only in the preset in use, not over unsaved changes, not on an ap
     const r = await apply.applyProposal(s.api, { ...RX });
     assert.equal(r.ok, true, r.error);
     assert.match(r.note, /switched off/);
+});
+
+// ---- "Default": left out of the request, the number stays (shared/modelfit.js of the app) ----
+const FIT = 'st_desktop_samplers', put = (s, p) => stamped(s, { op: 'edit_preset_setting', name: 'Default', why: 'x', ...p }).then(x => apply.applyProposal(s.api, x));
+test('a sampler on "default": its number stays, a number sends it again, Undo goes back', async () => {
+    const s = fakePresets(), h0 = sha(s.file('Default'));
+    const a = await put(s, { key: 'temperature', value: 'default' });
+    assert.equal(a.ok, true, a.error);
+    assert.equal(s.read('Default').temperature, 1); assert.deepEqual(s.read('Default').extensions, { [FIT]: { off: ['temperature'] } }); assert.deepEqual(s.st.working.extensions, { [FIT]: { off: ['temperature'] } });
+    assert.deepEqual(await apply.currentOf(s.api, { op: 'edit_preset_setting', name: 'Default', key: 'temperature' }), { current: 'default' });
+    assert.match((await put(s, { key: 'temperature', value: 'default' })).error, /already/);
+    // (the same number as before: it is sent again)
+    const b = await put(s, { key: 'temperature', value: 1 });
+    assert.equal(b.ok, true, b.error); assert.deepEqual(s.read('Default').extensions, {}); assert.deepEqual(s.st.working.extensions, {});
+    const u = await apply.undoChange(s.api, b.change); assert.equal(u.ok, true, J(u));
+    assert.deepEqual(s.read('Default').extensions, { [FIT]: { off: ['temperature'] } }); assert.deepEqual(s.st.working.extensions, { [FIT]: { off: ['temperature'] } });
+    // (another setting was changed since: only this one goes back)
+    s.write('Default', { ...s.read('Default'), top_p: 0.9, extensions: { [FIT]: { off: ['temperature', 'top_k'] } } }); s.st.memory.Default = s.read('Default'); s.select('Default');
+    const w = await apply.undoChange(s.api, a.change); assert.equal(w.ok, true, J(w));
+    assert.deepEqual([s.read('Default').temperature, s.read('Default').top_p, s.read('Default').extensions], [1, 0.9, { [FIT]: { off: ['top_k'] } }]);
+    assert.notEqual(sha(s.file('Default')), h0);
+});
+
+test('"default" is only for samplers, an unsaved switch is refused, and an older app is told apart', async () => {
+    const s = fakePresets();
+    assert.equal((await put(s, { key: 'openai_max_tokens', value: 'default' })).ok, false);
+    s.st.working.extensions = { [FIT]: { off: ['temperature'] } };
+    assert.match((await put(s, { key: 'temperature', value: 0.5 })).error, /unsaved/);
+    // (an unsaved switch at another slider stays)
+    s.st.working.extensions = { [FIT]: { off: ['top_p'] } }; assert.equal((await put(s, { key: 'temperature', value: 'default' })).ok, true);
+    assert.deepEqual([s.st.working.extensions[FIT].off, s.read('Default').extensions[FIT].off], [['top_p', 'temperature'], ['temperature']]);
+    assert.equal((await put(s, { key: 'temperature', value: 1 })).ok, true);
+    s.st.fits = false; assert.match((await put(s, { key: 'temperature', value: 'default' })).error, /SillyTavern\+ switched on/); delete s.st.fits;
+    s.select('Default'); s.st.oldApp = true;
+    assert.match((await put(s, { key: 'temperature', value: 'default' })).error, /newer version/);
+    assert.equal((await put(s, { key: 'temperature', value: 0.5 })).ok, true);
+});
+
+test('Reasoning effort: a level SillyTavern has no word for is kept beside the nearest one', async () => {
+    const s = fakePresets();
+    const a = await put(s, { key: 'reasoning_effort', value: 'xhigh' });
+    assert.equal(a.ok, true, a.error); assert.equal(s.read('Default').reasoning_effort, 'high'); assert.deepEqual(s.read('Default').extensions, { [FIT]: { effort: 'xhigh' } });
+    const b = await put(s, { key: 'reasoning_effort', value: 'high' });
+    assert.equal(b.ok, true, b.error); assert.equal(s.read('Default').reasoning_effort, 'high'); assert.deepEqual(s.read('Default').extensions, {});
+    const u = await apply.undoChange(s.api, b.change); assert.equal(u.ok, true, J(u)); assert.deepEqual(s.st.working.extensions, { [FIT]: { effort: 'xhigh' } });
 });

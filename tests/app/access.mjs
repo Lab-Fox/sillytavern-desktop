@@ -72,6 +72,7 @@ const SCREENS = {
     'the order of a lorebook': { open: `${part('lore')}.querySelector('.list .t').click(); setTimeout(() => ${part('lore')}.querySelector('.stand .btn').click(), 500)`, only: 'lore', wait: 1100, close: `[1, 2].forEach(() => ${part('lore')}.querySelector('.back')?.click())` },
     'a lorebook entry': { open: `${part('lore')}.querySelector('.list .t').click()`, only: 'lore', close: `${part('lore')}.querySelector('.back')?.click()` },
     'thinking format': { open: `${K}.layout.openDrawer('#left-nav-panel'); setTimeout(() => document.querySelector('[data-stdesk-part="think-format"]')?.scrollIntoView({ block: 'center' }), 500)`, only: 'think-format', wait: 900 },
+    'what the model takes': { open: `${K}.layout.openDrawer('#left-nav-panel'); setTimeout(() => document.querySelector('[data-stdesk-part="fit-all"]')?.scrollIntoView({ block: 'start' }), 500)`, only: 'fit-default,fit-note,fit-all,fit-fold', wait: 900 },
     'extra parameters': { open: `${K}.layout.openDrawer('#rm_api_block'); setTimeout(() => (s => { s.value = [...s.options].find(o => /^New/.test(o.textContent)).value; s.dispatchEvent(new Event('change')); })(${part('params')}.querySelector('select')), 700)`, only: 'params,params-editor', wait: 1400, close: `${part('params-editor')}.querySelector('.x').click()` },
     'wheel editor': { open: `${K}.wheel.openCustomizer()`, only: 'wheel', close: `${K}.wheel.closeCustomizer()` },
     tutorial: { open: `${K}.tutorial.open({ restart: true })`, only: 'tutorial', wait: 500 },

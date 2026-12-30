@@ -30,6 +30,27 @@ const SETTINGS = {
     continue_nudge_prompt: 'text', wi_format: 'text', scenario_format: 'text', personality_format: 'text', group_nudge_prompt: 'text',
     assistant_prefill: 'text', assistant_impersonation: 'text',
 };
+// "Default" of SillyTavern Desktop: the setting stays out of the request and its number stays in the preset. What it keeps is
+// { off: ['top_k'], effort: 'xhigh' } in the preset's extensions (shared/modelfit.js of the app; effort: a level SillyTavern has no word for).
+const FIT = 'st_desktop_samplers', DEFAULT = 'default', SAMPLERS = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'top_a', 'frequency_penalty', 'presence_penalty', 'repetition_penalty']);
+const WORDS = { none: 'min', minimal: 'min', xhigh: 'high' };
+const fitOf = file => { const v = file?.extensions?.[FIT]; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+const offIn = file => (Array.isArray(fitOf(file).off) ? fitOf(file).off : []);
+const fits = key => SAMPLERS.has(key) || key === 'reasoning_effort';
+// A setting as it counts: "default", or the number or word in the preset
+function settingOf(file, key) {
+    if (SAMPLERS.has(key) && offIn(file).includes(key)) return DEFAULT;
+    const { effort } = fitOf(file);
+    return key === 'reasoning_effort' && Object.hasOwn(WORDS, effort ?? '') && WORDS[effort] === file[key] ? effort : file[key];
+}
+// The preset with the setting like that. number: what stands in the preset beside "default" (undefined: the one there is)
+function withSetting(file, key, value, number) {
+    const { [FIT]: _was, ...ext } = file.extensions || {}, { off: _off, effort, ...rest } = fitOf(file), isOff = value === DEFAULT && SAMPLERS.has(key), off = [...offIn(file).filter(k => k !== key), ...(isOff ? [key] : [])];
+    const exact = key === 'reasoning_effort' ? (Object.hasOwn(WORDS, value) ? value : undefined) : effort, fit = { ...rest, ...(off.length ? { off } : {}), ...(exact ? { effort: exact } : {}) };
+    const next = { ...file, [key]: isOff ? number ?? file[key] : key === 'reasoning_effort' && exact ? WORDS[value] : value };
+    if (next[key] === undefined) delete next[key];
+    return FIT in (file.extensions || {}) || Object.keys(fit).length ? { ...next, extensions: { ...ext, ...(Object.keys(fit).length ? { [FIT]: fit } : {}) } } : next;
+}
 // Settings whose controls are radio buttons (no limits to read from the page).
 const FIXED = { names: [-1, 0, 1, 2], postfix: ['', ' ', '\n', '\n\n'] };
 const ROLES = ['system', 'user', 'assistant'];
@@ -111,7 +132,8 @@ async function load(api, name, keys = [], regex = null) {
 function unsaved(b, { settings = [], prompts = [], order = false, regex = false, versions = '' }) {
     if (!b.st.isSelected) return null;
     for (const k of settings) {
-        if (b.file[k] !== undefined && !same(b.st.working?.[k], b.file[k])) return `SillyTavern has unsaved changes to "${k}" in this preset: save the preset or undo that change in SillyTavern first.`;
+        const on = b.st.samplers && fits(k) ? settingOf({ [k]: b.st.working?.[k], extensions: { [FIT]: b.st.samplers } }, k) : b.st.working?.[k], saved = b.st.samplers && fits(k) ? settingOf(b.file, k) : b.file[k];
+        if (b.file[k] !== undefined && !same(on, saved)) return `SillyTavern has unsaved changes to "${k}" in this preset: save the preset or undo that change in SillyTavern first.`;
     }
     for (const id of prompts) {
         const w = (b.st.workingPrompts || []).find(p => p.identifier === id) || null;
@@ -171,11 +193,15 @@ async function plan(api, p) {
         if (!Object.hasOwn(SETTINGS, p.key)) return { error: `"${String(p.key).slice(0, 60)}" isn't a preset setting the co-pilot can change (connection, tool and cost settings stay as they are). It can change: ${Object.keys(SETTINGS).join(', ')}.` };
         const b = await load(api, p.name, [p.key]);
         if (b.error) return b;
-        const bad = checkSetting(b, p.key, p.value);
+        const isDefault = p.value === DEFAULT && SAMPLERS.has(p.key), bad = isDefault ? null : checkSetting(b, p.key, p.value);
         if (bad) return { error: bad };
-        const before = b.file[p.key];
+        const before = settingOf(b.file, p.key), number = b.file[p.key], next = fits(p.key) ? withSetting(b.file, p.key, p.value) : { ...b.file, [p.key]: p.value };
+        // (whether it is sent, or a level only the app knows: changes beside the number)
+        const fit = !same(fitOf(b.file), fitOf(next));
+        if (isDefault && b.st.fits === false) return { error: 'This works only with SillyTavern+ switched on (the start page of the app): without it SillyTavern sends its numbers anyway.' };
+        if (fit && b.st.isSelected && !b.st.samplers) return { error: 'This needs a newer version of SillyTavern Desktop: update the app first.' };
         if (same(before, p.value)) return { error: 'It is already like that: nothing to change.' };
-        return { b, touch: { settings: [p.key] }, next: { ...b.file, [p.key]: p.value }, item: { kind: 'setting', key: p.key, before: before === undefined ? null : before, after: p.value, absent: before === undefined, workingBefore: b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null }, working: { settings: { [p.key]: p.value } } };
+        return { b, touch: { settings: [p.key] }, next, item: { kind: 'setting', key: p.key, before: before === undefined ? null : before, after: p.value, absent: number === undefined, ...(fit ? { fit: true, ...(number === undefined ? {} : { number }) } : {}), workingBefore: b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null }, working: { settings: next[p.key] === undefined ? {} : { [p.key]: next[p.key] }, ...(fit ? { samplers: [p.key] } : {}) } };
     }
     if (p.op === 'edit_preset_prompt') {
         const b = await load(api, p.name);
@@ -297,7 +323,8 @@ async function currentOf(api, p) {
     if (p.op === 'edit_preset_setting' && Object.hasOwn(SETTINGS, p.key)) {
         const b = await load(api, p.name, [p.key]);
         if (b.error) return null;
-        return { current: b.file[p.key] !== undefined ? b.file[p.key] : b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null };
+        const now = settingOf(b.file, p.key);
+        return { current: now !== undefined ? now : b.st.isSelected ? (b.st.working?.[p.key] ?? null) : null };
     }
     if (p.op === 'edit_preset_prompt' || p.op === 'remove_preset_prompt') { const b = await load(api, p.name); const pr = b.error ? null : promptOf(b.file, p.identifier); return b.error ? null : pr ? { current: pr.content ?? '', label: String(pr.name || '') } : { absent: true }; }
     if (/_preset_regex$/.test(p.op)) return regexNow(api, p);
@@ -377,7 +404,7 @@ async function applyPreset(api, p) {
 
 // The item as it is now in a preset file, to compare with what the change left.
 function itemNow(file, item) {
-    if (item.kind === 'setting') return file[item.key] ?? null;
+    if (item.kind === 'setting') return settingOf(file, item.key) ?? null;
     if (item.kind === 'prompt' || item.kind === 'prompt-add') return promptOf(file, item.identifier);
     if (item.kind === 'prompt-remove') return promptOf(file, item.identifier);
     if (item.regex) return scriptsOf(file).find(s => s?.id === item.regex) || null;
@@ -391,6 +418,7 @@ const show = v => (v == null ? '(none)' : typeof v === 'string' ? v : typeof v =
 
 // The preset file with the item put back as it was.
 function putBack(file, item) {
+    if (item.kind === 'setting' && fits(item.key) && (item.fit || !same(settingOf(file, item.key), file[item.key]))) return withSetting(file, item.key, item.absent && item.before !== DEFAULT ? undefined : item.before, item.number);
     if (item.kind === 'setting') { const n = { ...file }; if (item.absent) delete n[item.key]; else n[item.key] = item.before; return n; }
     if (item.kind === 'regex-add') { const { [item.regex]: _gone, ...links } = linksOf(file); return withScripts(file, scriptsOf(file).filter(s => s?.id !== item.regex), links); }
     if (item.kind === 'regex') return itemNow(file, item) ? withScripts(file, scriptsOf(file).map(s => (s?.id === item.regex ? item.before : s)), linksOf(file)) : null;
@@ -464,8 +492,9 @@ async function undoPreset(api, change, e, { choice } = {}) {
         const busy = unsaved(b, touch);
         if (busy && !mine) return { conflict: { current: busy, before: show(itemBefore(item)), after: show(itemAfter(item)) }, noMine: false };
         // A setting the file didn't have: the working copy gets back what it had before.
+        const beside = b.st.samplers && fits(item.key) ? { samplers: [item.key] } : {};
         const backWorking = file => (item.kind !== 'setting' ? working
-            : item.absent ? { settings: item.workingBefore == null ? {} : { [item.key]: item.workingBefore } } : { settings: { [item.key]: file[item.key] } });
+            : item.absent ? { settings: item.workingBefore == null ? {} : { [item.key]: item.workingBefore }, ...beside } : { settings: { [item.key]: file[item.key] }, ...beside });
         if (hashNow(f.path) === f.afterSha256 && !busy) {
             // Nothing changed the file since: all of it back, byte for byte.
             await api.changes.restoreFile(change.journal, f.path);
@@ -488,4 +517,4 @@ async function undoPreset(api, change, e, { choice } = {}) {
     }
 }
 
-module.exports = { OPS, SETTINGS, applyPreset, undoPreset, currentOf };
+module.exports = { OPS, SETTINGS, SAMPLERS, settingOf, applyPreset, undoPreset, currentOf };

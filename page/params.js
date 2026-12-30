@@ -323,11 +323,11 @@
             const box = win?.root.querySelector('.sent'), s = setOf(); if (!box || !s || !win.sent) return;
             const model = modelNow(), fill = v => { try { return ctxOf().substituteParams(v); } catch { return v; } };
             // (put together as for a reply, with an empty chat; nothing leaves the page)
-            let base = null; try { base = P.baseOf((await api.createGenerationParameters(settings(), model, 'quiet', [])).generate_data); } catch { base = null; }
+            let base = null, left = {}; try { const data = (await api.createGenerationParameters(settings(), model, 'quiet', [])).generate_data, fit = kit.fit?.out(data, true); base = P.baseOf(data); if (base) { Object.assign(base, structuredClone(fit?.body || {})); left = fit?.left || {}; } } catch { base = null; }
             if (!box.isConnected) return;
-            const rows = P.sent(yaml, base, { include_body: fill(s.include_body), exclude_body: fill(s.exclude_body) }), list = [el('p', '', base ? Tx('To {name} with your settings now, without the chat', { name: P.shortName(model) }) : Tx("Without SillyTavern's own settings: this service has its own names for them"))];
+            const rows = P.sent(yaml, base, { include_body: fill(s.include_body), exclude_body: fill(s.exclude_body) }), gone = Object.entries(left).filter(([k]) => !rows.some(y => y.name === k)).map(([name, value]) => ({ name, value, how: 'left' })), list = [el('p', '', base ? Tx('To {name} with your settings now, without the chat', { name: P.shortName(model) }) : Tx("Without SillyTavern's own settings: this service has its own names for them"))];
             const show = v => (typeof v === 'string' ? v : JSON.stringify(v));
-            for (const f of [...rows.filter(y => y.how), ...rows.filter(y => !y.how)]) { const d = el('div', f.how ? '' : 'plain'); const v = el('span', f.how === 'out' ? 'out' : '', show(f.value)); d.append(el('span', f.how === 'out' ? 'out' : '', f.name), v, el('i', '', { added: Tx('added'), changed: Tx('was {show}', { show: show(f.was) }), out: Tx('taken out') }[f.how] || '')); list.push(d); }
+            for (const f of [...rows.filter(y => y.how), ...rows.filter(y => !y.how), ...gone]) { const d = el('div', f.how ? '' : 'plain'); const v = el('span', ['out', 'left'].includes(f.how) ? 'out' : '', show(f.value)); d.append(el('span', ['out', 'left'].includes(f.how) ? 'out' : '', f.name), v, el('i', '', { added: Tx('added'), changed: Tx('was {show}', { show: show(f.was) }), out: Tx('taken out'), left: Tx('left out') }[f.how] || '')); list.push(d); }
             box.replaceChildren(...list);
         }
         async function exportSet(s) {
@@ -348,6 +348,7 @@
             if (once && Date.now() - once < 15000) { if (custom) d.custom_include_body = d.custom_exclude_body = ''; else delete d.additional_parameters; }
             once = 0;
             lastHad = custom ? !!`${d.custom_include_body || ''}${d.custom_exclude_body || ''}`.trim() : !!d.additional_parameters && !P.empty(d.additional_parameters);
+            kit.fit?.out(d); // (last of all: page/modelfit.js. What it adds doesn't count as the user's extra parameters)
         }
         // An extension asks another model in the background: it doesn't get the set of the model in the chat (shared/params.js, guard)
         function guardSend() {
@@ -362,7 +363,7 @@
                         if (right !== undefined) { body = { ...body }; if (right) body.additional_parameters = fill(right); else delete body.additional_parameters; }
                     }
                 } catch (e) { console.warn('[SillyTavern+] extra parameters:', e); }
-                return plainSend.call(this, body, ...rest);
+                return plainSend.call(this, kit.fit?.late(body) || body, ...rest);
             };
             offs.push(() => { if (service.sendRequest === mine) service.sendRequest = plainSend; plainSend = null; });
         }

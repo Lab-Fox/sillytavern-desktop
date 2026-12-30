@@ -185,7 +185,9 @@ try {
     await ask('temprature');
     const t1 = await rows();
     check('a typing mistake still finds it', t1[0]?.title === 'Temperature', JSON.stringify(t1.slice(0, 3).map(r => r.title)));
-    await ask('qzxqzx');
+    // (the model of the test copy doesn't take it: it is folded away, and comes out)
+    const away = await P.ev(`!!document.querySelector('#temp_openai').closest('.stdesk-fit-hide')`); await P.ev(`[...${F}.querySelectorAll('.row')][0].click(); 'ok'`); check('a setting the model doesn\'t use is found too, and comes into sight', away && await until(`document.querySelector('#temp_openai').getClientRects().length > 0`, 4000), String(away));
+    await shortcut('k', true); await ask('qzxqzx');
     await until(`/Nothing found/.test(${F}.querySelector('.list').textContent)`, 8000);
     check('nothing: said so, once every chat was read', /^Nothing found$/.test(await P.ev(`${F}.querySelector('.list').textContent`)));
     await ask('sb marten');

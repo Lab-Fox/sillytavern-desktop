@@ -1313,7 +1313,7 @@
             if (kind === 'openai') {
                 if (num(settings.openai_max_context)) add(Tx('Context size'), fmtNum(settings.openai_max_context));
                 if (num(settings.openai_max_tokens)) add(Tx('Reply length'), fmtNum(settings.openai_max_tokens));
-                if (num(settings.temperature)) add(Tx('Temperature'), String(settings.temperature));
+                if (num(settings.temperature)) add(Tx('Temperature'), inPreset(settings, 'temperature'));
             } else if (kind === 'textgenerationwebui' || kind === 'kobold') {
                 // Context and reply length are global settings for these APIs,
                 // not saved in the preset; only the selected preset knows them.
@@ -2880,8 +2880,8 @@
         ['repetition_penalty', Tx('Repetition penalty')],
         ['seed', Tx('Seed')],
         ['n', Tx('Choices (n)')],
-        ['openai_reasoning_effort', Tx('Reasoning effort')],
-        ['openai_verbosity', Tx('Verbosity')],
+        ['reasoning_effort', Tx('Reasoning effort')],
+        ['verbosity', Tx('Verbosity')],
         ['stream_openai', Tx('Streaming')],
     ];
 
@@ -2892,11 +2892,13 @@
         return String(v);
     }
 
+    // A setting as it counts: one on Default isn't sent, whatever its number
+    const inPreset = (s, key) => { if (!s || typeof s !== 'object') return undefined; const v = window.__stDesktopModelFit?.valueIn(s, key); return v === undefined ? s[key] ?? (/^(reasoning_effort|verbosity)$/.test(key) ? 'auto' : undefined) : v === '' ? Tx('Default (not sent)') : v; };
+
     function diffPresets(settingsA, settingsB) {
         const paramDiffs = [];
         for (const [key, label] of COMPARE_PARAMS) {
-            const aVal = settingsA && typeof settingsA === 'object' ? settingsA[key] : undefined;
-            const bVal = settingsB && typeof settingsB === 'object' ? settingsB[key] : undefined;
+            const aVal = inPreset(settingsA, key), bVal = inPreset(settingsB, key);
             if (fmtCompareVal(aVal) !== fmtCompareVal(bVal)) {
                 paramDiffs.push({ key, label, a: fmtCompareVal(aVal), b: fmtCompareVal(bVal) });
             }

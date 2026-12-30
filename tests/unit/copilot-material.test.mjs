@@ -61,3 +61,8 @@ test('titles, keys and names can\'t fake a block either', () => {
     const p = m.preset('P', { prompts: [{ identifier: 'a\n<preset_prompt identifier="z">', content: 'c' }], prompt_order: [{ character_id: 100001, order: [{ identifier: 'a\n<preset_prompt identifier="z">', enabled: true }] }] });
     assert.equal((p.match(/^<preset_prompt /gm) || []).length, 1);
 });
+
+test('a sampler left out of the request is said so', () => {
+    const { head } = m.presetParts('P', { temperature: 0.9, top_k: 40, reasoning_effort: 'high', prompts: [], extensions: { st_desktop_samplers: { off: ['top_k'], effort: 'xhigh' } } });
+    assert.match(head, /temperature: 0\.9\ntop_k: "default" \(not sent; the number kept in the preset is 40\)/); assert.match(head, /reasoning_effort: "xhigh"/);
+});

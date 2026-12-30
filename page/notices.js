@@ -36,10 +36,12 @@
             again: () => { if (!busy()) againButton()?.click(); },
             // (once without the extra parameters, page/params.js)
             bare: () => { if (busy()) return; const b = againButton(); if (b) { kit.extras?.once(); b.click(); } },
+            // (this setting not any more for this model, page/modelfit.js)
+            leave: k => { if (busy()) return; const b = againButton(); if (b) { kit.fit?.leave(k.about); b.click(); } },
             save: () => ctxOf()?.saveChat?.(),
             saveSettings: async () => (await import('/script.js')).saveSettings?.(),
         };
-        const can = act => !['again', 'bare'].includes(act) || !!againButton();
+        const can = act => !['again', 'bare', 'leave'].includes(act) || !!againButton();
 
         // An error in plain words, in SillyTavern's own notice
         function plainly($t, k, title, message) {
@@ -49,7 +51,7 @@
             const says = el('div', 'toast-title', tr(k.says)), hint = k.hint ? el('div', 'toast-message', k.hint) : null, row = el('div', 'stdesk-steps'), said = el('div', 'stdesk-said', [title, message].filter(Boolean).join('\n'));
             const button = (text, cls, run) => { const b = el('button', cls, text); b.type = 'button'; b.dataset.guide = 'ui-plus-notice'; b.addEventListener('click', e => { e.stopPropagation(); run(b); }); row.append(b); return b; };
             const close = () => { box.dataset.stdeskGone = '1'; own?.clear?.call(window.toastr, $t, { force: true }); };
-            if (step) button(step.label, 'main', () => { close(); Promise.resolve(ACTS[step.act]()).catch(() => {}); }).dataset.act = step.act;
+            if (step) button(step.label, 'main', () => { close(); Promise.resolve(ACTS[step.act](k)).catch(() => {}); }).dataset.act = step.act;
             button(Tx('Details'), '', b => { said.hidden = !said.hidden; b.setAttribute('aria-expanded', String(!said.hidden)); }).setAttribute('aria-expanded', 'false');
             said.hidden = true;
             said.addEventListener('click', e => e.stopPropagation());
@@ -73,7 +75,7 @@
         }
         function show(type, message, title, options) {
             const t = window.toastr, make = own[type];
-            const key = typeof message === 'string' ? `${type}\n${title || ''}\n${message}` : '', plain = type === 'error' ? N.explain({ title, message }, tr, { extras: !!kit.extras?.had() && can('bare') }) : null, id = plain ? `error\n${plain.id}` : key, was = id && there.get(id);
+            const key = typeof message === 'string' ? `${type}\n${title || ''}\n${message}` : '', plain = type === 'error' ? N.explain({ title, message }, tr, { extras: !!kit.extras?.had() && can('bare'), about: can('leave') ? kit.fit?.about(`${title || ''} ${message}`) : null }) : null, id = plain ? `error\n${plain.id}` : key, was = id && there.get(id);
             if (type === 'error' || type === 'warning') window.dispatchEvent(new CustomEvent('stdesk:notice', { detail: { type, id: plain?.id } })); // (for the recorder of the Developer app: its kind, not its words)
             // (one failure can be told twice at once, by two parts of SillyTavern: that isn't ×2)
             if (alive(was)) { if (Date.now() - was.at > 1200 || !plain) again(was); return was.$t; }
@@ -109,7 +111,7 @@
                     add(T.GENERATION_STARTED, (type, _o, dry) => { if (!dry) run = { type: String(type || ''), chat: chatNow() }; });
                     for (const name of [T.MESSAGE_RECEIVED, T.IMPERSONATE_READY, T.GENERATION_STOPPED]) add(name, () => { run = null; });
                     // (the reply that failed was for the chat before)
-                    add(T.CHAT_CHANGED, () => { if (run && run.chat !== chatNow()) { run = null; for (const b of document.querySelectorAll(`.${PLAIN} button:is([data-act="again"], [data-act="bare"])`)) b.remove(); } });
+                    add(T.CHAT_CHANGED, () => { if (run && run.chat !== chatNow()) { run = null; for (const b of document.querySelectorAll(`.${PLAIN} button:is([data-act="again"], [data-act="bare"], [data-act="leave"])`)) b.remove(); } });
                 }
             },
             disable() {

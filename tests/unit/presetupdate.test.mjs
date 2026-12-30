@@ -128,6 +128,12 @@ test('what other extensions keep there: mine when it was changed since, else the
     const P = ext => ({ ...copy(V1), extensions: ext }), r = run(P({ a: 1, b: 1, gone: 1 }), P({ a: 2, b: 1, gone: 1, added: 1 }), P({ a: 3, b: 3, new: 1 })); assert.deepEqual(r.body.extensions, { a: 2, b: 3, added: 1, new: 1 });
 });
 
+test('settings I switched to Default stay so in the new version; a maker\'s own switches come', () => {
+    const off = (...l) => c => { c.extensions = { ...c.extensions, st_desktop_samplers: { off: l } }; };
+    assert.deepEqual(run(V1, change(V1, off('top_k')), change(V1, c => { c.temperature = 0.7; })).body.extensions.st_desktop_samplers, { off: ['top_k'] });
+    assert.deepEqual(run(V1, V1, change(V1, off('temperature'))).body.extensions.st_desktop_samplers, { off: ['temperature'] });
+});
+
 test('one side is asked for: it is shown, the other waits', () => {
     const now = change(V1, (p, at) => { at('a').content = 'A mine'; at('b').content = 'B mine'; }), next = change(V1, (p, at) => { at('b').content = 'B two'; at('c').content = 'C two'; });
     let r = run(V1, now, next, { 'p:b': 'theirs' }); assert.equal(r.text('b'), 'B two'); assert.equal(r.vers('b'), '*Original|Mine=B mine'); r = run(V1, now, next, { 'p:c': 'mine' }); assert.equal(r.text('c'), 'C one'); assert.equal(r.vers('c'), 'Original=C two|*Mine');

@@ -287,11 +287,12 @@ function checkContents(x, where) {
         return identifier === undefined || /^[A-Za-z0-9_-]{1,64}$/.test(identifier) ? null : `${where}: "identifier" may use letters, digits, - and _ only.`;
     }
     if (x.op === 'edit_preset_setting') {
-        const { SETTINGS } = require('./apply-preset.cjs');
+        const { SETTINGS, SAMPLERS } = require('./apply-preset.cjs');
         const want = settingType(x.key);
         if (!own(SETTINGS, x.key)) return `${where}: the setting "${x.key.slice(0, 40)}" can't be changed here. These can: ${Object.keys(SETTINGS).join(', ')}.`;
         if (x.key === 'names_behavior' && ![-1, 0, 1, 2].includes(x.value)) return `${where}: "names_behavior" must be one of -1, 0, 1, 2.`;
-        return typeOk(x.value, want) ? null : `${where}: "value" of ${x.key} must be ${want === 'number' ? 'a number' : listed(want)}.`;
+        if (SAMPLERS.has(x.key) && x.value === 'default') return null;
+        return typeOk(x.value, want) ? null : `${where}: "value" of ${x.key} must be ${want === 'number' ? 'a number' : listed(want)}${SAMPLERS.has(x.key) ? ', or "default"' : ''}.`;
     }
     return null;
 }

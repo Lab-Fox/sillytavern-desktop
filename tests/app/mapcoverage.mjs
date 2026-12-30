@@ -764,7 +764,7 @@ try {
     const seenIds = new Set(await evA(`[...window.__seen]`));
     // ("from": a control that came with that version of SillyTavern)
     const older = v => { const [a, b] = String(v).split('.').map(Number), [x, y] = String(version?.version || version || '').split('.').map(Number); return x < a || (x === a && y < b); };
-    const stale = MAP.page.filter(e => !seenIds.has(e.id) && !['ui-plus-recorder' /* only in the Developer app: recorder.mjs */, 'layout-addons-item', 'layout-addons-manage', 'char-addon-btn', 'char-addon-notice' /* only with an add-on on: addons43.mjs */].includes(e.id) && !(e.from && older(e.from))).map(e => e.id);
+    const stale = MAP.page.filter(e => !seenIds.has(e.id) && !['ui-plus-recorder' /* only in the Developer app: recorder.mjs */, 'layout-addons-item', 'layout-addons-manage', 'char-addon-btn', 'char-addon-notice' /* only with an add-on on: addons43.mjs */, 'ui-plus-fit-all' /* only with a model that takes two of the sliders in sight: modelfit62.mjs */].includes(e.id) && !(e.from && older(e.from))).map(e => e.id);
     const out = {
         version,
         seen: seenIds.size, total: MAP.page.length,

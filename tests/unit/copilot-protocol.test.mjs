@@ -802,3 +802,8 @@ test('add_preset_regex and edit_preset_regex: what they take, words for where, a
     const raw = p.parse('{"say":"ok","proposals":[{"op":"add_preset_regex","name":"P","title":"T","pattern":"/<s>([\\s\\S]*?)<\\/s>/g","replacement":"$1","where":"screen","why":"w"}]}'.replaceAll('\\\\', '\\'));
     assert.equal(raw.reply?.proposals[0].pattern.includes('[\\s\\S]'), true, raw.error);
 });
+
+test('"default" is a value for samplers only', () => {
+    const set = (key, value) => one({ op: 'edit_preset_setting', name: 'P', key, value });
+    assert.equal(set('top_k', 'default').ok, true); assert.match(set('top_k', 'none').error, /a whole number, or "default"/); assert.equal(set('openai_max_tokens', 'default').ok, false);
+});

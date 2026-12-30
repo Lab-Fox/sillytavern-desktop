@@ -369,7 +369,7 @@ const show = v => (typeof v === 'string' ? v : v === null ? '(as in World Info\'
 // Numbers that stand for something, in words.
 const POSITION = ['before the character', 'after the character', 'top of the Author\'s Note', 'bottom of the Author\'s Note', 'in the chat, at a depth', 'before the example messages', 'after the example messages', 'in an outlet'];
 const inWords = (key, v) => (key === 'position' && POSITION[v] ? `${v} (${POSITION[v]})` : key === 'injection_position' && (v === 0 || v === 1) ? (v ? 'in the chat, at a depth' : 'where it stands in the list')
-    : /^(depth|injection_depth|character_note_depth)$/.test(key) && Number.isInteger(v) ? `${v} message${v === 1 ? '' : 's'} from the end` : key === 'probability' ? `${v} %` : show(v));
+    : /^(depth|injection_depth|character_note_depth)$/.test(key) && Number.isInteger(v) ? `${v} message${v === 1 ? '' : 's'} from the end` : key === 'probability' ? `${v} %` : v === 'default' ? 'default (not sent)' : show(v));
 // A new card, entry or prompt: one line per field instead of JSON.
 const fieldsText = o => Object.entries(o).map(([k, v]) => `${k}: ${Array.isArray(v) ? (v.some(x => String(x).length > 40) ? v.map((x, i) => `\n${i + 1}. ${x}`).join('') : v.join(', ')) : inWords(k, v)}`).join('\n');
 const cut = (t, n) => (String(t).length > n ? `${String(t).slice(0, n)}…` : String(t));

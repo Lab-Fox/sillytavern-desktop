@@ -71,6 +71,7 @@
             footer(panel, sel, some, open);
             if (U.PANELS[sel].folds) folds(panel, sel);
             infos(panel);
+            if (sel === '#left-nav-panel') kit.fit?.drawn(); // (it counts what is in sight)
         }
         function footer(panel, sel, some, open) {
             let f = foot.get(sel);

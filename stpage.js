@@ -947,7 +947,7 @@ export const FUNCTIONS = {
         const exists = typeof name === 'string' && Object.hasOwn(O.openai_setting_names, name);
         const out = { ready: !!S.settingsReady, names: Object.keys(O.openai_setting_names), selected, exists, isSelected: exists && selected === name,
             saved: exists ? copy(O.openai_settings[O.openai_setting_names[name]]) : null,
-            characters: S.characters.map(c => String(c.name)), groups: (gc.groups || []).map(g => String(g.name)), controls: {} };
+            characters: S.characters.map(c => String(c.name)), groups: (gc.groups || []).map(g => String(g.name)), controls: {}, fits: !!window.__stDesktopPageKit?.fit };
         for (const k of keys) {
             const m = O.settingsToUpdate[k];
             const el = m && m[0] ? document.querySelector(m[0]) : null;
@@ -961,6 +961,7 @@ export const FUNCTIONS = {
             for (const k of keys) { const m = O.settingsToUpdate[k]; if (m) out.working[k] = copy(O.oai_settings[m[1]]); }
             out.workingPrompts = copy(O.oai_settings.prompts || []);
             out.versions = copy(O.oai_settings.extensions?.st_desktop_versions || {});
+            out.samplers = copy(O.oai_settings.extensions?.st_desktop_samplers || {});
             out.workingOrder = copy((O.oai_settings.prompt_order || []).find(e => String(e.character_id) === '100001') || null);
         }
         if (regex) {
@@ -974,7 +975,7 @@ export const FUNCTIONS = {
     // After the server saved a preset: the page's copy of it. add: a new
     // preset (listed, not selected); remove: deleted (refused while
     // selected). working (the selected preset only): { settings: { key:
-    // value }, prompts: [identifiers], order: true, regex: true, versions: true } also go into the working
+    // value }, prompts: [identifiers], order: true, regex: true, versions: true, samplers: [keys] } also go into the working
     // copy, through SillyTavern's own controls, then settings are saved.
     presetPut: `async ({ name, preset, add = false, remove = false, working = null } = {}) => {
         const O = await import('/scripts/openai.js'), S = await import('/script.js'), U = await import('/scripts/utils.js');
@@ -1029,6 +1030,13 @@ export const FUNCTIONS = {
             }
             // (the versions of a prompt that wait, beside its regexes)
             if (working.versions) { const ext = { ...(O.oai_settings.extensions || {}) }, v = preset.extensions?.st_desktop_versions; if (v === undefined) delete ext.st_desktop_versions; else ext.st_desktop_versions = structuredClone(v); O.oai_settings.extensions = ext; }
+            // (which settings stay out of the requests: "Default" at the sliders of SillyTavern+)
+            if (working.samplers) {
+                const { st_desktop_samplers: was = {}, ...ext } = O.oai_settings.extensions || {}, want = preset.extensions?.st_desktop_samplers || {}, its = k => working.samplers.includes(k);
+                const off = [...(was.off || []).filter(k => !its(k)), ...(want.off || []).filter(its)], effort = its('reasoning_effort') ? want.effort : was.effort;
+                O.oai_settings.extensions = off.length || effort ? { ...ext, st_desktop_samplers: { ...(off.length ? { off } : {}), ...(effort ? { effort } : {}) } } : ext;
+                window.__stDesktopPageKit?.fit?.drawn();
+            }
             let redraw = null;
             if (working.regex) {
                 const ext = { ...(O.oai_settings.extensions || {}) }, had = ext.regex_scripts?.length, E = await import('/scripts/extensions/regex/engine.js');

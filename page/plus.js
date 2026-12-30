@@ -206,7 +206,7 @@
     let flashTimer = 0;
 
     let quiet = null;       // the panels: usual settings first (page/panels.js)
-    let notices = null, drafts = null, thinking = null, params = null, lore = null, translate = null, rename = null, greetings = null; // page/rename.js, page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/lore.js, page/translate.js, page/greetings.js
+    let notices = null, drafts = null, thinking = null, params = null, fits = null, lore = null, translate = null, rename = null, greetings = null; // page/rename.js, page/notices.js, page/drafts.js, page/thinkformat.js, page/params.js, page/modelfit.js, page/lore.js, page/translate.js, page/greetings.js
 
     // Subscriptions
     const docListeners = [];
@@ -323,7 +323,7 @@
 
     // Where a setting stands. Of several (every service has its own model and key) the one
     // that SillyTavern shows: what is folded, or in a panel that is closed, counts as shown.
-    const OPENS = '.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .stdesk-more-hide, .stdesk-folded';
+    const OPENS = '.inline-drawer-content, #rm_ch_create_block, #rm_characters_block, .stdesk-more-hide, .stdesk-folded, .stdesk-fit-hide:not([style*="display: none"])';
     function hasPlace(node, drawer) {
         if (drawer.id === 'right-nav-panel') return true; // (our list stands in front of it: jumpToSetting brings it out)
         const page = drawer.hasAttribute('data-stdesk-view'); // (our page stands in front of it: jumpToSetting puts it away)
@@ -900,6 +900,8 @@
         }
         // (it can be one of "All settings", or under a folded heading)
         quiet?.show(target);
+        // (or one the model doesn't use: page/modelfit.js)
+        await kit.fit?.show(target);
         // Expand any collapsed .inline-drawer ancestors (outermost first).
         const collapsed = [];
         let cur = target.parentElement;
@@ -1330,6 +1332,7 @@
         (drafts ??= kit.drafts?.() || null)?.enable();
         (thinking ??= kit.thinkFormat?.() || null)?.enable();
         (params ??= kit.params?.() || null)?.enable();
+        (fits ??= kit.modelFit?.() || null)?.enable();
         (lore ??= kit.lore?.() || null)?.enable();
         (translate ??= kit.translate?.() || null)?.enable();
         (rename ??= kit.rename?.() || null)?.enable();
@@ -1352,6 +1355,7 @@
         drafts?.disable();
         thinking?.disable();
         params?.disable();
+        fits?.disable();
         lore?.disable();
         translate?.disable();
         rename?.disable();

@@ -4,7 +4,7 @@
 // models copy the escapes into "find", which then matches nothing.)
 'use strict';
 const F = require('./fields.cjs');
-const { SETTINGS } = require('./apply-preset.cjs');
+const { SETTINGS, settingOf } = require('./apply-preset.cjs');
 const X = require('./regexes.cjs');
 
 const ORDER = '100001'; // the prompt order Chat Completion uses
@@ -83,8 +83,10 @@ const message = m => `#${m.index} ${String(m.name).replace(BREAKS, ' ')}${m.isUs
 function presetRead(name, p) {
     const settings = [], empty = [];
     for (const k of Object.keys(SETTINGS)) {
+        const v = settingOf(p, k);
+        if (v === 'default') { settings.push(`${k}: "default" (not sent${p[k] === undefined ? '' : `; the number kept in the preset is ${JSON.stringify(p[k])}`})`); continue; }
         if (p[k] === undefined) continue;
-        if (p[k] === '') empty.push(k); else settings.push(`${k}: ${JSON.stringify(p[k])}`);
+        if (p[k] === '') empty.push(k); else settings.push(`${k}: ${JSON.stringify(v)}`);
     }
     if (empty.length) settings.push(`empty: ${empty.join(', ')}`);
     const out = [], order = (p.prompt_order || []).find(e => String(e.character_id) === ORDER)?.order || [];
