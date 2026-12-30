@@ -27,6 +27,7 @@
   <div id="menu" role="menu" hidden>
     <button id="btnSent" role="menuitem">What the last reply was made from</button>
     <button id="btnMemory" role="menuitem">Memory and house rules</button>
+    <button id="btnBench" role="menuitem">Test SillyTavern</button>
     <button id="btnCopyAll" role="menuitem">Copy the conversation</button>
     <button id="btnOptions" role="menuitem">Options</button>
   </div>
@@ -79,6 +80,15 @@
       <div class="row"><button id="btnAddOk" disabled>Add</button></div>
     </div>
   </section>
+  </div>
+  <div id="benchBox" class="page" hidden>
+    <div class="row"><strong>Test SillyTavern</strong><button id="btnBenchClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="where">A second SillyTavern with made-up characters and a made-up AI. New things are tried here, so your own chats stay untouched. It takes about 100 MB on the disk and can't reach the internet.</div>
+    <div id="benchState" role="status"></div>
+    <div class="row wrap"><button id="btnBenchStart" class="primary">Start it</button><button id="btnBenchStop">Stop</button><button id="btnBenchShow">Open its window</button><button id="btnBenchLook">New picture</button></div>
+    <img id="benchPicture" alt="Its page as it is now" hidden>
+    <div id="benchErrors"></div>
+    <div class="row wrap foot"><button id="btnBenchReset" title="Its characters, chats and settings as on the first day">Start anew</button><button id="btnBenchRemove" title="Delete it from the disk. It can be made again at any time">Remove</button></div>
   </div>
   <div id="optBox" class="page" hidden>
     <div class="row"><strong>Options</strong><button id="btnOptionsClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>

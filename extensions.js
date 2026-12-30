@@ -232,6 +232,13 @@ function makeApi(id, entry) {
                 return { remove: () => { drop(reg.context, it); } };
             },
         }),
+        // The test SillyTavern (bench.js): a second one with made-up characters and a made-up AI, in a hidden window that reaches
+        // nothing outside. Event 'bench-changed' when its state changes.
+        bench: Object.freeze({
+            info: () => host.bench.info(), start: () => host.bench.start(), stop: () => host.bench.stop(), reset: () => host.bench.reset(), remove: () => host.bench.remove(), reload: () => host.bench.reload(),
+            errors: () => host.bench.errors(), clearErrors: () => host.bench.clearErrors(), show: () => host.bench.show(), hide: () => host.bench.hide(),
+            run: code => host.bench.run(code), picture: async (o = {}) => `data:image/png;base64,${(await host.bench.picture({ width: Math.max(200, Math.min(1280, Number(o.width) || 900)) })).toString('base64')}`,
+        }),
         // Before changing SillyTavern's files: record the change (copies of the
         // files it will touch, in <extension>/user/changes). See changes.js.
         changes: openJournal(path.join(dir, id)),

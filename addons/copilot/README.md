@@ -40,6 +40,8 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 **A look for SillyTavern.** "Make SillyTavern look like an old library", "a light theme with blue and bigger letters", then "darker". The look is on your page at once, and nothing is saved yet: **Keep** saves it as a theme of its own, **Take back** removes it, and so does reloading the page. The co-pilot changes SillyTavern's theme colors and sizes and may add CSS; your own Custom CSS stays. The app checks each look: colors you couldn't read and CSS that loads something from the internet go back to the AI, and a look that hides the message box is taken back. **Undo** brings back the look you had; the new theme stays in SillyTavern's list. This needs an app from 1.9.3 on.
 
+**A SillyTavern for tests.** **⋯ → Test SillyTavern** starts a second SillyTavern in a hidden window, with made-up characters, a made-up chat and an AI that is made up too. It is a copy of SillyTavern's own files with data of its own (about 100 MB): your characters, chats, settings, keys and extensions aren't in it, and it can reach neither the internet nor your own SillyTavern. The page shows a picture of it and what went wrong in it; **Open its window** lets you use it. **Start anew** gives it fresh data, **Remove** deletes it. It stops by itself after 15 minutes without use, and with the app. This needs an app from 1.9.3 on.
+
 **Big jobs.** For a job with many parts ("a lorebook with 15 entries for this town") it first tells its plan and asks. The step it is at stands at the top, with how far the job is; a click on **Step 2 of 5** shows them all. A step with changes is done when you applied them. **Continue** goes on with the next one, **Drop the plan** ends it.
 
 **Not quite right?**

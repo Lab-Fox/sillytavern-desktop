@@ -866,7 +866,7 @@ $('#btnDeleteYes').addEventListener('click', () => {
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
 // ---- the pages: the job, and one other at a time over it ----
-const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', request: '#previewBox' };
+const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', bench: '#benchBox', request: '#previewBox' };
 const TABS = { job: '#btnJob', sees: '#btnSees', changes: '#btnChanges', books: '#btnBooks' };
 const pageOpen = () => Object.keys(PAGES).find(k => !$(PAGES[k]).hidden) || 'job';
 function goJob() { for (const s of Object.values(PAGES)) $(s).hidden = true; }
@@ -890,6 +890,35 @@ document.addEventListener('pointerdown', e => { if (!$('#menu').hidden && !e.tar
 document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (!$('#menu').hidden) { menu(false); $('#btnMore').focus(); } else if (pageOpen() === 'memory') $('#btnMemoryClose').click(); else if (pageOpen() === 'request') $('#btnPreviewClose').click(); else if (!e.target.closest('.edit, .memline, #bookForm')) goJob();
+});
+// ---- the test SillyTavern ----
+let benchNow = null, benchPic = 0;
+const BENCH = { stopped: b => (b.made ? 'It isn\'t running.' : 'It isn\'t made yet. The first start takes a little longer.'), starting: b => b.step || 'Starting it…', running: b => `It runs: SillyTavern ${b.version}.`, broken: b => `It didn't work: ${b.problem}` };
+function drawBench(v) {
+    benchNow = v; const b = v.info, on = b.state === 'running', busy = b.state === 'starting';
+    $('#benchState').textContent = b.old ? 'This needs a newer SillyTavern Desktop.' : BENCH[b.state](b); $('#benchState').className = b.state;
+    $('#btnBenchStart').hidden = on; $('#btnBenchStart').disabled = busy || !!b.old; $('#btnBenchStart').textContent = busy ? 'Starting…' : b.state === 'broken' ? 'Try again' : 'Start it';
+    for (const s of ['#btnBenchStop', '#btnBenchShow', '#btnBenchLook']) $(s).hidden = !on;
+    $('#btnBenchReset').hidden = $('#btnBenchRemove').hidden = !b.made || busy;
+    if (!on) $('#benchPicture').hidden = true;
+    const list = v.errors || [];
+    $('#benchErrors').replaceChildren(...(!on && !list.length ? [] : [el('h3', null, list.length ? 'What went wrong in it' : 'No errors in it.')]), ...list.map(e => { const d = el('div', `bencherr ${e.level}`); d.append(el('span', 'where', `${e.from === 'server' ? 'Server' : e.level === 'blocked' ? 'Held back' : e.level === 'warning' ? 'Warning' : 'Page'}${e.count > 1 ? ` (${e.count} times)` : ''}${e.where ? `, ${e.where}` : ''}`), el('div', 'line', e.text)); return d; }));
+}
+async function loadBench({ picture = false } = {}) {
+    try { drawBench(await P.invoke('bench')); } catch (e) { $('#benchState').textContent = String(e.message || e); return; }
+    if (benchNow.info.state !== 'running' || (!picture && !$('#benchPicture').hidden)) return;
+    const job = ++benchPic, src = await P.invoke('benchPicture').catch(() => null);
+    if (job === benchPic && src) { $('#benchPicture').src = src; $('#benchPicture').hidden = false; }
+}
+const benchDo = what => { P.invoke('benchDo', what).then(() => loadBench({ picture: true }), async e => { await loadBench(); if (benchNow?.info.state !== 'broken') $('#benchState').textContent = String(e.message || e); }); setTimeout(loadBench, 150); };
+$('#btnBench').addEventListener('click', () => { $('#benchBox').hidden = false; loadBench({ picture: true }); });
+$('#btnBenchClose').addEventListener('click', () => { $('#benchBox').hidden = true; });
+for (const [s, what] of [['Start', 'start'], ['Stop', 'stop'], ['Show', 'show']]) $(`#btnBench${s}`).addEventListener('click', () => benchDo(what));
+$('#btnBenchLook').addEventListener('click', () => loadBench({ picture: true }));
+for (const [s, what, ask] of [['Reset', 'reset', 'Start anew: sure?'], ['Remove', 'remove', 'Remove it: sure?']]) $(`#btnBench${s}`).addEventListener('click', e => {
+    const b = e.currentTarget, was = b.dataset.was ||= b.textContent;
+    if (b.textContent === was) { b.textContent = ask; setTimeout(() => { b.textContent = was; }, 4000); return; }
+    b.textContent = was; benchDo(what);
 });
 $('#btnCopyAll').addEventListener('click', async () => { const l = st?.current?.messages || []; if (!l.length) return; try { await navigator.clipboard.writeText(allText(l)); showNote('The conversation is copied.'); } catch (e) { showError(e); } });
 // The line below the box: who answers, and how much goes along.
@@ -994,6 +1023,7 @@ P.onMessage(m => {
     }
     if (m?.type === 'state') { profiles = null; loadTheme(); refresh(); return; }
     if (m?.type === 'step' || m?.type === 'sessions') { refresh(); return; }
+    if (m?.type === 'bench') { if (!$('#benchBox').hidden) loadBench(); return; }
     if (m?.type !== 'turn' || !st) return;
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }
     if (m.sessionId !== st.current?.id) return;

@@ -40,6 +40,7 @@ const TOOLS = {
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
     // (quiet: told only in the block of a long text, not in the instructions)
     read_text: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'more of a text the user added', quiet: true },
+    read_test: { args: {}, about: 'the test SillyTavern: does it run, what went wrong in it, what its page shows', quiet: true },
     read_look: { args: {}, about: 'how SillyTavern looks now', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };

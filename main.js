@@ -20,6 +20,8 @@ import { StWindow, windowOf, isKeptReadyHidden } from './shell.js';
 import { MODES as LAYERS, shiftDown } from './winlayer.js';
 import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
+import { createBench } from './bench.js';
+import { start as startBenchAi } from './bench-ai.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
 import * as stconsole from './stconsole.js';
@@ -1069,6 +1071,7 @@ function createLauncherWindow() {
     launcherWin.on('query-session-end', () => { isQuitting = true; });
     launcherWin.on('session-end', () => { isQuitting = true; });
     launcherWin.on('closed', () => {
+        setTimeout(benchAlone, 0);
         launcherWin = null;
         // Without a tray or any visible SillyTavern window, tear down the hidden
         // kept-ready window so window-all-closed fires instead of hanging invisibly.
@@ -1412,6 +1415,10 @@ function readOnlyInstance() {
 }
 
 // A second server: this install on another port, or another install.
+// The test SillyTavern (bench.js). Its hidden window must not keep the app alive when every other one is closed.
+let bench = null;
+const benchAlone = () => { if (bench && (!launcherWin || launcherWin.isDestroyed()) && ![...stWins].some(w => !w.isDestroyed())) bench.quit().catch(() => {}); };
+
 async function extraInstance(dir, kind) {
     const port = await instances.freePort(settings.port + 1, [settings.port]);
     const d = instances.describe(dir);
@@ -1657,6 +1664,7 @@ function createStWindow(instance, extra = {}) {
     w.win.on('minimize', pushWindowState);
     w.win.on('restore', pushWindowState);
     w.win.on('closed', () => {
+        setTimeout(benchAlone, 0);
         side.windowClosed(w);
         stconsole.windowClosed(w);
         stWins.delete(w);
@@ -3948,8 +3956,13 @@ if (gotLock) {
         mig.initMigrate({ logLine });
         sx.initStExtensions({ logLine, userData: USER_DATA });
         instances.initInstances({ logLine, host: settings.host });
+        bench = createBench({
+            userData: USER_DATA, stRoot, freePort: instances.freePort, startServer: instances.startServer, stopServer: instances.stopServer, startAi: startBenchAi,
+            log: logLine, BrowserWindow, session, title: t('Test SillyTavern'), quitting: () => isQuitting, changed: () => ext.emit('bench-changed'),
+        });
         ext.initExtensions({
             userData: USER_DATA,
+            bench,
             appVersion: app.getVersion(),
             logLine,
             isEnabled: id => !!settings.desktopExtensions[id],

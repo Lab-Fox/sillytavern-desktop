@@ -77,6 +77,8 @@
       "themestudio.js",
       "themecheck.js",
       "instances.js",
+      "bench.js",
+      "bench-ai.js",
       "extensions.js",
       "appupdate.js",
       "lan.js",

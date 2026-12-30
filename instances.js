@@ -158,12 +158,13 @@ export function serverEnv(extra = {}) {
 
 // Starts `node server.js --port <port>` in stRoot. `ready` resolves to true
 // once the server answers, or false if it exits or takes over two minutes.
+// opts.serverArgs: more for SillyTavern itself; quiet: its lines don't go into the app's console, onLine(line, isError) gets them (bench.js).
 // opts: { env, args, profile } from perfmode.js (the same performance values
 // the main server gets; profile applies priority, cores and logs the values).
 export function startServer(stRoot, port, label, opts = {}) {
     const tag = `[${label} :${port}]`;
     log(`${tag} Starting SillyTavern from ${stRoot} ...`);
-    const child = spawn('node', [...(opts.args || []), 'server.js', '--port', String(port)], {
+    const child = spawn('node', [...(opts.args || []), 'server.js', '--port', String(port), ...(opts.serverArgs || [])], {
         cwd: stRoot, windowsHide: true, env: serverEnv(opts.env), shell: false,
     });
     const srv = { child, port, stRoot, label, exited: false };
@@ -173,8 +174,8 @@ export function startServer(stRoot, port, label, opts = {}) {
         log(`${tag} ${perfmode.describe(opts.profile, applied)}`);
     }
     const out = l => { if (l.trim()) log(`${tag} ${l.trim()}`); };
-    onLines(child.stdout, out);
-    onLines(child.stderr, out);
+    onLines(child.stdout, l => { opts.onLine?.(l, false); if (!opts.quiet) out(l); });
+    onLines(child.stderr, l => { opts.onLine?.(l, true); if (!opts.quiet) out(l); });
     child.on('error', e => { srv.exited = true; servers.delete(srv); reserved.delete(port); log(`${tag} ERROR: failed to launch node: ${e.message}`); });
     child.on('exit', code => { srv.exited = true; servers.delete(srv); reserved.delete(port); log(`${tag} Server exited with code ${code}.`); });
     srv.ready = (async () => {

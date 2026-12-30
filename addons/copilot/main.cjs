@@ -1717,6 +1717,11 @@ module.exports = {
         h('answer', (question, choice, sid = null) => send(protocol.answerText(question, choice), { choice, sid }));
         // Stop only the reply of the session it was pressed in.
         h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
+        // The test SillyTavern (the app's bench.js). An older app has none.
+        h('bench', () => (api.bench ? { info: api.bench.info(), errors: api.bench.errors().slice(-40).reverse() } : { info: { state: 'stopped', old: true }, errors: [] }));
+        h('benchPicture', () => api.bench.picture({ width: 760 }));
+        h('benchDo', what => { if (!['start', 'stop', 'show', 'reset', 'remove'].includes(what)) throw new Error('Unknown.'); return api.bench[what](); });
+        if (api.bench) api.on('bench-changed', () => push({ type: 'bench' }));
         for (const ev of ['server-started', 'server-stopped', 'profile-switched']) api.on(ev, () => { version = null; push({ type: 'state' }); });
     },
     // (an update, or turning it off: a change that is being written is waited for)
