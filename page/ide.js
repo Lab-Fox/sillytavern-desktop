@@ -397,6 +397,7 @@
         .modal-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 12px 0 18px; border-bottom: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 14%, transparent); font-size: 14px; }
         .modal-title { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .modal-ico { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; }
+        .modal-macros { flex: 0 0 auto; height: 30px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; opacity: 0.85; } .modal-macros:is(:hover, [aria-expanded="true"]) { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 10%, transparent); }
         .modal-ico:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor, #e8ebf0) 8%, transparent); }
         .modal-mount { flex: 1 1 auto; min-height: 0; padding: 6px 12px 8px; }
         .modal-menu { position: absolute; right: 12px; top: 46px; z-index: 3; min-width: 226px; padding: 6px; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 11px; background: var(--stdesk-solid, color-mix(in srgb, var(--SmartThemeBlurTintColor, #1f232c) 97%, #000)); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); font-size: 14px; }
@@ -469,9 +470,7 @@
                 if (!m || !m.name) continue;
                 const name = String(m.name);
                 names.add(name);
-                const args = Array.isArray(m.unnamedArgDefs) && m.unnamedArgDefs.length
-                    ? '::' + m.unnamedArgDefs.map(a => a.name || 'arg').join('::')
-                    : '';
+                const args = [...(Array.isArray(m.unnamedArgDefs) ? m.unnamedArgDefs : []).filter(a => !a?.optional).map(a => a?.name || 'arg'), ...(m.list ? ['a', 'b'] : [])].map(a => `::${a}`).join('');
                 list.push({
                     name,
                     args,
@@ -726,6 +725,8 @@
         buttons.forEach((b, i) => b.setAttribute('data-guide', ['ui-plus-ide-setting', 'ui-plus-ide-when'][i]));
         return {
             card, buttons, close,
+            // One of the guide "Macros"
+            example(x) { const n = now(); write(SET.placeExample(text(), view().state.selection.main.to, x, { taken: SET.variableNames(n.prompts.map(p => p.content)), labels: new Set(SET.readSettings(n.prompts, n.all).map(s => s.label.toLowerCase())) })); },
             isOpen: () => !!mode,
             // Something else was selected or written meanwhile.
             changed(doc) { if (!mode) return; if (doc || !view().hasFocus) { close(); return; } if (!touched) { const m = mode; mode = ''; open(m); view().focus(); } },
@@ -733,7 +734,7 @@
         };
     }
 
-    async function createEditor({ settings = null, mountEl, initialText = '', title = Tx('Prompt IDE'), regexMode = false, quiet = false, readOnly = false, onChange = null, onToggleFullscreen = null }) {
+    async function createEditor({ settings = null, mountEl, initialText = '', title = Tx('Prompt IDE'), regexMode = false, quiet = false, readOnly = false, onChange = null, onToggleFullscreen = null, onMacros = null }) {
         const CM = await ensureCm6();
         const host = document.createElement('div');
         host.setAttribute('data-stdesk-ide-editor', '1');
@@ -742,7 +743,7 @@
         const root = kit.shadow ? kit.shadow(host) : host.attachShadow({ mode: 'open' });
 
         const st = el('style');
-        st.textContent = IDE_CSS;
+        st.textContent = IDE_CSS + (kit.macroGuide?.LOOK || '');
 
         // quiet (the prompt editor, SillyTavern's ⛶): only the text. Its tools are in the menu of the
         // window around it (tools()), the find bar comes with Ctrl+F, "Make a setting" with a selection.
@@ -794,6 +795,9 @@
         });
         const maker = settings && SET ? settingTool({ source: settings, view: () => view, button: mkTool }) : null;
         if (maker && !quiet) tools.append(...maker.buttons);
+        // The guide "Macros". Its button stands at the top of the window around a quiet editor (onMacros tells it), else in the toolbar here.
+        let macrosBtn = null;
+        if (!quiet && !regexMode && kit.macroGuide) { macrosBtn = mkTool('{{ }} ' + Tx('Macros'), Tx('How to use macros, with examples'), () => guide.toggle()); macrosBtn.setAttribute('data-guide', 'ui-plus-ide-macros'); macrosBtn.setAttribute('aria-expanded', 'false'); tools.append(macrosBtn); }
         tools.append(wrapBtn, decFont, incFont, prevBtn);
 
         let fullBtn = null;
@@ -880,6 +884,7 @@
         const previewBody = el('pre', 'preview-body', '');
         previewPane.append(previewHdr, previewBody);
         mainArea.append(cmHost, previewPane);
+        const guide = regexMode ? null : kit.macroGuide?.({ main: mainArea, view: () => view, readOnly, own: maker?.example || null, onOpen: open => { macrosBtn?.classList.toggle('on', open); macrosBtn?.setAttribute('aria-expanded', String(open)); onMacros?.(open); } }) || null;
 
         // Footer
         const foot = el('div', 'ide-foot');
@@ -1239,6 +1244,7 @@
             }
         });
 
+        const closeMacros = () => { if (!guide?.close()) return false; view.focus(); return true; };
         let efOpen = !quiet;
         function closeFindBar() { if (!quiet || efBar.hidden) return false; efBar.hidden = true; efOpen = false; efFindInp.value = ''; runEmbeddedFind(false); view.focus(); return true; }
         // Handle Ctrl+F / Ctrl+H routed from shell.js -> chatfind.js (`stdesk:ide-find`)
@@ -1303,7 +1309,9 @@
             closeSetting: (quiet = false) => { if (!maker?.isOpen()) return false; maker.close(); if (!quiet) view.focus(); return true; },
             focusFind: (replace = false) => onIdeFind({ detail: { replace } }),
             // One step back inside: the form of a setting, then the find bar.
-            back: () => { if (maker?.isOpen()) { maker.close(); view.focus(); return true; } return closeFindBar(); },
+            back: () => { if (maker?.isOpen()) { maker.close(); view.focus(); return true; } return closeFindBar() || closeMacros(); },
+            // The guide "Macros"; null: not in this editor
+            macros: guide && (() => guide.toggle()), closeMacros,
             // For a menu around it: [words, run, { small, on }]
             tools: () => [
                 [Tx('Find in the text'), () => onIdeFind({ detail: { replace: false } }), { small: 'Ctrl+F' }],
@@ -1502,7 +1510,8 @@
             }));
             menu.hidden = false;
         });
-        head.append(title, more, mk('fa-xmark', Tx('Close (Esc)'), () => closeModalIde(true)));
+        const macros = el('button', 'modal-macros', '{{ }} ' + Tx('Macros')); macros.type = 'button'; macros.title = Tx('How to use macros, with examples'); macros.setAttribute('data-guide', 'ui-plus-ide-macros'); macros.addEventListener('click', () => modalInst?.macros?.());
+        head.append(title, macros, more, mk('fa-xmark', Tx('Close (Esc)'), () => closeModalIde(true)));
         menu.hidden = true;
         modalMount = el('div', 'modal-mount');
         card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
@@ -1512,7 +1521,7 @@
         modalBackdrop.addEventListener('mousedown', e => { if (e.target === modalBackdrop) closeModalIde(true); });
         for (const t of ['keydown', 'keyup', 'keypress']) modalHost.addEventListener(t, e => e.stopPropagation());
         modalRoot.append(link('/css/fontawesome.min.css'), link('/css/solid.min.css'), st, modalBackdrop);
-        modalUi = { title, menu, card };
+        modalUi = { title, menu, card, macros };
         document.body.append(modalHost);
     }
     // The field was drawn anew (a lorebook that was loaded again): the same one is found by its id and its text.
@@ -1546,15 +1555,15 @@
         modalTargetTextarea = ta;
         modalInitialText = modalWritten = fieldText(ta); modalWarned = modalAsked = false;
         modalOpen = true;
-        modalUi.title.textContent = label; modalUi.card.setAttribute('aria-label', label);
+        modalUi.title.textContent = label; modalUi.card.setAttribute('aria-label', label); modalUi.macros.hidden = true; modalUi.macros.setAttribute('aria-expanded', 'false');
         modalBackdrop.hidden = false;
         const made = await createEditor({
             mountEl: modalMount, initialText: modalInitialText, title: label, regexMode, quiet: true, readOnly: !!(ta.readOnly || ta.disabled),
-            onChange: text => { clearTimeout(modalTimer); modalTimer = setTimeout(() => toField(text), 250); },
+            onChange: text => { clearTimeout(modalTimer); modalTimer = setTimeout(() => toField(text), 250); }, onMacros: open => modalUi.macros.setAttribute('aria-expanded', String(open)),
         }).catch(() => null);
         if (job !== modalJob || !modalOpen) { made?.destroy(); return false; }
         if (!made) { closeModalIde(); return false; }
-        modalInst = made;
+        modalInst = made; modalUi.macros.hidden = !made.macros;
         made.view.focus();
         return true;
     }
@@ -1667,7 +1676,7 @@
             }
             return false;
         });
-        kit.esc?.register('ide-setting', 83, () => on && !!promptHost && isElementVisible(promptHost) && !!promptInst?.closeSetting());
+        kit.esc?.register('ide-setting', 83, () => on && !!promptHost && isElementVisible(promptHost) && !!(promptInst?.closeSetting() || promptInst?.closeMacros()));
         keyOff = () => { kit.esc?.unregister('ide-modal'); kit.esc?.unregister('ide-setting'); };
 
         window.addEventListener('click', onMaximize, true);

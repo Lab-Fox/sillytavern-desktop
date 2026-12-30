@@ -57,6 +57,7 @@
         .who { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 12px 6px 16px; font-size: 13px; }
         .who .seg { padding: 2px; } .who .seg button { height: 24px; padding: 0 10px; } .who label { display: inline-flex; align-items: center; gap: 7px; } .who input { width: 40px; height: 28px; padding: 0 7px; appearance: textfield; text-align: center; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); outline: none; } .who input:focus { border-color: var(--hot); } .who input::-webkit-inner-spin-button { appearance: none; margin: 0; }
         .how { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; opacity: 0.82; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .macros { flex: 0 0 auto; height: 28px; padding: 0 10px; border-radius: 8px; opacity: 0.85; font-size: 13px; white-space: nowrap; } .macros:hover, .macros.on { opacity: 1; background: var(--soft); }
         .how:hover, .how.on { opacity: 1; background: var(--soft); }
         .where { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 8px 16px 12px; font-size: 13px; }
         .where label { display: inline-flex; align-items: center; gap: 8px; }
@@ -1046,6 +1047,7 @@
         if (changes) { drawChanges(); return; }
         if (regex) { rx.drawAll(ui.rxall); return; }
         if (!p) return;
+        ui.macros.hidden = !!p.marker;
         if (root.activeElement !== ui.title) ui.title.value = p.marker ? R.plainName(p) : String(p.name ?? '');
         ui.title.readOnly = readOnly || !!p.marker;
         if (can.edit(p)) drawWho(p);
@@ -1137,11 +1139,11 @@
         const job = ++edJob;
         const made = await kit.parts.ide?.createEditor?.({
             mountEl: ui.text, initialText: body, quiet: true, readOnly, settings: () => ({ id: current, prompts: prompts(), order: order(), engineOff: ctx()?.powerUserSettings?.experimental_macro_engine === false }),
-            onChange: text => typed(text),
+            onChange: text => typed(text), onMacros: open => { if (ui) { ui.macros.classList.toggle('on', open); ui.macros.setAttribute('aria-expanded', String(open)); } },
         }).catch(() => null);
         if (job !== edJob || !isOpen) { made?.destroy(); return; }
         if (!made) { ui.text.replaceChildren(el('div', 'empty', Tx('The text editor did not load.'))); return; }
-        ed = made;
+        ed = made; ui.macros.classList.remove('on'); ui.macros.setAttribute('aria-expanded', 'false');
         // (somebody wanted to write while it loaded, and has gone nowhere else since)
         const soon = writeSoon; writeSoon = null;
         if (soon && soon.id === current && [soon.at, document.body, host, panelHost].includes(document.activeElement) && !panelNaming) setTimeout(() => { if (ed === made && isOpen) made.view.focus(); }, 0);
@@ -2421,7 +2423,8 @@
         title.addEventListener('input', () => { ui.save.disabled = readOnly; });
         title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); title.blur(); ed?.view.focus(); } });
         const own = btn('ico own', undefined, 'ui-plus-pe-own', e => { if (!closeMenu()) ownMenu(e); }, Tx('More for this prompt')); own.append(icon('fa-ellipsis'));
-        ptop.append(title, own);
+        const macros = btn('macros', '{{ }} ' + Tx('Macros'), 'ui-plus-ide-macros', () => ed?.macros?.(), Tx('How to use macros, with examples')); macros.setAttribute('aria-label', Tx('Macros')); macros.setAttribute('aria-expanded', 'false');
+        ptop.append(title, macros, own);
         const vers = vs?.bar(from => { if (menuFrom !== from || !closeMenu()) versionsMenu(current, from); }) || Object.assign(el('div'), { hidden: true, draw: () => false }), peekAt = el('pre', 'peek'); peekAt.hidden = true;
         const where = el('div', 'where'), note = el('div', 'note'), text = el('div', 'text'), regex = el('div', 'regex'), rxall = el('div', 'rxall'), read = el('div', 'read'), sent = el('div', 'sent'), changes = el('div', 'changes'), none = el('div', 'empty', Tx('Choose a prompt.'));
         const level = splitter('level', 'regex', Tx('Height of the regexes'), () => ui.regex, () => ui.pane, [0.08, 0.7], v => (v * ui.pane.clientHeight >= ui.regex.scrollHeight - 1 ? 0.7 : v));
@@ -2440,7 +2443,7 @@
         root.addEventListener('mousedown', e => { if (!ui.menu.hidden && !e.composedPath().includes(ui.menu) && !e.composedPath().includes(menuFrom)) { const i = ui.menu.querySelector('input'); if (i?.keep) i.keep(); else closeMenu(); } }, true);
         for (const t of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'click']) host.addEventListener(t, e => e.stopPropagation());
         document.body.append(host);
-        ui = { win, head, body, preset, seg, size, save: saveBtn, more, pane, ptop, title, who, own, vers, peek: peekAt, where, note, regex, level, edge, full, rxall, text, read, sent, changes, none, box, toast, menu };
+        ui = { win, head, body, preset, seg, size, save: saveBtn, more, pane, ptop, title, who, own, macros, vers, peek: peekAt, where, note, regex, level, edge, full, rxall, text, read, sent, changes, none, box, toast, menu };
         fitNow();
     }
 

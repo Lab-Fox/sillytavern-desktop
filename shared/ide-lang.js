@@ -94,6 +94,10 @@ export function extractMacros(text) {
     return out;
 }
 
+// {{.name = 1}}, += -= ??= ||= ++ --; and {{.name ?? 1}}, {{.name || 1}}, which bring their own value when there is none
+const VAR_WRITE = /^([.$])\s*([A-Za-z](?:[\w-]*\w)?)\s*(?:\+\+|--|\+=|-=|\?\?=|\|\|=|=(?!=))/;
+const VAR_OR = /^[.$]\s*[A-Za-z](?:[\w-]*\w)?\s*(?:\?\?|\|\|)/;
+
 export function scrapeVariables(sources = [], chatLocalVars = {}, globalVars = {}) {
     const local = new Set(Object.keys(chatLocalVars || {}).filter(Boolean));
     const global = new Set(Object.keys(globalVars || {}).filter(Boolean));
@@ -120,7 +124,7 @@ export function scrapeVariables(sources = [], chatLocalVars = {}, globalVars = {
             if (!trimmed || trimmed.startsWith('//')) continue;
 
             // Experimental shorthand: {{.local = val}} / {{$global = val}}
-            const expWrite = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(trimmed);
+            const expWrite = VAR_WRITE.exec(trimmed);
             if (expWrite) {
                 recordWriter(expWrite[1] === '$' ? 'global' : 'local', expWrite[2], meta);
                 continue;
@@ -182,12 +186,13 @@ export function analyzePromptText(text, opts = {}) {
         if (inner.startsWith('//')) continue; // macro comment
 
         // Experimental {{.var}} / {{$var}} syntax
-        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(inner);
+        const expW = VAR_WRITE.exec(inner);
         if (expW) {
             if (expW[1] === '$') globalInText.add(expW[2]);
             else localInText.add(expW[2]);
             continue;
         }
+        if (VAR_OR.test(inner)) continue;
         const expR = /^([.$])([A-Za-z0-9_.-]+)(?:\s*(?:[=!<>]=|[<>])[\s\S]*)?$/.exec(inner); // (a comparison reads)
         if (expR) {
             const isG = expR[1] === '$';
@@ -398,7 +403,7 @@ export function safeDryRunPreview(text, env = {}) {
         if (inner.startsWith('//')) continue; // strip comments in preview
 
         // Block any side-effecting write macro cleanly
-        const expW = /^([.$])([A-Za-z0-9_.-]+)\s*(?:\+=|-=|\?\?=|=(?!=))/.exec(inner);
+        const expW = VAR_WRITE.exec(inner);
         if (expW) {
             skippedWrites.push(m.raw);
             out += `[dry-run skipped: ${m.raw}]`;

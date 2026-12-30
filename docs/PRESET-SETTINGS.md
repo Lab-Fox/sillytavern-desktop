@@ -13,6 +13,8 @@ Open a prompt of your preset (the pencil of a prompt, or **Edit** above the list
 
 Then press **Save**. Ctrl+Z takes one step back.
 
+Not sure what to write? **{{ }} Macros** above the text → **Quick settings** has an example of each kind, and **Insert** puts it into your prompt.
+
 | Kind | What it makes of the selected text |
 |---|---|
 | Number | A number to change, with a range if you like |

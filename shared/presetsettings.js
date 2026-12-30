@@ -486,6 +486,32 @@ function wrap(text, [from, to], condition) {
     return { from, to, insert: `{{#if ${condition}}}${text.slice(from, to)}{{/if}}` };
 }
 
+// Settings that are at the top already get one more; else a new block, with {{trim}} so that no empty line is sent.
+function topOf(text) {
+    let at = 0;
+    for (const s of find(text)) { if (text.slice(at, text.lastIndexOf('{{', s.note[1])).trim()) break; at = s.whole[1]; }
+    return { at, joins: !!at && /^\s*\{\{\s*trim\s*\}\}/i.test(text.slice(at)) };
+}
+function headEdit(text, lines) {
+    const { at, joins } = topOf(text);
+    return !joins && /^[ \t]*\r?\n/.test(text) ? { from: 0, to: 0, insert: lines.replace('\n', '') } : joins ? { from: at, to: at, insert: `\n${lines}` } : { from: 0, to: 0, insert: `${lines}
+{{trim}}
+` };
+}
+// An example of the guide "Macros" (shared/macroguide.js) put into a prompt: its two lines go to the top, what uses the value on a line of
+// its own where the cursor is (cursor: there). A name that is taken gets a number. Gives the edits.
+export function placeExample(text, cursor, { name, label, head, body = '' }, { taken = null, labels = null } = {}) {
+    let n = 1;
+    while (taken?.has(n > 1 ? `${name}_${n}` : name) || labels?.has((n > 1 ? `${label} ${n}` : label).toLowerCase())) n++;
+    const own = t => (n < 2 ? t : t.replace(`@setting ${label}`, () => `@setting ${label} ${n}`).replace(new RegExp(`((?:[sg]etvar::|if \\.))${name}\\b`, 'g'), (_, a) => `${a}${name}_${n}`));
+    const top = headEdit(text, own(head));
+    if (!body) return [top];
+    // (never into the lines at the top)
+    const { at, joins } = topOf(text), least = joins ? at + /^\s*\{\{\s*trim\s*\}\}(?:\r?\n)?/i.exec(text.slice(at))[0].length : 0, to = Math.max(least, cursor);
+    const before = to > least && !/\n[ \t]*$/.test(text.slice(0, to)) ? '\n' : '', behind = text.slice(to).replace(/^[ \t]+/, ''), use = { from: to, to, insert: `${before}${own(body)}${behind && !/^\r?\n/.test(behind) ? '\n' : ''}` };
+    return to === top.from ? [{ ...top, insert: top.insert + use.insert }] : [top, use];
+}
+
 // spec: { label, kind, min, max, unit, choices: 'a, b' }. taken: names of variables there are; labels: of settings, in lower case.
 // { name, edits }, or { error }.
 export function makeSetting(text, from, to, spec, { taken = null, labels = null, engineOff = false } = {}) {
@@ -523,18 +549,13 @@ export function makeSetting(text, from, to, spec, { taken = null, labels = null,
     if (engineOff && (long || kind === 'switch')) return { error: ENGINE_OFF };
     const lines = `{{// @setting ${parts.join(' | ')} }}\n{{setvar::${name}${long ? `}}${start}${END}` : `::${start}}}`}`;
     if (find(lines)[0]?.value !== start) return { error: Tx("This can't be made a setting.") };
-    // Settings that are at the top already get one more; else a new block, with {{trim}} so that no empty line is sent.
-    let at = 0;
-    for (const s of find(text)) { if (text.slice(at, text.lastIndexOf('{{', s.note[1])).trim()) break; at = s.whole[1]; }
-    const joins = at && /^\s*\{\{\s*trim\s*\}\}/i.test(text.slice(at));
+    const { at, joins } = topOf(text);
     // A text that reads or changes a value which is set below that place would come out empty there.
     if (kind === 'text') {
         const uses = variableNames([start]);
         if (uses.size) for (const m of text.matchAll(SETS)) if (m.index >= at && uses.has((m[1] || m[2]).trim())) return { error: Tx('This text uses the value "{m}", which is set in this prompt. Select the words without it.', { m: (m[1] || m[2]).trim() }) };
     }
-    const head = !joins && /^[ \t]*\r?\n/.test(text) ? { from: 0, to: 0, insert: lines.replace('\n', '') } : joins ? { from: at, to: at, insert: `\n${lines}` } : { from: 0, to: 0, insert: `${lines}
-{{trim}}
-` };
+    const head = headEdit(text, lines);
     const body = kind === 'switch' ? wrap(text, g.block, `.${name}`) : { from: g.value[0], to: g.value[1], insert: `{{getvar::${name}}}` };
     return { name, edits: head.to === body.from ? [{ from: head.from, to: body.to, insert: head.insert + body.insert }] : [head, body] };
 }
