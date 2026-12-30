@@ -38,6 +38,7 @@ const SUMMARY = {
     chat_details: () => 'Looked at what else shapes this chat',
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
     count_tokens: () => 'Counted tokens',
+    read_look: () => 'Looked at how SillyTavern looks now',
     read_text: a => (a.search ? `Searched ${a.name} for "${a.search}"` : `Read on in ${a.name}`),
     read_playbook: a => `Read the playbook ${a.name}`,
 };
@@ -177,6 +178,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             if (heldEntry(held, a.name, e)) throw new Error(`Entry ${a.uid}: ${LEFT}.`);
             return show.entry(e);
         }
+        case 'read_look': return require('./looks.cjs').shownLook(api);
         case 'count_tokens': return { count: (await page('tokenCounts', { texts: [a.text] })).counts[0] };
         case 'read_text': {
             const { text, note = '' } = textOf?.(a.name) || {};

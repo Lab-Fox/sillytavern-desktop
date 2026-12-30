@@ -94,6 +94,7 @@ function fitFind(current, p) {
 function missingTarget(p, shown, { names = null, making = [], others = [] } = {}) {
     const no = (list, has) => Array.isArray(list) && !has;
     const { op } = p;
+    if (op === 'change_look') return shown ? shown.problem || null : 'SillyTavern\'s look couldn\'t be read';
     const link = op === 'edit_card' && p.field === 'lorebook' ? p.set : op === 'create_card' ? p.fields?.lorebook : null;
     if (link && !making.includes(link) && no(names?.lorebooks, names?.lorebooks?.includes(link))) return `there is no lorebook "${link}": look it up with list_lorebooks, or propose create_lorebook first`;
     if (op === 'edit_card' && p.field === 'lorebook' && p.set && shown?.embedded) return `this card carries a lorebook of its own (${shown.embedded} entries) that the user hasn't imported yet: linking another one would replace it. Tell them to import it first (the globe button in the character panel)`;
@@ -127,6 +128,7 @@ function sameChange(a, b) {
     if (a.op !== b.op) return false;
     const eq = k => same(a[k], b[k]);
     switch (a.op) {
+        case 'change_look': return true; // (one look at a time)
         case 'create_card': case 'create_lorebook': case 'create_persona': case 'create_preset': return fold(a.name) === fold(b.name);
         case 'add_lorebook_entry': return eq('book') && (same(a.entry?.content, b.entry?.content) || (!!a.entry?.comment && same(a.entry.comment, b.entry?.comment)) || (!!a.entry?.keys?.length && same(a.entry.keys, b.entry?.keys)));
         case 'add_preset_prompt': return eq('name') && same(a.prompt?.name, b.prompt?.name);

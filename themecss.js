@@ -98,6 +98,13 @@ export async function usedNames(source) {
 }
 
 // → { css, errors: [{ line, column, message }] }. css is '' when there are errors.
+// The same check for CSS that belongs to no package: no files either, and no layer (it stands among other rules of a page).
+export async function plainCss(source) {
+    const { css, errors } = await checkCss(source, 'none');
+    if (errors.length || !css) return { css: '', errors };
+    if (css.includes('st-theme:')) return { css: '', errors: [{ line: 1, column: 1, message: 'url() is not allowed, except for a small data: image.' }] };
+    return { css: css.replace(/^@layer theme \{\n/, '').replace(/\n\}\n$/, '').replace(/\}(?=[^}\s])/g, m => (/["']/.test(css) ? m : `${m}\n`)), errors: [] };
+}
 export async function checkCss(source, packageId) {
     const text = String(source ?? '');
     if (Buffer.byteLength(text) > MAX_CSS_BYTES) return { css: '', errors: [{ line: 1, column: 1, message: `The CSS is larger than ${MAX_CSS_BYTES / 1024} KB.` }] };

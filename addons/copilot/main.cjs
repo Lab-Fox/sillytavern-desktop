@@ -11,6 +11,7 @@ const protocol = require('./protocol.cjs');
 const prompt = require('./prompt.cjs');
 const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
+const looks = require('./looks.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const textFiles = require('./texts.cjs');
@@ -226,7 +227,26 @@ async function state(tab) {
         profileId: perFolder('profile'),
         busy: busy ? { sessionId: busy.sessionId, text: busy.text, what: busy.what || '' } : null,
         steps: stepsNow(currentSession()),
+        trying: !reason && trying ? trying = await page('look').then(l => l.trying?.id || null, () => null) : null, // (a reload of the page takes it away)
     };
+}
+// ---- a look on the page that isn't kept yet ----
+let trying = null; // the id of its card
+const LOOK = /\b(look|theme|colou?rs?|style|css|dark|light|font|background|restyle|pretty|prettier|beautiful|tema|warna|tampilan|gaya)/i;
+async function tryLook(p, on = true) {
+    if (!on) { trying = null; await looks.dropTry(api); return { ok: true }; }
+    const r = await looks.tryLook(api, p);
+    trying = r.trying;
+    // (never a look that takes away what one needs to go on)
+    if (r.lost?.length) { await tryLook(null, false); return { ok: false, error: `This look hides ${r.lost.join(' and ')}, so it was taken back.` }; }
+    return { ok: true };
+}
+// It comes on by itself when the message was about the look, or goes on from one.
+async function showLook(proposals, s, text) {
+    const p = (proposals || []).find(x => x.op === 'change_look' && open(x));
+    if (!p || !(LOOK.test(text || '') || (s?.messages || []).some(m => (m.proposals || []).some(x => x.op === 'change_look' && x.id !== p.id)))) return null;
+    const r = await tryLook(p).catch(e => ({ ok: false, error: String(e.message || e) }));
+    return r.ok ? null : r.error;
 }
 
 const push = message => api.sidepanel.send(message);
@@ -242,7 +262,7 @@ async function profileInfo() {
     } catch { return { id: '', maxContext: 0 }; }
 }
 // The chosen profile is gone: nothing goes to another connection by itself.
-const MISSING = 'The Connection Profile you picked isn\'t there (deleted, or SillyTavern\'s Connection Manager is off). Pick another one at the top: nothing was sent.';
+const MISSING = 'The Connection Profile you picked isn\'t there (deleted, or SillyTavern\'s Connection Manager is off). Pick another one under "What it sees": nothing was sent.';
 const mustExist = profile => { if (profile.missing) throw new Error(MISSING); return profile; };
 // Options kept per profile ('' = no profile).
 const perProfile = (key, fallback) => { const m = api.storage.get(key, {}); const k = perFolder('profile') || ''; return Object.hasOwn(m, k) ? m[k] : fallback; };
@@ -1190,6 +1210,8 @@ async function run(s) {
                 if (promised && !kept.size && !again && !wanted.length) { last.unsaved = true; last.notes = [...(last.notes || []), '(Nothing was saved: only lines in "remember" are.)']; }
                 if (again) last.again = true;
                 if (again) last.notes = [...(last.notes || []), '(Some of your proposals could not be shown to the user, see below. Send only those again, corrected; the others are on their cards already.)'];
+                const hides = await showLook(last.proposals, readSession(s.id, dir), turn.text);
+                if (hides) last.note = hides;
                 append(last);
                 busy.text = ''; // saved: a stop from here on doesn't save it twice
                 if (again) { fixed = true; onCards = (last.proposals || []).map(proposalFields); push({ type: 'step', sessionId: s.id }); continue; }
@@ -1307,6 +1329,7 @@ async function applyOne(id, where = null, how = '') {
         });
         if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
         writing.delete(id);
+        if (p.op === 'change_look' && r.ok) trying = null;
         storySeen = null;
         if (r.change) prune({ throttle: true });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
@@ -1388,6 +1411,7 @@ function targetKey(p) {
         case 'edit_lorebook_entry': return `entry:${p.book}:${p.uid}:${p.field}${passage(p)}`;
         case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}`;
         case 'update_story': return 'story';
+        case 'change_look': return 'look';
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1506,6 +1530,8 @@ module.exports = {
         prune();
         const h = (name, fn) => api.sidepanel.handle(name, fn);
         h('state', tab => state(tab));
+        // (the colors of SillyTavern's theme; an app before 1.9.3 doesn't know them)
+        h('theme', () => page('theme').catch(() => null));
         h('profiles', async () => {
             let r;
             try { r = await api.sillytavern.page('profiles'); } catch (e) { return { available: false, profiles: [], selected: null, error: e.message, profileId: perFolder('profile') }; }
@@ -1684,7 +1710,8 @@ module.exports = {
             prune();
             return { ...retention(), size: api.changes.size() };
         });
-        h('reject', id => rejectOne(String(id)));
+        h('reject', async id => { if (trying === String(id)) await tryLook(null, false).catch(() => {}); return rejectOne(String(id)); });
+        h('lookTry', async (id, on) => { const { p } = locate(String(id)); if (p.op !== 'change_look' || !p.shown?.values) throw new Error('That isn\'t a look.'); return tryLook(p, on !== false); });
         h('undo', (id, choice) => undoOne(String(id), choice));
         // A click on one of the co-pilot's choices: sent as the user's answer to that question.
         h('answer', (question, choice, sid = null) => send(protocol.answerText(question, choice), { choice, sid }));

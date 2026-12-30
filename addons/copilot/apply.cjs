@@ -22,6 +22,7 @@ const chat = require('./apply-chat.cjs');
 const story = require('./apply-story.cjs');
 const persona = require('./apply-persona.cjs');
 const preset = require('./apply-preset.cjs');
+const looks = require('./looks.cjs');
 const MAX_NAME = 100;
 
 const cardRel = (h, avatar) => `data/${h}/characters/${avatar}`;
@@ -110,6 +111,7 @@ async function currentOf(api, p, turn = {}) {
     try {
         if (story.OPS.has(p.op)) return await story.currentOf(api, p, turn);
         if (chat.OPS.has(p.op)) return await chat.currentOf(api, p, turn);
+        if (looks.OPS.has(p.op)) return await looks.currentOf(api, p);
         if (persona.OPS.has(p.op)) return await persona.currentOf(api, p, turn);
         if (preset.OPS.has(p.op)) return await preset.currentOf(api, p);
         if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) {
@@ -134,6 +136,7 @@ async function applyProposal(api, p) {
     try {
         if (story.OPS.has(p.op)) return await story.applyStory(api, p);
         if (chat.OPS.has(p.op)) return await chat.applyChat(api, p);
+        if (looks.OPS.has(p.op)) return await looks.applyLook(api, p);
         if (persona.OPS.has(p.op)) return await persona.applyPersona(api, p);
         if (preset.OPS.has(p.op)) return await preset.applyPreset(api, p);
         switch (p.op) {
@@ -289,7 +292,7 @@ const GONE = 'It isn\'t there under that name any more (renamed or deleted).';
 // 'file' (put the whole file back as it was), 'keep' (leave it as it is now).
 async function undoChange(api, change, { choice } = {}) {
     const e = api.changes.get(change.journal);
-    if (!e) return fail('Its backup is gone (old backups are removed after a while: see ↺ Changes), so it can\'t be undone.', { gone: true });
+    if (!e) return fail('Its backup is gone (old backups are removed after a while: see the page Changes), so it can\'t be undone.', { gone: true });
     if (choice === 'keep') return { ok: true, how: 'kept' };
     // Page-held kinds: per item only (the page saves those files whole).
     if (story.OPS.has(change.op)) { try { return await story.undoStory(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
@@ -297,6 +300,7 @@ async function undoChange(api, change, { choice } = {}) {
         if (choice === 'file') return fail('Put back just the messages: the whole chat file can\'t be put back while SillyTavern holds it.');
         return chat.undoChat(api, change, e, { choice });
     }
+    if (looks.OPS.has(change.op)) return choice === 'file' ? fail('Put back just the look: settings.json holds every other setting too.') : looks.undoLook(api, change, e, { choice });
     if (persona.OPS.has(change.op)) {
         if (choice === 'file') return fail('Put back just the persona: settings.json holds every other setting too.');
         return persona.undoPersona(api, change, e, { choice });

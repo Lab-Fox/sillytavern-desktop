@@ -71,14 +71,8 @@ function render() {
     s.dataset.state = st.available ? 'ok' : st.reason;
     s.hidden = st.available;
     s.textContent = st.available ? '' : REASONS[st.reason] || '';
-    // Sessions
-    const sel = $('#sessionSel');
-    sel.replaceChildren(...(st.sessions.length ? st.sessions : [{ id: '', name: 'New session' }]).map(x => {
-        const o = el('option', null, x.name);
-        o.value = x.id;
-        return o;
-    }));
-    sel.value = st.current?.id || '';
+    $('#title').textContent = $('#btnFind').title = st.current?.name || 'New session';
+    { const n = changesOf().filter(({ p }) => ['applied', 'failed'].includes(p.state)).length; $('#btnChanges .n').textContent = n ? String(n) : ''; }
     $('#btnRename').disabled = $('#btnDelete').disabled = !st.current;
     // Conversation
     const log = $('#log');
@@ -116,7 +110,7 @@ function render() {
     // Send / Stop
     const b = $('#btnSend');
     b.dataset.mode = busyHere ? 'stop' : 'send';
-    b.textContent = busyHere ? 'Stop' : 'Send';
+    b.title = busyHere ? 'Stop' : 'Send'; b.setAttribute('aria-label', b.title);
     b.disabled = st.busy ? !busyHere : !st.available;
     $('#input').disabled = !st.available;
     $('#trayPrivate').hidden = !st.current?.private;
@@ -126,21 +120,26 @@ let drawn = { id: null, n: 0 }; // what the list showed last
 let sticky = null;              // an error under the conversation: it stays when the list is drawn again
 // ---- the plan of a big job ----
 const MARK = { todo: '○', doing: '◐', waiting: '◐', done: '✓', dropped: '–' };
-let stepsShut = false;
+let stepsShut = true; // only the one it is at is shown
 function renderSteps(busy, asking) {
     const list = st.steps || [], left = list.filter(x => !['done', 'dropped'].includes(x.state));
-    $('#steps').hidden = !list.length;
+    const done = list.length - left.length;
+    $('#steps').hidden = $('#stepsHead').hidden = $('#progress').hidden = !list.length;
     if (!list.length) return;
-    $('#stepsHead').textContent = `${stepsShut ? '▸' : '▾'} Steps: ${list.length - left.length} of ${list.length}`;
-    $('#stepsList').hidden = stepsShut;
+    $('#stepsHead').textContent = left.length ? `Step ${done + 1} of ${list.length}` : `All ${list.length} steps done`;
+    $('#stepsHead').setAttribute('aria-expanded', String(!stepsShut));
+    $('#progress i').style.width = `${Math.round(done / list.length * 100)}%`;
+    $('#stepsList').classList.toggle('short', stepsShut);
+    const now = left.find(x => x.state !== 'todo') || left[0];
     $('#stepsList').replaceChildren(...list.map(x => {
-        const li = el('li', x.state);
+        const li = el('li', x.state); if (x === now) li.dataset.now = '';
         li.append(el('span', 'mark', MARK[x.state]), el('span', 'text', x.text));
         if (x.state === 'waiting') li.append(el('span', 'hint', 'apply or reject'));
         return li;
     }));
     // (a question is answered first, open changes are decided first)
     $('#btnGoOn').hidden = busy || !!st.busy || asking || !left.length || left.some(x => x.state === 'waiting') || !st.available;
+    $('#btnStepsClose').hidden = stepsShut;
 }
 const sid = () => st?.current?.id ?? null; // (a second window may open another session: the main part refuses then)
 const goOn = () => { stopReplacing({ back: true }); return P.invoke('goOn', sid()).then(refresh, showError); };
@@ -163,15 +162,14 @@ function copyButton(name, text, words = '') {
 const allText = msgs => msgs.filter(m => m.role !== 'lookup' && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
 function turnActions(msgs) {
     const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
-    row.append(copyButton('Copy the whole conversation', () => allText(msgs), 'Copy all'));
     // (an applied change keeps its reply: its Undo is there)
     if (at < 0 || msgs.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) return row;
-    const b = el('button', 'again', '↻ Try again');
+    const b = el('button', 'again', 'Try again');
     b.title = 'Ask the same once more: the last reply is replaced';
     b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at, sid: sid() }).then(refresh, e => { b.disabled = false; showError(e); }); });
     row.prepend(b);
     if (!msgs[at].answer) {
-        const e = el('button', 'change', '✎ Edit my message');
+        const e = el('button', 'change', 'Edit my message');
         e.addEventListener('click', () => { const i = $('#input'); replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
         b.after(e);
     }
@@ -198,8 +196,8 @@ function divider() {
 const TRIES = ['Review the character card that is open', 'Why did the last reply come out like that?', 'Make a lorebook from this chat', 'What can you do?'];
 function welcome() {
     const d = el('div', 'empty');
-    if (profiles?.available && profiles.profiles.length && !$('#profileSel').value) d.append(el('p', 'tip', 'Pick the connection that answers at the top. Models that follow instructions well work best.'));
-    d.append(el('div', null, 'Ask about a preset, a card, a persona, a lorebook or a chat.'));
+    if (profiles?.available && profiles.profiles.length && !$('#profileSel').value) d.append(el('p', 'tip', 'Pick the connection that answers under "What it sees". Models that follow instructions well work best.'));
+    d.append(el('h2', null, 'What should I do?'), el('p', null, 'I can work on cards, lorebooks, presets, personas and the open chat. Nothing changes until you apply it.'));
     const t = el('div', 'tries');
     for (const x of TRIES) { const b = el('button', 'try', x); b.addEventListener('click', () => { const i = $('#input'); i.value = x; i.focus(); lookForBook(); }); t.append(b); }
     d.append(t);
@@ -239,7 +237,7 @@ function rich(text) {
 }
 
 // "3 requests · about 18,400 tokens": all requests of a turn, with a word on a big one.
-const COST = { instructions: 'the co-pilot\'s instructions, your house rules and its memory', material: 'what is ticked below and what is open', lookups: 'what it looked up', conversation: 'this conversation' };
+const COST = { instructions: 'the co-pilot\'s instructions, your house rules and its memory', material: 'what is ticked under "What it sees" and what is open', lookups: 'what it looked up', conversation: 'this conversation' };
 function costLine(c) {
     const all = (c.sent || 0) + (c.written || 0), [what, n] = Object.entries(c.parts || {}).sort((a, b) => b[1] - a[1])[0] || [];
     const d = el('details', 'cost'), most = what ? `Most of it: ${COST[what]} (${fmt(n)})` : '';
@@ -284,7 +282,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
         d.append(a);
     }
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
-    if (m.playbooks?.length) d.append(el('span', 'guide', `📖 ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
+    if (m.playbooks?.length) d.append(el('span', 'guide', `Playbook: ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
     if (m.limit && !st.busy && st.current?.messages.at(-1) === m) { const b = el('button', 'goon', 'Continue'); b.addEventListener('click', goOn); d.append(b); }
     if (m.plain) d.append(el('span', 'note plain', 'This model answered in plain text instead of the co-pilot\'s format: it can talk here, but not look things up or suggest changes. Another model can.'));
@@ -295,6 +293,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
     if (m.error) d.append(el('span', 'err', m.error));
     if (end && m.role === 'assistant' && m.cost?.requests) d.append(costLine(m.cost));
     if (!pending && m.content) d.prepend(copyButton('Copy', () => m.content));
+    if (askable || (m.proposals || []).some(p => p.id && isOpen(p)) || (m.remembered || []).some(r => r.state === 'held')) d.classList.add('wants'); // (it waits for the user)
     return d;
 }
 
@@ -308,7 +307,7 @@ function remembered(r) {
     const title = held ? (r.forget ? 'Forget this?' : r.id ? 'Change this in memory?' : 'Remember this?')
         : saved ? (r.forget ? 'Forgotten' : r.id ? 'Changed in memory' : 'Remembered')
             : { refused: 'Not remembered', undone: 'Taken back', dismissed: 'Not saved' }[r.state] || r.state;
-    d.append(el('div', 'title', `🧠 ${title}${FOR(r)}`));
+    d.append(el('div', 'title', `${title}${FOR(r)}`));
     if (r.was && !r.forget) d.append(el('div', 'was', r.was));
     if (lineEditing?.key === r.key) {
         const i = el('input');
@@ -371,6 +370,7 @@ const TARGET = {
     delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     update_story: p => `Story so far, up to message #${p.to}`,
+    change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
     edit_preset_prompt: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}`, set_preset_prompt_option: p => `Preset ${p.name}, prompt ${p.shown?.label || p.identifier}: ${OPTION[p.key] || p.key}`, add_preset_prompt: p => `Preset ${p.name}: new prompt`,
@@ -378,7 +378,7 @@ const TARGET = {
     remove_preset_prompt: p => `Preset ${p.name}: remove prompt ${p.shown?.label || p.identifier}`, reorder_preset_prompts: p => `Preset ${p.name}: prompt order`,
 };
 // A value as a person reads it. What an entry's empty value means is said.
-const show = v => (typeof v === 'string' ? v : v === null ? '(as in World Info\'s settings)' : v === true ? 'on' : v === false ? 'off' : JSON.stringify(v, null, 1));
+const show = v => (typeof v === 'string' ? v : v === null ? '(as in World Info\'s settings)' : v === true ? 'on' : v === false ? 'off' : Array.isArray(v) && v.length && v.every(x => typeof x === 'string' && x.length < 60 && !/[,\n]/.test(x)) ? v.join(', ') : JSON.stringify(v, null, 1));
 // Numbers that stand for something, in words.
 const POSITION = ['before the character', 'after the character', 'top of the Author\'s Note', 'bottom of the Author\'s Note', 'in the chat, at a depth', 'before the example messages', 'after the example messages', 'in an outlet'];
 const inWords = (key, v) => (key === 'position' && POSITION[v] ? `${v} (${POSITION[v]})` : key === 'injection_position' && (v === 0 || v === 1) ? (v ? 'in the chat, at a depth' : 'where it stands in the list')
@@ -542,7 +542,7 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
@@ -639,6 +639,19 @@ function regexBody(c, p) {
     }
 }
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
+// A look: its colors as they are, its sizes, and the CSS for who wants to read it.
+const LOOK_NAMES = { main_text_color: 'Text', italics_text_color: 'Actions', underline_text_color: 'Underline', quote_text_color: 'Speech', blur_tint_color: 'Panels', chat_tint_color: 'Chat', user_mes_blur_tint_color: 'Your messages', bot_mes_blur_tint_color: 'AI messages', shadow_color: 'Shadow', border_color: 'Lines', blur_strength: 'Blur', shadow_width: 'Shadow width', font_scale: 'Letters', chat_width: 'Chat width' };
+function lookBody(c, p) {
+    const box = el('div', 'look'), v = p.shown?.values || {}, css = p.shown?.css || '';
+    for (const [k, x] of Object.entries(v)) {
+        const d = el('span', 'tone');
+        if (typeof x === 'string') { const s = el('i'); s.style.setProperty('--tone', x); d.append(s); d.title = x; }
+        d.append(LOOK_NAMES[k] || k); if (typeof x === 'number') d.append(` ${k === 'font_scale' ? `${Math.round(x * 100)} %` : k === 'chat_width' ? `${x} %` : x}`); box.append(d);
+    }
+    if (box.childElementCount) c.append(box);
+    if (css) { const d = el('details', 'code'); d.append(el('summary', 'msgline', `CSS (${num(css.split('\n').length, 'line')})`), el('pre', null, css)); c.append(d); }
+    if (isOpen(p) && st.trying === p.id) c.append(el('div', 'msgline', 'On your page now. Nothing is saved until you keep it.'));
+}
 function proposal(p) {
     const c = el('div', `proposal ${p.state || 'pending'}${DELETES.has(p.op) ? ' delete' : ''}`);
     c.dataset.id = p.id || '';
@@ -654,6 +667,7 @@ function proposal(p) {
     // What goes (as read when the reply came) and what comes.
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
     if (/_preset_regex$/.test(p.op)) regexBody(c, p);
+    else if (p.op === 'change_look') lookBody(c, p);
     else if ('find' in p) {
         c.append(el('div', 'del', show(p.find)), el('div', 'add', p.replace === '' ? '(nothing)' : show(p.replace)));
         if (p.every) c.append(el('div', 'msgline', `Every place in this text${p.shown?.places ? ` (${p.shown.places})` : ''}.`));
@@ -705,7 +719,7 @@ function proposal(p) {
     if (!p.id) return c;
     if (isOpen(p)) for (const [key, v] of Object.entries(p.versions || {})) c.append(versionRow(p, key, v));
     if (!APPLIES.has(p.op)) { c.append(el('div', 'later', 'Applying this kind of change comes in the next version.')); return c; }
-    const BUSY = { Apply: 'Applying…', 'As a new version': 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
+    const BUSY = { Apply: 'Applying…', Keep: 'Keeping it…', 'As a new version': 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
     const act = (label, cls, fn) => {
         const b = el('button', cls, label);
         b.addEventListener('click', async () => {
@@ -723,9 +737,12 @@ function proposal(p) {
     if (STATE_TEXT[p.state]) row.append(el('span', 'state', STATE_TEXT[p.state]));
     // (a failure after writing has a change: that one is undone, not applied again)
     if (p.state === 'pending' || (p.state === 'failed' && !p.change)) {
-        row.append(act(DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : 'primary', () => P.invoke('apply', p.id)));
+        const on = p.op === 'change_look' && st.trying === p.id;
+        if (p.op === 'change_look' && !on) row.append(act('Show it', 'primary', () => P.invoke('lookTry', p.id, true)));
+        row.append(act(p.op === 'change_look' ? 'Keep' : DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : p.op === 'change_look' && !on ? '' : 'primary', () => P.invoke('apply', p.id)));
+        if (on) row.append(act('Take back', '', () => P.invoke('lookTry', p.id, false)));
         if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
-        row.append(act('Reject', '', () => P.invoke('reject', p.id)));
+        if (!on) row.append(act('Reject', '', () => P.invoke('reject', p.id)));
         if (partsOf(p).length) {
             const e = el('button', 'edits', 'Edit');
             e.title = 'Change the text before it is applied';
@@ -792,6 +809,7 @@ function renderProfiles() {
 
 function renderWhere() {
     const p = profiles?.profiles?.find(x => x.id === $('#profileSel').value);
+    setTimeout(drawUnder, 0);
     const picked = $('#profileSel').value, other = profiles?.mainApi && profiles.mainApi !== 'openai';
     $('#profileWhere').textContent = profiles?.error ? profiles.error
         : picked && !p ? 'Nothing is sent until you pick another one (it was deleted, or Connection Manager is off).'
@@ -818,8 +836,7 @@ function showError(e) {
     log.scrollTop = log.scrollHeight;
 }
 
-$('#sessionSel').addEventListener('change', e => act(() => P.invoke('sessionOpen', e.target.value, tab)));
-$('#btnNew').addEventListener('click', () => act(() => P.invoke('sessionNew', tab)));
+$('#btnNew').addEventListener('click', () => { goJob(); act(() => P.invoke('sessionNew', tab)); });
 $('#btnRename').addEventListener('click', () => {
     target = st.current?.id || null;
     $('#deleteBox').hidden = true;
@@ -848,6 +865,62 @@ $('#btnDeleteYes').addEventListener('click', () => {
     if (target) act(() => P.invoke('sessionDelete', target, tab));
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
+// ---- the pages: the job, and one other at a time over it ----
+const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', request: '#previewBox' };
+const TABS = { job: '#btnJob', sees: '#btnSees', changes: '#btnChanges', books: '#btnBooks' };
+const pageOpen = () => Object.keys(PAGES).find(k => !$(PAGES[k]).hidden) || 'job';
+function goJob() { for (const s of Object.values(PAGES)) $(s).hidden = true; }
+function drawPages(list = []) {
+    // (the one that was opened last stays)
+    const last = list.map(m => m.target).filter(t => !t.hidden).at(-1);
+    if (last) for (const s of Object.values(PAGES)) if ($(s) !== last) $(s).hidden = true;
+    const now = pageOpen(), shown = now === 'request' ? 'sees' : now;
+    document.body.dataset.page = now;
+    $('#log').inert = now !== 'job'; // (it keeps its place below the page)
+    for (const [k, s] of Object.entries(TABS)) if (k === shown) $(s).setAttribute('aria-current', 'page'); else $(s).removeAttribute('aria-current');
+}
+{ const o = new MutationObserver(drawPages); for (const s of Object.values(PAGES)) o.observe($(s), { attributes: true, attributeFilter: ['hidden'] }); }
+$('#btnJob').addEventListener('click', goJob);
+for (const s of ['#btnSees', '#btnWhere']) $(s).addEventListener('click', () => { $('#seesBox').hidden = false; loadTray(); });
+const menu = open => { $('#menu').hidden = !open; $('#btnMore').setAttribute('aria-expanded', String(open)); if (open) $('#menu button').focus(); };
+$('#btnMore').addEventListener('click', () => menu($('#menu').hidden));
+$('#menu').addEventListener('click', () => menu(false));
+$('#menu').addEventListener('keydown', e => { const l = [...$('#menu').children], i = l.indexOf(document.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); } });
+document.addEventListener('pointerdown', e => { if (!$('#menu').hidden && !e.target.closest('#menu, #btnMore')) menu(false); });
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (!$('#menu').hidden) { menu(false); $('#btnMore').focus(); } else if (pageOpen() === 'memory') $('#btnMemoryClose').click(); else if (pageOpen() === 'request') $('#btnPreviewClose').click(); else if (!e.target.closest('.edit, .memline, #bookForm')) goJob();
+});
+$('#btnCopyAll').addEventListener('click', async () => { const l = st?.current?.messages || []; if (!l.length) return; try { await navigator.clipboard.writeText(allText(l)); showNote('The conversation is copied.'); } catch (e) { showError(e); } });
+// The line below the box: who answers, and how much goes along.
+const kilo = n => (n >= 1000 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, '')}k` : String(n || 0));
+function drawUnder() {
+    const p = profiles?.profiles?.find(x => x.id === $('#profileSel').value), lost = !!$('#profileSel').value && !!profiles && !p, v = trayNow;
+    const who = lost ? 'Pick a connection' : p ? String(p.model || p.name).split('/').at(-1) : 'SillyTavern\'s connection';
+    const size = v ? `${kilo(v.total)}${v.maxContext ? ` of ${kilo(v.maxContext)}` : ''}` : '';
+    $('#btnWhere').textContent = v?.over && !lost ? `Too much for it: ${size}` : `${who}${v ? `, ${size} tokens` : ''}`;
+    $('#btnWhere').classList.toggle('bad', lost || !!v?.over);
+}
+// ---- the colors of SillyTavern's theme ----
+// Taken over only when one can read with them: a theme can be made for a picture behind the page.
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), light = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+let themeWas = '';
+async function loadTheme() {
+    const t = await P.invoke('theme').catch(() => null), key = JSON.stringify(t);
+    if (key === themeWas) return;
+    themeWas = key;
+    const root = document.documentElement, set = (k, c) => (c ? root.style.setProperty(k, `rgb(${c.map(Math.round).join(' ')})`) : root.style.removeProperty(k));
+    for (const k of ['--bg', '--text', '--accent', '--on']) set(k, null);
+    root.style.removeProperty('color-scheme');
+    if (!t?.text || !t.back) return;
+    const text = t.text.slice(0, 3), dark = light(text) > 0.35, back = mix(dark ? [26, 25, 24] : [245, 245, 245], t.back.slice(0, 3), t.back[3]);
+    if (contrast(text, back) < 5) return;
+    let accent = (t.accent || text).slice(0, 3); for (let i = 0; i < 6 && contrast(accent, back) < 3.2; i++) accent = mix(accent, text, 0.25);
+    set('--bg', back); set('--text', text); set('--accent', accent); set('--on', contrast([20, 18, 16], accent) > contrast([255, 255, 255], accent) ? [20, 18, 16] : [255, 255, 255]);
+    root.style.setProperty('color-scheme', dark ? 'dark' : 'light');
+}
+loadTheme();
 // Options: steady and the instructions are kept per profile.
 function renderOptions(o) {
     $('#steadyBox').checked = !!o.steady;
@@ -858,7 +931,8 @@ function renderOptions(o) {
 }
 const loadOptions = () => P.invoke('options').then(renderOptions).catch(() => {});
 const setOption = (key, value) => P.invoke('setOption', key, value).then(o => { renderOptions(o); loadTray(); }, showError);
-$('#btnOptions').addEventListener('click', () => { $('#optBox').hidden = !$('#optBox').hidden; if (!$('#optBox').hidden) loadOptions(); });
+$('#btnOptions').addEventListener('click', () => { $('#optBox').hidden = false; loadOptions(); });
+$('#btnOptionsClose').addEventListener('click', () => { $('#optBox').hidden = true; });
 $('#profileSel').addEventListener('change', async e => {
     renderWhere();
     try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; loadOptions(); loadTray(); } catch (err) { showError(err); }
@@ -882,6 +956,7 @@ async function sendOrStop({ fromKey = false } = {}) {
     const text = input.value.trim();
     if (!text || sending) return;
     if (await command(text)) return;
+    goJob();
     sending = true;
     input.value = ''; // taken now: what is typed from here on stays
     const playbook = !noBook;
@@ -917,7 +992,7 @@ P.onMessage(m => {
         lookForBook();
         return;
     }
-    if (m?.type === 'state') { profiles = null; refresh(); return; }
+    if (m?.type === 'state') { profiles = null; loadTheme(); refresh(); return; }
     if (m?.type === 'step' || m?.type === 'sessions') { refresh(); return; }
     if (m?.type !== 'turn' || !st) return;
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }
@@ -928,10 +1003,10 @@ P.onMessage(m => {
     const log = $('#log');
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // (not while the user reads further up)
 });
-P.onTab(() => refresh().then(checkStory, () => {}));
+P.onTab(() => { loadTheme(); refresh().then(checkStory, () => {}); });
 // Another chat was opened meanwhile: the list of what is sent follows when the mouse comes over.
 let lookedAt = 0;
-document.addEventListener('pointerenter', () => { if (!st || st.busy || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); if (st.current?.messages.length) loadTray(); else refresh(); });
+document.addEventListener('pointerenter', () => { if (!st || st.busy || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); loadTheme(); if (st.current?.messages.length) loadTray(); else refresh(); });
 
 // ---- playbooks: the "/" list, the one the message being typed gets, and the view ----
 let bookList = [];
@@ -942,7 +1017,7 @@ const loadBooks = () => P.invoke('playbooks').then(list => { bookList = list; re
 function showBook(b) {
     const row = $('#trayBook');
     row.hidden = !b;
-    if (b) row.querySelector('.label').textContent = `📖 ${b.title || b.name}${b.tokens ? ` · ${fmt(b.tokens)}` : ''}`;
+    if (b) row.querySelector('.label').textContent = `Playbook: ${b.title || b.name}${b.tokens ? ` · ${fmt(b.tokens)}` : ''}`;
 }
 // Asked a moment after the last key; a late answer for an older text is dropped.
 function lookForBook() {
@@ -1162,7 +1237,7 @@ async function showSent(index = null, chatId = null) {
     body.scrollTop = 0;
 }
 $('#btnSent').addEventListener('click', () => { sentNow = null; showSent(); $('#btnSentClose').focus(); });
-const closeSent = () => { sentJob++; $('#sentBox').hidden = true; $('#btnSent').focus(); };
+const closeSent = () => { sentJob++; $('#sentBox').hidden = true; $('#btnMore').focus(); };
 $('#btnSentClose').addEventListener('click', closeSent);
 $('#sentBox').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeSent(); } });
 $('#btnSentPrev').addEventListener('click', () => { if (sentNow) showSent(sentNow.records[sentNow.records.indexOf(sentNow.index) - 1], sentNow.chatId); });
@@ -1200,13 +1275,14 @@ async function memoryCommand(text) {
     if (!r.ok) { showError(`Not remembered: ${r.error}.`); return true; }
     input.value = '';
     hideSlash();
-    showNote(r.same ? `It remembers that already: ${r.item.text}` : `🧠 Remembered${st?.current?.private ? ' (you asked for it, also in this private session)' : ''}: ${r.item.text}`);
+    showNote(r.same ? `It remembers that already: ${r.item.text}` : `Remembered${st?.current?.private ? ' (you asked for it, also in this private session)' : ''}: ${r.item.text}`);
     loadTray();
     return true;
 }
 const drafts = new Map(); // lines being written in the view (kept when it is drawn again)
 const memoryNote = (text, bad = false) => { const n = $('#memoryNote'); n.textContent = text; n.classList.toggle('err', bad); };
-async function openMemory() { drafts.clear(); $('#memoryBox').hidden = false; $('#tidyBox').hidden = true; memoryNote(''); await renderMemory({ rules: true }); }
+// (house rules being written stay when another page was opened in between)
+async function openMemory() { const writing = !$('#btnRulesSave').disabled && !!$('#rulesText').dataset.max; drafts.clear(); $('#memoryBox').hidden = false; $('#tidyBox').hidden = true; memoryNote(''); await renderMemory({ rules: !writing }); }
 // rules: also put the saved house rules in the box (not while the user is writing there).
 async function renderMemory({ rules = false } = {}) {
     let v;
@@ -1295,6 +1371,7 @@ $('#btnMemoryClose').addEventListener('click', () => {
     // House rules written but not saved: said once, closed at the second click.
     if (!$('#btnRulesSave').disabled && $('#rulesNote').dataset.asked !== 'yes') { $('#rulesNote').textContent = 'Not saved yet. Close again to drop the change.'; $('#rulesNote').dataset.asked = 'yes'; return; }
     delete $('#rulesNote').dataset.asked;
+    $('#rulesText').value = $('#rulesText').dataset.saved ?? ''; $('#rulesNote').textContent = ''; rulesSize();
     $('#memoryBox').hidden = true;
 });
 $('#memoryOn').addEventListener('change', async e => { try { await P.invoke('setOption', 'memory', e.target.checked); } catch (err) { memoryNote(String(err.message || err), true); } renderMemory(); loadTray(); });
@@ -1335,6 +1412,7 @@ $('#btnTidy').addEventListener('click', async () => {
 // ---- the context tray: what the co-pilot sees ----
 const fmt = n => Number(n || 0).toLocaleString('en-US');
 // One look at a time; asks that come in meanwhile become one more look after it.
+let trayNow = null; // what it showed last
 let trayBusy = false, trayAgain = false;
 async function loadTray() {
     const tray = $('#tray');
@@ -1400,8 +1478,14 @@ function partsBox(it, look) {
     if (v.parts.some(p => !p.on)) box.append(tick('look', 'It may look up what I left out', look !== false, on => P.invoke('contextLook', on).then(loadTray, showError), 'On: when it needs a part, it reads it, which takes one more request. Off: it has to ask you'));
     return box;
 }
-// Drawn anew, with the cursor and the lists where they were.
+// Drawn anew, with the cursor and the lists where they were. Not when it would look the same: a click between pressing and
+// letting go would meet a line that is gone. (What somebody touched is always drawn again: it may not have been taken.)
+let trayKey = '';
+for (const t of ['click', 'change']) $('#trayList').addEventListener(t, () => { trayKey = ''; }, true);
 function renderTray(v) {
+    const key = JSON.stringify([v, [...partsOpen]]);
+    if (key === trayKey) return;
+    trayKey = key;
     const at = document.activeElement?.dataset?.at, sel = at && document.activeElement.type === 'search' ? document.activeElement.selectionStart : null, tops = new Map([...document.querySelectorAll('#trayList .parts')].map(b => [b.dataset.of, b.querySelector('.part-list')?.scrollTop || 0])), top = $('#tray').scrollTop;
     drawTray(v);
     for (const b of document.querySelectorAll('#trayList .parts')) { const l = b.querySelector('.part-list'); if (l) l.scrollTop = tops.get(b.dataset.of) || 0; }
@@ -1411,6 +1495,7 @@ function renderTray(v) {
 }
 function drawTray(v) {
     const total = $('#trayTotal');
+    trayNow = v; drawUnder();
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
     total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
@@ -1540,7 +1625,7 @@ $('#btnPreview').addEventListener('click', async () => {
         $('#previewBox').hidden = false;
     } catch (e) { showError(e); }
 });
-$('#btnPreviewClose').addEventListener('click', () => { $('#previewBox').hidden = true; });
+$('#btnPreviewClose').addEventListener('click', () => { $('#seesBox').hidden = false; });
 
 // ---- Changes in this session: newest first, Undo each or all, how long backups are kept ----
 function changesOf() {

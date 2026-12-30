@@ -40,6 +40,7 @@ const TOOLS = {
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
     // (quiet: told only in the block of a long text, not in the instructions)
     read_text: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'more of a text the user added', quiet: true },
+    read_look: { args: {}, about: 'how SillyTavern looks now', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
@@ -82,12 +83,15 @@ const OPS = {
     add_preset_regex: { args: { name: 'string', title: 'string', pattern: 'string', replacement: 'string?', where: 'string', last: 'int?', identifier: 'string?', example: 'string?' } },
     edit_preset_regex: { args: { name: 'string', regex: 'string', title: 'string?', pattern: 'string?', replacement: 'string?', where: 'string?', last: 'int?', enabled: 'bool?', example: 'string?' } },
     save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?' } },
+    // (quiet: told only in its playbook, make-look)
+    change_look: { args: { name: 'string?', values: 'object', css: 'string?' }, quiet: true },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but
 // taught (and shown back to the model) flat: small models lose count of the
 // brackets of an object in an object in a list. Both ways are taken.
-const NEST = { create_card: ['fields', CARD_FIELDS], add_lorebook_entry: ['entry', ENTRY_FIELDS], add_preset_prompt: ['prompt', PROMPT_FIELDS] };
+const LOOK = Object.fromEntries(require('./looks.cjs').KEYS.map(k => [k, 'any']));
+const NEST = { change_look: ['values', LOOK], create_card: ['fields', CARD_FIELDS], add_lorebook_entry: ['entry', ENTRY_FIELDS], add_preset_prompt: ['prompt', PROMPT_FIELDS] };
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 // Flat name ↔ name inside (a new prompt's own name; "name" is the preset's).
 const flatKey = (op, k) => (op === 'add_preset_prompt' && k === 'name' ? 'prompt_name' : k);
@@ -673,6 +677,7 @@ function targetText(x) {
         case 'delete_messages': case 'hide_messages': case 'unhide_messages': return messagesText(x);
         case 'update_story': return `the story so far, up to message ${x.to}`;
         case 'replace_in_chat': return `"${x.find}" → "${x.replace}" in ${x.from != null || x.to != null ? messagesText(x) : 'the chat'}${placesText(x)}`;
+        case 'change_look': return `the look "${x.name || 'of SillyTavern'}"`;
         case 'create_persona': return `new persona "${x.name}"`;
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;
         case 'create_preset': return `new preset "${x.name}"`;

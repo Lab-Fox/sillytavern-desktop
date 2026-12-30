@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { net, session } from 'electron';
 import { contextsOf } from './contextmenu.js';
 import { openJournal } from './changes.js';
+import { plainCss } from './themecss.js';
 
 const require = createRequire(import.meta.url);
 
@@ -192,6 +193,9 @@ function makeApi(id, entry) {
             // page: version, profiles, tokenCount, generate. opts: { onChunk, signal }.
             page: (name, args, opts = {}) => host.sillytavern.page(String(name), args, { onChunk: typeof opts.onChunk === 'function' ? opts.onChunk : null, signal: opts.signal || null }),
         }),
+        // CSS that somebody else wrote (an AI, a download): checked as themes are, nothing in it can load from outside.
+        // { css, errors: [{ line, message }] }; css is empty when there are errors.
+        css: Object.freeze({ check: text => plainCss(String(text ?? '')) }),
         // SillyTavern pages: styles and scripts apply to every open page and
         // every page loaded later, until removed or the extension is off.
         pages: Object.freeze({

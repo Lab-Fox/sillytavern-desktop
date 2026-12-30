@@ -84,6 +84,7 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/plus17a.mjs
     node tests/app/panels.mjs
     node tests/app/panels64.mjs
+    node tests/app/persona67.mjs
     node tests/app/found28.mjs
     node tests/app/found30.mjs
     node tests/app/thinking30.mjs
@@ -94,6 +95,8 @@ These start the app on throwaway data. Set `ST_RUNS` (a folder for test data) an
     node tests/app/sections62.mjs
     node tests/app/copilotpick.mjs
     node tests/app/copilot65.mjs
+    node tests/app/workbench66.mjs
+    node tests/app/looks67.mjs
     node tests/app/modelfit62.mjs
     node tests/app/focus.mjs
     node tests/app/pluspage.mjs

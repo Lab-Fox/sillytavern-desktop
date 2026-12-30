@@ -91,6 +91,65 @@ export const FUNCTIONS = {
         };
     }`,
     // What is open and in use right now, in a few words (names only, no texts).
+    // The look of SillyTavern (its theme's colors and sizes, Custom CSS), and one that is being tried.
+    look: `async () => {
+        const S = await import('/script.js'), pu = (await import('/scripts/power-user.js')).power_user, t = document.getElementById('stdesk-look-try');
+        const keys = ['main_text_color', 'italics_text_color', 'underline_text_color', 'quote_text_color', 'blur_tint_color', 'chat_tint_color', 'user_mes_blur_tint_color', 'bot_mes_blur_tint_color', 'shadow_color', 'border_color', 'blur_strength', 'shadow_width', 'font_scale', 'chat_width'];
+        return { ready: !!S.settingsReady, theme: String(pu.theme || ''), themes: [...document.querySelectorAll('#themes option')].map(o => o.value), values: Object.fromEntries(keys.map(k => [k, pu[k] ?? null])),
+            css: String(pu.custom_css || ''), cssOn: pu.custom_css_enabled !== false, trying: t ? JSON.parse(t.dataset.look) : null };
+    }`,
+    // Shows a look without saving anything (a reload takes it away); without an id: takes it back.
+    lookTry: `async ({ id = null, values = {}, css = '' } = {}) => {
+        document.getElementById('stdesk-look-try')?.remove();
+        if (!id) return { trying: null };
+        const NAMES = { main_text_color: ['--SmartThemeBodyColor'], italics_text_color: ['--SmartThemeEmColor'], underline_text_color: ['--SmartThemeUnderlineColor'], quote_text_color: ['--SmartThemeQuoteColor'], blur_tint_color: ['--SmartThemeBlurTintColor'], chat_tint_color: ['--SmartThemeChatTintColor'],
+            user_mes_blur_tint_color: ['--SmartThemeUserMesBlurTintColor'], bot_mes_blur_tint_color: ['--SmartThemeBotMesBlurTintColor'], shadow_color: ['--SmartThemeShadowColor'], border_color: ['--SmartThemeBorderColor'], blur_strength: ['--blurStrength'], shadow_width: ['--shadowWidth'], font_scale: ['--fontScale'], chat_width: ['--sheldWidth', 'vw'] };
+        const vars = Object.entries(values).filter(([k]) => NAMES[k]).map(([k, v]) => NAMES[k][0] + ': ' + v + (NAMES[k][1] || '') + ' !important;').join(' ');
+        const s = document.createElement('style'), own = document.getElementById('custom-style');
+        s.id = 'stdesk-look-try'; s.dataset.look = JSON.stringify({ id, values, css }); s.textContent = ':root:root { ' + vars + ' }\\n' + css;
+        if (own) own.after(s); else document.head.append(s); // (where the CSS will stand when it is kept)
+        await new Promise(r => setTimeout(r, 60));
+        const seen = q => { const e = document.querySelector(q), r = e?.getBoundingClientRect(); return !e || (r.width > 4 && r.height > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && e.checkVisibility({ opacityProperty: true, visibilityProperty: true })); };
+        return { trying: id, lost: [['#send_textarea', 'the message box'], ['#chat', 'the chat']].filter(([q]) => !seen(q)).map(x => x[1]) };
+    }`,
+    // Sets a look through SillyTavern's own controls and saves it; saveAs: also as a theme of that name.
+    lookSet: `async ({ values = {}, css = null, theme = null, saveAs = null } = {}) => {
+        const S = await import('/script.js'), P = await import('/scripts/power-user.js'), pu = P.power_user, $ = window.jQuery;
+        if (!S.settingsReady) return { refused: 'SillyTavern is still starting.' };
+        const PICK = { main_text_color: 'main-text', italics_text_color: 'italics', underline_text_color: 'underline', quote_text_color: 'quote', blur_tint_color: 'blur-tint', chat_tint_color: 'chat-tint', user_mes_blur_tint_color: 'user-mes-blur-tint', bot_mes_blur_tint_color: 'bot-mes-blur-tint', shadow_color: 'shadow', border_color: 'border' };
+        const SLIDE = { blur_strength: '#blur_strength', shadow_width: '#shadow_width', font_scale: '#font_scale', chat_width: '#chat_width_slider' };
+        for (const [k, v] of Object.entries(values)) {
+            const pick = PICK[k] && document.getElementById(PICK[k] + '-color-picker');
+            if (pick) { pick.setAttribute('color', v); pick.dispatchEvent(new CustomEvent('change', { detail: { rgba: v } })); if (pu[k] !== v) return { refused: 'SillyTavern did not take the color ' + k + '.' }; }
+            else if (SLIDE[k]) { $(SLIDE[k]).val(v).trigger('input', { forced: true }).trigger('mouseup'); pu[k] = Number(v); }
+        }
+        for (const [k, name] of [['blur_strength', '--blurStrength'], ['shadow_width', '--shadowWidth'], ['font_scale', '--fontScale']]) if (k in values) document.documentElement.style.setProperty(name, String(values[k]));
+        if (css !== null) $('#customCSS').val(css).trigger('input');
+        document.getElementById('stdesk-look-try')?.remove();
+        if (saveAs) {
+            const input = document.querySelector('#ui_preset_import_file');
+            if (!input) return { refused: 'This SillyTavern has no place to import a theme.' };
+            const d = new DataTransfer(); d.items.add(new File([JSON.stringify(P.getThemeObject(saveAs))], saveAs + '.json', { type: 'application/json' })); input.files = d.files; $(input).trigger('change');
+            const has = () => [...document.querySelectorAll('#themes option')].some(o => o.value === saveAs);
+            for (let i = 0; i < 100 && !has(); i++) await new Promise(r => setTimeout(r, 50));
+            if (has()) theme = saveAs;
+        }
+        if (theme !== null) { $('#themes').val(theme); pu.theme = theme; }
+        await S.saveSettings();
+        return { ok: true, theme: pu.theme };
+    }`,
+    // The colors of SillyTavern's theme as [r, g, b, a], for a panel beside it.
+    theme: `() => {
+        const s = getComputedStyle(document.documentElement), x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+        const of = name => {
+            const v = s.getPropertyValue(name).trim();
+            if (!v || !CSS.supports('color', v)) return null;
+            x.clearRect(0, 0, 1, 1); x.fillStyle = v; x.fillRect(0, 0, 1, 1);
+            const [r, g, b, a] = x.getImageData(0, 0, 1, 1).data;
+            return [r, g, b, a / 255];
+        };
+        return { text: of('--SmartThemeBodyColor'), back: of('--SmartThemeBlurTintColor'), accent: of('--SmartThemeQuoteColor'), line: of('--SmartThemeBorderColor') };
+    }`,
     now: `async () => {
         const s = await import('/script.js'), P = await import('/scripts/personas.js'), wi = await import('/scripts/world-info.js');
         const c = SillyTavern.getContext(), pu = c.powerUserSettings;
