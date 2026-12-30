@@ -251,6 +251,7 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
 
 // null when the proposal is part of what the user asked, else a short reason.
 function outside(p, c) {
+    if (p.op === 'install_extension') return null; // (its card shows all of it, and it never goes with "Apply all")
     if (p.op === 'change_look') return null; // (it is only seen until the user keeps it, and its CSS can't reach outside)
     const raw = plain(fold(c.text), c.current?.messageCount);
     const t = targetOf(p, c);

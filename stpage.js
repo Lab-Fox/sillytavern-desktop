@@ -113,6 +113,14 @@ export const FUNCTIONS = {
         return { trying: id, lost: [['#send_textarea', 'the message box'], ['#chat', 'the chat']].filter(([q]) => !seen(q)).map(x => x[1]) };
     }`,
     // Sets a look through SillyTavern's own controls and saves it; saveAs: also as a theme of that name.
+    // The page anew (a new extension starts only then). Not in the middle of a reply or an unsaved edit.
+    reloadPage: `async () => {
+        const s = await import('/script.js');
+        if (s.isGenerating?.() || document.body.dataset.generating) return { refused: 'The AI is still answering. Try again when it has finished.' };
+        if (document.querySelector('#curEditTextarea')) return { refused: 'A message is being edited. Save it first.' };
+        await s.saveSettings(); setTimeout(() => location.reload(), 60);
+        return { ok: true };
+    }`,
     lookSet: `async ({ values = {}, css = null, theme = null, saveAs = null } = {}) => {
         const S = await import('/script.js'), P = await import('/scripts/power-user.js'), pu = P.power_user, $ = window.jQuery;
         if (!S.settingsReady) return { refused: 'SillyTavern is still starting.' };

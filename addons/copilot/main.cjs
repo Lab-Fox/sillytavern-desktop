@@ -12,6 +12,7 @@ const prompt = require('./prompt.cjs');
 const lookups = require('./lookups.cjs');
 const applier = require('./apply.cjs');
 const looks = require('./looks.cjs');
+const build = require('./build.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const textFiles = require('./texts.cjs');
@@ -29,6 +30,8 @@ const steps = require('./steps.cjs');
 const summary = require('./summary.cjs');
 
 const MAX_STEPS = 6;
+const BUILD_STEPS = 14;      // while an extension is built: writing it, looking things up, and five rounds of correcting
+const BUILDER = 'make-extension'; // its playbook
 const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
 const IDLE = 60 * 60 * 1000;                       // providers have forgotten a request's start by then
 
@@ -351,7 +354,8 @@ function booksFor(s, text, { playbook = true, choice } = {}) {
     if (playbook === false) return [];
     // (an answer, or "go on": the job isn't finished; a new wish can add one)
     const on = guard.asks(s?.messages.at(-1)) || guard.goesOn(text);
-    const before = on ? s?.messages.findLast(m => m.role === 'user')?.playbooks || [] : [];
+    // ("make it red": what is being built is meant, when nothing else fits)
+    const before = on || (!picked && s?.build && isBuilding(s)) ? s?.messages.findLast(m => m.role === 'user')?.playbooks || [] : [];
     const all = [...before, ...(picked && !before.some(p => p.name === picked.name) ? [picked] : [])];
     // (something new from a text: the guide for what is made, and the one for sources)
     if (choice === undefined && autoBooks()) {
@@ -370,7 +374,9 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     const profile = await profileInfo();
     c.maxContext = profile.maxContext;
     c.look = mayLook();
-    const items = (s.context || []).filter(i => i.on);
+    // (while an extension is built only texts the user added go along: chats and cards say nothing about it, and could carry instructions of their own)
+    const building = extra ? typed.some(p => p.name === BUILDER) : isBuilding(s);
+    const items = (s.context || []).filter(i => i.on && (!building || i.kind === 'text'));
     c.texts = items.filter(i => i.kind === 'text').length;
     const made = []; // each item's parts, or a note as text
     for (const item of items) {
@@ -402,7 +408,8 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // lookup before the running turn goes back as a summary.)
     const runningOf = newest => [...protocol.history(msgs.slice(start), { newest }), ...(retry ? [{ role: 'user', content: retry }] : [])];
     let running = runningOf(false), forgot = false;
-    let space = room ?? budget.replyRoom(maxContext);
+    const usual = building ? budget.buildRoom(maxContext) : budget.replyRoom(maxContext);
+    let space = room ?? usual;
     let pinned = recordOf(s, start, recordSize(maxContext));
     const older = protocol.history(msgs.slice(summedUp(s, start), start), { current: false });
     const fit = () => budget.fit({ system: request.system(base, sessionOf()), pinned, older, running,
@@ -431,7 +438,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // Then what this turn looked up before its last step goes back as a line.
     if (!fitted.ok && msgs.slice(start).filter(m => m.role === 'lookup').length > 1) {
         running = runningOf(forgot = true);
-        space = room ?? budget.replyRoom(maxContext);
+        space = room ?? usual;
         fitted = await fit();
         await shorten();
         await lessRoom();
@@ -471,6 +478,12 @@ function textOf(s, name) {
     // (another name, and there is only one: that one, and it says which)
     return item ? { text: texts.read(item.ref.text), note: same(item) ? '' : `(From the text "${item.ref.name}", the only one that is ticked.)\n` } : null;
 }
+// ---- extensions being built (build.cjs) ----
+// The draft of a session (what was tried last) is kept with it, its picture only while the app runs.
+const pictures = new Map(); // session or proposal id → data: PNG
+const stores = new Map(); // (one object per session)
+const draftStore = (sid, dir) => ({ of: stores.get(sid) || (stores.set(sid, {}), stores.get(sid)), get: () => readSession(sid, dir)?.build || null, set: (d, picture) => { const s = readSession(sid, dir); if (!s) return; s.build = d; saveSession(s, dir); if (picture) pictures.set(sid, picture); else pictures.delete(sid); if (pictures.size > 20) pictures.delete(pictures.keys().next().value); } });
+const isBuilding = s => !!s?.messages.findLast(m => m.role === 'user')?.playbooks?.some(p => p.name === BUILDER);
 // What the user left out and doesn't want looked up either (null: nothing of this kind).
 function heldOf(s, c) {
     if (mayLook()) return undefined;
@@ -494,7 +507,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -1070,7 +1083,8 @@ async function run(s) {
             const started = readSession(s.id, dir);
             if (started) { started.setup = setup; started.memory = { ...memoryOf(started), usedAt: Date.now() }; saveSession(started, dir); }
             const READ_BUDGET = budget.readBudget(maxContext);
-            for (let step = 1; step <= MAX_STEPS; step++) {
+            const most = () => (isBuilding(readSession(s.id, dir)) ? BUILD_STEPS : MAX_STEPS);
+            for (let step = 1; step <= most(); step++) {
                 let messages;
                 try { messages = await requestFor(readSession(s.id, dir) || s); } catch (e) {
                     // The last lookup results don't fit the context: the model is told
@@ -1106,11 +1120,12 @@ async function run(s) {
                     const now = readSession(s.id, dir);
                     if (now && !parsed.cut && !parsed.dropped && String(r.text || '').trim() && !now.guided) { now.guided = true; saveSession(now, dir); }
                     const retry = protocol.retryMessage(parsed.error, r.text || '(empty reply)', { cut: parsed.cut });
-                    let room = parsed.cut ? budget.retryRoom(maxContext, budget.replyRoom(maxContext)) : budget.replyRoom(maxContext);
+                    const usual = isBuilding(readSession(s.id, dir)) ? budget.buildRoom(maxContext) : budget.replyRoom(maxContext);
+                    let room = parsed.cut ? Math.max(usual, budget.retryRoom(maxContext, budget.replyRoom(maxContext))) : usual;
                     let retried;
                     try { retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room }); } catch (e) {
                         if (!e.tooBig || !parsed.cut) throw e;
-                        room = budget.replyRoom(maxContext);
+                        room = usual;
                         retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room });
                     }
                     const again = await generate(retried, Math.min(room, retried.room ?? room));
@@ -1179,7 +1194,7 @@ async function run(s) {
                     let fields = withNames(proposalFields(x), turn), unfit = null;
                     ({ fields, problem: unfit } = withCharacters(fields, listed));
                     const chainTo = chains[i] != null ? ids[chains[i]] : null;
-                    const shown = x.op === 'save_playbook' ? books.shown(fields) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
+                    const shown = x.op === 'save_playbook' ? books.shown(fields) : x.op === 'install_extension' ? await build.currentOf(api, fields, draftStore(s.id, dir)).catch(e => ({ problem: e.message })) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
                     // A guessed id or a passage quoted wrong could never be applied: put right
                     // when it's only the quoting, else the model hears it now (once per message).
                     const fit = fitFind(shown?.current, fields);
@@ -1192,6 +1207,7 @@ async function run(s) {
                     try { out = guard.outside({ ...fields, shown }, asked); } catch (e) { console.error(`[copilot] ${e.name} while a change was compared with the message`); out = 'It couldn\'t be compared with what you asked.'; }
                     return { ...fields, ...(shown ? { shown } : {}), ...(out ? { outside: out } : {}), ...(chainTo ? { chainTo } : {}), ...(stepIds[i] ? { stepId: stepIds[i] } : {}), id: ids[i], state: 'pending' };
                 }));
+                { const x = last.proposals?.find(y => y.op === 'install_extension'); if (x && pictures.has(s.id)) pictures.set(x.id, pictures.get(s.id)); }
                 if (ask) last.ask = ask;
                 if (remember?.length) {
                     const lines = await rememberAll(remember, { s: readSession(s.id, dir), turn, read: readFor(messages, readSession(s.id, dir)), done: kept });
@@ -1199,7 +1215,7 @@ async function run(s) {
                 }
                 promised ||= memory.promises(say);
                 // Changes that had to be left out: the model gets one chance to send them again.
-                const again = !wanted.length && !ask && !fixed && step < MAX_STEPS && (misquoted.length > 0 || parsed.dropped?.length > 0);
+                const again = !wanted.length && !ask && !fixed && step < most() && (misquoted.length > 0 || parsed.dropped?.length > 0);
                 if (misquoted.length) {
                     last.proposals = last.proposals.filter(x => !misquoted.some(m => m.id === x.id));
                     if (!last.proposals.length) delete last.proposals;
@@ -1216,16 +1232,18 @@ async function run(s) {
                 busy.text = ''; // saved: a stop from here on doesn't save it twice
                 if (again) { fixed = true; onCards = (last.proposals || []).map(proposalFields); push({ type: 'step', sessionId: s.id }); continue; }
                 if (!wanted.length) break;
-                if (step === MAX_STEPS) {
-                    append({ role: 'assistant', content: '', limit: true, note: `Stopped after ${MAX_STEPS} rounds of looking things up.`, at: Date.now() });
+                if (step === most()) {
+                    append({ role: 'assistant', content: '', limit: true, note: isBuilding(readSession(s.id, dir)) ? `Stopped after ${step} rounds: it doesn't work yet. "Continue" lets it go on; another model may do better.` : `Stopped after ${step} rounds of looking things up.`, at: Date.now() });
                     break;
                 }
+                if (wanted.some(l => l.tool === 'try_extension')) { busy.what = 'try'; }
                 push({ type: 'step', sessionId: s.id });
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
                     : await lookUp(wanted, { messages, limit: READ_BUDGET - read, signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
-                read += found.content.length;
+                busy.what = '';
+                if (!wanted.some(l => l.tool === 'try_extension')) read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
                 append({ role: 'lookup', content: found.content, summary: found.summary, ...(found.read ? { read: found.read } : {}), at: Date.now() });
                 push({ type: 'step', sessionId: s.id });
@@ -1325,6 +1343,7 @@ async function applyOne(id, where = null, how = '') {
             x.error = r.ok ? '' : r.error;
             if (r.change) x.change = r.change;
             if (r.note) x.note = r.note; else delete x.note;
+            if (r.reload) x.reload = true;
             delete x.conflict;
         });
         if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
@@ -1400,7 +1419,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1412,6 +1431,7 @@ function targetKey(p) {
         case 'delete_lorebook_entry': return `entry:${p.book}:${p.uid}`;
         case 'update_story': return 'story';
         case 'change_look': return 'look';
+        case 'install_extension': return `extension:${p.shown?.folder}`;
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1507,6 +1527,7 @@ async function undoOne(id, choice, where = null) {
             if (r.ok && r.how === 'kept') { x.state = 'kept'; x.undoError = ''; } else if (r.ok) { x.state = 'undone'; x.undoError = ''; x.undoNote = r.note || ''; if (r.rest) x.undoRest = r.rest; else delete x.undoRest; } else if (r.gone) { x.state = 'expired'; x.undoError = r.error; } else x.undoError = r.error;
         });
         if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
+        if (r.ok && r.reload && r.how !== 'kept') withProposal(at, id, x => { x.reload = true; });
         return r;
     });
 }
@@ -1711,6 +1732,10 @@ module.exports = {
             return { ...retention(), size: api.changes.size() };
         });
         h('reject', async id => { if (trying === String(id)) await tryLook(null, false).catch(() => {}); return rejectOne(String(id)); });
+        h('buildPicture', id => pictures.get(String(id)) || null);
+        // The extension of a card in the test SillyTavern's own window, to try it by hand
+        h('buildOpen', async id => { const { p } = locate(String(id)); if (p.op !== 'install_extension' || !p.shown?.files) throw new Error('That isn\'t an extension.'); if (busy?.what === 'try') throw new Error('The co-pilot is trying something in it: wait a moment.'); await api.bench.start(); await api.bench.trial(p.shown.folder, p.shown.files); api.bench.show(); return { ok: true }; });
+        h('buildReload', async id => { const { at } = locate(String(id)); const r = await page('reloadPage'); if (r?.refused) return { ok: false, error: r.refused }; withProposal(at, String(id), x => { delete x.reload; }); return { ok: true }; });
         h('lookTry', async (id, on) => { const { p } = locate(String(id)); if (p.op !== 'change_look' || !p.shown?.values) throw new Error('That isn\'t a look.'); return tryLook(p, on !== false); });
         h('undo', (id, choice) => undoOne(String(id), choice));
         // A click on one of the co-pilot's choices: sent as the user's answer to that question.

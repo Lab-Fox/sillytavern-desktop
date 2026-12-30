@@ -42,6 +42,11 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 **A SillyTavern for tests.** **⋯ → Test SillyTavern** starts a second SillyTavern in a hidden window, with made-up characters, a made-up chat and an AI that is made up too. It is a copy of SillyTavern's own files with data of its own (about 100 MB): your characters, chats, settings, keys and extensions aren't in it, and it can reach neither the internet nor your own SillyTavern. The page shows a picture of it and what went wrong in it; **Open its window** lets you use it. **Start anew** gives it fresh data, **Remove** deletes it. It stops by itself after 15 minutes without use, and with the app. This needs an app from 1.9.3 on.
 
+**Extensions.** Say what SillyTavern should do that it can't: "Show the number of words beside the message box", "A notepad for each chat in the wand menu". The co-pilot writes an extension, tries it in the test SillyTavern, reads what went wrong and corrects it. You get a card with a picture, its files, what it can do (read from its code by the app) and three buttons: **Install**, **Try it yourself** (the test SillyTavern's own window) and **Reject**. Nothing is installed before your click. It goes into your data folder (`data/<user>/extensions`), never among SillyTavern's own files, and starts after **Reload SillyTavern**. Ask for a change later ("make it red") and the card shows only what is new. **Undo** puts the version before back, or takes it out.
+- An extension can do everything SillyTavern can, and code written by an AI can be wrong. The list on the card may miss something: look at the files when you aren't sure.
+- While it builds, only your words and texts you added are sent, not the chat or the card that is open.
+- It takes more requests than a question. The line under the reply tells how many requests and tokens it took. Stop ends it at any time.
+
 **Big jobs.** For a job with many parts ("a lorebook with 15 entries for this town") it first tells its plan and asks. The step it is at stands at the top, with how far the job is; a click on **Step 2 of 5** shows them all. A step with changes is done when you applied them. **Continue** goes on with the next one, **Drop the plan** ends it.
 
 **Not quite right?**

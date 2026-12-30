@@ -12,15 +12,15 @@ const REPLIES = [
 
 export async function start(port) {
     let n = 0;
-    const seen = [];
+    const seen = [], next = []; // (next: answers a test asked for, used first)
     const server = http.createServer(async (req, res) => {
         const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
         if (req.method === 'GET' && /\/models$/.test(req.url)) return json(200, { object: 'list', data: [{ id: 'made-up', object: 'model' }] });
         if (req.method !== 'POST' || !/\/chat\/completions$/.test(req.url)) return json(404, {});
         let raw = ''; for await (const c of req) { raw += c; if (raw.length > 20e6) return json(413, {}); }
         let body = {}; try { body = JSON.parse(raw); } catch { return json(400, { error: { message: 'That is no JSON.' } }); }
-        seen.push({ at: Date.now(), messages: body.messages?.length || 0 }); if (seen.length > 50) seen.shift();
-        const r = REPLIES[n++ % REPLIES.length], base = { id: `made-up-${n}`, model: 'made-up', created: Math.floor(Date.now() / 1000) };
+        seen.push({ at: Date.now(), messages: body.messages?.length || 0, text: (body.messages || []).map(m => `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`).join('\n').slice(-20000) }); if (seen.length > 50) seen.shift();
+        const r = next.length ? { text: next.shift() } : REPLIES[n++ % REPLIES.length], base = { id: `made-up-${n}`, model: 'made-up', created: Math.floor(Date.now() / 1000) };
         if (!body.stream) return json(200, { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: r.text, ...(r.think ? { reasoning_content: r.think } : {}) }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } });
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         let gone = false; res.on('close', () => { gone = true; });
@@ -29,5 +29,5 @@ export async function start(port) {
         if (!gone) { send({}, 'stop'); res.end('data: [DONE]\n\n'); }
     });
     await new Promise((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', ok); });
-    return { url: `http://127.0.0.1:${port}/v1`, seen, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }) };
+    return { url: `http://127.0.0.1:${port}/v1`, seen, next, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }) };
 }

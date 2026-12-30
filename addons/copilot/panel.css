@@ -354,3 +354,11 @@ textarea { flex: 1; resize: none; padding: 8px 11px; min-height: 44px; max-heigh
 .bencherr.blocked { border-color: var(--warn); }
 .bencherr .line { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow-y: auto; }
 #benchBox .foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+
+/* An extension on its card (Batch 69) */
+.extpic { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; margin: 8px 0; }
+.extpic[hidden] { display: none; }
+.powers { margin: 4px 0; padding-left: 18px; }
+.powers .hot { color: var(--warn); font-weight: 600; }
+.code pre .plus { background: color-mix(in srgb, var(--good) 22%, transparent); display: inline-block; min-width: 100%; }
+.code pre .minus { background: color-mix(in srgb, var(--bad) 22%, transparent); display: inline-block; min-width: 100%; }

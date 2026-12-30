@@ -10,6 +10,7 @@ const path = require('path');
 const guard = require('./guard.cjs');
 const { RESERVED, CHANGED, fail, same } = require('./apply-util.cjs');
 
+const MAX_BUILTIN = 9000; // (ours may be longer, and the user's own version of one: make-extension)
 const MAX_TEXT = 6000, MIN_TEXT = 40, MAX_ABOUT = 160;
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // The blocks of a request: a playbook can't open or close one.
@@ -32,13 +33,13 @@ function parse(source) {
 const write = p => ['---', `name: ${p.name}`, `title: ${one(p.title) || titleOf(p.name)}`, `description: ${one(p.description)}`, `triggers: ${(p.triggers || []).map(t => one(t).replace(/[,、，]/g, ' ')).filter(Boolean).join(', ')}`, '---', '', String(p.text).trim(), ''].join('\n');
 
 // What's wrong with a playbook (null: nothing).
-function problem(p) {
+function problem(p, most = builtIns().some(b => b.name === p?.name) ? MAX_BUILTIN : MAX_TEXT) {
     if (!NAME.test(String(p?.name ?? '')) || RESERVED.test(p.name)) return 'A playbook\'s name may use small letters, digits and - (at most 40), like "my-card-style".';
     if (!one(p.description)) return 'Say when to use it ("Use when…").';
     if (one(p.description).length > MAX_ABOUT) return `"When to use it" is too long (at most ${MAX_ABOUT} characters).`;
     const text = String(p.text ?? '').trim();
     if (text.length < MIN_TEXT) return 'The playbook needs some text: how to do the job.';
-    if (text.length > MAX_TEXT) return `The text is too long (${text.length.toLocaleString('en-US')} characters; at most 6,000).`;
+    if (text.length > most) return `The text is too long (${text.length.toLocaleString('en-US')} characters; at most ${most.toLocaleString('en-US')}).`;
     const tag = [text, p.description, p.title].map(x => OURS.exec(String(x ?? ''))?.[0]).find(Boolean);
     return tag ? `The text can't contain ${tag.slice(0, 40)}: the co-pilot uses that itself.` : null;
 }
@@ -68,7 +69,7 @@ const builtIns = () => (builtin ??= (() => {
     const dir = path.join(__dirname, 'playbooks');
     let files = [];
     try { files = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { /* none */ }
-    return files.map(f => { try { return parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } }).filter(Boolean).map(p => ({ ...p, own: false })).filter(p => !problem(p));
+    return files.map(f => { try { return parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } }).filter(Boolean).map(p => ({ ...p, own: false })).filter(p => !problem(p, MAX_BUILTIN));
 })());
 
 // dir: the folder of the user's own ones (made when the first is saved).

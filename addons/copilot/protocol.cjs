@@ -42,6 +42,10 @@ const TOOLS = {
     read_text: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'more of a text the user added', quiet: true },
     read_test: { args: {}, about: 'the test SillyTavern: does it run, what went wrong in it, what its page shows', quiet: true },
     read_look: { args: {}, about: 'how SillyTavern looks now', quiet: true },
+    // (told in the playbook make-extension: build.cjs)
+    try_extension: { args: { name: 'string?', files: 'object?', edits: 'object[]?', test: 'string?' }, about: 'tries an extension in the test SillyTavern', quiet: true },
+    read_extension: { args: { name: 'string?' }, about: 'the files of an extension you made', quiet: true },
+    read_st_code: { args: { search: 'string?', file: 'string?', from: 'int?', guide: 'string?' }, about: 'SillyTavern\'s own code and guides', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
@@ -86,6 +90,7 @@ const OPS = {
     save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?' } },
     // (quiet: told only in its playbook, make-look)
     change_look: { args: { name: 'string?', values: 'object', css: 'string?' }, quiet: true },
+    install_extension: { args: {}, quiet: true },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but
@@ -208,6 +213,7 @@ const typeOk = (v, t) => {
         case 'string[]': return Array.isArray(v) && v.length <= 1000 && v.every(x => typeof x === 'string');
         case 'int[]': return Array.isArray(v) && v.length <= 200 && v.every(x => Number.isInteger(x) && x >= 0);
         case 'object': return !!v && typeof v === 'object' && !Array.isArray(v);
+        case 'object[]': return Array.isArray(v) && v.length <= 100 && v.every(x => typeOk(x, 'object'));
         case 'any': return v !== undefined;
         default: return false;
     }
@@ -692,15 +698,18 @@ function targetText(x) {
 }
 const OUTCOME = x => ({ applied: x.edited ? 'applied, after the user changed its text' : 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
 // Fields only the co-pilot sets: never sent back to the model.
-const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest', 'versions']);
+const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest', 'versions', 'reload']);
 const EARLIER_ITEM = 200;
 const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.like ? ` (it looks like ${x.like.id}: if it replaces that one, forget ${x.like.id})` : ''}`, held: 'the user hasn\'t said yet whether to keep it', refused: `not saved: ${x.error}`, undone: 'the user took it back: don\'t send it again', dismissed: 'the user doesn\'t want this saved: don\'t send it again' })[x.state] || x.state;
 
 // A reply as the model should see it again: the format, without prose, fences
 // or thinking; a decided proposal only as what it changed and what happened.
-function normalized(m) {
+// (code: of an extension it sent. Later on only that it did: read_extension gives the files as they are)
+const CODE_ARGS = new Set(['files', 'edits', 'test']);
+const noCode = l => (l.tool !== 'try_extension' ? l : { ...l, args: Object.fromEntries(Object.entries(l.args || {}).map(([k, v]) => [k, CODE_ARGS.has(k) ? '(sent then; read_extension gives the files)' : v])) });
+function normalized(m, { code = true } = {}) {
     const o = { say: m.content || '' };
-    if (m.lookups?.length) o.lookups = m.lookups;
+    if (m.lookups?.length) o.lookups = code ? m.lookups : m.lookups.map(noCode);
     if (m.proposals?.length) {
         o.proposals = m.proposals.map(x => {
             if (x.state && x.state !== 'pending') return { op: x.op, target: targetText(x), why: x.why, outcome: OUTCOME(x) };
@@ -732,7 +741,7 @@ function history(messages, { current = true, newest = false } = {}) {
         }
         if (m.role !== 'assistant' || m.error || m.invalid) return [];
         if (!m.content && !m.lookups?.length && !m.proposals?.length && !m.ask && !m.dropped?.length && !m.remembered?.length) return [];
-        const out = [{ role: 'assistant', content: normalized(m) }];
+        const out = [{ role: 'assistant', content: normalized(m, { code: i > turn }) }];
         // What was dropped from the reply, so the model can send it again properly.
         const dropped = [...(m.notes || []), ...(m.dropped || []).map(d => `(Not shown: ${d.error})`)];
         if (dropped.length) out.push({ role: 'user', content: dropped.join('\n') });

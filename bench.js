@@ -13,7 +13,7 @@ import { execFile } from 'child_process';
 
 const IDLE = 15 * 60 * 1000;  // stopped after so long without use
 const SKIP = /^(data|node_modules|\.git|backups|plugins|dist|config\.yaml|config\.conf|secrets\.json|whitelist\.txt|cache|access\.log|\.st-.*|public[\\/]scripts[\\/]extensions[\\/]third-party)([\\/]|$)/i;
-const NOISE = /^(%c|\[HMR\]|Deprecat|DevTools|Third-party cookie|\[Violation\])|preload for .* was not used|Electron Security Warning|ResizeObserver loop/i;
+const NOISE = /^(%c|\[HMR\]|Deprecat|DevTools|Third-party cookie|\[Violation\])|preload for .* was not used|Electron Security Warning|ResizeObserver loop|^\[Thumbnails\]/i;
 
 // What stands in the page when it is ready
 const READY = `(async () => { try { const s = await import('/script.js'); return s.settingsReady === true && !!window.SillyTavern?.getContext && !document.querySelector('.splash-screen, #preloader'); } catch { return false; } })()`;
@@ -38,10 +38,30 @@ const SEED = `(async () => {
     await S.saveSettings(); return { characters: c().characters.length, messages: c().chat.length };
 })()`;
 
+// In front of the test server: nothing but its own AI on this PC can be reached, and no other program is started. So what is tried in
+// its page can't get out through the server either (it has routes that load any address).
+const GUARD = `'use strict';
+const net = require('net'), cp = require('child_process'), ok = new Set(String(process.env.ST_BENCH_PORTS || '').split(','));
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...a) {
+    const o = Array.isArray(a[0]) ? a[0][0] : a[0] && typeof a[0] === 'object' ? a[0] : { port: a[0], host: typeof a[1] === 'string' ? a[1] : 'localhost' };
+    if (!o.path && ok.has(String(o.port)) && /^(127\\.0\\.0\\.1|localhost|::1)$/.test(o.host || 'localhost')) return connect.apply(this, a);
+    process.stderr.write('[held back] ' + (o.path || (o.host || 'localhost') + ':' + o.port) + '\\n');
+    process.nextTick(() => this.destroy(Object.assign(new Error('The test SillyTavern has no internet.'), { code: 'ENETUNREACH' })));
+    return this;
+};
+for (const k of ['spawn', 'execFile', 'exec', 'fork', 'spawnSync', 'execFileSync', 'execSync']) { const f = cp[k]; cp[k] = (c, ...a) => f('st-bench-starts-no-programs', ...(Array.isArray(a[0]) ? [[], ...a.slice(1)] : a)); }
+require('module').syncBuiltinESMExports();
+`;
+
+// In front of its page: an error that is only logged says where it came from too (SillyTavern catches those of extensions and logs them).
+const PRELOAD = `require('electron').contextBridge.executeInMainWorld({ func: () => { for (const k of ['error', 'warn']) { const f = console[k].bind(console); console[k] = (...a) => f(...a.map(x => (x instanceof Error && x.stack ? x.stack : x))); } } });\n`;
+
 export function createBench({ userData, stRoot, freePort, startServer, stopServer, startAi, log, BrowserWindow, session, title = 'Test SillyTavern', changed = () => {}, quitting = () => false }) {
     const root = path.join(userData, 'bench'), code = path.join(root, 'SillyTavern'), data = path.join(root, 'data'), stampFile = path.join(root, 'stamp.json');
     let srv = null, ai = null, win = null, port = 0, state = 'stopped', problem = '', busy = null, idle = null, ses = null, step = '';
-    let entries = [];
+    let entries = [], usual = new Set(); // (usual: what it says by itself at every start)
+    const plain = text => text.split('\n')[0].replace(/\d+/g, '#');
     const readStamp = () => { try { return JSON.parse(fs.readFileSync(stampFile, 'utf8')); } catch { return null; } };
     const set = (s, p = '') => { state = s; problem = p; step = ''; changed(); };
     const doing = s => { step = s; changed(); };
@@ -50,18 +70,20 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
     // ---- what goes wrong ----
     function note(from, level, text, where = '') {
         text = String(text).replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 1500);
-        if (!text || NOISE.test(text)) return;
+        if (!text || NOISE.test(text) || usual.has(plain(text))) return null;
         const same = entries.find(e => e.from === from && e.text === text && e.where === where);
-        if (same) { same.count++; same.at = Date.now(); return; }
+        if (same) { same.count++; same.at = Date.now(); return same; }
         entries.push({ from, level, text, where, count: 1, at: Date.now() });
-        if (entries.length > 200) entries.shift();
+        const made = entries.at(-1); if (entries.length > 200) entries.shift();
+        return made;
     }
     // A line of the server that is an error (the stack below it belongs to it)
     let last = null;
     function serverLine(line) {
         if (/^\s+at /.test(line) && last) { if (last.text.length < 1200) last.text += `\n${line.trimEnd()}`; return; }
         last = null;
-        if (/(error|exception)\b|\b(cannot|failed|unhandled)\b/i.test(line)) { note('server', 'error', line); last = entries.at(-1); }
+        const held = /^\[held back\] (.+)/.exec(line); if (held) { note('server', 'blocked', `It wanted to reach ${held[1].slice(0, 200)}`); return; }
+        if (/(error|exception)\b|\b(cannot|failed|unhandled)\b/i.test(line)) last = note('server', 'error', line);
     }
 
     // ---- its files ----
@@ -107,26 +129,38 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
 
     // ---- running ----
     async function begin() {
-        set('starting'); entries = []; last = null;
+        set('starting'); entries = []; last = null; usual = new Set();
         try {
             fs.mkdirSync(root, { recursive: true });
             await copy();
-            const aiPort = await freePort(20431, []); ai = await startAi(aiPort);
-            port = await freePort(20432, [aiPort]);
+            // (another copy of the app may take the port between looking and listening)
+            let aiPort = 0; const taken = [];
+            for (let k = 0; !ai; k++) { aiPort = await freePort(20431, taken); try { ai = await startAi(aiPort); } catch (e) { if (e.code !== 'EADDRINUSE' || k > 4) throw e; taken.push(aiPort); } }
             const settings = path.join(data, 'default-user', 'settings.json'), fresh = !fs.existsSync(settings);
-            const run = () => startServer(code, port, 'test SillyTavern', { quiet: true, onLine: (line, err) => { if (err || /error/i.test(line)) serverLine(line); }, serverArgs: ['--configPath', path.join(root, 'config.yaml'), '--dataRoot', data, '--listen', 'false', '--browserLaunchEnabled', 'false'],
-                env: { SILLYTAVERN_EXTENSIONS_AUTOUPDATE: 'false', SILLYTAVERN_EXTENSIONS_MODELS_AUTODOWNLOAD: 'false', SILLYTAVERN_ENABLESERVERPLUGINS: 'false', SILLYTAVERN_ENABLEUSERACCOUNTS: 'false', SILLYTAVERN_BASICAUTHMODE: 'false', SILLYTAVERN_SSL_ENABLED: 'false', SILLYTAVERN_BACKUPS_CHAT_ENABLED: 'false' } });
+            const guard = path.join(root, 'guard.cjs'); fs.writeFileSync(guard, GUARD);
+            let said = false; // (that it listens: from its own mouth)
+            const run = () => startServer(code, port, 'test SillyTavern', { quiet: true, args: ['--require', guard], onLine: (line, err) => { if (/listening on/i.test(line)) said = true; if (err || /error/i.test(line)) serverLine(line); }, serverArgs: ['--configPath', path.join(root, 'config.yaml'), '--dataRoot', data, '--listen', 'false', '--browserLaunchEnabled', 'false'],
+                env: { ST_BENCH_PORTS: `${aiPort},${port}`, SILLYTAVERN_EXTENSIONS_AUTOUPDATE: 'false', SILLYTAVERN_EXTENSIONS_MODELS_AUTODOWNLOAD: 'false', SILLYTAVERN_ENABLESERVERPLUGINS: 'false', SILLYTAVERN_ENABLEUSERACCOUNTS: 'false', SILLYTAVERN_BASICAUTHMODE: 'false', SILLYTAVERN_SSL_ENABLED: 'false', SILLYTAVERN_BACKUPS_CHAT_ENABLED: 'false' } });
             doing(fresh ? 'Starting it for the first time…' : 'Starting it…');
-            srv = run();
-            if (!await srv.ready) throw new Error(`Its server didn't start.${entries.length ? ` ${entries.at(-1).text.split('\n')[0]}` : ''}`);
+            // Another copy of the app may take the port just then. Its server would answer in the place of ours: so ours must have said that it runs.
+            let up = false;
+            for (let k = 0; k < 4 && !up; k++) {
+                said = false; port = await freePort(20432, [aiPort, ...taken]); srv = run(); up = await srv.ready;
+                for (const end = Date.now() + 20000; up && !said && !srv.exited && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+                if (up && !srv.exited) break;
+                const lost = up || entries.some(e => /EADDRINUSE|already in use/i.test(e.text)); up = false; if (!lost) break;
+                await stopServer(srv).catch(() => {}); srv = null; taken.push(port); entries = []; last = null;
+            }
+            if (!up) throw new Error(`Its server didn't start.${entries.length ? ` ${entries.at(-1).text.split('\n')[0]}` : ''}`);
             prepare(settings, ai.url);
             srv.child?.once?.('exit', () => { if (srv && state === 'running') { teardown(); set('broken', 'Its server ended.'); } });
             doing('Opening its page…');
             await openPage();
             const made = await win.webContents.executeJavaScript(SEED).catch(e => { throw new Error(`Its test chat couldn't be made: ${String(e.message || e).slice(0, 200)}`); });
             await new Promise(r => setTimeout(r, 400));
+            keepBase();
             log(`The test SillyTavern runs on port ${port} (${made.characters} made-up characters).`);
-            entries = []; // (what SillyTavern says by itself at a start isn't about what is tried)
+            usual = new Set(entries.filter(e => e.level !== 'blocked').map(e => plain(e.text))); entries = []; // (what SillyTavern says by itself at a start isn't about what is tried)
             set('running'); used();
             return info();
         } catch (e) { await teardown(); set('broken', String(e.message || e)); throw e; }
@@ -139,6 +173,10 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         s.oai_settings = { ...s.oai_settings, chat_completion_source: 'custom', custom_url: url, custom_model: 'made-up', stream_openai: true, openai_max_context: 32000 };
         fs.writeFileSync(file, JSON.stringify(s, null, 4));
     }
+    // How its data was when it had started: what is tried begins from there each time, whatever was done in it before.
+    const base = path.join(root, 'base'), own = path.join(data, 'default-user'), parts = ['settings.json', 'chats', 'characters'];
+    function keepBase() { fs.rmSync(base, { recursive: true, force: true }); for (const p of parts) if (fs.existsSync(path.join(own, p))) fs.cpSync(path.join(own, p), path.join(base, p), { recursive: true }); }
+    function toBase() { if (fs.existsSync(path.join(base, 'settings.json'))) for (const p of parts) { fs.rmSync(path.join(own, p), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, p))) fs.cpSync(path.join(base, p), path.join(own, p), { recursive: true }); } }
     async function openPage() {
         const partition = 'bench', home = `http://127.0.0.1:${port}`;
         ses = session.fromPartition(partition); // not "persist:": nothing kept
@@ -151,7 +189,8 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         });
         ses.setPermissionRequestHandler((_w, _p, done) => done(false)); ses.setPermissionCheckHandler(() => false);
         ses.removeAllListeners('will-download'); ses.on('will-download', e => { e.preventDefault(); note('page', 'blocked', 'It wanted to download a file.'); });
-        win = new BrowserWindow({ show: false, width: 1280, height: 820, title, autoHideMenuBar: true, webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, spellcheck: false } });
+        const preload = path.join(root, 'preload.cjs'); fs.writeFileSync(preload, PRELOAD);
+        win = new BrowserWindow({ show: false, width: 1280, height: 820, title, autoHideMenuBar: true, webPreferences: { partition, preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, spellcheck: false } });
         const wc = win.webContents; wc.setAudioMuted(true);
         win.on('page-title-updated', e => e.preventDefault());
         win.on('close', e => { if (win && state !== 'closing' && !quitting()) { e.preventDefault(); win.hide(); changed(); } });
@@ -160,7 +199,7 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         wc.setWindowOpenHandler(({ url }) => { note('page', 'blocked', `It wanted to open ${url.slice(0, 300)}`); return { action: 'deny' }; });
         wc.on('will-navigate', e => { if (!e.url.startsWith(`${home}/`)) e.preventDefault(); });
         wc.on('will-prevent-unload', e => e.preventDefault()); // (no question of the page holds it up)
-        wc.on('console-message', e => { const level = e.level === 'error' ? 'error' : e.level === 'warning' ? 'warning' : ''; if (level) note('page', level, e.message, e.sourceId ? `${e.sourceId.replace(home, '')}:${e.lineNumber}` : ''); });
+        wc.on('console-message', e => { if (e.message.startsWith('[bench answer]')) { ai?.next?.push(e.message.slice(14)); return; } const level = e.level === 'error' ? 'error' : e.level === 'warning' ? 'warning' : ''; if (level) note('page', level, e.message, e.sourceId ? `${e.sourceId.replace(home, '')}:${e.lineNumber}` : ''); });
         wc.on('render-process-gone', (_e, d) => note('page', 'error', `The page crashed (${d.reason}).`));
         await load();
     }
@@ -198,6 +237,17 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         // A picture of its page, as a PNG
         async picture({ width = 900 } = {}) { const wc = live(), img = await wc.capturePage(); if (img.isEmpty()) throw new Error('Its page gave no picture.'); return (img.getSize().width > width ? img.resize({ width, quality: 'good' }) : img).toPNG(); },
         run: codeText => live().executeJavaScript(String(codeText), true),
+        // An extension of files { name: text } in it, and only that one, on data as at the start, with the test chat open. null: none.
+        trial: (folder, files) => alone(async () => {
+            const wc = live(), at = path.join(own, 'extensions');
+            if (files && (!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(folder) || Object.keys(files).some(f => !/^[a-z0-9][a-z0-9_-]{0,40}\.[a-z0-9]{1,5}$/i.test(f)))) throw new Error('A name that can\'t be used.');
+            await wc.loadURL('about:blank'); await new Promise(r => setTimeout(r, 150));
+            fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); toBase();
+            if (files) { fs.mkdirSync(path.join(at, folder), { recursive: true }); for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(at, folder, f), text); }
+            entries = []; last = null; ai.seen?.splice(0); ai.next?.splice(0);
+            await load(); await wc.executeJavaScript(SEED); await new Promise(r => setTimeout(r, 700)); changed(); return info();
+        }),
+        sent: () => (ai?.seen || []).map(s => s.text),
         show() { live(); win.show(); win.focus(); changed(); return info(); },
         hide() { if (info().visible) win.hide(); changed(); return info(); },
         quit: () => teardown(),

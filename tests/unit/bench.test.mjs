@@ -9,14 +9,14 @@ import { createBench } from '../../bench.js';
 import { start as startAi } from '../../bench-ai.js';
 
 const put = (root, files) => { for (const [f, text] of Object.entries(files)) { const p = path.join(root, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); } };
-function made({ ready = true, seed = { characters: 3, messages: 7 } } = {}) {
+function made({ busy = 0, stolen = 0, ready = true, seed = { characters: 3, messages: 7 } } = {}) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')), st = path.join(tmp, 'st'), user = path.join(tmp, 'user'), log = [];
     put(st, { 'package.json': '{"version":"1.20.2"}', 'server.js': '1', 'src/a.js': '1', 'public/index.html': '1', 'public/scripts/extensions/third-party/Mine/index.js': 'secret', 'data/default-user/secrets.json': 'secret', 'data/default-user/chats/x.jsonl': 'secret', 'config.yaml': 'secret', 'plugins/p/index.js': 'secret', 'backups/b.zip': 'secret', 'node_modules/express/package.json': '{}' });
     const w = { tmp, st, user, log, starts: 0, stops: 0, lines: null, args: null, wins: [], handlers: {} };
     const BrowserWindow = class { constructor(o) { this.o = o; this.on_ = {}; w.wins.push(this); const self = this; this.webContents = { setAudioMuted() {}, setWindowOpenHandler(f) { w.open = f; }, on(k, f) { self.on_[k] = f; }, loadURL: async u => { w.url = u; }, executeJavaScript: async c => (c.includes('ch_name') ? seed : true) }; } on(k, f) { this.on_[k] = f; } isVisible() { return !!this.v; } show() { this.v = true; } focus() {} hide() { this.v = false; } destroy() { this.dead = true; } isDestroyed() { return !!this.dead; } };
     const session = { fromPartition: p => ({ p, clearStorageData: async () => {}, webRequest: { onBeforeRequest: f => { w.request = f; } }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, removeAllListeners() {}, on() {} }) };
-    w.bench = createBench({ userData: user, stRoot: () => st, freePort: async from => from, stopServer: async () => { w.stops++; }, startAi: async p => ({ url: `http://127.0.0.1:${p}/v1`, close: async () => { w.aiClosed = true; } }), log: l => log.push(l), BrowserWindow, session, quitting: () => !!w.quitting,
-        startServer: (dir, port, _label, o) => { w.starts++; w.lines = o.onLine; w.args = o.serverArgs; w.env = o.env; put(path.join(user, 'bench', 'data', 'default-user'), { 'settings.json': JSON.stringify({ firstRun: true, power_user: { a: 1 } }) }); if (!ready) o.onLine('Error: Cannot find module "x"', true); return { ready: Promise.resolve(ready), child: { once() {} } }; } });
+    w.bench = createBench({ userData: user, stRoot: () => st, freePort: async (from, off = []) => { while (off.includes(from)) from++; return from; }, stopServer: async () => { w.stops++; }, startAi: async p => (busy-- > 0 ? Promise.reject(Object.assign(new Error('in use'), { code: 'EADDRINUSE' })) : { url: `http://127.0.0.1:${p}/v1`, close: async () => { w.aiClosed = true; } }), log: l => log.push(l), BrowserWindow, session, quitting: () => !!w.quitting,
+        startServer: (dir, port, _label, o) => { w.starts++; w.lines = o.onLine; w.args = o.serverArgs; w.env = o.env; put(path.join(user, 'bench', 'data', 'default-user'), { 'settings.json': JSON.stringify({ firstRun: true, power_user: { a: 1 } }) }); if (!ready) o.onLine('Error: Cannot find module "x"', true); else if (stolen > 0) { stolen--; return { ready: Promise.resolve(true), exited: true, child: { once() {} } }; } else o.onLine('SillyTavern is listening on IPv4: 127.0.0.1', false); return { ready: Promise.resolve(ready), exited: false, child: { once() {} } }; } });
     w.done = () => fs.rmSync(tmp, { recursive: true, force: true });
     return w;
 }
@@ -84,4 +84,31 @@ test('the made-up AI: whole and streamed, with thinking, and it never says the s
         const ask = stream => fetch(`${ai.url}/chat/completions`, { method: 'POST', body: JSON.stringify({ stream, messages: [{ role: 'user', content: 'x' }] }) }); const a = await (await ask(false)).json(), b = await (await ask(false)).json(); assert.ok(a.choices[0].message.reasoning_content && a.choices[0].message.content); assert.notEqual(a.choices[0].message.content, b.choices[0].message.content);
         const s = await (await ask(true)).text(), text = [...s.matchAll(/^data: (\{.*\})$/gm)].map(m => JSON.parse(m[1]).choices[0].delta.content || '').join(''); assert.ok(text.length > 500); assert.match(s, /data: \[DONE\]/); assert.equal(ai.seen.length, 3); assert.equal((await (await fetch(`${ai.url}/models`)).json()).data[0].id, 'made-up');
     } finally { await ai.close(); }
+});
+
+test('its server reaches nothing but its own two ports, and starts no other program', async () => {
+    const w = made(); try {
+        await w.bench.start(); const guard = path.join(w.user, 'bench', 'guard.cjs'), { spawn } = await import('node:child_process'), http = await import('node:http');
+        const s = http.createServer((_q, r) => r.end('in')), other = http.createServer((_q, r) => r.end('user')); await new Promise(r => s.listen(0, '127.0.0.1', r)); await new Promise(r => other.listen(0, '127.0.0.1', r));
+        const own = s.address().port, theirs = other.address().port, code = `import { spawn, exec } from 'node:child_process'; import http from 'node:http'; const say = async (n, p) => console.log(n + ':' + await p.then(String, e => 'no')); const get = u => fetch(u).then(r => r.text());
+            await say('own', get('http://127.0.0.1:${own}/')); await say('user', get('http://127.0.0.1:${theirs}/')); await say('userlocal', get('http://localhost:${theirs}/')); await say('web', get('https://example.com/')); await say('http', new Promise((ok, no) => http.get('http://example.com/', r => ok('in')).on('error', no)));
+            await say('spawn', new Promise((ok, no) => spawn(process.execPath, ['-e', '1']).on('error', no).on('exit', () => ok('ran')))); await say('exec', new Promise((ok, no) => exec('echo hi', (e, o) => e ? no(e) : ok(o)))); process.exit(0);`;
+        const out = await new Promise(r => { let o = ''; const c = spawn(process.execPath, ['--require', guard, '--input-type=module', '-e', code], { env: { ...process.env, ST_BENCH_PORTS: `1,${own}` } }); c.stdout.on('data', d => { o += d; }); c.stderr.on('data', d => { o += d; }); c.on('exit', () => r(o)); }); s.close(); other.close();
+        assert.match(out, /own:in/); for (const n of ['user', 'userlocal', 'web', 'http', 'spawn', 'exec']) assert.match(out, new RegExp(`^${n}:no`, 'm'), out); assert.match(out, /\[held back\] example\.com:443/);
+        w.lines('[held back] example.com:443', true); assert.equal(w.bench.errors().at(-1).level, 'blocked');
+    } finally { w.done(); }
+});
+
+test('a trial: only that extension, on data as at the start, and no name that leads elsewhere', async () => {
+    const w = made(); try {
+        await w.bench.start(); const own = path.join(w.user, 'bench', 'data', 'default-user'), set = path.join(own, 'settings.json'), was = fs.readFileSync(set, 'utf8'); fs.writeFileSync(set, '{"changed":1}');
+        await w.bench.trial('one', { 'index.js': '1' }); assert.equal(fs.readFileSync(set, 'utf8'), was); await w.bench.trial('two', { 'index.js': '2' }); assert.deepEqual(fs.readdirSync(path.join(own, 'extensions')), ['two']);
+        for (const [f, files] of [['../x', { 'a.js': '' }], ['x', { '../a.js': '' }], ['x', { 'a/b.js': '' }]]) await assert.rejects(w.bench.trial(f, files), /name/); await w.bench.trial('', null); assert.ok(!fs.existsSync(path.join(own, 'extensions')));
+    } finally { w.done(); }
+});
+
+test('the port of its AI was taken by another copy of the app just then: the next one', async () => {
+    const w = made({ busy: 2 }); try { assert.equal((await w.bench.start()).state, 'running'); assert.equal(w.env.ST_BENCH_PORTS, '20433,20434'); } finally { w.done(); }
+    const s = made({ stolen: 2 }); try { const i = await s.bench.start(); assert.equal(i.state, 'running'); assert.equal(i.port, 20434, 'never the page of another copy\'s server'); assert.match(s.url, /:20434\//); } finally { s.done(); }
+    const full = made({ busy: 99 }); try { await assert.rejects(full.bench.start(), /in use/); assert.equal(full.bench.info().state, 'broken'); } finally { full.done(); }
 });

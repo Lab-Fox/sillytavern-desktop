@@ -101,6 +101,7 @@ Short guides for common jobs. The one that fits is usually attached already, as 
 - first-message: Use when the user wants a first message or greeting written, changed, or more of them.
 - fix-lorebook: Use when a lorebook entry never fires, fires too often, or is ignored.
 - make-card: Use when the user wants a new character from an idea.
+- make-extension: Use when SillyTavern should get something new: a button, panel, command or other feature.
 - make-look: Use when the user wants SillyTavern to look different: theme, colors, fonts, style.
 - make-lorebook: Use when the user wants a new lorebook, or new entries from an idea, a card or the chat.
 - make-persona: Use when the user wants a persona (the character they play) written or changed.

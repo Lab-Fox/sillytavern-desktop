@@ -9,7 +9,7 @@ const OUTLINE = `(() => {
     out.push('Around the message box: ' + [...document.querySelectorAll('#send_form :is(button, .menu_button, .interactable, i, textarea)')].filter(seen).map(e => name(e) + (text(e) ? ' "' + text(e) + '"' : '')).slice(0, 40).join('; '));
     const m = [...document.querySelectorAll('#chat .mes')]; out.push('Messages in the chat: ' + m.length + '. The last ones:'); for (const x of m.slice(-3)) out.push('- ' + (x.querySelector('.name_text')?.innerText || '') + ': ' + (x.querySelector('.mes_text')?.innerText || '').slice(0, 160).replace(/\\s+/g, ' ') + (x.querySelector('.mes_reasoning')?.textContent.trim() ? ' (with thinking)' : ''));
     const pop = [...document.querySelectorAll('dialog[open], .popup[open], #toast-container .toast')].filter(seen); if (pop.length) out.push('Open dialogs and notices: ' + pop.map(text).join(' | ').slice(0, 600));
-    const ext = [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || name(e)).trim().slice(0, 50)).filter(Boolean); out.push('Extension settings: ' + (ext.join(', ') || 'none'));
+    const ext = [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || (e.childElementCount && !/_container$/.test(e.id) ? name(e) : '')).trim().slice(0, 50)).filter(Boolean); out.push('Extension settings: ' + (ext.join(', ') || 'none'));
     return out.join('\\n');
 })()`;
 const errorLines = list => list.map(e => `- [${e.from}, ${e.level}${e.count > 1 ? `, ${e.count} times` : ''}] ${e.where ? `${e.where}: ` : ''}${e.text}`);

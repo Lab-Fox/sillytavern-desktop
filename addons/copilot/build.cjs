@@ -1,0 +1,219 @@
+// Co-pilot: extensions for SillyTavern (Batch 69). The model sends the files with a look-up (try_extension): they run in the test
+// SillyTavern (api.bench) together with a test it wrote itself, and it hears what went wrong. What was tried last is the draft of the
+// session. Only "install_extension", a proposal with a card and a click, puts a draft into the user's SillyTavern: as an extension
+// in their own data folder, never among SillyTavern's files. Undo takes it out again or puts the version before back.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { fail, handleOf } = require('./apply-util.cjs');
+
+const OPS = new Set(['install_extension']);
+const MAX_FILES = 8, MAX_SIZE = 60000, MAX_TEST = 6000;
+const FILE = /^[a-z0-9][a-z0-9_-]{0,40}\.(js|css|html|json|svg|txt|md)$/i;
+const FOLDER = /^[a-z0-9][a-z0-9_-]{0,48}$/;
+const MADE = 'SillyTavern Desktop Co-pilot';
+const lines = s => String(s).split('\n').length;
+const slug = name => String(name || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// ---- the files ----
+// The manifest is written here, so the model can't get it wrong: its hooks are the functions index.js exports.
+function manifestOf(d) {
+    const js = d.files['index.js'] || '', has = n => new RegExp(`export\\s+(async\\s+)?function\\s+${n}\\b|export\\s+(const|let)\\s+${n}\\b|export\\s*\\{[^}]*\\b${n}\\b`).test(js);
+    const hooks = Object.fromEntries([['activate', 'onActivate'], ['clean', 'onClean'], ['disable', 'onDisable']].filter(([, f]) => has(f)));
+    return `${JSON.stringify({ display_name: d.name, loading_order: 100, js: 'index.js', ...(d.files['style.css'] ? { css: 'style.css' } : {}), author: MADE, version: `1.0.${Math.max(0, (d.version || 1) - 1)}`, ...(Object.keys(hooks).length ? { hooks } : {}), ...(d.intercept ? { generate_interceptor: d.intercept } : {}) }, null, 4)}\n`;
+}
+const whole = d => ({ ...d.files, 'manifest.json': manifestOf(d) });
+// What the model sent, put on top of the draft → { draft, problem }
+function merge(old, a) {
+    const name = String(a.name || old?.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), folder = slug(name);
+    if (!FOLDER.test(folder)) return { problem: '"name" must be a short name with letters, like "Word counter"' };
+    const base = old && old.folder === folder ? old : null, files = { ...(base?.files || {}) };
+    if (a.files !== undefined && !isObject(a.files)) return { problem: '"files" must be an object: {"index.js": "...", "style.css": "..."}' };
+    for (const [f, text] of Object.entries(a.files || {})) {
+        if (f === 'manifest.json') { continue; } // (made by the app)
+        if (!FILE.test(f)) return { problem: `"${f.slice(0, 60)}" can't be a file here: only names like index.js, style.css or panel.html, no folders` };
+        if (text === null) { delete files[f]; continue; }
+        if (typeof text !== 'string') return { problem: `the content of "${f}" must be text` };
+        files[f] = text.replace(/\r\n/g, '\n');
+    }
+    for (const [i, e] of (a.edits || []).entries()) {
+        const f = String(e?.file || 'index.js'), was = files[f];
+        if (was === undefined) return { problem: `edits[${i}]: there is no file "${f.slice(0, 60)}" yet. It has: ${Object.keys(files).join(', ') || 'none'}. Send new files in "files"` };
+        const find = String(e.find ?? '').replace(/\r\n/g, '\n'), n = find ? was.split(find).length - 1 : 0;
+        if (n !== 1) return { problem: `edits[${i}]: "find" is ${n ? `${n} times` : 'not'} in ${f}. ${n ? 'Take more of the lines around it' : 'Copy it exactly from the file as it is now, or send the whole file again'}` };
+        files[f] = was.replace(find, () => String(e.replace ?? '').replace(/\r\n/g, '\n'));
+    }
+    if (!files['index.js']?.trim()) return { problem: 'an extension needs an "index.js"' };
+    if (Object.keys(files).length > MAX_FILES) return { problem: `at most ${MAX_FILES} files` };
+    const size = Object.values(files).reduce((n, t) => n + t.length, 0);
+    if (size > MAX_SIZE) return { problem: `it is too long (${size} characters, at most ${MAX_SIZE}): do less, or simpler` };
+    const js = files['index.js'], intercept = /globalThis(?:\.|\[['"])([A-Za-z_$][\w$]*_interceptor)\b/.exec(js)?.[1] || '';
+    return { draft: { name, folder, files, intercept, version: base?.version || 1 } };
+}
+
+// ---- what it can do: read from its code, for the user ----
+const CAN = [
+    [/\beval\s*\(|new\s+Function\s*\(/, 'Runs code it puts together itself', true],
+    [/\bimport\s*\(\s*[^'"`\s)]|\bimport\s*\(\s*`[^`]*\$\{/, 'Loads other code while it runs', true],
+    [/\/api\/secrets|secret_state|SECRET_KEYS/, 'Looks at your API keys', true],
+    [/\/api\/(characters|chats|groups)\/(delete|edit|save|rename|create|import)/, 'Changes or deletes characters or chats', true],
+    [/\/api\/files\//, 'Keeps files in SillyTavern\'s data folder', false],
+    [/generateQuietPrompt|generateRaw|sendGenerationRequest|sendStreamingRequest|ConnectionManagerRequestService|ChatCompletionService|TextCompletionService|\.generate\s*\(/, 'Asks your AI by itself, which can cost money', false],
+    [/setExtensionPrompt|generate_interceptor|_interceptor\b|CHAT_COMPLETION_PROMPT_READY|GENERATE_AFTER_COMBINE_PROMPTS|GENERATE_BEFORE_COMBINE_PROMPTS/, 'Changes what your AI is told', false],
+    [/\.chat\b|\bchat\s*[[.]|\{[^}]*\bchat\b[^}]*\}\s*=\s*(SillyTavern|getContext)/, 'Reads the open chat', false],
+    [/saveChat\b|deleteLastMessage|deleteMessage|\.mes\s*=[^=]|addOneMessage|saveReply/, 'Changes messages or adds some', false],
+    [/writeExtensionField|\bcharacters\s*\[/, 'Reads or changes character cards', false],
+    [/navigator\.clipboard/, 'Uses the clipboard', false],
+    [/getUserMedia|navigator\.geolocation|navigator\.usb|navigator\.bluetooth/, 'Asks for the microphone, camera, place or devices', true],
+    [/chatMetadata/, 'Keeps something with each chat', false],
+    [/extensionSettings|localStorage|localforage|accountStorage/, 'Keeps settings of its own', false],
+];
+function powers(files) {
+    const code = Object.entries(files).filter(([f]) => /\.(js|html|css|svg|json)$/i.test(f)).map(([, t]) => t).join('\n');
+    const bare = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{}()])\/\/.*$/gm, '$1');
+    const hosts = [...new Set([...bare.matchAll(/(?:https?|wss?):\/\/([a-z0-9.-]+(?::\d+)?)/gi)].map(m => m[1].toLowerCase()).filter(h => !/^www\.w3\.org$/.test(h)))];
+    const out = [];
+    if (hosts.length) out.push({ text: `Names these addresses: ${hosts.slice(0, 8).join(', ')}`, hot: true });
+    // (an address that isn't written out can't be told)
+    const calls = [...bare.matchAll(/\b(?:fetch|\$\.(?:ajax|get|post|getJSON|getScript)|new\s+WebSocket|new\s+EventSource|sendBeacon|XMLHttpRequest|\.open)\s*\(\s*([^,)]*)/g)].map(m => m[1].trim()).filter(x => x && !/^(['"`])(\/(?!\/)|https?:|wss?:)/.test(x) && !/^['"](GET|POST)['"]$/i.test(x));
+    if (calls.length) out.push({ text: `Loads from an address that isn't written out in the code (${calls[0].slice(0, 40)})`, hot: true });
+    for (const [re, text, hot] of CAN) if (re.test(bare)) out.push({ text, hot });
+    return out.sort((a, b) => b.hot - a.hot);
+}
+
+// ---- trying it ----
+// The helpers of a test. Nothing of them is needed in the extension itself.
+const HARNESS = `async (code, limit) => {
+    const c = () => SillyTavern.getContext(), sleep = ms => new Promise(r => setTimeout(r, ms)), log = [];
+    const one = x => { const e = typeof x === 'string' ? document.querySelector(x) : x?.jquery ? x[0] : x; if (!e) throw new Error('There is no ' + x + ' on the page.'); return e; };
+    const t = { ctx: c, sleep, log: (...a) => { log.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 500)); },
+        until: async (f, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { const v = await f(); if (v) return v; } throw new Error('It never came true: ' + String(f).slice(0, 200)); },
+        click: async x => { one(x).click(); await sleep(150); }, text: x => one(x).innerText.trim(), seen: x => { const e = typeof x === 'string' ? document.querySelector(x) : x; return !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }); },
+        type: async (x, v) => { const e = one(x); if (e.type === 'checkbox') { if (e.checked !== !!v) e.click(); } else { e.focus(); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } await sleep(150); },
+        slash: async s => { const r = await c().executeSlashCommandsWithOptions(s, { handleParserErrors: false, handleExecutionErrors: false }); return r?.pipe; },
+        send: async s => { const n = c().chat.length; await t.type('#send_textarea', s); one('#send_but').click(); await t.until(() => c().chat.length >= n + 2 && !c().isGenerating() && !document.body.dataset.generating, 15000); await sleep(400); return c().chat.at(-1).mes; },
+        answer: async s => { console.debug('[bench answer]' + s); await sleep(120); },
+        openChat: async name => { const i = c().characters.findIndex(x => x.name === name); if (i < 0) throw new Error('No character ' + name); const there = () => c().name2 === name && c().chat.length; for (let k = 0; k < 4 && !there(); k++) { await c().selectCharacterById(i); await t.until(there, 2500).catch(() => {}); } if (!there()) throw new Error('The chat with ' + name + ' did not open.'); await sleep(400); } };
+    let timer; const past = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test took longer than ' + limit / 1000 + ' seconds.')), limit); });
+    try { const f = new (Object.getPrototypeOf(async () => {}).constructor)('t', code), v = await Promise.race([f(t), past]); return { ok: true, value: v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v), log }; }
+    catch (e) { return { ok: false, error: String(e?.message || e), log }; } finally { clearTimeout(timer); }
+}`;
+const LOADED = folder => `(async () => { const m = await import('/scripts/extensions.js'), n = 'third-party/${folder}'; return { known: m.extensionNames.includes(n), drawer: [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || e.id || '').trim()).filter(Boolean) }; })()`;
+// What the test SillyTavern says about it, as the model reads it
+async function trial(api, draft, test) {
+    const { errorLines, OUTLINE } = require('./bench.cjs'), b = api.bench, out = [];
+    await b.start();
+    await b.trial(draft.folder, whole(draft));
+    const at = await b.run(LOADED(draft.folder)), startErrors = b.errors();
+    let ran = null;
+    if (test) { ran = await b.run(`(${HARNESS})(${JSON.stringify(String(test).slice(0, MAX_TEST))}, 25000)`); await new Promise(r => setTimeout(r, 300)); }
+    // (of a stack only the lines in its own files)
+    const own = `/scripts/extensions/third-party/${draft.folder}/`, short = e => ({ ...e, where: e.where.replace(own, ''), text: e.text.replace(/http:\/\/127\.0\.0\.1:\d+/g, '').split('\n').filter(l => !/^\s+at /.test(l) || l.includes(own)).slice(0, 8).join('\n').replaceAll(own, '') });
+    const errors = b.errors().map(short), bad = errors.filter(e => e.level !== 'warning'), ok = at.known && !bad.length && (!ran || ran.ok);
+    out.push(at.known ? 'It was loaded.' : 'SillyTavern didn\'t find it.');
+    out.push(bad.length ? 'What went wrong:' : 'No errors.', ...errorLines(bad.slice(0, 12)));
+    if (ran) { out.push(ran.ok ? `Your test ran to its end. It returned: ${ran.value.slice(0, 3000) || '(nothing)'}` : `Your test stopped: ${ran.error.slice(0, 800)}`); if (ran.log.length) out.push(`It logged: ${ran.log.slice(0, 20).join(' | ').slice(0, 2000)}`); } else out.push('(No test was sent.)');
+    const sent = await b.sent?.(); if (sent?.length) out.push(`The made-up AI was asked ${sent.length} time${sent.length === 1 ? '' : 's'}. The end of what it got last: ${sent.at(-1).slice(-700)}`);
+    if (!ok || !test) out.push('', 'The page now:', (await b.run(OUTLINE).catch(() => '')).slice(0, 2500));
+    void startErrors;
+    return { ok, tested: !!ran, errors: bad.length, text: out.join('\n'), result: ran ? (ran.ok ? ran.value : ran.error).slice(0, 600) : '' };
+}
+// store: { get(), set(draft) } of the session
+// (asked once more for the same look-up when its result had to be cut shorter: it isn't run again)
+const told = new WeakMap();
+async function tryIt(api, a, store) {
+    if (told.has(a)) return told.get(a);
+    if (!api.bench?.trial) throw new Error('this app is too old to build extensions: tell the user that they need a newer SillyTavern Desktop');
+    const old = store.get(), m = merge(old, a);
+    if (m.problem) throw new Error(m.problem);
+    looks.delete(store.of || store);
+    const d = m.draft, r = await trial(api, d, a.test);
+    let picture = null; try { picture = await api.bench.picture({ width: 900 }); } catch { /* none */ }
+    store.set({ ...d, tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
+    told.set(a, r.text);
+    return r.text;
+}
+
+// ---- SillyTavern's own code and guides, to look things up in ----
+const GUIDES = { extensions: 'st-writing-extensions', commands: 'st-stscript', macros: 'st-macros', generation: 'st-generation', lorebooks: 'st-world-info', texts: 'st-ui-text' };
+const CODE = /^(public\/(script\.js|style\.css|index\.html|scripts\/.+\.(js|html)|css\/.+\.css|global\.d\.ts)|\.agents\/skills\/[\w-]+\/SKILL\.md)$/;
+const allowed = f => CODE.test(f) && !f.includes('..') && !/^public\/scripts\/extensions\/third-party\//.test(f);
+// (some models read on and on and never try anything)
+const looks = new WeakMap();
+function nudge(store, text) { if (!store) return text; const n = (looks.get(store.of || store) || 0) + 1; looks.set(store.of || store, n); return n < 5 ? text : `${text}\n\n(That was look-up ${n} without a try. Send try_extension now: its errors tell you more than the code does.)`; }
+function readCode(root, { guide, search, file, from }, room = 9000) {
+    if (guide) { const g = GUIDES[guide]; if (!g) throw new Error(`There is no guide "${String(guide).slice(0, 40)}": there are ${Object.keys(GUIDES).join(', ')}.`); file = `.agents/skills/${g}/SKILL.md`; if (!fs.existsSync(path.join(root, file))) throw new Error('This SillyTavern has no such guide.'); }
+    const norm = file ? String(file).replace(/\\/g, '/').replace(/^\.?\/+/, '') : '', full = norm && !allowed(norm) && allowed(`public/${norm}`) ? `public/${norm}` : norm;
+    if (full) {
+        if (!allowed(full) || !fs.existsSync(path.join(root, full))) throw new Error(`"${full.slice(0, 80)}" can't be read. Search first; files are like public/scripts/st-context.js.`);
+        const all = fs.readFileSync(path.join(root, full), 'utf8').split(/\r?\n/), out = [];
+        let i = Math.max(1, Number(from) || 1), size = 0;
+        if (search) { const q = String(search).toLowerCase(), hits = all.map((l, n) => [n + 1, l]).filter(([, l]) => l.toLowerCase().includes(q)).slice(0, 40); return hits.length ? hits.map(([n, l]) => `${full}:${n}: ${l.trim().slice(0, 200)}`).join('\n') : `"${search}" isn't in ${full}.`; }
+        for (; i <= all.length && size < room; i++) { const l = `${guide ? '' : `${i}: `}${all[i - 1].slice(0, 300)}`; out.push(l); size += l.length + 1; }
+        return `${out.join('\n')}${i <= all.length ? `\n(${all.length - i + 1} more lines: go on with "from": ${i})` : ''}`;
+    }
+    const q = String(search || '').trim(); if (q.length < 3) throw new Error('Give "search" (at least 3 letters), "file" or "guide".');
+    const hits = [], walk = rel => { for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) { const f = `${rel}/${e.name}`; if (e.isDirectory()) { if (!/^(lib|third-party|locales|img|sounds|webfonts)$/.test(e.name)) walk(f); } else if (allowed(f)) { const text = fs.readFileSync(path.join(root, f), 'utf8'); if (!text.includes(q)) continue; let n = 0, k = 0; for (const l of text.split('\n')) { n++; if (l.includes(q) && l.length < 1000 && k++ < 6) hits.push(`${f}:${n}: ${l.trim().slice(0, 180)}`); } } } };
+    walk('public'); return hits.length ? hits.sort((a, b) => /export|function|=>/.test(b) - /export|function|=>/.test(a)).slice(0, 40).join('\n') : `"${q.slice(0, 60)}" isn't in SillyTavern's code.`;
+}
+
+// ---- the user's own SillyTavern ----
+async function placeOf(api, folder) { const h = await handleOf(api), root = api.sillytavern.folder(); if (!fs.existsSync(path.join(root, 'data', h, 'settings.json'))) throw new Error('This SillyTavern keeps its data somewhere else, so nothing was written.'); return { rel: `data/${h}/extensions/${folder}`, dir: path.join(root, 'data', h, 'extensions', folder) }; }
+const readDir = dir => { try { return Object.fromEntries(fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => [e.name, fs.readFileSync(path.join(dir, e.name), 'utf8')])); } catch { return null; } };
+const ours = files => { try { return JSON.parse(files['manifest.json']).author === MADE; } catch { return false; } };
+const sameFiles = (a, b) => { const k = Object.keys(a || {}).sort(); return !!a && !!b && k.join() === Object.keys(b).sort().join() && k.every(f => a[f].replace(/\r\n/g, '\n') === b[f].replace(/\r\n/g, '\n')); };
+async function installed(api) {
+    const { dir } = await placeOf(api, 'x'), root = path.dirname(dir), out = [];
+    let names = []; try { names = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && FOLDER.test(e.name)).map(e => e.name); } catch { /* none */ }
+    for (const folder of names) { const files = readDir(path.join(root, folder)); if (files && ours(files)) { const m = JSON.parse(files['manifest.json']); delete files['manifest.json']; out.push({ name: m.display_name || folder, folder, files, version: (Number(String(m.version).split('.')[2]) || 0) + 1, intercept: m.generate_interceptor || '' }); } }
+    return out;
+}
+// The code of one made here: of this session, or installed (then it becomes the draft, to go on from)
+async function readOwn(api, a, store) {
+    const have = await installed(api).catch(() => []), d = store.get(), want = slug(a.name);
+    const x = want ? (d?.folder === want ? d : have.find(e => e.folder === want)) : d || (have.length === 1 ? have[0] : null);
+    if (!x) return have.length ? `Extensions you made for the user: ${have.map(e => `"${e.name}"`).join(', ')}. Say which with "name".` : 'You made no extension yet that is installed.';
+    if (x !== d) store.set({ ...x, tried: null });
+    return [`"${x.name}"${x === d ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`)].join('\n');
+}
+
+async function currentOf(api, p, store) {
+    const d = store?.get();
+    if (!d) return { problem: 'there is nothing to install yet: send the files with try_extension first' };
+    if (!d.tried) return { problem: 'it wasn\'t tried since it was changed: use try_extension first' };
+    if (!d.tried.ok) return { problem: 'its last try went wrong: fix that first and try it again' };
+    if (!d.tried.tested) return { problem: 'it was never tested: send try_extension again with a "test" that uses it' };
+    const { dir } = await placeOf(api, d.folder), before = readDir(dir);
+    if (before && !ours(before)) return { problem: `the user has another extension in the folder "${d.folder}": give yours another name and try it again` };
+    let old = 0; try { old = Number(JSON.parse(before['manifest.json']).version.split('.')[2]) + 1; } catch { /* new */ }
+    const files = whole({ ...d, version: before ? old + 1 : 1 });
+    return { name: d.name, folder: d.folder, files, before, powers: powers(d.files), result: d.tried.result, lines: Object.values(d.files).reduce((n, t) => n + lines(t), 0) };
+}
+function write(dir, files) {
+    // (whole or not at all: a new folder beside it, then swapped)
+    const tmp = `${dir}.new`, old = `${dir}.old`;
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(old, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+    for (const [f, text] of Object.entries(files)) { if (!FILE.test(f)) throw new Error(`"${f}" can't be written.`); fs.writeFileSync(path.join(tmp, f), text); }
+    if (fs.existsSync(dir)) fs.renameSync(dir, old);
+    try { fs.renameSync(tmp, dir); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dir); throw e; }
+    fs.rmSync(old, { recursive: true, force: true });
+}
+async function apply(api, p) {
+    const s = p.shown; if (!s?.files) return fail('This extension wasn\'t checked when it was made: ask the co-pilot again.');
+    const { rel, dir } = await placeOf(api, s.folder), now = readDir(dir);
+    if (now ? !sameFiles(now, s.before) : s.before) return fail('The extension in your SillyTavern was changed after this was made: ask the co-pilot again.');
+    const target = { name: s.name, folder: s.folder };
+    const journal = await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension', target, before: now, after: s.files, files: [...new Set([...Object.keys(now || {}), ...Object.keys(s.files)])].map(f => `${rel}/${f}`) });
+    write(dir, s.files);
+    return { ok: true, change: { journal, op: p.op, target, file: rel }, reload: true };
+}
+async function undo(api, change, e, { choice } = {}) {
+    const { dir } = await placeOf(api, e.target?.folder || change.target.folder), now = readDir(dir);
+    if (!now && !e.before) return { ok: true, how: 'item', reload: true };
+    if (choice !== 'mine' && !sameFiles(now, e.after)) return { conflict: { current: now ? 'Its files were changed after it was installed.' : 'It isn\'t there any more.', before: e.before ? 'The version before' : 'Not installed', after: 'The version the co-pilot installed' } };
+    if (e.before) write(dir, e.before); else fs.rmSync(dir, { recursive: true, force: true });
+    return { ok: true, how: 'item', reload: true };
+}
+
+module.exports = { nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };

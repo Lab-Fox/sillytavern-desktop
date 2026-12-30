@@ -10,6 +10,8 @@ const MIN_ROOM = 1024;
 const replyRoom = maxContext => (maxContext ? clamp(Math.floor(maxContext / 4), MIN_ROOM, 4096) : 4096);
 // A cut-off reply gets one retry with more room (at most a third of the context, 8,192).
 const retryRoom = (maxContext, room) => Math.min(room * 2, maxContext ? Math.floor(maxContext / 3) : 8192, 8192);
+// Code is long: more room for a reply while an extension is built, if the context has it.
+const buildRoom = maxContext => (maxContext ? Math.max(replyRoom(maxContext), Math.min(16000, Math.floor(maxContext / 3))) : 8192);
 // Characters of lookup results one turn may read.
 const readBudget = maxContext => (maxContext ? clamp(maxContext * 2, 8000, 80000) : 80000);
 
@@ -82,4 +84,4 @@ function tooBigMessage(over, items = [], maxContext = 0) {
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { MIN_ROOM, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };
+module.exports = { MIN_ROOM, buildRoom, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };

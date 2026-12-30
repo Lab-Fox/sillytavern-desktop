@@ -84,7 +84,7 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : '') }, true));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
@@ -370,6 +370,7 @@ const TARGET = {
     delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     update_story: p => `Story so far, up to message #${p.to}`,
+    install_extension: p => `Extension "${p.shown?.name || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
     create_preset: p => `New preset "${p.name}"`, edit_preset_setting: p => `Preset ${p.name}: ${p.key}`,
@@ -542,7 +543,7 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
@@ -641,6 +642,34 @@ function regexBody(c, p) {
 const STATE_TEXT = { applied: 'Applied.', rejected: 'Rejected.', undone: 'Undone.', failed: 'Not applied.', kept: 'Applied, kept as it is now.', expired: 'Applied; its backup is gone.' };
 // A look: its colors as they are, its sizes, and the CSS for who wants to read it.
 const LOOK_NAMES = { main_text_color: 'Text', italics_text_color: 'Actions', underline_text_color: 'Underline', quote_text_color: 'Speech', blur_tint_color: 'Panels', chat_tint_color: 'Chat', user_mes_blur_tint_color: 'Your messages', bot_mes_blur_tint_color: 'AI messages', shadow_color: 'Shadow', border_color: 'Lines', blur_strength: 'Blur', shadow_width: 'Shadow width', font_scale: 'Letters', chat_width: 'Chat width' };
+// An extension: a picture of it in the test SillyTavern, what it can do, and its files (what is new in them, when there was one before).
+function extBody(c, p) {
+    const s = p.shown || {}, pic = el('img', 'extpic'), files = Object.entries(s.files || {}), old = s.before || {};
+    pic.hidden = true; pic.alt = 'The test SillyTavern with it'; c.append(pic);
+    P.invoke('buildPicture', p.id).then(u => { if (u) { pic.src = u; pic.hidden = false; } }).catch(() => {});
+    c.append(el('div', 'label', 'What it can do'));
+    const ul = el('ul', 'powers'); for (const x of s.powers || []) ul.append(el('li', x.hot ? 'hot' : '', x.text)); if (!ul.childElementCount) ul.append(el('li', '', 'Only changes how the page looks and works')); c.append(ul);
+    c.append(el('div', 'msgline', `Read from its code by the app, so it may miss something. An extension can do everything SillyTavern can.`));
+    if (s.result) { const d = el('details', 'code'); d.append(el('summary', 'msgline', 'Its test passed'), el('pre', null, s.result)); c.append(d); }
+    for (const [f, text] of files) {
+        const was = old[f], d = el('details', 'code'), n = num(text.split('\n').length, 'line');
+        d.append(el('summary', 'msgline', `${f} (${n}${was === undefined ? (s.before ? ', new' : '') : was === text ? ', as before' : ', changed'})`));
+        if (was !== undefined && was !== text) { const box = el('pre'); for (const [k, l] of lineDiff(was, text)) box.append(el('span', k, `${l}\n`)); d.append(box); } else d.append(el('pre', null, text));
+        c.append(d);
+    }
+    for (const f of Object.keys(old)) if (!(f in (s.files || {}))) c.append(el('div', 'msgline', `${f}: taken out`));
+}
+// Lines that stayed ('') came ('plus') or went ('minus'); long same parts are cut to a few lines around.
+function lineDiff(a, b) {
+    const x = a.split('\n'), y = b.split('\n'); let i = 0, j = x.length, k = y.length; while (i < j && i < k && x[i] === y[i]) i++; while (j > i && k > i && x[j - 1] === y[k - 1]) { j--; k--; }
+    const m = x.slice(i, j), n = y.slice(i, k), out = x.slice(Math.max(0, i - 3), i).map(l => ['', l]);
+    if (m.length * n.length > 4e6) return [...out, ...m.map(l => ['minus', l]), ...n.map(l => ['plus', l])];
+    const t = Array.from({ length: m.length + 1 }, () => new Uint16Array(n.length + 1));
+    for (let p = m.length - 1; p >= 0; p--) for (let q = n.length - 1; q >= 0; q--) t[p][q] = m[p] === n[q] ? t[p + 1][q + 1] + 1 : Math.max(t[p + 1][q], t[p][q + 1]);
+    let p = 0, q = 0; while (p < m.length || q < n.length) { if (p < m.length && q < n.length && m[p] === n[q]) { out.push(['', m[p]]); p++; q++; } else if (p < m.length && (q >= n.length || t[p + 1][q] >= t[p][q + 1])) out.push(['minus', m[p++]]); else out.push(['plus', n[q++]]); }
+    out.push(...x.slice(j, j + 3).map(l => ['', l]));
+    return out.filter(([w], z) => w || out.slice(Math.max(0, z - 3), z + 4).some(o => o[0]));
+}
 function lookBody(c, p) {
     const box = el('div', 'look'), v = p.shown?.values || {}, css = p.shown?.css || '';
     for (const [k, x] of Object.entries(v)) {
@@ -668,6 +697,7 @@ function proposal(p) {
     const now = p.shown && 'current' in p.shown ? p.shown.current : undefined;
     if (/_preset_regex$/.test(p.op)) regexBody(c, p);
     else if (p.op === 'change_look') lookBody(c, p);
+    else if (p.op === 'install_extension') extBody(c, p);
     else if ('find' in p) {
         c.append(el('div', 'del', show(p.find)), el('div', 'add', p.replace === '' ? '(nothing)' : show(p.replace)));
         if (p.every) c.append(el('div', 'msgline', `Every place in this text${p.shown?.places ? ` (${p.shown.places})` : ''}.`));
@@ -719,7 +749,7 @@ function proposal(p) {
     if (!p.id) return c;
     if (isOpen(p)) for (const [key, v] of Object.entries(p.versions || {})) c.append(versionRow(p, key, v));
     if (!APPLIES.has(p.op)) { c.append(el('div', 'later', 'Applying this kind of change comes in the next version.')); return c; }
-    const BUSY = { Apply: 'Applying…', Keep: 'Keeping it…', 'As a new version': 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
+    const BUSY = { Apply: 'Applying…', Keep: 'Keeping it…', Install: 'Installing…', 'Try it yourself': 'Opening it…', 'Reload SillyTavern': 'Reloading…', 'As a new version': 'Applying…', Delete: 'Deleting…', Undo: 'Undoing…' };
     const act = (label, cls, fn) => {
         const b = el('button', cls, label);
         b.addEventListener('click', async () => {
@@ -739,7 +769,8 @@ function proposal(p) {
     if (p.state === 'pending' || (p.state === 'failed' && !p.change)) {
         const on = p.op === 'change_look' && st.trying === p.id;
         if (p.op === 'change_look' && !on) row.append(act('Show it', 'primary', () => P.invoke('lookTry', p.id, true)));
-        row.append(act(p.op === 'change_look' ? 'Keep' : DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : p.op === 'change_look' && !on ? '' : 'primary', () => P.invoke('apply', p.id)));
+        row.append(act(p.op === 'install_extension' ? 'Install' : p.op === 'change_look' ? 'Keep' : DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : p.op === 'change_look' && !on ? '' : 'primary', () => P.invoke('apply', p.id)));
+        if (p.op === 'install_extension') { const b = act('Try it yourself', '', () => P.invoke('buildOpen', p.id)); b.title = 'Opens the test SillyTavern with it, in a window of its own'; row.append(b); }
         if (on) row.append(act('Take back', '', () => P.invoke('lookTry', p.id, false)));
         if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
         if (!on) row.append(act('Reject', '', () => P.invoke('reject', p.id)));
@@ -760,7 +791,9 @@ function proposal(p) {
     if (p.change && (p.state === 'applied' || p.state === 'failed') && !p.conflict) row.append(act('Undo', '', () => P.invoke('undo', p.id)));
     // (messages an Undo had to leave, because another change had touched them since)
     if (p.change && p.state === 'undone' && p.undoRest) row.append(act('Undo the rest', '', () => P.invoke('undo', p.id)));
+    if (p.reload && ['applied', 'undone'].includes(p.state)) row.prepend(act('Reload SillyTavern', 'primary', () => P.invoke('buildReload', p.id)));
     c.append(row);
+    if (p.reload && ['applied', 'undone'].includes(p.state)) c.append(el('div', 'note', p.state === 'applied' ? 'It starts when SillyTavern\'s page is loaded anew.' : 'It is gone when SillyTavern\'s page is loaded anew.'));
     if (isOpen(p) && againOn?.id === p.id && !st.busy) c.append(againBox(p));
     if (p.note && p.state === 'applied') c.append(el('div', 'note', p.note));
     if (p.error && p.state === 'failed') c.append(el('div', 'err', p.error));
@@ -771,7 +804,7 @@ function proposal(p) {
         const MADE = { create_card: 'Delete the card anyway', create_lorebook: 'Delete the lorebook anyway', create_persona: 'Delete the persona anyway', create_preset: 'Delete the preset anyway' };
         const made = Object.hasOwn(MADE, p.op);
         // SillyTavern holds these and saves them whole: only the item can go back.
-        const pageHeld = /_message|_in_chat$|_story$|persona|preset|playbook/.test(p.op);
+        const pageHeld = /_message|_in_chat$|_story$|persona|preset|playbook|extension/.test(p.op);
         const box = el('div', 'conflict');
         box.append(el('div', 'q', 'This changed after the co-pilot\'s change. What should Undo do?'));
         box.append(el('div', 'label', 'Now:'), el('div', 'now', show(p.conflict.current)));
