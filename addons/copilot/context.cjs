@@ -165,19 +165,20 @@ async function parts(page, item, ctx) {
         const to = r.last != null ? c.messageCount - 1 : Math.min(r.to, c.messageCount - 1);
         if (from > to) throw new Error('This chat has no messages in that range.');
         const list = [], noHidden = item.pick?.hidden === false, think = item.pick?.think;
-        let hidden = 0;
+        let hidden = 0, format = null;
         for (let a = from; a <= to; a += 500) {
             const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499), ...(think || ctx?.look !== undefined ? { thinking: think === 'all' ? 'text' : 'size' } : {}) });
             // Another chat opened meanwhile: nothing of it goes under this label.
             if (got.chatId !== chatId) throw new Error('Not the open chat any more.');
+            format ||= got.thinkFormat;
             for (const m of got.messages) { if (m.isSystem) hidden++; if (!(noHidden && m.isSystem)) list.push(m); }
         }
         const had = list.filter(m => m.thinks); // (the last so many: only their thinking is read)
         if (think && think !== 'all' && had.length) {
             const want = new Map(had.slice(-think).map(m => [m.index, m])), first = had.slice(-think)[0].index;
-            for (let a = first; a <= to; a += 500) { const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499), thinking: 'text' }); if (got.chatId !== chatId) throw new Error('Not the open chat any more.'); for (const m of got.messages) if (want.has(m.index)) want.get(m.index).thinking = m.thinking; }
+            for (let a = first; a <= to; a += 500) { const got = await page('chatMessages', { from: a, to: Math.min(to, a + 499), thinking: 'text' }); if (got.chatId !== chatId) throw new Error('Not the open chat any more.'); format ||= got.thinkFormat; for (const m of got.messages) if (want.has(m.index)) want.get(m.index).thinking = m.thinking; }
         }
-        const pieces = list.map(show.message);
+        const pieces = list.map(m => show.message(m, format));
         return { head: head('messages', `${c.characterName || 'chat'}: messages ${from}–${to}${noHidden && hidden ? ` (${hidden} hidden from the AI left out)` : ''}`), pieces, hidden, thinks: had.length };
     }
     if (item.kind === 'card') {

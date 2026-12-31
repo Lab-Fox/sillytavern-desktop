@@ -79,6 +79,7 @@
       "instances.js",
       "bench.js",
       "bench-ai.js",
+      "web.js",
       "extensions.js",
       "appupdate.js",
       "lan.js",

@@ -335,6 +335,12 @@ test('review #3: a reply cut off while still thinking counts as cut off', () => 
 });
 
 test('review #4: reasoning with no opening tag is dropped up to its closing tag', () => {
+    // Marks of thinking that a reply writes about aren't its own thinking.
+    for (const say of ['Put </think> at the end.', 'It is <think>like this</think> there.', 'Starts with <think>', '</think> and <think>']) {
+        for (const pre of ['', '<think>plan {"say":"x"}</think>\n', 'plan</think>\n', '```json\n']) { const r = p.parse(pre + JSON.stringify({ say })); assert.equal(r.ok, true, pre + say); assert.equal(r.reply.say, say, pre + say); }
+        assert.equal(p.partialSay(JSON.stringify({ say }).slice(0, -2)), say, 'also while it is written');
+    }
+    { const say = 'Use [T]a[/T].', t = { prefix: '[T]', suffix: '[/T]' }; assert.equal(p.parse('[T]hm[/T]' + JSON.stringify({ say }), t).reply.say, say); assert.equal(p.parse(JSON.stringify({ say }), t).reply.say, say); }
     const text = 'I should answer like {"say":"a draft"} maybe.\n</think>\n{"say":"Real answer."}';
     const r = p.parse(text);
     assert.equal(r.ok, true);

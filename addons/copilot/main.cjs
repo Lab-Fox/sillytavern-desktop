@@ -15,6 +15,7 @@ const looks = require('./looks.cjs');
 const build = require('./build.cjs');
 const repair = require('./repair.cjs');
 const pack = require('./pack.cjs');
+const web = require('./web.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const textFiles = require('./texts.cjs');
@@ -32,6 +33,7 @@ const steps = require('./steps.cjs');
 const summary = require('./summary.cjs');
 
 const MAX_STEPS = 6;
+const WEB_STEPS = 10;        // with the internet: a search, a few pages, then the work
 const BUILD_STEPS = 14;      // while an extension is built: writing it, looking things up, and five rounds of correcting
 const BUILDERS = ['make-extension', 'make-overhaul']; // their playbooks
 const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
@@ -231,7 +233,7 @@ async function state(tab) {
         available: !reason, reason, folder: folder(),
         sessions: listSessions(), current: shownLines(currentSession()),
         profileId: perFolder('profile'),
-        busy: busy ? { sessionId: busy.sessionId, text: busy.text, what: busy.what || '' } : null,
+        busy: busy ? { sessionId: busy.sessionId, text: busy.text, what: busy.what || '', asks: busy.asks?.text || '' } : null,
         steps: stepsNow(currentSession()),
         trying: !reason && trying ? trying = await page('look').then(l => l.trying?.id || null, () => null) : null, // (a reload of the page takes it away)
     };
@@ -280,6 +282,7 @@ const tierOf = (s, profile) => prompt.tierFor(profile, { override: perProfile('t
 // The setup snapshot of a session: the same text for every request, so the
 // start of the request stays the same. Read again after an app restart, an
 // hour without use, or when what it tells changed (another model, the switch).
+const internetOn = () => (api.web ? api.storage.get('internet', null) : false); // null: not asked yet
 const inventoryOn = () => api.storage.get('inventory', true) !== false;
 // SillyTavern's version, asked once per server start (its route runs git: half a second).
 let version = null;
@@ -395,7 +398,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     const tier = tierOf(s, profile);
     const base = prompt.base(tier);
     const { snap } = memoryOf(s);
-    const before = [(await setupOf(s, profile)).text, prompt.ownPlaybooks(books.list().filter(p => p.own)), memory.rulesText(snap)];
+    const before = [(await setupOf(s, profile)).text, web.told(api, internetOn(), tier), prompt.ownPlaybooks(books.list().filter(p => p.own)), memory.rulesText(snap)];
     let remembered = memory.notesText(snap), notes = true;
     const sessionOf = () => [...before, remembered].filter(Boolean).join('\n\n');
     const msgs = [...s.messages, ...(extra ? [{ role: 'user', content: extra }] : [])];
@@ -540,6 +543,18 @@ function heldOf(s, c) {
         return l.length && l.every(i => i.pick && (i.pick.mode !== 'all' || i.pick.no?.length)) ? (key, off) => !l.some(i => ctx.sent(i.pick, key, off)) : null;
     };
 }
+// The first look-up in the internet waits for the user's yes or no; the switch below the message box remembers it.
+async function mayGoOnline(tool, args, signal) {
+    if (internetOn() === null && busy) {
+        const yes = await new Promise((done, fail) => {
+            const stop = () => fail(new Error('stopped')); signal?.addEventListener('abort', stop, { once: true });
+            busy.asks = { text: tool === 'web_search' ? `search for "${args.query}"` : `open ${args.url}`, done: v => { signal?.removeEventListener('abort', stop); done(v); } };
+            push({ type: 'step', sessionId: busy.sessionId });
+        }).finally(() => { if (busy) busy.asks = null; });
+        if (!yes) return false;
+    }
+    return internetOn() === true;
+}
 // Runs a reply's lookups, with results as big as the next request has room for
 // (a text's tokens are only known once it is there: too big is read again, shorter).
 async function lookUp(wanted, { messages, limit, signal, attach, seen, session }) {
@@ -552,7 +567,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; } });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; }, online: async (tool, args) => (await mayGoOnline(tool, args, signal) ? readSession(session.id, sessionsDir())?.messages || [] : null) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -582,13 +597,13 @@ async function contextView() {
     const { snap } = memoryOf(s), can = hasNotes(s, c);
     const notes = can ? `${memory.notesText(snap)}${memoryTail(s, c)}` : memoryTail(s, c);
     const { maxContext } = profile;
-    const key = JSON.stringify([c.look, s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules]);
+    const key = JSON.stringify([c.look, s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), internetOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules]);
     if (view.key === key && Date.now() - view.at < 30000) return view.value;
     const items = [];
     for (const item of s.context || []) {
         try { const { tokens, spare, of } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, of, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
-    const session = `${(await setupOf(s, profile)).text}${mine}${memory.rulesText(snap)}`;
+    const session = `${(await setupOf(s, profile)).text}${web.told(api, internetOn(), tier)}${mine}${memory.rulesText(snap)}`;
     const now = prompt.nowText(await page('now').catch(() => null));
     const end = [now, tier === 'small' ? detailsFor(s, null, []) : '', steps.block(stepsNow(s))].join('\n');
     const [a, b, d, e, remembered, rule, ...turns] = await count([prompt.base(tier), session, end, prompt.REMINDER, notes, ctx.MATERIAL_RULE, ...talk(s, maxContext).map(m => m.content)]);
@@ -1128,7 +1143,7 @@ async function run(s) {
             const started = readSession(s.id, dir);
             if (started) { started.setup = setup; started.memory = { ...memoryOf(started), usedAt: Date.now() }; saveSession(started, dir); }
             const READ_BUDGET = budget.readBudget(maxContext);
-            const most = () => (isBuilding(readSession(s.id, dir)) ? BUILD_STEPS : MAX_STEPS);
+            let online = false; const most = () => (isBuilding(readSession(s.id, dir)) ? BUILD_STEPS : online ? WEB_STEPS : MAX_STEPS);
             for (let step = 1; step <= most(); step++) {
                 let messages;
                 try { messages = await requestFor(readSession(s.id, dir) || s); } catch (e) {
@@ -1281,7 +1296,7 @@ async function run(s) {
                     append({ role: 'assistant', content: '', limit: true, note: isBuilding(readSession(s.id, dir)) ? `Stopped after ${step} rounds: it doesn't work yet. "Continue" lets it go on; another model may do better.` : `Stopped after ${step} rounds of looking things up.`, at: Date.now() });
                     break;
                 }
-                if (wanted.some(l => /^try_/.test(l.tool))) { if (checking) await checking.run.catch(() => {}); busy.what = 'try'; } else if (wanted.some(l => l.tool === 'check_extensions')) busy.what = 'check';
+                if (wanted.some(l => /^try_/.test(l.tool))) { if (checking) await checking.run.catch(() => {}); busy.what = 'try'; } else if (wanted.some(l => l.tool === 'check_extensions')) busy.what = 'check'; else if (wanted.some(l => web.TOOLS.includes(l.tool))) { busy.what = 'web'; online = internetOn() !== false; }
                 push({ type: 'step', sessionId: s.id });
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
@@ -1611,13 +1626,14 @@ module.exports = {
         // setup snapshot for all. auto: what "Automatic" picks now.
         const options = async () => {
             const profile = await profileInfo();
-            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn(), autoPlaybook: autoBooks(), memory: memoryOn(), storyLine: api.storage.get('storyLine', true) !== false };
+            return { steady: perProfile('steadyOff', false) !== true, tier: perProfile('tier', null) || 'auto', auto: prompt.tierFor(profile, { guided: !!currentSession()?.guided }), inventory: inventoryOn(), internet: internetOn(), hasInternet: !!api.web, autoPlaybook: autoBooks(), memory: memoryOn(), storyLine: api.storage.get('storyLine', true) !== false };
         };
         h('options', options);
         h('setOption', (key, value) => {
             if (key === 'steady') setPerProfile('steadyOff', !value);
             else if (key === 'tier') setPerProfile('tier', prompt.TIERS.includes(value) ? value : null);
             else if (key === 'inventory') api.storage.set('inventory', !!value);
+            else if (key === 'internet') { api.storage.set('internet', !!value); busy?.asks?.done(!!value); }
             else if (key === 'autoPlaybook') api.storage.set('autoPlaybook', !!value);
             else if (key === 'memory') api.storage.set('memory', !!value);
             else if (key === 'storyLine') api.storage.set('storyLine', !!value);

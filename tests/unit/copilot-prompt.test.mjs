@@ -54,9 +54,9 @@ for (const tier of TIERS) {
 
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
-    assert.ok(n.full <= 6060 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 5040, JSON.stringify(n));
-    assert.ok(n.guided <= 4980, JSON.stringify(n));
+    assert.ok(n.full <= 6065 && n.full > n.compact, JSON.stringify(n));
+    assert.ok(n.compact <= 5045, JSON.stringify(n));
+    assert.ok(n.guided <= 4985, JSON.stringify(n));
     assert.ok(n.small <= 2560, JSON.stringify(n));
     // with the details of a usual message (a card and a lorebook) still far below guided
     const usual = tokens(prompt.base('small') + prompt.details(['card', 'lorebook']));

@@ -5,7 +5,7 @@ description: Use when the user wants a new character from an idea.
 triggers: make:card, character idea, new bot, buat karakter, buatkan karakter, karakter baru, キャラクター 作って, キャラクター 作成, キャラクター 作り, キャラ 作って, キャラ 作成, カード 作って, 캐릭터 만들, 创建 角色, 制作 角色, 做 角色卡, 建立 角色, 製作 角色
 ---
 Steps
-1. Take what the user gave. Make up the rest yourself so it fits, the name too; ask only if there is no idea at all.
+1. Take what the user gave. Make up the rest yourself so it fits, the name too; ask only if there is no idea at all. Somebody from a book, game or show: look them up on the internet first, if you may.
 2. Propose one create_card with name, description, personality, scenario, first_mes and tags. Add mes_example when the character has a special way of talking, alternate_greetings when the user wants other openings.
 3. In "say", name the one or two choices you made that the user may want to change.
 

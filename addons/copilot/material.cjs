@@ -77,7 +77,14 @@ const lorebook = b => [`name: ${line(b.name)}`, `${b.entries.length} entr${b.ent
 // another message.
 const BREAKS = /\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/g;
 // (what the AI thought before it is a block of its own, so nobody takes it for the message's words)
-const message = m => `${m.thinking ? `#${m.index} the AI's thinking before it wrote this message (not part of the message):\n  ${String(m.thinking).replace(BREAKS, '\n  ')}\n` : ''}#${m.index} ${String(m.name).replace(BREAKS, ' ')}${m.isUser ? ' (user)' : m.isSystem ? ' (system)' : ''}: ${String(m.text).replace(BREAKS, '\n  ')}`;
+// between the marks of SillyTavern's reasoning format (format: { prefix, suffix }; one that isn't whole counts as none), so the model knows how thinking is written there.
+const lines = t => String(t).replace(BREAKS, '\n  ');
+function thinking(m, format) {
+    const a = String(format?.prefix ?? '').trim(), b = String(format?.suffix ?? '').trim(), set = !!(a && b), [open, close] = set ? [a, b] : ['<think>', '</think>'];
+    const text = String(m.thinking).split(close).join(close.length > 1 ? `${close[0]}\\${close.slice(1)}` : ''); // (it can't close them itself)
+    return `#${m.index} the AI's thinking before it wrote this message${set ? ', in the reasoning format SillyTavern is set to' : ''} (not part of the message):\n  ${lines(open)}\n  ${lines(text)}\n  ${lines(close)}\n`;
+}
+const message = (m, format = null) => `${m.thinking ? thinking(m, format) : ''}#${m.index} ${String(m.name).replace(BREAKS, ' ')}${m.isUser ? ' (user)' : m.isSystem ? ' (system)' : ''}: ${String(m.text).replace(BREAKS, '\n  ')}`;
 
 // Settings the co-pilot may change (never connection, proxy or keys), then
 // the prompts in the order Chat Completion uses, each on or off.

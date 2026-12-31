@@ -5,7 +5,7 @@ description: Use when the user wants a new lorebook, or new entries from an idea
 triggers: make:lorebook, new entry, new entries, add entry, add entries, entry about, entri baru, buat lorebook, buatkan lorebook, ロアブック 作, ロアブック 追加, 로어북 만들, 로어북 추가, 世界书 创建, 世界书 添加, 世界書 建立, 世界書 新增
 ---
 Steps
-1. Decide the subjects: people, places, groups, objects, events, rules of the world. One entry each. From a chat: read the messages first, and take only what really happened or was said. "All people" or "the places" means every one that is named: list them in your head before you write.
+1. Decide the subjects: people, places, groups, objects, events, rules of the world. One entry each. From a chat: read the messages first, and take only what really happened or was said. A world from a book, game or show: look it up on the internet first, if you may. "All people" or "the places" means every one that is named: list them in your head before you write.
 2. Into an existing lorebook: read it first, so you don't repeat an entry, and follow its style and language.
 3. A new lorebook: create_lorebook, and its add_lorebook_entry proposals in the same reply. More than about eight entries: send the most important ones, say what is left.
 

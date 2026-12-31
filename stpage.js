@@ -224,7 +224,9 @@ export const FUNCTIONS = {
                 // (the shown swipe, when it says something else than the message)
                 swipe: typeof m.swipes?.[m.swipe_id] === 'string' && m.swipes[m.swipe_id] !== m.mes ? m.swipes[m.swipe_id] : null } : {}) });
         }
-        return { chatId: c.getCurrentChatId?.() || null, total: chat.length, messages };
+        // (how thinking is written there: User Settings → Reasoning, the marks as they are sent)
+        const f = thinking === 'text' ? c.powerUserSettings?.reasoning : null, mark = v => { try { return String(c.substituteParams(String(v ?? ''))); } catch { return String(v ?? ''); } };
+        return { chatId: c.getCurrentChatId?.() || null, total: chat.length, messages, ...(f ? { thinkFormat: { prefix: mark(f.prefix), suffix: mark(f.suffix) } } : {}) };
     }`,
     // A character's card fields as stored (no macros replaced).
     character: `async ({ avatar } = {}) => {

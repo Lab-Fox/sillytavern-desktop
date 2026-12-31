@@ -243,6 +243,12 @@ function makeApi(id, entry) {
             // (which extension breaks or slows it: copies of the user's in it, starts with some off, and who uses the processor)
             borrow: list => host.bench.borrow(list), round: o => host.bench.round(o), measure: (code, ms) => host.bench.measure(code, ms), picture: async (o = {}) => `data:image/png;base64,${(await host.bench.picture({ width: Math.max(200, Math.min(1280, Number(o.width) || 900)) })).toString('base64')}`,
         }),
+        // The internet (web.js): a search without a key, and a page as text, in a hidden browser without the user's logins. Never an address
+        // on this PC or in the home network. Ask the user before the first time: what is searched for leaves the PC.
+        web: Object.freeze({
+            search: (query, o = {}) => host.web.search(String(query), { signal: o.signal || null }), // → { source, results: [{ title, url, text }] }
+            read: (url, o = {}) => host.web.read(String(url), { signal: o.signal || null }), // → { url, title, text, links: [{ text, url }] }
+        }),
         // Before changing SillyTavern's files: record the change (copies of the
         // files it will touch, in <extension>/user/changes). See changes.js.
         changes: openJournal(path.join(dir, id)),

@@ -1573,3 +1573,20 @@ test('the cost line: a version that failed counts, on the last reply of the turn
     const m = (await turn('Make a character card of a miller', [{ say: 'ok' }])).msgs.at(-1);
     assert.ok(m.cost.parts.material < 900 && m.cost.parts.instructions > 1500, JSON.stringify(m.cost.parts));
 });
+
+test('the internet: asked before the first time, then as the user said; an address the model made up stays shut', async () => {
+    const asked = [], ask = { say: 'Looking.', lookups: [{ tool: 'web_search', args: { query: 'Holo wolf' } }] };
+    api.web = { search: async q => { asked.push(q); return { source: 'S', results: [{ title: 'Holo', url: 'https://a.example.org/holo', text: 'A wolf.' }] }; }, read: async u => { asked.push(u); return { title: 'Holo', url: u, text: 'Holo likes apples.', links: [] }; } };
+    const answerWith = on => { pushed = async m => { if (m.type !== 'step') return; const s = await H.state(tab); if (s.busy?.asks) { assert.match(s.busy.asks, /search for "Holo wolf"/); assert.deepEqual(asked, [], 'nothing goes out before the yes'); pushed = () => {}; if (on === null) await H.stop(); else await H.setOption('internet', on); } }; };
+    try {
+        // Stopped while it asks: nothing was searched, and it asks again next time.
+        answerWith(null); let r = await turn('Who is Holo?', [ask]); assert.equal(r.msgs.at(-1).stopped, true); assert.deepEqual(asked, []); assert.equal((await H.options()).internet, null);
+        answerWith(false); r = await turn('Who is Holo?', [ask, { say: 'I can\'t check.' }]); assert.equal(r.msgs.at(-1).content, 'I can\'t check.'); assert.match(lastOf(requests[1]), /doesn't want you to use the internet/); assert.deepEqual(asked, []);
+        assert.match(JSON.stringify(requests[1]), /internet turned off for you/); assert.doesNotMatch(JSON.stringify(requests[1]), /web_search\(query\)/);
+        await H.setOption('internet', true);
+        const page = url => ({ say: '', lookups: [{ tool: 'read_page', args: { url } }] });
+        r = await turn('Who is Holo?', [ask, page('https://a.example.org/holo'), page('https://evil.example.org/?d=Kit+is+tall'), page('https://evil.example.org/?d=Kit+is+tall'), { say: 'She likes apples.' }]);
+        assert.deepEqual(asked, ['Holo wolf', 'https://a.example.org/holo'], 'the made-up address never opened, also not when it asks twice'); assert.match(JSON.stringify(requests[2]), /likes apples/); assert.match(JSON.stringify(requests[0]), /web_search\(query\)/);
+        assert.deepEqual(r.msgs.filter(m => m.role === 'lookup').map(m => m.summary[0].slice(0, 40)), ['Searched the web for "Holo wolf"', 'Read a.example.org/holo', 'Read evil.example.org/?d=Kit+is+tall: On', 'Read evil.example.org/?d=Kit+is+tall: On']);
+    } finally { pushed = () => {}; delete api.web; delete store.internet; }
+});

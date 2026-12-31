@@ -49,6 +49,9 @@ const TOOLS = {
     // (and in the playbook find-fault: repair.cjs)
     check_extensions: { args: { again: 'bool?' }, about: 'which of the user\'s extensions break or slow SillyTavern', quiet: true },
     read_st_code: { args: { search: 'string?', file: 'string?', from: 'int?', guide: 'string?' }, about: 'SillyTavern\'s own code and guides', quiet: true },
+    // (told in <internet>: web.cjs)
+    web_search: { args: { query: 'string' }, about: 'searches the internet', quiet: true },
+    read_page: { args: { url: 'string', from: 'int?', search: 'string?' }, about: 'the text of a web page', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
@@ -370,6 +373,15 @@ function* objectsIn(text, state = {}) {
 // state.thinking: the reply stopped inside a thinking block (it was cut off).
 function clean(text, { prefix = '', suffix = '' } = {}, state = {}) {
     let t = String(text ?? '').replace(/^﻿/, '');
+    // Marks inside a reply's own texts are what it writes about ("put </think> at the end"), not its thinking: set aside until the rest is done.
+    const marks = [/<\/?think(?:ing)?>/i, ...[prefix, suffix].filter(Boolean)], aside = [], has = s => marks.some(x => (typeof x === 'string' ? s.includes(x) : x.test(s)));
+    const away = s => { aside.push(s); return `{\u0001${aside.length - 1}\u0001}`; }, back = s => s.replace(/\{\u0001(\d+)\u0001\}/g, (all, i) => aside[i] ?? all);
+    if (has(t)) {
+        const rest = {};
+        for (const c of objectsIn(t, rest)) if (has(c)) { try { JSON.parse(c); } catch { try { JSON.parse(repair(c)); } catch { continue; } } t = t.replace(c, () => away(c)); }
+        // (one that is still being written, with nothing before it)
+        const m = rest.unclosed && /^(\s*(?:```\w*\s*)?)(\{\s*"[\s\S]*)$/.exec(t); if (m) t = m[1] + away(m[2]);
+    }
     // Templates that put the opening tag in the prompt: the reply starts inside
     // the thinking and only its closing tag shows. Everything up to it goes.
     const at = (s, x) => {
@@ -391,7 +403,7 @@ function clean(text, { prefix = '', suffix = '' } = {}, state = {}) {
     }
     t = t.replace(/<(think|thinking)>[\s\S]*?<\/\1>/gi, '');
     if (/^\s*<(think|thinking)>/i.test(t)) { state.thinking = true; return ''; }
-    return t.trim();
+    return back(t).trim();
 }
 
 // Syntax-only repair of a candidate that didn't parse: raw line breaks and

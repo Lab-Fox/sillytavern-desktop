@@ -84,7 +84,8 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
+    if (busyHere && st.busy.asks) items.push(askInternet(st.busy.asks));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
@@ -108,6 +109,7 @@ function render() {
     if (replacing && replacing.id !== st.current?.id) stopReplacing();
     if (!$('#memoryBox').hidden) renderMemory(); // (a reply may have saved a line)
     // Send / Stop
+    if (st.available && !optionsRead) { optionsRead = true; loadOptions(); }
     const b = $('#btnSend');
     b.dataset.mode = busyHere ? 'stop' : 'send';
     b.title = busyHere ? 'Stop' : 'Send'; b.setAttribute('aria-label', b.title);
@@ -116,6 +118,7 @@ function render() {
     $('#trayPrivate').hidden = !st.current?.private;
 }
 
+let optionsRead = false;
 let drawn = { id: null, n: 0 }; // what the list showed last
 let sticky = null;              // an error under the conversation: it stays when the list is drawn again
 // ---- the plan of a big job ----
@@ -184,6 +187,12 @@ function stopReplacing({ back = false } = {}) {
 $('#trayEdit .rm').addEventListener('click', () => stopReplacing({ back: true }));
 $('#askOnly').addEventListener('change', e => P.invoke('setAskOnly', e.target.checked).then(() => { if (st.current) st.current.askOnly = e.target.checked; loadTray(); }, showError));
 
+// The first time the co-pilot wants to go online.
+function askInternet(what) {
+    const d = el('div', 'ask net'), b = (text, on, cls = '') => { const x = el('button', cls, text); x.addEventListener('click', () => { for (const y of d.querySelectorAll('button')) y.disabled = true; setOption('internet', on).then(refresh); }); return x; };
+    d.append(el('div', 'where', `It wants to ${what}.`), el('div', 'where', 'It uses a hidden browser without your logins. It\'s free, and what it searches for leaves your PC. You can switch it off below the message box.'), b('Allow', true, 'primary'), b('No', false));
+    return d;
+}
 // Where the part starts that the AI still gets word for word.
 function divider() {
     const d = el('details', 'divider');
@@ -1063,6 +1072,7 @@ loadTheme();
 function renderOptions(o) {
     $('#steadyBox').checked = !!o.steady;
     $('#inventoryBox').checked = !!o.inventory;
+    $('#internetRow').hidden = !o.hasInternet; $('#internet').checked = o.internet === true;
     $('#storyBox').checked = !!o.storyLine;
     $('#tierSel').value = o.tier;
     $('#tierSel').options[0].textContent = `Automatic (now: ${o.auto})`;
@@ -1078,6 +1088,7 @@ $('#profileSel').addEventListener('change', async e => {
 $('#steadyBox').addEventListener('change', e => setOption('steady', e.target.checked));
 $('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
 $('#storyBox').addEventListener('change', async e => { await setOption('storyLine', e.target.checked); checkStory(); });
+$('#internet').addEventListener('change', e => setOption('internet', e.target.checked));
 $('#inventoryBox').addEventListener('change', e => setOption('inventory', e.target.checked));
 $('#btnSetupRefresh').addEventListener('click', async () => {
     try { await P.invoke('setupRefresh'); loadTray(); $('#btnSetupRefresh').textContent = 'Done'; setTimeout(() => { $('#btnSetupRefresh').textContent = 'Refresh'; }, 1500); } catch (e) { showError(e); }

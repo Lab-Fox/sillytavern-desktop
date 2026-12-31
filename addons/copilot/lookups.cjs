@@ -8,6 +8,7 @@ const R = require('./replace.cjs');
 const keys = require('./keys.cjs');
 const build = require('./build.cjs');
 const texts = require('./texts.cjs');
+const web = require('./web.cjs');
 const story = require('./apply-story.cjs');
 // None of the request's own blocks can be opened or closed by what was read.
 const { fence } = require('./context.cjs');
@@ -47,6 +48,8 @@ const SUMMARY = {
     read_extension: a => `Read the code of ${a.name || 'the extension'}`,
     read_st_code: a => (a.guide ? `Read SillyTavern's guide (${a.guide})` : a.search ? `Searched SillyTavern's code for "${a.search}"` : `Read SillyTavern's ${a.file}`),
     read_text: a => (a.search ? `Searched ${a.name} for "${a.search}"` : `Read on in ${a.name}`),
+    web_search: a => web.says('web_search', a),
+    read_page: a => web.says('read_page', a),
     read_playbook: a => `Read the playbook ${a.name}`,
 };
 
@@ -55,7 +58,7 @@ const SUMMARY = {
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
 // held(kind, name): what the user left out and doesn't want looked up, as (key, off) => true; null: nothing.
 const LEFT = 'left out by the user, who doesn\'t want it looked up: ask them to tick it if you need it';
-async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null } = {}) {
+async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null, online = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -89,7 +92,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             const got = await page('chatMessages', { from, to, full: true, ...(a.thinking ? { thinking: 'text' } : {}) }), noHidden = !!held('messages');
             if (!got.messages?.length) throw new Error(`The open chat has ${got.total ?? 0} messages${got.total ? ` (0 to ${got.total - 1})` : ''}: there are none from ${from} to ${to}.`);
             const end = Math.min(a.to, got.total - 1);
-            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, noHidden && m.isSystem ? `#${m.index} (hidden from the AI: ${LEFT})` : show.message(m)]), marks: new Map(got.messages.filter(m => !(noHidden && m.isSystem)).map(m => [m.index, R.markOf(m)])),
+            return { head: `The open chat has ${got.total} messages (0 to ${got.total - 1}).`, parts: got.messages.map(m => [m.index, noHidden && m.isSystem ? `#${m.index} (hidden from the AI: ${LEFT})` : show.message(m, got.thinkFormat)]), marks: new Map(got.messages.filter(m => !(noHidden && m.isSystem)).map(m => [m.index, R.markOf(m)])),
                 more: left => `(More: read_messages with "from": ${left[0]}, "to": ${end}.)`, rest: end > to ? [to + 1] : [] };
         }
         case 'search_messages': {
@@ -198,6 +201,11 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             if (text == null) throw new Error(`There is no text "${String(a.name).slice(0, 60)}" among the ticked material.`);
             return note + (a.search != null && String(a.search).trim() ? texts.search(text, a.search) : texts.part(text, a.from || 0, room));
         }
+        case 'web_search': case 'read_page': {
+            const messages = await online?.(tool, a); // (the user's yes)
+            if (!messages) throw new Error('The user doesn\'t want you to use the internet. Go on with what you have, and say what you couldn\'t check.');
+            return tool === 'web_search' ? web.search(api, a, { signal }) : web.read(api, a, { signal, messages, room });
+        }
         case 'read_playbook': if (!playbook) throw new Error('There are no playbooks.'); return playbook(a.name);
         default: throw new Error(`Unknown tool ${tool}.`);
     }
@@ -233,7 +241,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // limit: characters this step may read (what the turn has left); each result
 // gets an equal share, at most MAX_RESULT. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
@@ -241,10 +249,10 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         const label = (SUMMARY[tool] || (() => tool))(args);
         // (some models ask for the same thing again and again; one that failed may
         // be tried again, one that was cut when there is more room now)
-        const same = JSON.stringify([tool, args]), named = /^try_/.test(tool) ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more)
-        if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
+        const same = JSON.stringify([tool, args]), named = /^try_/.test(tool) || web.TOOLS.includes(tool) ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more; and an address the model wrote isn't one that was read)
+        if (seen.get(same) >= each) { results.push(`${named}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held, store, checkUp, together });
+            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held, store, checkUp, together, online });
             const made = got?.parts ? assemble(got, each) : null;
             if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)).filter(Boolean));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);

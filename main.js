@@ -21,6 +21,7 @@ import { MODES as LAYERS, shiftDown } from './winlayer.js';
 import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
 import { createBench } from './bench.js';
+import { createWeb } from './web.js';
 import { start as startBenchAi } from './bench-ai.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
@@ -1416,8 +1417,8 @@ function readOnlyInstance() {
 
 // A second server: this install on another port, or another install.
 // The test SillyTavern (bench.js). Its hidden window must not keep the app alive when every other one is closed.
-let bench = null;
-const benchAlone = () => { if (bench && (!launcherWin || launcherWin.isDestroyed()) && ![...stWins].some(w => !w.isDestroyed())) bench.quit().catch(() => {}); };
+let bench = null, web = null;
+const benchAlone = () => { if (bench && (!launcherWin || launcherWin.isDestroyed()) && ![...stWins].some(w => !w.isDestroyed())) { web?.close(); bench.quit().catch(() => {}); } };
 
 async function extraInstance(dir, kind) {
     const port = await instances.freePort(settings.port + 1, [settings.port]);
@@ -3960,9 +3961,10 @@ if (gotLock) {
             userData: USER_DATA, stRoot, freePort: instances.freePort, startServer: instances.startServer, stopServer: instances.stopServer, startAi: startBenchAi,
             log: logLine, BrowserWindow, session, title: t('Test SillyTavern'), quitting: () => isQuitting, changed: () => ext.emit('bench-changed'),
         });
+        web = createWeb({ BrowserWindow, session, log: logLine, local: process.env.ST_DESKTOP_WEB_URL || '' }); // (the address: tests only)
         ext.initExtensions({
             userData: USER_DATA,
-            bench,
+            bench, web,
             // (an add-on's file or folder, where the user wants it)
             saveFile: async ({ name, text }) => {
                 const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { defaultPath: path.join(app.getPath('documents'), path.basename(name)) });
