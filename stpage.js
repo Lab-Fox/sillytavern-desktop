@@ -49,10 +49,10 @@ export const FUNCTIONS = {
         const c = SillyTavern.getContext();
         const cm = c.extensionSettings.connectionManager;
         const s = c.chatCompletionSettings || {};
-        const currentMaxContext = Number(s.openai_max_context) || 0;
+        const currentMaxContext = Number(s.openai_max_context) || 0, currentMaxReply = Number(s.openai_max_tokens) || 0;
         // The connection used when no profile is chosen.
         const api = String(s.chat_completion_source || '');
-        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext };
+        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext, maxReply: currentMaxReply };
         if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, mainApi: c.mainApi, currentMaxContext, current };
         let list = [];
         try { list = c.ConnectionManagerRequestService.getSupportedProfiles(); } catch { list = []; }
@@ -63,9 +63,13 @@ export const FUNCTIONS = {
             const preset = p.preset ? c.getPresetManager('openai')?.getCompletionPresetByName(p.preset) : null;
             return Number(preset?.openai_max_context) || currentMaxContext;
         };
+        // How long its replies may be, from the same places.
+        const amount = Number((await import('/script.js')).amount_gen) || 0;
+        const replyOf = p => (c.CONNECT_API_MAP?.[p.api]?.selected === 'textgenerationwebui' ? amount
+            : Number((p.preset ? c.getPresetManager('openai')?.getCompletionPresetByName(p.preset) : null)?.openai_max_tokens) || currentMaxReply);
         return {
             available: true,
-            profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p),
+            profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p), maxReply: replyOf(p),
                 mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || '') })),
             selected: cm.selectedProfile || null, mainApi: c.mainApi,
             others: Math.max(0, (cm.profiles || []).length - list.length), // (for APIs the co-pilot can't use)
@@ -1205,9 +1209,16 @@ export const FUNCTIONS = {
         }
         if (typeof res === 'function') {
             let last = { text: '' };
-            let sent = '';
+            let sent = '', thought = 0;
             // Pieces that add nothing (a provider's closing piece) aren't passed on.
-            for await (const part of res()) { last = part; const text = String(part.text ?? ''); if (text !== sent) { sent = text; chunk({ text }); } }
+            // Thinking can be very long: only its end goes along, and how long it is.
+            for await (const part of res()) {
+                last = part;
+                const text = String(part.text ?? ''), r = String(part.state?.reasoning || '');
+                if (text === sent && r.length === thought) continue;
+                sent = text; thought = r.length;
+                chunk(thought ? { text, reasoning: r.slice(-2000), reasoningLength: thought } : { text });
+            }
             return { text: String(last.text ?? ''), reasoning: String(last.state?.reasoning || ''), fallback, mode, reasoningTemplate };
         }
         return { text: String(res?.content ?? ''), reasoning: String(res?.reasoning || ''), fallback, mode, reasoningTemplate };
@@ -1221,7 +1232,7 @@ const TABLE = `(() => {
     const wake = c => { const w = c.wake; c.wake = null; w?.(); };
     window.__stDesktopCalls = Object.freeze({
         start(id, fn, args) {
-            const add = (q, d) => { const t = x => x && typeof x === 'object' && typeof x.text === 'string' && Object.keys(x).length === 1; if (q.length && t(d) && t(q[q.length - 1])) q[q.length - 1] = d; else q.push(d); };
+            const add = (q, d) => { const t = x => x && typeof x === 'object' && typeof x.text === 'string' && Object.keys(x).every(k => k === 'text' || k === 'reasoning' || k === 'reasoningLength'); if (q.length && t(d) && t(q[q.length - 1])) q[q.length - 1] = d; else q.push(d); };
             const c = { q: [], done: false, result: undefined, error: null, aborted: false, wake: null, ctl: new AbortController() };
             calls.set(id, c);
             Promise.resolve().then(() => fn(args, { chunk: d => { add(c.q, d); wake(c); }, signal: c.ctl.signal })).then(

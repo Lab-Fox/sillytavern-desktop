@@ -3,6 +3,7 @@
 // nothing ever reaches a real provider.
 //   const m = await start({ port: 20130 });
 //   m.reply({ text: 'Hello there', chunks: 3, delayMs: 50 });  // next request
+//   m.reply({ think: 'Hm.', text: 'Hello' });                  // thinking first (reasoning_content)
 //   m.reply({ status: 500, error: 'boom' });
 //   m.requests  → [{ body, closedEarly }]
 import http from 'http';
@@ -33,13 +34,17 @@ export async function start({ port = 20130 } = {}) {
         if (!body.stream) {
             await new Promise(r => setTimeout(r, next.delayMs || 0));
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ id: 'fake', object: 'chat.completion', model: 'fake-model', choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }] }));
+            res.end(JSON.stringify({ id: 'fake', object: 'chat.completion', model: 'fake-model', choices: [{ index: 0, message: { role: 'assistant', content: text, ...(next.think ? { reasoning_content: next.think } : {}) }, finish_reason: 'stop' }] }));
             return;
         }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
         let gone = false;
         res.on('close', () => { if (!res.writableFinished) { gone = true; entry.closedEarly = true; } });
-        const n = Math.max(1, next.chunks || 1);
+        const n = Math.max(1, next.chunks || 1), think = String(next.think || ''), some = Math.ceil(think.length / n);
+        for (let i = 0; think && i < n && !gone; i++) {
+            res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: { reasoning_content: think.slice(i * some, (i + 1) * some) }, finish_reason: null }] })}\n\n`);
+            await new Promise(r => setTimeout(r, next.delayMs || 0));
+        }
         const size = Math.ceil(text.length / n);
         for (let i = 0; i < n && !gone; i++) {
             const part = text.slice(i * size, (i + 1) * size);

@@ -5,13 +5,20 @@
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// Tokens kept for the reply: a quarter of the context, 1,024 to 4,096.
-const MIN_ROOM = 1024;
-const replyRoom = maxContext => (maxContext ? clamp(Math.floor(maxContext / 4), MIN_ROOM, 4096) : 4096);
-// A cut-off reply gets one retry with more room (at most a third of the context, 8,192).
-const retryRoom = (maxContext, room) => Math.min(room * 2, maxContext ? Math.floor(maxContext / 3) : 8192, 8192);
+// Tokens kept for the reply, thinking included: a quarter of the context, 1,024
+// to 4,096; more when the profile's preset allows longer replies (maxReply, its
+// "Max Response Length"), still at most a quarter. A shorter one in the preset is
+// meant for chat messages: it doesn't count here.
+const MIN_ROOM = 1024, MORE = 16000;
+const replyRoom = (maxContext, maxReply = 0) => Math.max(maxContext ? clamp(Math.floor(maxContext / 4), MIN_ROOM, 4096) : 4096, Math.min(maxReply || 0, maxContext ? Math.floor(maxContext / 4) : 8192));
+// A cut-off reply gets one retry with more room: at most a third of the context,
+// and never more than the preset allows or 16,000.
+const retryRoom = (maxContext, room, maxReply = 0) => Math.max(room, Math.min(Math.max(room * 2, MORE), maxContext ? Math.floor(maxContext / 3) : 8192, Math.max(MORE, maxReply || 0)));
 // Code is long: more room for a reply while an extension is built, if the context has it.
-const buildRoom = maxContext => (maxContext ? Math.max(replyRoom(maxContext), Math.min(16000, Math.floor(maxContext / 3))) : 8192);
+const buildRoom = (maxContext, maxReply = 0) => (maxContext ? Math.max(replyRoom(maxContext, maxReply), Math.min(MORE, Math.floor(maxContext / 3))) : 8192);
+// What gives a reply more room: the context when that is what held it back, else the preset's limit.
+const moreRoom = (maxContext, wanted, had) => (maxContext && (had < wanted || had >= Math.floor(maxContext / 3))
+    ? 'raise the context size in the profile\'s preset if the model can take more' : 'raise "Max Response Length" in the profile\'s preset');
 // Characters of lookup results one turn may read.
 const readBudget = maxContext => (maxContext ? clamp(maxContext * 2, 8000, 80000) : 80000);
 
@@ -84,4 +91,4 @@ function tooBigMessage(over, items = [], maxContext = 0) {
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { MIN_ROOM, buildRoom, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };
+module.exports = { MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };

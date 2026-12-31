@@ -91,6 +91,7 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 **Options** (under **⋯**):
 
+- **Show the reply as it is written** (on, kept per profile): you see the AI's thinking and its answer while they come in. Off: the reply comes in one piece at the end.
 - **Steady answers** (on): a low temperature and no repetition penalty for the co-pilot's replies, whatever the profile's preset says. It helps most with small models.
 - **A model that only writes plain text:** some models never keep to the co-pilot's format. Their answer is shown all the same, with a note: such a model can talk here, but not look things up or suggest changes. From then on it is asked once for each message, not twice.
 - **Instructions:** how much the co-pilot is told. *Automatic* picks by the model: *Full* with a context of 32,000 tokens or more, *Compact* below that, *Guided* (with more examples) for local and text completion models, contexts under 16,000, and after a reply in a wrong format; *Small* for contexts up to 10,000: short, with only the details your message needs.

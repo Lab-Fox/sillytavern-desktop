@@ -28,7 +28,7 @@ async function page(n, a = {}) {
     switch (n) {
         case 'lorebookSave': return { ok: true };
         case 'context': if (world.noChat) return { chatId: null, characterAvatar: null, characterName: null, groupId: null, messageCount: 0, userName: 'Me' }; return { chatId: 'c', characterAvatar: world.avatar, characterName: 'Kit', groupId: null, messageCount: world.messages, userName: 'Me' };
-        case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context } };
+        case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context, maxReply: world.maxReply || 0 } };
         case 'personaState': return { current: 'me.png', exists: true, avatar: 'me.png', descriptor: { description: '' } };
         case 'chatLorebook': return { chatId: 'c', name: world.link || null, exists: !!world.link };
         case 'loreEntries': return { chatId: 'c', entries: [], settings: {} };
@@ -1460,6 +1460,55 @@ test('a text as material: whole when it fits, else its beginning and read_text; 
     assert.equal(files(), 1);
     await H.sessionDelete(s.id, tab);
     assert.equal(files(), 0);
+});
+
+// ---- Batch 73: the room for a reply ----
+test('the preset\'s own reply limit counts, and the error says what helps', async () => {
+    const rooms = [], was = world.context, saw = [];
+    world.context = 1048576; world.maxReply = 90000; world.reasoning = 'hm '.repeat(500);
+    world.onPage = (n, x) => { if (n === 'generate') { rooms.push(x.maxTokens); saw.push(x.stream); } };
+    let r = await turn('How is it?', ['', '']);
+    assert.deepEqual(rooms, [90000, 90000]);
+    assert.match(r.msgs.at(-1).error, /all its room for thinking.*Max Response Length/);
+    // A short limit is meant for chat messages; the second try gets much more.
+    world.maxReply = 300; rooms.length = 0;
+    await turn('How is it?', ['', { say: 'Fine.' }]);
+    assert.deepEqual(rooms, [4096, 16000]);
+    // The context held it back: that is what is said.
+    world.context = 32768; world.maxReply = 90000; rooms.length = 0;
+    r = await turn('How is it?', ['', '']);
+    assert.ok(rooms[0] === 8192 && rooms[1] > 8192 && rooms[1] <= 10922, String(rooms));
+    assert.match(r.msgs.at(-1).error, /context size/);
+    // Streaming can be switched off for a profile.
+    world.reasoning = ''; saw.length = 0;
+    assert.equal((await H.options()).stream, true);
+    assert.equal((await H.setOption('stream', false)).stream, false);
+    await turn('How is it?', [{ say: 'Fine.' }]);
+    await H.setOption('stream', true);
+    await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.deepEqual(saw, [false, true]);
+    world.context = was; world.maxReply = 0; world.onPage = null;
+});
+
+test('a model that can\'t write that much is asked for less, and that is kept', async () => {
+    const rooms = [], was = world.context;
+    world.context = 1048576; world.maxReply = 90000;
+    world.onPage = (n, x) => { if (n !== 'generate') return; rooms.push(x.maxTokens); if (x.maxTokens > 8192) throw new Error('API request failed: max_tokens is too large'); };
+    const r = await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.equal(r.msgs.at(-1).content, 'Fine.');
+    await turn('And now?', [{ say: 'Fine.' }]);
+    assert.deepEqual(rooms, [90000, 8192, 8192]);
+    world.context = was; world.maxReply = 0; world.onPage = null;
+});
+
+test('what goes along with every request counts as material, also behind a lookup', async () => {
+    world.long = 400;
+    const r = await turn('What did Kit say?', [{ say: '', lookups: [{ tool: 'read_card', args: { avatar: 'kit.png' } }] }, { say: 'Hello.' }]);
+    const two = r.msgs.at(-1).cost, one = r.msgs[0].cost;
+    world.long = 0;
+    assert.ok(one.parts.material > 300, JSON.stringify(one));
+    assert.ok(Math.abs(two.parts.material - 2 * one.parts.material) < 0.1 * one.parts.material, JSON.stringify([one, two]));
+    assert.ok(two.parts.lookups > 0 && two.parts.lookups < one.parts.material, JSON.stringify(two));
 });
 
 test('another version from a model that thinks too long: more room the second time, then said', async () => {

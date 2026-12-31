@@ -18,6 +18,20 @@ test('reply room by context size', () => {
     assert.equal(b.replyRoom(0), 4096);
     assert.equal(b.retryRoom(8192, 2048), 2730);
     assert.equal(b.retryRoom(0, 4096), 8192);
+    // The preset's own limit counts when it is longer, up to a quarter of the context (a third for the retry).
+    assert.equal(b.replyRoom(1048576, 90000), 90000);
+    assert.equal(b.replyRoom(1048576, 300), 4096);
+    assert.equal(b.replyRoom(32768, 90000), 8192);
+    assert.equal(b.replyRoom(0, 90000), 8192);
+    assert.equal(b.retryRoom(1048576, 90000, 90000), 90000);
+    assert.equal(b.retryRoom(1048576, 4096, 300), 16000);
+    assert.equal(b.retryRoom(32768, 8192, 90000), 10922);
+    assert.equal(b.buildRoom(1048576, 90000), 90000);
+    assert.equal(b.buildRoom(65536, 300), 16000);
+    // What helps: the preset's limit, unless the context held it back.
+    assert.match(b.moreRoom(1048576, 16000, 16000), /Max Response Length/);
+    assert.match(b.moreRoom(32768, 10922, 10922), /context size/);
+    assert.match(b.moreRoom(1048576, 90000, 20000), /context size/);
     assert.equal(b.readBudget(8192), 16384);
     assert.equal(b.readBudget(0), 80000);
 });
