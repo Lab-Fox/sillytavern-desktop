@@ -3963,6 +3963,18 @@ if (gotLock) {
         ext.initExtensions({
             userData: USER_DATA,
             bench,
+            // (an add-on's file or folder, where the user wants it)
+            saveFile: async ({ name, text }) => {
+                const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { defaultPath: path.join(app.getPath('documents'), path.basename(name)) });
+                if (r.canceled || !r.filePath) return null; await fs.promises.writeFile(r.filePath, text); return r.filePath;
+            },
+            saveFolder: async ({ name, files }) => {
+                const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { title: t('Choose where the folder goes'), defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+                if (r.canceled || !r.filePaths[0]) return null;
+                const base = path.join(r.filePaths[0], path.basename(name)); let dir = base; for (let i = 2; fs.existsSync(dir); i++) dir = `${base} ${i}`;
+                for (const [f, text] of Object.entries(files)) { const to = path.resolve(dir, f); if (!to.startsWith(path.resolve(dir) + path.sep)) throw new Error('A name that can\'t be used.'); await fs.promises.mkdir(path.dirname(to), { recursive: true }); await fs.promises.writeFile(to, String(text)); }
+                return dir;
+            },
             appVersion: app.getVersion(),
             logLine,
             isEnabled: id => !!settings.desktopExtensions[id],

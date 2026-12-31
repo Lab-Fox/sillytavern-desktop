@@ -647,7 +647,7 @@ const LOOK_NAMES = { main_text_color: 'Text', italics_text_color: 'Actions', und
 function extBody(c, p) {
     const s = p.shown || {}, pic = el('img', 'extpic'), files = Object.entries(s.files || {}), old = s.before || {};
     pic.hidden = true; pic.alt = 'The test SillyTavern with it'; c.append(pic);
-    P.invoke('buildPicture', p.id).then(u => { if (u) { pic.src = u; pic.hidden = false; } }).catch(() => {});
+    if (p.id) P.invoke('buildPicture', p.id).then(u => { if (u) { pic.src = u; pic.hidden = false; } }).catch(() => {});
     c.append(el('div', 'label', 'What it can do'));
     const ul = el('ul', 'powers'); for (const x of s.powers || []) ul.append(el('li', x.hot ? 'hot' : '', x.text)); if (!ul.childElementCount) ul.append(el('li', '', 'Only changes how the page looks and works')); c.append(ul);
     c.append(el('div', 'msgline', `Read from its code by the app, so it may miss something. An extension can do everything SillyTavern can.`));
@@ -900,7 +900,7 @@ $('#btnDeleteYes').addEventListener('click', () => {
 });
 $('#profileSel').addEventListener('focus', () => loadProfiles());
 // ---- the pages: the job, and one other at a time over it ----
-const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', bench: '#benchBox', repair: '#repairBox', request: '#previewBox' };
+const PAGES = { sees: '#seesBox', changes: '#changesBox', books: '#booksBox', memory: '#memoryBox', sent: '#sentBox', sessions: '#sessionsBox', options: '#optBox', bench: '#benchBox', repair: '#repairBox', made: '#madeBox', request: '#previewBox' };
 const TABS = { job: '#btnJob', sees: '#btnSees', changes: '#btnChanges', books: '#btnBooks' };
 const pageOpen = () => Object.keys(PAGES).find(k => !$(PAGES[k]).hidden) || 'job';
 function goJob() { for (const s of Object.values(PAGES)) $(s).hidden = true; }
@@ -945,6 +945,54 @@ async function loadBench({ picture = false } = {}) {
     if (job === benchPic && src) { $('#benchPicture').src = src; $('#benchPicture').hidden = false; }
 }
 const benchDo = what => { P.invoke('benchDo', what).then(() => loadBench({ picture: true }), async e => { await loadBench(); if (benchNow?.info.state !== 'broken') $('#benchState').textContent = String(e.message || e); }); setTimeout(loadBench, 150); };
+// ---- creations: a look and extensions as one, for others and from others ----
+let madeNow = null, madeRev = null, madeReload = false, madeTried = null;
+const madeSay = (text, bad = false) => { $('#madeSays').textContent = text; $('#madeSays').className = bad ? 'bad' : 'good'; };
+const reloadNow = () => { const b = el('button', 'primary', 'Reload SillyTavern'); b.addEventListener('click', async () => { const a = await P.invoke('repairReload').catch(e => ({ ok: false, error: String(e.message || e) })); if (a.ok) { madeReload = false; madeSay(''); } else madeSay(a.error, true); }); return b; };
+async function loadMade() { try { madeNow = await P.invoke('made'); } catch (e) { madeSay(String(e.message || e), true); return; } drawMade(); }
+function drawMade() {
+    const v = madeNow, n = v.looks.length + v.extensions.length, was = new Map([...$('#madeList').querySelectorAll('input')].map(i => [i.value, i.checked])), any = v.session.look || v.session.extensions.length;
+    $('#madeNone').hidden = n > 0; $('#madeForm').hidden = !n || v.old;
+    const tick = (value, label, on, only) => { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = value; i.checked = was.has(value) ? was.get(value) : on; i.addEventListener('change', () => { if (only && i.checked) for (const o of $('#madeList').querySelectorAll('input[value^="look:"]')) if (o !== i) o.checked = false; madeButtons(); }); l.append(i, ` ${label}`); return l; };
+    $('#madeList').replaceChildren(...v.looks.map(x => tick(`look:${x}`, `Look "${x}"`, x === v.session.look, true)), ...v.extensions.map(x => tick(`ext:${x.folder}`, `Extension "${x.name}"`, any ? v.session.extensions.includes(x.folder) : false)));
+    if (!$('#madeBy').value) $('#madeBy').value = v.by || '';
+    madeButtons();
+    $('#madeInstalled').replaceChildren(...(v.installed.length ? [el('h3', null, 'Installed from others')] : []), ...v.installed.map(x => {
+        const d = el('div', 'extrow'), top = el('div', 'row'), b = el('button', '', 'Take out'); let sure = false;
+        b.setAttribute('aria-label', `Take out: ${x.name}`); b.addEventListener('click', async () => { b.disabled = true; const r = await P.invoke('madeTakeOut', x.id, sure).catch(e => ({ ok: false, error: String(e.message || e) })); b.disabled = false; if (r.changed) { sure = true; b.textContent = 'Take out anyway'; madeSay(`${r.changed} was changed since it was installed. "Take out anyway" loses those changes.`, true); return; } if (r.reload) madeReload = true; madeSay(r.ok ? `"${x.name}" is taken out.` : r.error, !r.ok); await loadMade(); if (madeReload) $('#madeSays').append(' ', reloadNow()); if (!r.ok) forget(x); });
+        top.append(el('b', null, x.name), b); d.append(top, el('div', 'msgline', `${x.by ? `By ${x.by}. ` : ''}${x.parts.join(', ')}. Installed ${new Date(x.at).toLocaleDateString()}.`)); return d;
+    }));
+}
+// (what can't be taken out any more, because its backup is gone, can at least leave the list)
+function forget(x) { const b = el('button', '', 'Take it off this list'); b.addEventListener('click', async () => { await P.invoke('madeForget', x.id); madeSay(''); loadMade(); }); $('#madeSays').append(' ', b); }
+const madeTicked = k => [...$('#madeList').querySelectorAll('input:checked')].map(i => i.value).filter(x => x.startsWith(`${k}:`)).map(x => x.slice(k.length + 1));
+function madeButtons() { const ok = $('#madeName').value.trim() && madeTicked('look').length + madeTicked('ext').length; $('#btnMadeFile').disabled = $('#btnMadeFolder').disabled = !ok; }
+$('#madeName').addEventListener('input', madeButtons);
+for (const kind of ['File', 'Folder']) $(`#btnMade${kind}`).addEventListener('click', async () => {
+    try { const to = await P.invoke('madeSave', { kind: kind.toLowerCase(), name: $('#madeName').value, about: $('#madeAbout').value, by: $('#madeBy').value, look: madeTicked('look')[0] || '', extensions: madeTicked('ext') }); if (to) madeSay(`Saved: ${to}`); } catch (e) { madeSay(String(e.message || e), true); }
+});
+$('#btnMadeOpen').addEventListener('click', () => $('#madeFile').click());
+$('#madeFile').addEventListener('change', async () => {
+    const f = $('#madeFile').files[0]; $('#madeFile').value = ''; if (!f) return; madeRev = null; madeTried = null; madeSay('');
+    try { if (f.size > 2000000) throw new Error('This file is too big for a creation.'); madeRev = await P.invoke('madeOpen', await f.text()); } catch (e) { madeSay(String(e.message || e), true); }
+    drawReview();
+});
+const STATE_OF = { new: '', replaces: 'It replaces the one you have. "Take out" puts yours back.', same: 'You have exactly this one already.', taken: 'You have another extension in a folder of this name.' };
+function drawReview() {
+    const r = madeRev, box = $('#madeReview'); box.hidden = !r; if (!r) return; const taken = r.extensions.some(x => x.state === 'taken');
+    box.replaceChildren(el('div', 'target', r.name), ...(r.by ? [el('div', 'msgline', `By ${r.by} (as the file says)`)] : []), ...(r.about ? [el('div', '', r.about)] : []));
+    if (r.extensions.length) box.append(el('div', 'outside', 'It has code from somebody else. An extension can do everything SillyTavern can, also read your chats. Install it only if you trust who gave it to you.'));
+    if (madeTried) { const t = el('div', madeTried.ok ? 'good' : 'bad', madeTried.ok ? 'It works in the test SillyTavern.' : 'Something went wrong in the test SillyTavern.'); box.append(t); if (madeTried.picture) { const p = el('img', 'extpic'); p.src = madeTried.picture; p.alt = 'The test SillyTavern with it'; box.append(p); } if (!madeTried.ok) { const d = el('details', 'code'); d.append(el('summary', 'msgline', 'What went wrong'), el('pre', null, madeTried.text)); box.append(d); } }
+    if (r.look) { const c = el('div', 'part'); c.append(el('b', null, `Look "${r.look.name}"`)); lookBody(c, { state: 'applied', shown: r.look }); box.append(c); }
+    for (const x of r.extensions) { const c = el('div', 'part'); c.append(el('b', null, `Extension "${x.name}"`)); if (STATE_OF[x.state]) c.append(el('div', x.state === 'taken' ? 'bad' : 'msgline', STATE_OF[x.state])); extBody(c, { shown: { files: x.files, before: x.before, powers: x.powers } }); box.append(c); }
+    const row = el('div', 'row wrap'), button = (label, cls, wait, fn) => { const b = el('button', cls, label); b.addEventListener('click', async () => { for (const o of row.children) o.disabled = true; b.textContent = wait; try { await fn(); } catch (e) { madeSay(String(e.message || e), true); } drawReview(); }); row.append(b); return b; };
+    button('Install', 'primary', 'Installing…', async () => { const a = await P.invoke('madeInstall'); if (!a.ok) { madeSay(a.error, true); return; } madeRev = null; madeReload ||= a.reload; madeSay(a.nothing ? 'You have all of it already.' : `"${r.name}" is installed.`); await loadMade(); if (madeReload && !a.nothing) $('#madeSays').append(' ', reloadNow()); }).disabled = taken;
+    button(madeTried ? 'Try it again' : 'Try it first', '', 'Trying it…', async () => { madeSay(''); madeTried = await P.invoke('madeTry'); });
+    if (madeTried) button('Open its window', '', 'Opening…', () => P.invoke('madeShow'));
+    button('Close', '', 'Close', async () => { madeRev = null; madeTried = null; }); box.append(row);
+}
+$('#btnMade').addEventListener('click', () => { $('#madeBox').hidden = false; loadMade(); });
+$('#btnMadeClose').addEventListener('click', () => { $('#madeBox').hidden = true; });
 // ---- which extension breaks or slows SillyTavern ----
 const STEP = { start: () => 'Starting the test SillyTavern…', copy: x => `Copying ${num(x.n, 'extension')}…`, none: () => 'Trying it without extensions…', all: x => `Trying it with ${x.n === 1 ? 'the one' : `all ${x.n}`}…`, halves: x => `Looking for the one: ${x.n} of them switched on…`, rest: x => `Trying it with the other ${x.n}…` };
 const VERDICT = { stops: ['bad', 'SillyTavern doesn\'t come up with it'], breaks: ['bad', 'Writing or changing chats stops working with it'], together: ['bad', 'SillyTavern doesn\'t come up when these are on together'], errors: ['warn', 'Has errors'], slow: ['warn', 'Slow'], unknown: ['', 'Couldn\'t be checked'], cut: ['', 'Only errors that may come from the test: it has no internet and no server plugins'], fine: ['good', 'Fine'], off: ['', 'Switched off, not checked'] };

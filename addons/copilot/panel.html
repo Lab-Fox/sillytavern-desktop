@@ -27,6 +27,7 @@
   <div id="menu" role="menu" hidden>
     <button id="btnSent" role="menuitem">What the last reply was made from</button>
     <button id="btnMemory" role="menuitem">Memory and house rules</button>
+    <button id="btnMade" role="menuitem">My creations</button>
     <button id="btnRepair" role="menuitem">Check my extensions</button>
     <button id="btnBench" role="menuitem">Test SillyTavern</button>
     <button id="btnCopyAll" role="menuitem">Copy the conversation</button>
@@ -90,6 +91,28 @@
     <img id="benchPicture" alt="Its page as it is now" hidden>
     <div id="benchErrors"></div>
     <div class="row wrap foot"><button id="btnBenchReset" title="Its characters, chats and settings as on the first day">Start anew</button><button id="btnBenchRemove" title="Delete it from the disk. It can be made again at any time">Remove</button></div>
+  </div>
+  <div id="madeBox" class="page" hidden>
+    <div class="row"><strong>My creations</strong><button id="btnMadeClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div id="madeMine">
+      <h3>Give yours to others</h3>
+      <div class="where" id="madeNone">Looks and extensions the co-pilot made for you appear here once you kept or installed them.</div>
+      <div id="madeList"></div>
+      <div id="madeForm">
+        <label>Name <input id="madeName" type="text" maxlength="60" autocomplete="off"></label>
+        <label>What it is <input id="madeAbout" type="text" maxlength="400" autocomplete="off"></label>
+        <label title="Anybody who gets the file can read it">Made by, if you like <input id="madeBy" type="text" maxlength="60" autocomplete="off"></label>
+        <div class="row wrap"><button id="btnMadeFile" class="primary" title="One file. Others open it here, in their co-pilot">Save as a file…</button><button id="btnMadeFolder" title="A SillyTavern theme and ordinary extensions with a guide: also for people without this app">Save as a folder…</button></div>
+        <div class="where">Only what is ticked goes in: the code and the colors. No chats, no characters, no settings.</div>
+      </div>
+    </div>
+    <div id="madeSays" role="status"></div>
+    <div id="madeOther">
+      <h3>From somebody else</h3>
+      <div class="row"><button id="btnMadeOpen">Open a file…</button><input id="madeFile" type="file" accept=".json" hidden></div>
+      <div id="madeReview" hidden></div>
+    </div>
+    <div id="madeInstalled"></div>
   </div>
   <div id="repairBox" class="page" hidden>
     <div class="row"><strong>Check my extensions</strong><button id="btnRepairClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>

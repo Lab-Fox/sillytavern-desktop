@@ -379,3 +379,19 @@ textarea { flex: 1; resize: none; padding: 8px 11px; min-height: 44px; max-heigh
 .extrow.warn { border-color: var(--warn); }
 .extrow.warn .says { color: var(--warn); }
 .extrow.good { border-color: var(--good); }
+
+/* my creations */
+#madeBox h3 { margin: 6px 0 0; font-size: 14px; font-weight: 600; }
+#madeMine, #madeOther, #madeInstalled, #madeForm, #madeList, #madeReview { display: flex; flex-direction: column; gap: 8px; }
+#madeForm[hidden], #madeReview[hidden] { display: none; }
+#madeOther { border-top: 1px solid var(--border); padding-top: 10px; }
+#madeForm label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+#madeForm input { padding: 6px 9px; }
+#madeSays { overflow-wrap: anywhere; }
+#madeSays:empty { display: none; }
+#madeBox .bad { color: var(--bad); }
+#madeBox .good { color: var(--good); }
+#madeReview { border: 1px solid var(--border); border-radius: 9px; padding: 12px; }
+#madeReview .part { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+#madeReview > .target { font-weight: 600; font-size: 16px; }
+#madeReview > .outside { color: var(--warn); }

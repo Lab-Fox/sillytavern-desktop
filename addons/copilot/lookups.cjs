@@ -42,6 +42,7 @@ const SUMMARY = {
     read_test: () => 'Looked at the test SillyTavern',
     read_look: () => 'Looked at how SillyTavern looks now',
     try_extension: a => `Tried ${a.name ? `"${a.name}"` : 'the extension'} in the test SillyTavern`,
+    try_together: () => 'Tried all parts together in the test SillyTavern',
     check_extensions: () => 'Checked the extensions in the test SillyTavern',
     read_extension: a => `Read the code of ${a.name || 'the extension'}`,
     read_st_code: a => (a.guide ? `Read SillyTavern's guide (${a.guide})` : a.search ? `Searched SillyTavern's code for "${a.search}"` : `Read SillyTavern's ${a.file}`),
@@ -54,7 +55,7 @@ const SUMMARY = {
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
 // held(kind, name): what the user left out and doesn't want looked up, as (key, off) => true; null: nothing.
 const LEFT = 'left out by the user, who doesn\'t want it looked up: ask them to tick it if you need it';
-async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null } = {}) {
+async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -187,6 +188,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'read_test': return require('./bench.cjs').shown(api);
         case 'read_look': return require('./looks.cjs').shownLook(api);
         case 'try_extension': return build.tryIt(api, a, store);
+        case 'try_together': return together(a.test || '');
         case 'check_extensions': return checkUp(!!a.again);
         case 'read_extension': return build.readOwn(api, a, store);
         case 'read_st_code': return build.nudge(store, build.readCode(api.sillytavern.folder(), a, Math.min(room, 9000)));
@@ -231,7 +233,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // limit: characters this step may read (what the turn has left); each result
 // gets an equal share, at most MAX_RESULT. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
@@ -239,10 +241,10 @@ async function run(api, lookups, signal, { limit = Infinity, playbook = null, se
         const label = (SUMMARY[tool] || (() => tool))(args);
         // (some models ask for the same thing again and again; one that failed may
         // be tried again, one that was cut when there is more room now)
-        const same = JSON.stringify([tool, args]), named = tool === 'try_extension' ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more)
+        const same = JSON.stringify([tool, args]), named = /^try_/.test(tool) ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more)
         if (seen.get(same) >= each) { results.push(`${tool} ${JSON.stringify(args)}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held, store, checkUp });
+            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held, store, checkUp, together });
             const made = got?.parts ? assemble(got, each) : null;
             if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)).filter(Boolean));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);

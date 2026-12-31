@@ -40,6 +40,8 @@ test('the right playbook for what the user types', () => {
     const b = fresh();
     const CASES = {
         'make-card': ['Make me a character card: a nervous baker called Pell', 'Create a new character who hunts ghosts', 'Make two characters who hate each other', '新しいキャラクターカードを作って', '새 캐릭터 만들어 줘', '帮我创建一个角色卡', 'Buatkan karakter baru, seorang pelaut'],
+        'make-overhaul': ['I want a total overhaul of SillyTavern', 'Turn SillyTavern into a spaceship console'],
+        'find-fault': ['SillyTavern is so slow since yesterday', 'Which extension is broken?'],
         'make-extension': ['Build me an extension that counts words', 'Add a slash command that rolls dice', 'Put a button on every message to mark it', 'I want a new feature: a notepad'],
         'make-look': ['Make SillyTavern look like an old library', 'I want a theme with warm colors', 'Make a dark mode with blue', 'Change the colors of the page', 'Buat tema warna hijau'],
         'review-card': ['Can you review this card?', 'Check my character for contradictions', 'Is this card any good? Give me feedback on the card', 'このカードをレビューして'],

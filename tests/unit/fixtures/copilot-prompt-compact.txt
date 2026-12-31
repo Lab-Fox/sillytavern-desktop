@@ -105,6 +105,7 @@ Short guides for common jobs. The one that fits is usually attached already, as 
 - make-extension: Use when SillyTavern should get something new: a button, panel, command or other feature.
 - make-look: Use when the user wants SillyTavern to look different: theme, colors, fonts, style.
 - make-lorebook: Use when the user wants a new lorebook, or new entries from an idea, a card or the chat.
+- make-overhaul: Use when a look and new features should fit together.
 - make-persona: Use when the user wants a persona (the character they play) written or changed.
 - make-regex: Use when a part of the replies (a status block, a tag) should look different, be hidden or not be sent, or a regex fails.
 - preset-settings: Use when a value in a preset should become a setting: a number, a list, a switch or a text to change in the panel.

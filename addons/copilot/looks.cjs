@@ -89,6 +89,10 @@ async function currentOf(api, p) {
     return { values, css, light: isLight({ ...st.values, ...values }), before: pickOld(st, values), theme: st.theme };
 }
 
+// The same for a look that comes from a file (pack.cjs), checked already
+async function shownFor(api, l) { const st = await look(api); return { values: l.values, css: l.css, light: isLight({ ...st.values, ...l.values }) }; }
+// (its CSS as it is written, with the shades a light one needs)
+const cssOf = l => fullCss({ css: l.css || '', light: isLight(l.values || {}) });
 const tryLook = (api, p) => api.sillytavern.page('lookTry', { id: p.id, values: p.shown.values, css: fullCss(p.shown) });
 const dropTry = api => api.sillytavern.page('lookTry', {});
 
@@ -135,4 +139,4 @@ async function shownLook(api) {
     return [`Theme: ${st.theme || '(none)'}${st.trying ? ' (a look of yours is being tried on top of it; the values below are with it)' : ''}`, ...KEYS.map(k => `${k}: ${all[themeKey(k)]}`), css ? `Your css:\n${css}` : 'Your css: none', ...(other ? [`(The user has ${other.length} characters of Custom CSS of their own: it stays, and you don't see it.)`] : [])].join('\n');
 }
 
-module.exports = { OPS, KEYS, COLORS, SIZES, currentOf, applyLook, undoLook, tryLook, dropTry, shownLook, read, unreadable, colorOf, ownCss, withCss, nameFor };
+module.exports = { cssOf, shownFor, OPS, KEYS, COLORS, SIZES, currentOf, applyLook, undoLook, tryLook, dropTry, shownLook, read, unreadable, colorOf, ownCss, withCss, nameFor };

@@ -45,6 +45,7 @@ const TOOLS = {
     // (told in the playbook make-extension: build.cjs)
     try_extension: { args: { name: 'string?', files: 'object?', edits: 'object[]?', test: 'string?' }, about: 'tries an extension in the test SillyTavern', quiet: true },
     read_extension: { args: { name: 'string?' }, about: 'the files of an extension you made', quiet: true },
+    try_together: { args: { test: 'string?' }, about: 'the look and the extensions of this session at once, in the test SillyTavern', quiet: true }, // (make-overhaul)
     // (and in the playbook find-fault: repair.cjs)
     check_extensions: { args: { again: 'bool?' }, about: 'which of the user\'s extensions break or slow SillyTavern', quiet: true },
     read_st_code: { args: { search: 'string?', file: 'string?', from: 'int?', guide: 'string?' }, about: 'SillyTavern\'s own code and guides', quiet: true },
@@ -709,7 +710,7 @@ const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.l
 // or thinking; a decided proposal only as what it changed and what happened.
 // (code: of an extension it sent. Later on only that it did: read_extension gives the files as they are)
 const CODE_ARGS = new Set(['files', 'edits', 'test']);
-const noCode = l => (l.tool !== 'try_extension' ? l : { ...l, args: Object.fromEntries(Object.entries(l.args || {}).map(([k, v]) => [k, CODE_ARGS.has(k) ? '(sent then; read_extension gives the files)' : v])) });
+const noCode = l => (!['try_extension', 'try_together'].includes(l.tool) ? l : { ...l, args: Object.fromEntries(Object.entries(l.args || {}).map(([k, v]) => [k, CODE_ARGS.has(k) ? '(sent then; read_extension gives the files)' : v])) });
 function normalized(m, { code = true } = {}) {
     const o = { say: m.content || '' };
     if (m.lookups?.length) o.lookups = code ? m.lookups : m.lookups.map(noCode);

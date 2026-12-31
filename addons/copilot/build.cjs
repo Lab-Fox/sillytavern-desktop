@@ -101,17 +101,20 @@ const HARNESS = `async (code, limit) => {
 }`;
 const LOADED = folder => `(async () => { const m = await import('/scripts/extensions.js'), n = 'third-party/${folder}'; return { known: m.extensionNames.includes(n), drawer: [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || e.id || '').trim()).filter(Boolean) }; })()`;
 // What the test SillyTavern says about it, as the model reads it
-async function trial(api, draft, test) {
+// more: { also: [{ folder, files }] with their manifests, look } (pack.cjs). draft null: only a look
+async function trial(api, draft, test, more = {}) {
     const { errorLines, OUTLINE } = require('./bench.cjs'), b = api.bench, out = [];
     await b.start();
-    await b.trial(draft.folder, whole(draft));
-    const at = await b.run(LOADED(draft.folder)), startErrors = b.errors();
+    const several = !!(more.also || more.look);
+    if (several) await b.trial(draft?.folder || '', draft?.files || null, more); else await b.trial(draft.folder, whole(draft));
+    const names = [draft, ...(more.also || [])].filter(Boolean), at = { known: true }, missing = []; for (const x of names) if (!(await b.run(LOADED(x.folder))).known) { at.known = false; missing.push(x.name || x.folder); }
+    const startErrors = b.errors();
     let ran = null;
     if (test) { ran = await b.run(`(${HARNESS})(${JSON.stringify(String(test).slice(0, MAX_TEST))}, 25000)`); await new Promise(r => setTimeout(r, 300)); }
     // (of a stack only the lines in its own files)
-    const own = `/scripts/extensions/third-party/${draft.folder}/`, short = e => ({ ...e, where: e.where.replace(own, ''), text: e.text.replace(/http:\/\/127\.0\.0\.1:\d+/g, '').split('\n').filter(l => !/^\s+at /.test(l) || l.includes(own)).slice(0, 8).join('\n').replaceAll(own, '') });
+    const own = several ? '/scripts/extensions/third-party/' : `/scripts/extensions/third-party/${draft.folder}/`, short = e => ({ ...e, where: e.where.replace(own, ''), text: e.text.replace(/http:\/\/127\.0\.0\.1:\d+/g, '').split('\n').filter(l => !/^\s+at /.test(l) || l.includes(own)).slice(0, 8).join('\n').replaceAll(own, '') });
     const errors = b.errors().map(short), bad = errors.filter(e => e.level !== 'warning'), ok = at.known && !bad.length && (!ran || ran.ok);
-    out.push(at.known ? 'It was loaded.' : 'SillyTavern didn\'t find it.');
+    out.push(at.known ? (several ? 'All of it was loaded.' : 'It was loaded.') : `SillyTavern didn't find ${several ? missing.join(', ') : 'it'}.`);
     out.push(bad.length ? 'What went wrong:' : 'No errors.', ...errorLines(bad.slice(0, 12)));
     if (ran) { out.push(ran.ok ? `Your test ran to its end. It returned: ${ran.value.slice(0, 3000) || '(nothing)'}` : `Your test stopped: ${ran.error.slice(0, 800)}`); if (ran.log.length) out.push(`It logged: ${ran.log.slice(0, 20).join(' | ').slice(0, 2000)}`); } else out.push('(No test was sent.)');
     const sent = await b.sent?.(); if (sent?.length) out.push(`The made-up AI was asked ${sent.length} time${sent.length === 1 ? '' : 's'}. The end of what it got last: ${sent.at(-1).slice(-700)}`);
@@ -178,6 +181,8 @@ async function readOwn(api, a, store) {
     return [`"${x.name}"${x === d ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`)].join('\n');
 }
 
+const nowThere = async (api, folder) => readDir((await placeOf(api, folder)).dir);
+const nextVersion = before => { try { return Number(JSON.parse(before['manifest.json']).version.split('.')[2]) + 2; } catch { return 1; } };
 async function currentOf(api, p, store) {
     const d = store?.get();
     if (!d) return { problem: 'there is nothing to install yet: send the files with try_extension first' };
@@ -216,4 +221,4 @@ async function undo(api, change, e, { choice } = {}) {
     return { ok: true, how: 'item', reload: true };
 }
 
-module.exports = { HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };
+module.exports = { nowThere, nextVersion, HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };

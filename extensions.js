@@ -239,13 +239,18 @@ function makeApi(id, entry) {
         bench: Object.freeze({
             info: () => host.bench.info(), start: () => host.bench.start(), stop: () => host.bench.stop(), reset: () => host.bench.reset(), remove: () => host.bench.remove(), reload: () => host.bench.reload(),
             errors: () => host.bench.errors(), clearErrors: () => host.bench.clearErrors(), show: () => host.bench.show(), hide: () => host.bench.hide(),
-            run: code => host.bench.run(code), trial: (folder, files) => host.bench.trial(String(folder), files ? { ...files } : null), sent: () => host.bench.sent(),
+            run: code => host.bench.run(code), trial: (folder, files, more) => host.bench.trial(String(folder), files ? { ...files } : null, more || {}), sent: () => host.bench.sent(),
             // (which extension breaks or slows it: copies of the user's in it, starts with some off, and who uses the processor)
             borrow: list => host.bench.borrow(list), round: o => host.bench.round(o), measure: (code, ms) => host.bench.measure(code, ms), picture: async (o = {}) => `data:image/png;base64,${(await host.bench.picture({ width: Math.max(200, Math.min(1280, Number(o.width) || 900)) })).toString('base64')}`,
         }),
         // Before changing SillyTavern's files: record the change (copies of the
         // files it will touch, in <extension>/user/changes). See changes.js.
         changes: openJournal(path.join(dir, id)),
+        // Files for the user, at a place they choose in a dialog. → the path, or null when they didn't. A folder: { 'a/b.txt': text }, always a new one.
+        files: Object.freeze({
+            save: ({ name, text }) => host.saveFile({ name: String(name), text: String(text) }),
+            saveFolder: ({ name, files }) => host.saveFolder({ name: String(name), files: { ...files } }),
+        }),
         // A file from the web into <extension>/downloads/ (kept on updates).
         download: (url, o = {}) => downloadFor(id, url, o),
         // Words SillyTavern's red underline accepts (Chromium's own dictionary,

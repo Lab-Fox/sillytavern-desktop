@@ -293,12 +293,14 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         async picture({ width = 900 } = {}) { const wc = live(), img = await wc.capturePage(); if (img.isEmpty()) throw new Error('Its page gave no picture.'); return (img.getSize().width > width ? img.resize({ width, quality: 'good' }) : img).toPNG(); },
         run: codeText => live().executeJavaScript(String(codeText), true),
         // An extension of files { name: text } in it, and only that one, on data as at the start, with the test chat open. null: none.
-        trial: (folder, files) => alone(async () => {
+        trial: (folder, files, { also = [], look = null } = {}) => alone(async () => {
             const wc = live(), at = path.join(own, 'extensions');
-            if (files && (!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(folder) || Object.keys(files).some(f => !/^[a-z0-9][a-z0-9_-]{0,40}\.[a-z0-9]{1,5}$/i.test(f)))) throw new Error('A name that can\'t be used.');
+            const list = [...(files ? [{ folder, files }] : []), ...also]; // (also: more of them; look: values of power_user, as a theme has them)
+            if (list.some(x => !/^[a-z0-9][a-z0-9_-]{0,48}$/.test(x.folder) || Object.keys(x.files).some(f => !/^[a-z0-9][a-z0-9_-]{0,40}\.[a-z0-9]{1,5}$/i.test(f)))) throw new Error('A name that can\'t be used.');
             await wc.loadURL('about:blank'); await new Promise(r => setTimeout(r, 150));
             fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = false; toBase();
-            if (files) { fs.mkdirSync(path.join(at, folder), { recursive: true }); for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(at, folder, f), text); }
+            for (const x of list) { fs.mkdirSync(path.join(at, x.folder), { recursive: true }); for (const [f, text] of Object.entries(x.files)) fs.writeFileSync(path.join(at, x.folder, f), text); }
+            if (look) { const file = path.join(own, 'settings.json'), s = JSON.parse(fs.readFileSync(file, 'utf8')); s.power_user = { ...s.power_user, ...look }; fs.writeFileSync(file, JSON.stringify(s, null, 4)); }
             entries = []; last = null; ai.seen?.splice(0); ai.next?.splice(0);
             await load(); await wc.executeJavaScript(SEED); await new Promise(r => setTimeout(r, 700)); changed(); return info();
         }),

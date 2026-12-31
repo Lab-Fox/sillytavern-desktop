@@ -47,6 +47,11 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 - While it builds, only your words and texts you added are sent, not the chat or the card that is open.
 - It takes more requests than a question. The line under the reply tells how many requests and tokens it took. Stop ends it at any time.
 
+**An overhaul, and creations to share.** "Turn SillyTavern into a ship at night": the co-pilot makes a plan, then a look and a few small extensions that belong to it, each on its own card, and tries all of it together in the test SillyTavern. **Undo everything** under **Changes** takes all of it back.
+- **⋯ → My creations** saves a look and extensions as one. **Save as a file** makes a `.creation.json` for others with this app. **Save as a folder** makes a SillyTavern theme, ordinary extensions and a short guide, also for people without this app. Only what you tick goes in: code and colors, no chats, characters or settings, and of your Custom CSS only the co-pilot's part.
+- **Open a file…** shows a creation from somebody else first: who made it (as the file says), its look, its extensions with what they can do, and their files. **Try it first** runs it in the test SillyTavern. **Install** puts all of it in at once, or nothing when a part fails. **Take out** removes it as one and puts back what was there before.
+- A creation has code from a stranger in it, and an extension can read your chats. Install only what you trust.
+
 **A faulty extension.** **⋯ → Check my extensions** finds the one that breaks or slows SillyTavern. Copies of your extensions run in the test SillyTavern with a made-up chat: first none, then all, and when SillyTavern doesn't come up with all, halves of them until the guilty one is found. You see for each whether it works, how long it takes to load, how long it keeps the processor busy, and its errors. **Turn off** uses SillyTavern's own switch, also when SillyTavern's page doesn't come up any more. It works without an AI; **Ask the co-pilot about it** sends the result (names of your extensions, times and errors) to the AI you picked.
 - Your settings of the extensions go along if you want, without keys and passwords. The copies are deleted after the check.
 - The test has no internet, no server plugins and only a short chat: an extension that is slow only in your long chats may look fine here.

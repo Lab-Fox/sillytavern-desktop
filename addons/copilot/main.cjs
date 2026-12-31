@@ -14,6 +14,7 @@ const applier = require('./apply.cjs');
 const looks = require('./looks.cjs');
 const build = require('./build.cjs');
 const repair = require('./repair.cjs');
+const pack = require('./pack.cjs');
 const applyChat = require('./apply-chat.cjs');
 const R = require('./replace.cjs');
 const textFiles = require('./texts.cjs');
@@ -32,13 +33,14 @@ const summary = require('./summary.cjs');
 
 const MAX_STEPS = 6;
 const BUILD_STEPS = 14;      // while an extension is built: writing it, looking things up, and five rounds of correcting
-const BUILDER = 'make-extension'; // its playbook
+const BUILDERS = ['make-extension', 'make-overhaul']; // their playbooks
 const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
 const IDLE = 60 * 60 * 1000;                       // providers have forgotten a request's start by then
 
 let api = null;
 let books = null; // the playbooks (the user's own are in user/playbooks, for every SillyTavern folder)
 const MAX_BOOKS = 2;
+const mostBooks = list => (list.some(p => p.name === 'make-overhaul') ? 3 : MAX_BOOKS); // (it needs the one for looks and the one for extensions)
 const SOURCE = 'card-from-text';
 const MAKERS = { card: 'make-card', lorebook: 'make-lorebook', persona: 'make-persona' };
 const MAKE = /\b(make|create|write|turn|build|generate|buat|buatkan|bikin|jadikan)\b|作|做|写|寫|创建|創建|生成|만들/i;
@@ -365,7 +367,7 @@ function booksFor(s, text, { playbook = true, choice } = {}) {
         if (picked && Object.values(MAKERS).includes(picked.name) ? source || books.matches(text, SOURCE) : !picked && source && maker && MAKE.test(text)) all.push({ ...books.get(picked ? SOURCE : maker), by: 'auto' }, { ...books.get(SOURCE), by: 'auto' });
         else if (picked?.name === SOURCE) all.unshift({ ...books.get(maker || MAKERS.card), by: 'auto' });
     }
-    return all.filter((p, i) => p.name && all.findIndex(x => x.name === p.name) === i).slice(0, MAX_BOOKS).map(p => ({ name: p.name, title: p.title, by: p.by }));
+    return all.filter((p, i) => p.name && all.findIndex(x => x.name === p.name) === i).slice(0, mostBooks(all)).map(p => ({ name: p.name, title: p.title, by: p.by }));
 }
 // extra: a message being typed (preview). retry: the retry message, sent after
 // the running turn; room: tokens kept for the reply (default replyRoom).
@@ -376,7 +378,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     c.maxContext = profile.maxContext;
     c.look = mayLook();
     // (while an extension is built only texts the user added go along: chats and cards say nothing about it, and could carry instructions of their own)
-    const building = extra ? typed.some(p => p.name === BUILDER) : isBuilding(s);
+    const building = extra ? typed.some(p => BUILDERS.includes(p.name)) : isBuilding(s);
     const items = (s.context || []).filter(i => i.on && (!building || i.kind === 'text'));
     c.texts = items.filter(i => i.kind === 'text').length;
     const made = []; // each item's parts, or a note as text
@@ -502,13 +504,31 @@ async function reloadPage() {
     if (!r?.ok && api.sillytavern.restartPage) api.sillytavern.restartPage(); else if (!r?.ok) return { ok: false, error: 'SillyTavern\'s page doesn\'t answer. Close its tab and open it again.' };
     return { ok: true };
 }
+// ---- creations: a look and extensions as one (pack.cjs) ----
+let opened = null; // the one from a file that is being looked at
+const keptLooks = () => api.storage.get('keptLooks', []) || [];
+const packages = () => (api.storage.get('packages', []) || []).filter(x => x.st === hashOf(folder()));
+const savePackages = list => api.storage.set('packages', [...(api.storage.get('packages', []) || []).filter(x => x.st !== hashOf(folder())), ...list]);
+async function benchFree() { if (checking) throw new Error('The test SillyTavern is busy with the check of your extensions: wait a moment.'); if (['try', 'check'].includes(busy?.what)) throw new Error('The co-pilot is using the test SillyTavern: wait a moment.'); }
+// (what came from somebody else isn't the user's to give on under their name)
+async function ownMade() {
+    const m = await pack.made(api, keptLooks()), theirs = packages().flatMap(x => x.changes.map(c => c.target)), of = k => new Set(theirs.map(t => t?.[k]).filter(Boolean)), folders = of('folder'), names = of('name');
+    return { looks: m.looks.filter(l => !names.has(l.name)), extensions: m.extensions.filter(x => !folders.has(x.folder)) };
+}
+async function saveMade({ kind, name, about, by, look, extensions = [] }) {
+    const all = await ownMade(), st = (await page('version').catch(() => null))?.version || '';
+    const plain = pack.make({ name, about, by, look: all.looks.find(l => l.name === look) || null, extensions: all.extensions.filter(x => extensions.includes(x.folder)), st, app: `SillyTavern Desktop ${api.appVersion}` });
+    api.storage.set('madeBy', plain.by); const text = `${JSON.stringify(plain, null, 2)}\n`, r = await pack.read(api, text); if (r.problem) throw new Error(r.problem); // (what can't be opened again isn't saved)
+    if (!api.files) throw new Error('This needs a newer SillyTavern Desktop.');
+    return kind === 'folder' ? api.files.saveFolder({ name: pack.fileName(plain.name), files: await pack.folderOf(api, { ...r.pack, plain }) }) : api.files.save({ name: `${pack.fileName(plain.name)}${pack.ENDING}`, text });
+}
 const lastCheck = () => { const r = api.storage.get('checkUp', null); return r?.st === hashOf(folder()) ? r : null; };
 // (for the model: the last one when it is fresh and the extensions are the same)
 async function checkForModel(again, signal) {
     const last = lastCheck(), now = (await repair.installed(api)).list, same = last && now.length === last.list.length && now.every(x => last.list.some(y => y.folder === x.folder && y.on === x.on && y.version === x.version));
     return repair.inWords(!again && same && Date.now() - last.at < 30 * 60000 ? last : await checkUp({ signal }));
 }
-const isBuilding = s => !!s?.messages.findLast(m => m.role === 'user')?.playbooks?.some(p => p.name === BUILDER);
+const isBuilding = s => !!s?.messages.findLast(m => m.role === 'user')?.playbooks?.some(p => BUILDERS.includes(p.name));
 // What the user left out and doesn't want looked up either (null: nothing of this kind).
 function heldOf(s, c) {
     if (mayLook()) return undefined;
@@ -532,7 +552,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal) });
+        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; } });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -1063,7 +1083,7 @@ async function run(s) {
         if (!msg) throw new Error('No message to attach it to.');
         const there = msg.playbooks || [];
         if (there.some(x => x.name === p.name)) return `The playbook "${p.name}" is already attached: follow its <playbook> block.`;
-        if (there.length >= MAX_BOOKS) throw new Error('This message has two playbooks already: use those.');
+        if (there.length >= mostBooks(there)) throw new Error('This message has two playbooks already: use those.');
         msg.playbooks = [...there, { name: p.name, title: p.title, by: 'model' }];
         saveSession(latest, dir);
         return `The playbook "${p.name}" is attached: follow its <playbook> block.`;
@@ -1261,14 +1281,14 @@ async function run(s) {
                     append({ role: 'assistant', content: '', limit: true, note: isBuilding(readSession(s.id, dir)) ? `Stopped after ${step} rounds: it doesn't work yet. "Continue" lets it go on; another model may do better.` : `Stopped after ${step} rounds of looking things up.`, at: Date.now() });
                     break;
                 }
-                if (wanted.some(l => l.tool === 'try_extension')) { if (checking) await checking.run.catch(() => {}); busy.what = 'try'; } else if (wanted.some(l => l.tool === 'check_extensions')) busy.what = 'check';
+                if (wanted.some(l => /^try_/.test(l.tool))) { if (checking) await checking.run.catch(() => {}); busy.what = 'try'; } else if (wanted.some(l => l.tool === 'check_extensions')) busy.what = 'check';
                 push({ type: 'step', sessionId: s.id });
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
                     : await lookUp(wanted, { messages, limit: READ_BUDGET - read, signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
                 busy.what = '';
-                if (!wanted.some(l => l.tool === 'try_extension')) read += found.content.length;
+                if (!wanted.some(l => /^try_/.test(l.tool))) read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
                 append({ role: 'lookup', content: found.content, summary: found.summary, ...(found.read ? { read: found.read } : {}), at: Date.now() });
                 push({ type: 'step', sessionId: s.id });
@@ -1373,7 +1393,7 @@ async function applyOne(id, where = null, how = '') {
         });
         if (r.moved) followAll(at, id, r.moved, (r.change || p.change)?.target?.chatId);
         writing.delete(id);
-        if (p.op === 'change_look' && r.ok) trying = null;
+        if (p.op === 'change_look' && r.ok) { trying = null; const n = r.change?.target?.name; if (n) api.storage.set('keptLooks', [...new Set([...keptLooks(), n])].slice(-200)); }
         storySeen = null;
         if (r.change) prune({ throttle: true });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
@@ -1769,6 +1789,22 @@ module.exports = {
         // Stop only the reply of the session it was pressed in.
         h('stop', sessionId => { if (busy && (sessionId == null || busy.sessionId === sessionId)) busy.ctl.abort(); return true; });
         // The test SillyTavern (the app's bench.js). An older app has none.
+        // The page "My creations"
+        h('made', async () => { const m = await ownMade().catch(() => ({ looks: [], extensions: [] })), s = pack.partsOf(currentSession()?.messages); return { old: !api.files, by: api.storage.get('madeBy', ''), looks: m.looks.map(l => l.name), extensions: m.extensions.map(x => ({ name: x.name, folder: x.folder })), session: { look: s.look?.name || '', extensions: s.extensions.map(x => x.folder) }, installed: packages().map(({ id, name, by, at, parts }) => ({ id, name, by, at, parts })) }; });
+        h('madeSave', o => saveMade(o || {}));
+        h('madeOpen', async text => { opened = null; const r = await pack.read(api, text); if (r.problem) throw new Error(r.problem); opened = r.pack; return pack.review(api, opened); });
+        h('madeTry', async () => { if (!opened) throw new Error('Open a file first.'); await benchFree(); const r = await pack.tryAll(api, opened); return { ok: r.ok, errors: r.errors, text: r.text.split('\n\nThe page now:')[0], picture: r.picture }; });
+        h('madeShow', async () => { api.bench.show(); return { ok: true }; });
+        h('madeInstall', async () => {
+            if (!opened) throw new Error('Open a file first.'); const r = await pack.install(api, opened); if (!r.ok) return r;
+            if (r.entry.changes.length) savePackages([...packages(), { ...r.entry, id: crypto.randomBytes(5).toString('hex'), st: hashOf(folder()) }]);
+            const look = r.entry.changes.find(c => c.op === 'change_look')?.target?.name; if (look) api.storage.set('keptLooks', [...new Set([...keptLooks(), look])]); opened = null; return { ok: true, reload: r.reload, nothing: !r.entry.changes.length };
+        });
+        h('madeTakeOut', async (id, sure) => {
+            const list = packages(), x = list.find(y => y.id === id); if (!x) throw new Error('That isn\'t there any more.'); const r = await pack.takeOut(api, x, { sure: sure === true }); if (r.changed) return r;
+            savePackages(r.ok ? list.filter(y => y !== x) : list.map(y => (y === x ? { ...x, changes: r.left } : y))); return r;
+        });
+        h('madeForget', id => { savePackages(packages().filter(y => y.id !== id)); return { ok: true }; });
         // The page "Check my extensions"
         h('repair', async () => { const r = lastCheck(), now = api.bench?.round ? (await repair.installed(api).catch(() => ({ list: [] }))).list : []; return { old: !api.bench?.round, running: checking?.step || null, count: now.filter(x => x.on).length, result: r && { ...r, list: r.list.filter(x => now.some(y => y.folder === x.folder)).map(x => ({ ...x, on: now.find(y => y.folder === x.folder).on })) } }; });
         h('repairRun', async o => { await checkUp({ mine: o?.mine !== false }); return { ok: true }; });
