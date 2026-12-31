@@ -16,8 +16,9 @@ function merged(messages) {
     const out = [];
     for (const m of messages) {
         const last = out.at(-1);
-        if (last && last.role === m.role) last.content = `${last.content}\n\n${m.content}`;
-        else out.push({ role: m.role, content: String(m.content ?? '') });
+        // (a tool call and each result stay messages of their own)
+        if (last && last.role === m.role && m.role !== 'tool' && !m.tool_calls && !last.tool_calls) last.content = `${last.content}\n\n${m.content}`;
+        else out.push({ ...m, content: String(m.content ?? '') });
     }
     return out;
 }
@@ -28,7 +29,7 @@ function build({ base, session = '', history = [], tail = '' }) {
     const msgs = merged(history);
     if (tail) {
         let i = msgs.length - 1;
-        while (i >= 0 && msgs[i].role !== 'user') i--;
+        while (i >= 0 && msgs[i].role !== 'user' && msgs[i].role !== 'tool') i--;
         if (i >= 0) msgs[i].content = `${msgs[i].content}\n\n${tail}`;
         else msgs.push({ role: 'user', content: tail });
     }

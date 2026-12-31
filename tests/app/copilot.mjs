@@ -881,6 +881,7 @@ await sendAndWait('And now?');
 const reqP2 = lastReq();
 check('thinking is shown folded and never sent back; the start of the request stays the same', thinkP && !thinkP.open && /the now line says it/.test(thinkP.text) && !JSON.stringify(reqP2).includes('the now line says it') && reqP2[0].content === reqP[0].content, JSON.stringify(thinkP));
 
+await opt('tools', false); // (the co-pilot's own format; tool calls: tools75.mjs)
 await opt('tier', 'full');
 await opt('inventory', false);
 fake.reply({ text: J('Full.') });

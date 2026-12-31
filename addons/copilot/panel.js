@@ -84,7 +84,7 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || st.busy.hint || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
     if (busyHere) showThinking(items.at(-1), st.busy.thinking);
     if (busyHere && st.busy.asks) items.push(askInternet(st.busy.asks));
     // Another session is answering: say which; Stop is only offered there.
@@ -1089,7 +1089,7 @@ async function loadTheme() {
 loadTheme();
 // Options: steady and the instructions are kept per profile.
 function renderOptions(o) {
-    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream;
+    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream; $('#toolsBox').checked = !!o.tools;
     $('#inventoryBox').checked = !!o.inventory;
     $('#internetRow').hidden = !o.hasInternet; $('#internet').checked = o.internet === true;
     $('#storyBox').checked = !!o.storyLine;
@@ -1106,6 +1106,7 @@ $('#profileSel').addEventListener('change', async e => {
 });
 $('#steadyBox').addEventListener('change', e => setOption('steady', e.target.checked));
 $('#streamBox').addEventListener('change', e => setOption('stream', e.target.checked));
+$('#toolsBox').addEventListener('change', e => setOption('tools', e.target.checked));
 $('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
 $('#storyBox').addEventListener('change', async e => { await setOption('storyLine', e.target.checked); checkStory(); });
 $('#internet').addEventListener('change', e => setOption('internet', e.target.checked));
@@ -1169,8 +1170,8 @@ P.onMessage(m => {
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }
     if (m.sessionId !== st.current?.id) return;
     const last = [...document.querySelectorAll('#log .msg.pending .text')].at(-1);
-    if (last) { last.textContent = m.text; st.busy = { ...st.busy, text: m.text, thinking: m.thinking }; showThinking(last.closest('.msg'), m.thinking); }
-    else { st.busy = { sessionId: m.sessionId, text: m.text, thinking: m.thinking }; render(); }
+    if (last) { last.textContent = m.text || m.hint; st.busy = { ...st.busy, text: m.text, hint: m.hint, thinking: m.thinking }; showThinking(last.closest('.msg'), m.thinking); }
+    else { st.busy = { sessionId: m.sessionId, text: m.text, hint: m.hint, thinking: m.thinking }; render(); }
     const log = $('#log');
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // (not while the user reads further up)
 });

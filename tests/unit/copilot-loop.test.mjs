@@ -19,6 +19,7 @@ fs.writeFileSync(path.join(ST, 'data', 'default-user', 'OpenAI Settings', 'Harbo
 
 const world = { context: 64000, messages: 2, long: 0, cardFails: false, books: [], cards: {}, pageFails: 0, avatar: 'kit.png' };
 const H = {}, store = {};
+let given = null; // what the last request was sent with
 let replies = [], requests = [], finished = null, sentMax = 0;
 const msg = i => ({ index: i, name: i % 2 ? 'Me' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: `Message ${i}. ${'word '.repeat(world.long)}` });
 let pushed = () => {};
@@ -28,7 +29,7 @@ async function page(n, a = {}) {
     switch (n) {
         case 'lorebookSave': return { ok: true };
         case 'context': if (world.noChat) return { chatId: null, characterAvatar: null, characterName: null, groupId: null, messageCount: 0, userName: 'Me' }; return { chatId: 'c', characterAvatar: world.avatar, characterName: 'Kit', groupId: null, messageCount: world.messages, userName: 'Me' };
-        case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: 'm', maxContext: world.context, maxReply: world.maxReply || 0 } };
+        case 'profiles': if (world.profilesError) throw new Error(world.profilesError); return { available: world.cm !== false, profiles: world.cm === false ? [] : world.profiles || [], mainApi: 'openai', currentMaxContext: world.context, current: { mode: 'cc', url: '', api: 'openai', model: world.model || 'm', maxContext: world.context, maxReply: world.maxReply || 0, tools: !!world.tools, schema: !!world.schema } };
         case 'personaState': return { current: 'me.png', exists: true, avatar: 'me.png', descriptor: { description: '' } };
         case 'chatLorebook': return { chatId: 'c', name: world.link || null, exists: !!world.link };
         case 'loreEntries': return { chatId: 'c', entries: [], settings: {} };
@@ -50,7 +51,9 @@ async function page(n, a = {}) {
             requests.push(a.messages);
             world.sentTo = a.profileId;
             sentMax = a.maxTokens;
+            given = a;
             const r = world.reply ? world.reply(a.messages) : replies.shift();
+            if (r?.toolCalls) return { text: '', reasoning: world.reasoning || '', ...r };
             if (r === undefined) throw new Error('no reply scripted');
             return { text: typeof r === 'string' ? r : JSON.stringify(r), reasoning: world.reasoning || '' };
         }
@@ -1484,6 +1487,12 @@ test('a provider that is busy is asked again by itself; one that wants money isn
     world.onPage = null; pushed = () => {};
 });
 
+test('the request can be looked at before anything was typed', async () => {
+    await H.sessionNew(tab);
+    const r = await H.preview('');
+    assert.ok(JSON.stringify(r).includes('<now>'), JSON.stringify(r).slice(0, 300));
+});
+
 test('what a stopped wait leaves: nothing', async () => {
     let n = 0;
     world.onPage = x => { if (x === 'generate') { n++; setTimeout(() => H.stop(), 50); throw new Error('Got response status 503'); } };
@@ -1506,6 +1515,76 @@ test('what was looked up for the message before is still there, with room for it
     all = await next();
     assert.ok(all.includes("<earlier_lookups>\n") && !all.includes('Read for an earlier message'));
     world.context = was;
+});
+
+// ---- Batches 75 and 76: the model's own tool calls, or a schema ----
+const calls = (text, ...list) => ({ text, toolCalls: list.map(([name, args], i) => ({ id: `p${i}`, name, args: JSON.stringify(args) })) });
+test('a turn with tool calls: two look-ups at once, then a change', async () => {
+    world.tools = true;
+    assert.equal((await H.options()).tools, false); await turn('Off at first', [{ say: 'Fine.' }]); assert.ok(!given.tools);
+    await H.setOption('tools', true);
+    const r = await turn('Make Kit shorter', [calls('Reading.', ['read_card', { avatar: 'kit.png' }], ['list_presets', {}]), calls('Here.', ['edit_card', { avatar: 'kit.png', field: 'description', find: 'tall', replace: 'short', why: 'Asked.' }])]);
+    assert.ok(given.tools.some(t => t.function.name === 'edit_card') && !given.schema);
+    assert.ok(!/exactly one JSON object/.test(requests[0][0].content));
+    const [q] = [requests[1]], i = q.findIndex(m => m.tool_calls);
+    assert.deepEqual(q.slice(i).map(m => m.role), ['assistant', 'tool', 'tool']);
+    assert.match(q[i + 1].content, /Kit is tall/); assert.match(q[i + 2].content, /Harbor/); assert.match(q.at(-1).content, /<reminder>Your text is what/);
+    assert.deepEqual(q.slice(0, i - 1), requests[0].slice(0, i - 1));
+    assert.equal(r.proposals.length, 1); assert.equal(r.msgs.at(-1).content, 'Here.'); assert.ok(r.msgs.at(-1).cost.parts.lookups > 0);
+    // Broken arguments: told so, once more.
+    const b = await turn('Again', [{ text: '', toolCalls: [{ id: 'a', name: 'edit_card', args: '{"avatar' }] }, calls('Done thinking.')]);
+    assert.match(requests[1].at(-1).content, /weren't valid JSON/); assert.equal(b.msgs.at(-1).content, 'Done thinking.');
+    world.tools = false;
+});
+test('a change that is only announced is asked for once; the words stand when nothing comes', async () => {
+    world.tools = true;
+    let r = await turn('Make Kit shorter', [calls('I propose a shorter description'), calls('Here it is.', ['edit_card', { avatar: 'kit.png', field: 'description', set: 'Short.' }])]);
+    assert.match(requests[1].at(-1).content, /called no tool/); assert.equal(r.proposals.length, 1); assert.equal(r.msgs.length, 1);
+    r = await turn('What would you do?', [calls('I suggest a nap.'), calls('')]);
+    assert.equal(r.msgs.at(-1).content, 'I suggest a nap.'); assert.ok(!r.msgs.at(-1).error);
+    r = await turn('And?', [calls('It is fine as it is.')]); assert.equal(requests.length, 1);
+    const book = ['create_lorebook', { name: 'Quay' }], line = ['add_lorebook_entry', { book: 'Quay', keys: ['bell'], content: 'The bell.' }];
+    r = await turn('Make a new lorebook of the quay', [calls('First the book.', book), calls('And its entry.', line)]); assert.deepEqual(r.proposals.map(p => p.op), ['create_lorebook', 'add_lorebook_entry']);
+    assert.match(requests[1].at(-1).content, /not decided yet[\s\S]*Now send all its entries/); assert.ok(r.proposals.every(p => !p.outside));
+    r = await turn('Make a new, empty lorebook', [calls('Here.', book), calls('It stays empty.')]); assert.equal(r.proposals.length, 1); assert.equal(requests.length, 2);
+    r = await turn('Make a new, empty lorebook', [calls('Here.', book), calls('Here.', book)]); assert.equal(r.proposals.length, 1);
+    world.tools = false;
+    // The same in the co-pilot's own format, and the session keeps its instructions.
+    r = await turn('Make Kit shorter', [{ say: 'I propose a shorter text.' }, { say: 'Here.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'description', set: 'Short.' }] }]);
+    assert.match(requests[1].at(-1).content, /sent no lookups or proposals/); assert.equal(r.proposals.length, 1); assert.ok(!r.s.guided);
+});
+test('a connection that takes no tools gets the usual format, and is remembered', async () => {
+    world.tools = true; let n = 0;
+    world.onPage = (x, a) => { if (x !== 'generate') return; n++; if (a.tools) throw new Error('API request failed: status 400, tools are not supported'); };
+    let r = await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.equal(r.msgs.at(-1).content, 'Fine.'); assert.equal(n, 2); assert.match(requests.at(-1)[0].content, /exactly one JSON object/);
+    n = 0; r = await turn('And now?', [{ say: 'Fine.' }]); assert.equal(n, 1);
+    // Switched off and on again: asked once more. Another trouble isn't blamed on the tools.
+    world.onPage = null; await H.setOption('tools', false); await turn('Off', [{ say: 'Fine.' }]); assert.ok(!given.tools);
+    await H.setOption('tools', true); await turn('On', [calls('Fine.')]); assert.ok(given.tools);
+    world.onPage = x => { if (x === 'generate') throw new Error('status 401'); };
+    assert.ok((await turn('No key', [])).msgs.at(-1).error); world.onPage = x => { if (x === 'generate') throw new Error('status 500: boom'); };
+    assert.ok((await turn('Boom', [])).msgs.at(-1).error); world.onPage = null;
+    await turn('On', [calls('Fine.')]); assert.ok(given.tools);
+    world.tools = false;
+});
+test('refused for its length, not for its tools: they are used again', async () => {
+    const was = world.context, seen = [];
+    Object.assign(world, { tools: true, context: 1048576, maxReply: 50000, model: 'long' });
+    world.onPage = (x, a) => { if (x !== 'generate') return; seen.push([!!a.tools, a.maxTokens]); if (a.maxTokens > 8192) throw new Error('Got response status 400'); };
+    await turn('How is it?', [{ say: 'Fine.' }]); await turn('And now?', [calls('Fine.')]);
+    assert.deepEqual(seen, [[true, 50000], [false, 50000], [false, 8192], [true, 8192]]);
+    Object.assign(world, { tools: false, context: was, maxReply: 0, model: null }); world.onPage = null;
+});
+test('without tool calls: the format as a schema, and without it for a connection that refuses', async () => {
+    world.schema = true;
+    await turn('How is it?', [{ say: 'Fine.' }]); assert.ok(!given.schema, 'a model that keeps the format gets none');
+    await turn('How is it?', ['{"nonsense": 1}', { say: 'Fine.' }]); assert.equal(given.schema.required[0], 'say', 'the second try has it');
+    await again('And now?', [{ say: 'Fine.' }]); assert.ok(given.schema, 'and the rest of the session');
+    let n = 0; world.onPage = (x, a) => { if (x === 'generate') { n++; if (a.schema) throw new Error('status 400: response_format'); } };
+    let r = await turn('How is it?', ['{"nonsense": 1}', { say: 'Fine.' }]); assert.equal(n, 3); assert.equal(r.msgs.at(-1).content, 'Fine.');
+    await again('And now?', [{ say: 'Fine.' }]); assert.equal(n, 4, 'refused once, left out from then on');
+    world.onPage = null; world.schema = false;
 });
 
 // ---- Batch 73: the room for a reply ----

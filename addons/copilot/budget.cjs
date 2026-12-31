@@ -28,8 +28,11 @@ const resultMax = maxContext => clamp(Math.floor((maxContext || 0) / 4), 20000, 
 const keepResults = maxContext => (maxContext >= 32000 ? Math.min(60000, Math.floor(maxContext / 2)) : 0);
 
 // A reply cut to what it said (its proposals and lookups were replayed as stubs already).
+// (of a reply with tool calls: its text; the results go with the calls)
 function sayOnly(m) {
+    if (m.role === 'tool') return [];
     if (m.role !== 'assistant') return m;
+    if (m.tool_calls) return m.content ? { role: 'assistant', content: m.content } : [];
     try { return { role: 'assistant', content: JSON.stringify({ say: JSON.parse(m.content).say ?? '' }) }; } catch { return m; }
 }
 
@@ -41,22 +44,24 @@ function sayOnly(m) {
 // system part, the tail and the running turn are never cut.
 // A margin: each message costs a few tokens of the chat template, and the
 // model's tokenizer may count more than SillyTavern's.
+// What counts of a message: its text, its tool calls, and the thinking that goes along.
+const textOf = m => (m.tool_calls ? `${m.content}${JSON.stringify(m.tool_calls)}${m.reasoning_content || ''}` : m.content);
 const PER_MESSAGE = 4;
 const SPARE = 0.03;
 // pinned: messages before the older part that always stay (the session record).
 async function fit({ system, pinned = [], older = [], running = [], tail = '', maxContext, room, count }) {
-    const sizes = msgs => count(msgs.map(m => m.content)).then(n => n.reduce((a, x) => a + x, 0) + PER_MESSAGE * msgs.length);
+    const sizes = msgs => count(msgs.map(textOf)).then(n => n.reduce((a, x) => a + x, 0) + PER_MESSAGE * msgs.length);
     const before = older.length ? await sizes(older) : 0;
     const r = await fitOlder({ system, pinned, older, running, tail, maxContext, room, count, sizes });
     return r.ok ? { ...r, older: before, history: [...pinned, ...r.history] } : r;
 }
 async function fitOlder({ system, pinned, older, running, tail, maxContext, room, count, sizes }) {
     if (!maxContext) return { ok: true, left: Infinity, history: [...older, ...running] };
-    const fixed = (await count([system, tail, ...[...pinned, ...running].map(m => m.content)])).reduce((a, n) => a + n, 0) + PER_MESSAGE * (1 + pinned.length + running.length);
+    const fixed = (await count([system, tail, ...[...pinned, ...running].map(textOf)])).reduce((a, n) => a + n, 0) + PER_MESSAGE * (1 + pinned.length + running.length);
     const limit = Math.floor(maxContext * (1 - SPARE)) - room - fixed;
     if (limit < 0) return { ok: false, over: -limit };
     if (await sizes(older) <= limit) return { ok: true, left: limit, history: [...older, ...running] };
-    let kept = older.map(sayOnly);
+    let kept = older.flatMap(sayOnly);
     if (await sizes(kept) <= limit) return { ok: true, left: limit, history: [...kept, ...running] };
     // Drop whole turns from the front (a turn starts at a user message).
     let dropped = 0;
@@ -96,4 +101,4 @@ function tooBigMessage(over, items = [], maxContext = 0) {
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };
+module.exports = { textOf, MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };

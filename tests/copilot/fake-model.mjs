@@ -4,6 +4,7 @@
 //   const m = await start({ port: 20130 });
 //   m.reply({ text: 'Hello there', chunks: 3, delayMs: 50 });  // next request
 //   m.reply({ think: 'Hm.', text: 'Hello' });                  // thinking first (reasoning_content)
+//   m.reply({ text: 'Reading.', calls: [{ name: 'read_card', args: { avatar: 'k.png' } }] });  // tool calls, in pieces
 //   m.reply({ status: 500, error: 'boom' });
 //   m.requests  → [{ body, closedEarly }]
 import http from 'http';
@@ -30,11 +31,11 @@ export async function start({ port = 20130 } = {}) {
             res.end(JSON.stringify({ error: { message: next.error || 'error' } }));
             return;
         }
-        const text = String(next.text ?? '');
+        const text = String(next.text ?? ''), calls = (next.calls || []).map((c, i) => ({ index: i, id: `call_${requests.length}_${i}`, type: 'function', function: { name: c.name, arguments: typeof c.args === 'string' ? c.args : JSON.stringify(c.args || {}) } }));
         if (!body.stream) {
             await new Promise(r => setTimeout(r, next.delayMs || 0));
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ id: 'fake', object: 'chat.completion', model: 'fake-model', choices: [{ index: 0, message: { role: 'assistant', content: text, ...(next.think ? { reasoning_content: next.think } : {}) }, finish_reason: 'stop' }] }));
+            res.end(JSON.stringify({ id: 'fake', object: 'chat.completion', model: 'fake-model', choices: [{ index: 0, message: { role: 'assistant', content: text, ...(next.think ? { reasoning_content: next.think } : {}), ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
             return;
         }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -51,8 +52,12 @@ export async function start({ port = 20130 } = {}) {
             res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: { content: part }, finish_reason: null }] })}\n\n`);
             await new Promise(r => setTimeout(r, next.delayMs || 0));
         }
+        // (all of them begin, then their arguments come in turns)
+        const piece = async tool_calls => { res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: { tool_calls }, finish_reason: null }] })}\n\n`); await new Promise(r => setTimeout(r, next.delayMs || 0)); };
+        for (const c of calls) await piece([{ ...c, function: { name: c.function.name, arguments: '' } }]);
+        for (let k = 0; k < 3 && !gone; k++) for (const c of calls) { const a = c.function.arguments, s = Math.ceil(a.length / 3); if (a.slice(k * s, (k + 1) * s)) await piece([{ index: c.index, function: { arguments: a.slice(k * s, (k + 1) * s) } }]); }
         if (gone) return;
-        res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : next.finish || 'stop' }], usage: next.usage })}\n\n`);
         res.end('data: [DONE]\n\n');
     });
     await new Promise(r => server.listen(port, '127.0.0.1', r));

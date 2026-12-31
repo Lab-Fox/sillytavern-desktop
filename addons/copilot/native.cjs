@@ -1,0 +1,133 @@
+// Co-pilot: a model's own tool calls. Models that can call tools get the look-ups
+// and the changes as tools instead of writing one JSON object; what they send is
+// turned into that same reply (protocol.cjs), so everything after it stays as it is.
+'use strict';
+const protocol = require('./protocol.cjs');
+const { OPS, TOOLS } = protocol;
+const F = require('./fields.cjs');
+const { SETTINGS } = require('./apply-preset.cjs');
+
+// ---- the tools ----
+const TYPE = {
+    string: { type: 'string' }, 'string|null': { type: 'string' }, any: { type: 'string' }, int: { type: 'integer' }, number: { type: 'number' }, bool: { type: 'boolean' },
+    'string[]': { type: 'array', items: { type: 'string' } }, 'int[]': { type: 'array', items: { type: 'integer' } }, object: { type: 'object' }, 'object[]': { type: 'array', items: { type: 'object' } },
+};
+const KIND = { text: 'string', list: 'string[]', bool: 'bool', int: 'int', word: 'string' };
+const say = (schema, description) => ({ ...schema, description });
+const ofSpec = s => (s.words ? { type: 'string', enum: s.words } : { ...TYPE[KIND[s.kind]] });
+// Values that a key of an op may have, and words on keys that need them.
+const ENUM = { 'edit_card.field': Object.keys(F.CARD), 'edit_lorebook_entry.field': Object.keys(F.ENTRY), 'edit_preset_setting.key': Object.keys(SETTINGS), 'set_preset_prompt_option.key': ['enabled', 'role', 'injection_position', 'injection_depth'] };
+const WORD = {
+    invented: 'what you made up yourself, each in a few words', value: 'numbers and true/false as they are written', from: null,
+    'read_persona.avatar': 'left out: the one in use', 'edit_persona.avatar': 'left out: the one in use',
+};
+// (what they mean stands once in the instructions, under Changes)
+const EDIT = { find: TYPE.string, replace: TYPE.string, set: TYPE.string, every: TYPE.bool };
+function schema(name, args, more = {}) {
+    const properties = {}, required = [];
+    for (const [k, t0] of Object.entries(args)) {
+        const opt = t0.endsWith('?'), t = opt ? t0.slice(0, -1) : t0, word = WORD[`${name}.${k}`] ?? WORD[k], list = ENUM[`${name}.${k}`];
+        properties[k] = { ...TYPE[t], ...(list ? { enum: list } : {}), ...(word ? { description: word } : {}) };
+        if (!opt && t !== 'string|null') required.push(k);
+    }
+    Object.assign(properties, more);
+    return { type: 'object', properties, ...(required.length ? { required } : {}) };
+}
+const fn = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters } });
+const specs = table => Object.fromEntries(Object.entries(table).map(([k, s]) => [k, ofSpec(s)]));
+// What is one object inside a change stands flat beside its other keys (protocol.cjs puts it back).
+const FLAT = {
+    create_card: () => specs(F.CARD), add_lorebook_entry: () => specs(F.ENTRY),
+    add_preset_prompt: () => ({ prompt_name: TYPE.string, content: TYPE.string, role: { type: 'string', enum: F.ROLES }, identifier: TYPE.string, enabled: TYPE.bool, injection_position: TYPE.int, injection_depth: TYPE.int }),
+};
+function opTool(name, note) {
+    const { args, edit } = OPS[name], own = Object.fromEntries(Object.entries(args).filter(([k, t]) => !(FLAT[name] && t === 'object')));
+    // (which fields there are, the schema says already)
+    const about = (note || '').replace(/^(field|key) is one of: [^.]*\.\s*/, '') || name.replace(/_/g, ' ');
+    return fn(name, about, schema(name, own, { ...(FLAT[name]?.() || {}), ...(edit ? EDIT : {}), why: TYPE.string, step: TYPE.int }));
+}
+const EXTRA = [
+    fn('ask_user', 'Asks the user one short question they must answer before you can go on. Their answer is their next message.', { type: 'object', properties: { question: TYPE.string, choices: say(TYPE['string[]'], '2 to 4 full answers, the best one first') }, required: ['question'] }),
+    fn('remember', 'Keeps one line in your memory (see Memory).', { type: 'object', properties: { about: { type: 'string', enum: ['user', 'setup', 'card'] }, text: TYPE.string, avatar: say(TYPE.string, 'about a card that isn\'t the open one'), id: say(TYPE.string, 'a line you have, to change or forget it'), forget: TYPE.bool } }),
+    fn('plan', 'For a big job only: the whole list of its steps, each time one changes.', { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { text: TYPE.string, state: { type: 'string', enum: ['todo', 'doing', 'done', 'dropped'] } }, required: ['text'] } } }, required: ['steps'] }),
+];
+// Quiet ones only when the request tells of them (a playbook, <internet>, a long text). notes: what the instructions say about each change.
+function tools(text, notes = {}, { askOnly = false } = {}) {
+    const told = k => new RegExp(`\\b${k}\\b`).test(text);
+    return [
+        ...Object.entries(TOOLS).filter(([k, t]) => !t.quiet || told(k)).map(([k, t]) => fn(k, t.about, schema(k, t.args))),
+        ...(askOnly ? [] : Object.keys(OPS).filter(k => !OPS[k].quiet || told(k)).map(k => opTool(k, notes[k]))),
+        ...EXTRA,
+    ];
+}
+
+// ---- what came back ----
+// → { text: the reply as protocol.cjs reads it, fault: what was wrong with a call }
+const CUT = '{"say": "';
+function toReply({ text = '', toolCalls = [], finish = '', reasoningTemplate } = {}) {
+    const words = protocol.clean(String(text), reasoningTemplate).trim(), o = { say: words };
+    if (finish === 'length') return { text: words || toolCalls.length ? CUT : '' };
+    if (!toolCalls.length) return { text: !words || protocol.parse(words).ok ? words : JSON.stringify(o) }; // (some write the JSON of the other way)
+    for (const c of toolCalls) {
+        const name = String(c.name || '').replace(/^functions?[.:]/, '');
+        let a;
+        try { a = typeof c.args === 'string' ? (c.args.trim() ? JSON.parse(c.args) : {}) : c.args || {}; } catch { return { text: '', fault: `The arguments of your call of ${name.slice(0, 40)} weren't valid JSON.` }; }
+        if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
+        if (Object.hasOwn(OPS, name)) (o.proposals ??= []).push({ ...nulls(OPS[name].args, a), op: name });
+        else if (name === 'ask_user') o.ask ??= a;
+        else if (name === 'remember') (o.remember ??= []).push(a);
+        else if (name === 'plan') o.steps = a.steps;
+        else (o.lookups ??= []).push({ tool: name, args: Object.hasOwn(TOOLS, name) ? nulls(TOOLS[name].args, a) : a });
+    }
+    return { text: JSON.stringify(o) };
+}
+// (what may be null and was left out: null)
+const nulls = (args, a) => ({ ...Object.fromEntries(Object.entries(args).filter(([k, t]) => t === 'string|null' && !(k in a)).map(([k]) => [k, null])), ...a });
+
+// ---- the conversation, with calls and their results ----
+const LONG = 200;
+const short = v => (typeof v === 'string' && v.length > LONG ? `${v.slice(0, 120)}… (shortened)` : Array.isArray(v) ? v.slice(0, 20).map(short) : v);
+const GONE = '(Read then, no longer shown: look again if you need it.)', AGO = '(Read for an earlier message of the user: look again if it may have changed since.)';
+const pack = t => `<lookup_results>\n${t}\n</lookup_results>`;
+// The results of one look-up message, one for each call.
+function pieces(l, n) {
+    const body = String(l.content).replace(/^<lookup_results>\n/, '').replace(/\n<\/lookup_results>$/, ''), out = [];
+    if (l.sizes?.length === n && l.sizes.reduce((a, x) => a + x + 2, -2) === body.length) { let at = 0; for (const size of l.sizes) { out.push(body.slice(at, at + size)); at += size + 2; } return out; }
+    return Array.from({ length: n }, (_, i) => (i ? '(See the result of the first call.)' : body));
+}
+// thoughts: the thinking of this turn's replies, by their time: models go on better with it.
+function history(messages, { thoughts = null, ...span } = {}) {
+    const { turn, stay } = protocol.span(messages, span), out = [];
+    messages.forEach((m, i) => {
+        if (m.role === 'user') { out.push({ role: 'user', content: m.content }); return; }
+        if (m.role !== 'assistant' || m.error || m.invalid) return;
+        const calls = [], notes = [...(m.notes || []), ...(m.dropped || []).map(d => `(Not shown: ${d.error})`)].join('\n');
+        const add = (name, args, result) => { const id = `call_${(m.at || i).toString(36)}_${calls.length}`; calls.push({ call: { id, type: 'function', function: { name, arguments: JSON.stringify(args) } }, result }); };
+        if (m.lookups?.length) {
+            const l = messages[i + 1]?.role === 'lookup' ? messages[i + 1] : null, whole = l && (i + 1 > turn || stay.has(i + 1)), got = whole ? pieces(l, m.lookups.length) : [];
+            m.lookups.map(x => (i > turn ? x : protocol.noCode(x))).forEach((x, k) => add(x.tool, x.args || {}, !l ? 'Not run.' : !whole ? GONE : `${pack(got[k])}${i + 1 > turn ? '' : `\n${AGO}`}`));
+        }
+        for (const p of m.proposals || []) {
+            const { op, ...args } = protocol.flat(Object.fromEntries(Object.entries(p).filter(([k]) => !protocol.INTERNAL.has(k)))), open = !p.state || p.state === 'pending';
+            add(op, open ? args : Object.fromEntries(Object.entries(args).map(([k, v]) => [k, short(v)])), open ? `Shown to the user as a card: not decided yet${p.edited ? ' (the user changed its text)' : ''}.${protocol.foundText(p)}` : `${protocol.targetText(p)}: ${protocol.outcomeOf(p)}.`);
+        }
+        if (m.ask) add('ask_user', m.ask, 'Shown to the user: their answer is their next message.');
+        for (const r of m.remembered || []) add('remember', r.id ? { id: r.id } : { about: r.about }, `${protocol.SAVED(r)}.`);
+        if (!calls.length) { if (m.content) out.push({ role: 'assistant', content: m.content }); if (notes) out.push({ role: 'user', content: notes }); return; }
+        const thought = i > turn ? thoughts?.get(m.at) : '';
+        out.push({ role: 'assistant', content: m.content || '', tool_calls: calls.map(c => c.call), ...(thought ? { reasoning_content: thought } : {}) });
+        calls.forEach((c, k) => out.push({ role: 'tool', tool_call_id: c.call.id, content: notes && k === calls.length - 1 ? `${c.result}\n${notes}` : c.result }));
+    });
+    return out;
+}
+
+// "I propose ...", "Let me read ...", and no call with it: some models stop there.
+const ANNOUNCES = /^\W*(I(['’]d| would)? (propose|suggest|recommend)|I(['’]ll| will)( now)? (read|look|check|propose|change|make|write|rewrite|add|set)|I(['’]m| am) (reading|proposing|looking)|let me |reading |saya (usulkan|sarankan|akan))/i;
+// → what to tell the model, null: nothing is missing
+const missing = ({ lookups, proposals, ask, say, steps }, tools) => (!lookups.length && !ask && !steps && !proposals.length && ANNOUNCES.test(say)
+    ? `you announced something, but ${tools ? 'called no tool' : 'sent no lookups or proposals'} for it.` : null);
+// A new lorebook and nothing for it: some models make it first and wait for the result. They get it, and go on.
+const EMPTY = '(The new lorebook is shown to the user, still without entries. Now send all its entries, in one reply. If it is meant to stay empty, only say so.)';
+const onlyBook = proposals => proposals.length > 0 && proposals.every(p => p.op === 'create_lorebook');
+
+module.exports = { tools, toReply, history, missing, onlyBook, EMPTY };

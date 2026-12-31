@@ -266,7 +266,8 @@ async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, p
             summary.push(`${label}: ${msg}`);
         }
     }
-    return { content: `<lookup_results>\n${fence(results.join('\n\n'))}\n</lookup_results>`, summary, ...(read.length ? { read } : {}) };
+    const safe = results.map(fence);
+    return { content: `<lookup_results>\n${safe.join('\n\n')}\n</lookup_results>`, sizes: safe.map(x => x.length), summary, ...(read.length ? { read } : {}) };
 }
 
 module.exports = { run, MAX_RESULT };

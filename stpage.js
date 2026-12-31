@@ -49,10 +49,15 @@ export const FUNCTIONS = {
         const c = SillyTavern.getContext();
         const cm = c.extensionSettings.connectionManager;
         const s = c.chatCompletionSettings || {};
+        // Whether tool calls get through: the connections SillyTavern itself uses them with, and no
+        // prompt post-processing that takes them out of the messages.
+        const takes = (source, post) => ['openai', 'custom', 'mistralai', 'claude', 'openrouter', 'aimlapi', 'groq', 'cohere', 'deepseek', 'makersuite', 'vertexai', 'ai21', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'chutes', 'electronhub', 'azure_openai', 'zai', 'siliconflow', 'nanogpt', 'workers_ai', 'minimax'].includes(source) && ['', 'none', 'merge_tools', 'semi_tools', 'strict_tools'].includes(String(post || ''));
+        // (those that are held to a JSON schema by response_format)
+        const holds = source => ['openai', 'azure_openai', 'custom', 'openrouter', 'nanogpt', 'mistralai', 'groq', 'fireworks', 'xai'].includes(source);
         const currentMaxContext = Number(s.openai_max_context) || 0, currentMaxReply = Number(s.openai_max_tokens) || 0;
         // The connection used when no profile is chosen.
         const api = String(s.chat_completion_source || '');
-        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext, maxReply: currentMaxReply };
+        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext, maxReply: currentMaxReply, tools: takes(api, s.custom_prompt_post_processing), schema: holds(api) };
         if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, mainApi: c.mainApi, currentMaxContext, current };
         let list = [];
         try { list = c.ConnectionManagerRequestService.getSupportedProfiles(); } catch { list = []; }
@@ -70,6 +75,7 @@ export const FUNCTIONS = {
         return {
             available: true,
             profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p), maxReply: replyOf(p),
+                tools: p.mode !== 'tc' && takes(c.CONNECT_API_MAP?.[p.api]?.source, p['prompt-post-processing'] ?? s.custom_prompt_post_processing), schema: p.mode !== 'tc' && holds(c.CONNECT_API_MAP?.[p.api]?.source),
                 mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || '') })),
             selected: cm.selectedProfile || null, mainApi: c.mainApi,
             others: Math.max(0, (cm.profiles || []).length - list.length), // (for APIs the co-pilot can't use)
@@ -1163,16 +1169,66 @@ export const FUNCTIONS = {
     // XTC or Mirostat). overridePayload: request fields that win over the
     // preset's (and over steady's). The answer says the profile's mode and
     // SillyTavern's reasoning template (prefix/suffix), so callers can strip it.
-    generate: `async ({ profileId = null, messages = [], maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
+    // tools: function tools the model may call (chat completion only). SillyTavern's own answer leaves
+    // the calls out, so the response of just this request is read a second time beside it:
+    // schema: a JSON schema for the answer (loose: strict is off), where the connection can do that.
+    // toolCalls [{ id, name, args (JSON text or an object) }], finish ("length": cut off), usage.
+    generate: `async ({ profileId = null, messages = [], tools = null, schema = null, maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
         const c = SillyTavern.getContext();
         if (!Array.isArray(messages) || !messages.length) throw new Error('No messages to send.');
-        const msgs = messages.map(m => ({ role: String(m.role), content: String(m.content ?? '') }));
+        const msgs = messages.map(m => ({ role: String(m.role), content: String(m.content ?? ''), ...(Array.isArray(m.tool_calls) ? { tool_calls: m.tool_calls, ...(m.reasoning_content ? { reasoning_content: String(m.reasoning_content) } : {}) } : {}), ...(m.tool_call_id ? { tool_call_id: String(m.tool_call_id) } : {}) }));
         const max = Math.max(1, Math.min(Math.floor(Number(maxTokens)) || 1024, 131072));
         const cmOff = c.extensionSettings.disabledExtensions.includes('connection-manager');
         const given = overridePayload && typeof overridePayload === 'object' && !Array.isArray(overridePayload) ? overridePayload : {};
         const profile = profileId && !cmOff ? c.extensionSettings.connectionManager?.profiles?.find(p => p.id === String(profileId)) : null;
         const mode = profile ? (profile.mode === 'tc' ? 'tc' : 'cc') : 'cc';
-        let overrides = { ...given };
+        const calls = [], more = { finish: '', usage: null };
+        const read = d => {
+            const at = i => (calls[i] ??= { id: '', name: '', args: '' });
+            const put = (i, id, name, args) => { const x = at(i); if (id) x.id = String(id); if (name && !x.name) x.name = String(name); if (args && typeof args === 'object') x.args = args; else if (typeof args === 'string') x.args = (typeof x.args === 'string' ? x.args : '') + args; };
+            const ch = d?.choices?.[0], m = ch?.delta?.tool_calls ? ch.delta : ch?.message;
+            (Array.isArray(m?.tool_calls) ? m.tool_calls : []).forEach((t, i) => put(Number.isInteger(t.index) ? t.index : i, t.id, t.function?.name, t.function?.arguments));
+            // Claude, Cohere and Google have their own shapes.
+            if (d?.content_block?.type === 'tool_use') put(d.index ?? 0, d.content_block.id, d.content_block.name, '');
+            if (d?.delta?.type === 'input_json_delta') put(d.index ?? 0, '', '', d.delta.partial_json || '');
+            if (Array.isArray(d?.content)) d.content.forEach((t, i) => { if (t?.type === 'tool_use') put(i, t.id, t.name, t.input || {}); });
+            const co = d?.delta?.message?.tool_calls || (Array.isArray(d?.message?.tool_calls) ? null : d?.message?.tool_calls);
+            if (co && !Array.isArray(co)) put(d.index ?? 0, co.id, co.function?.name, co.function?.arguments); else if (Array.isArray(d?.message?.tool_calls)) d.message.tool_calls.forEach((t, i) => put(i, t.id, t.function?.name, t.function?.arguments));
+            for (const p of d?.candidates?.[0]?.content?.parts || d?.responseContent?.parts || []) if (p?.functionCall) put(calls.length, '', p.functionCall.name, p.functionCall.args || {});
+            const end = ch?.finish_reason || d?.delta?.stop_reason || d?.stop_reason || d?.delta?.finish_reason || d?.candidates?.[0]?.finishReason;
+            if (end) more.finish = /^(length|max_tokens)$/i.test(end) ? 'length' : String(end);
+            if (d?.usage || d?.usageMetadata) more.usage = { ...more.usage, ...(d.usage || d.usageMetadata) };
+        };
+        // One wrapper for the whole page: it only does something for a request that carries one of our signals.
+        const taps = window.__stDesktopTaps ??= (() => {
+            const map = new WeakMap(), own = window.fetch;
+            window.fetch = function (url, init) {
+                const tap = init?.signal && map.get(init.signal), res = own.apply(this, arguments);
+                return !tap ? res : res.then(r => {
+                    if (!r.ok || !r.body) return r;
+                    const [a, b] = r.body.tee();
+                    tap(b, String(r.headers.get('content-type') || ''));
+                    return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
+                });
+            };
+            return map;
+        })();
+        let reading = null;
+        if (mode === 'cc' && signal) taps.set(signal, (body, type) => {
+            reading = (async () => {
+                const from = body.pipeThrough(new TextDecoderStream()).getReader(), lines = !/json/.test(type) || stream;
+                let rest = '';
+                for (;;) {
+                    const { done, value } = await from.read();
+                    rest += value || '';
+                    if (lines) { const all = rest.split(/\\r?\\n/); rest = done ? '' : all.pop(); for (const l of all) if (l.startsWith('data:')) { try { read(JSON.parse(l.slice(5))); } catch { /* [DONE], or not for us */ } } }
+                    if (done) break;
+                }
+                if (!lines) try { read(JSON.parse(rest)); } catch { /* not JSON */ }
+            })().catch(() => {});
+        });
+        const answer = async x => { await reading; const list = calls.filter(k => k?.name); return { ...x, ...(list.length ? { toolCalls: list } : {}), ...(more.finish ? { finish: more.finish } : {}), ...(more.usage ? { usage: JSON.parse(JSON.stringify(more.usage)) } : {}) }; };
+        let overrides = { ...given, ...(mode === 'cc' && Array.isArray(tools) && tools.length ? { tools, tool_choice: 'auto' } : {}), ...(mode === 'cc' && schema ? { json_schema: { name: 'reply', description: 'The reply', strict: false, value: schema } } : {}) };
         if (steady) {
             const num = v => (Number.isFinite(Number(v)) ? Number(v) : null);
             if (mode === 'tc') {
@@ -1183,7 +1239,7 @@ export const FUNCTIONS = {
                 const name = profile ? profile.preset : c.getPresetManager('openai')?.getSelectedPresetName?.();
                 const p = (name && c.getPresetManager('openai')?.getCompletionPresetByName?.(name)) || {};
                 const t = num(p.temperature ?? c.chatCompletionSettings?.temp_openai);
-                overrides = { temperature: t === null ? 0.6 : Math.min(t, 0.6), ...given };
+                overrides = { temperature: t === null ? 0.6 : Math.min(t, 0.6), ...overrides };
             }
         }
         const r = c.powerUserSettings?.reasoning || {};
@@ -1209,19 +1265,19 @@ export const FUNCTIONS = {
         }
         if (typeof res === 'function') {
             let last = { text: '' };
-            let sent = '', thought = 0;
+            let sent = '', thought = 0, called = '';
             // Pieces that add nothing (a provider's closing piece) aren't passed on.
             // Thinking can be very long: only its end goes along, and how long it is.
             for await (const part of res()) {
                 last = part;
-                const text = String(part.text ?? ''), r = String(part.state?.reasoning || '');
-                if (text === sent && r.length === thought) continue;
-                sent = text; thought = r.length;
-                chunk(thought ? { text, reasoning: r.slice(-2000), reasoningLength: thought } : { text });
+                const text = String(part.text ?? ''), r = String(part.state?.reasoning || ''), calling = calls.findLast(x => x?.name)?.name || '';
+                if (text === sent && r.length === thought && calling === called) continue;
+                sent = text; thought = r.length; called = calling;
+                chunk({ text, ...(thought ? { reasoning: r.slice(-2000), reasoningLength: thought } : {}), ...(calling ? { calling } : {}) });
             }
-            return { text: String(last.text ?? ''), reasoning: String(last.state?.reasoning || ''), fallback, mode, reasoningTemplate };
+            return answer({ text: String(last.text ?? ''), reasoning: String(last.state?.reasoning || ''), fallback, mode, reasoningTemplate });
         }
-        return { text: String(res?.content ?? ''), reasoning: String(res?.reasoning || ''), fallback, mode, reasoningTemplate };
+        return answer({ text: res?.content && typeof res.content === 'object' ? JSON.stringify(res.content) : String(res?.content ?? ''), reasoning: String(res?.reasoning || ''), fallback, mode, reasoningTemplate });
     }`,
 };
 
@@ -1232,7 +1288,7 @@ const TABLE = `(() => {
     const wake = c => { const w = c.wake; c.wake = null; w?.(); };
     window.__stDesktopCalls = Object.freeze({
         start(id, fn, args) {
-            const add = (q, d) => { const t = x => x && typeof x === 'object' && typeof x.text === 'string' && Object.keys(x).every(k => k === 'text' || k === 'reasoning' || k === 'reasoningLength'); if (q.length && t(d) && t(q[q.length - 1])) q[q.length - 1] = d; else q.push(d); };
+            const add = (q, d) => { const t = x => x && typeof x === 'object' && typeof x.text === 'string' && Object.keys(x).every(k => ['text', 'reasoning', 'reasoningLength', 'calling'].includes(k)); if (q.length && t(d) && t(q[q.length - 1])) q[q.length - 1] = d; else q.push(d); };
             const c = { q: [], done: false, result: undefined, error: null, aborted: false, wake: null, ctl: new AbortController() };
             calls.set(id, c);
             Promise.resolve().then(() => fn(args, { chunk: d => { add(c.q, d); wake(c); }, signal: c.ctl.signal })).then(

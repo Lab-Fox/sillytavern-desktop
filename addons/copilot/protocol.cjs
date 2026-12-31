@@ -744,7 +744,8 @@ function normalized(m, { code = true } = {}) {
 // result goes back as a summary).
 // (newest: of the running turn's lookups only the last one in full)
 // whole: characters of the newest results from before the turn that stay as they were.
-function history(messages, { current = true, newest = false, whole = 0 } = {}) {
+// Which results stay whole: those after turn, and the newest before it.
+function span(messages, { current = true, newest = false, whole = 0 } = {}) {
     let turn = current ? 0 : Infinity;
     if (current) messages.forEach((m, i) => { if (m.role === 'user') turn = i; });
     if (current && newest) turn = Math.max(turn, messages.findLastIndex(m => m.role === 'lookup') - 1);
@@ -755,6 +756,10 @@ function history(messages, { current = true, newest = false, whole = 0 } = {}) {
         room -= m.content.length;
         if (room >= 0) stay.add(i);
     }
+    return { turn, stay };
+}
+function history(messages, options = {}) {
+    const { turn, stay } = span(messages, options);
     return messages.flatMap((m, i) => {
         if (m.role === 'user') return [{ role: 'user', content: m.content }];
         if (m.role === 'lookup') {
@@ -785,7 +790,8 @@ function proseOf(text, template) {
     return /[{[]\s*["'“]\w+["'”]\s*:|"(?:say|lookups|proposals|ask|op|tool)"\s*:|<\/?(?:tool|function|invoke|parameter)|<\|/i.test(t) ? '' : t;
 }
 
-function retryMessage(error, badText = '', { cut = false } = {}) {
+function retryMessage(error, badText = '', { cut = false, native = false } = {}) {
+    if (native) return cut ? 'Your last reply was cut off before its end. Propose fewer changes (at most 3) or shorter texts, and continue in your next reply.' : `Your last reply couldn't be used: ${error}\nAnswer again: call the tools with valid arguments, or write your answer.`;
     if (cut) return 'Your last reply was cut off before the JSON object ended. Send fewer proposals (at most 3) or shorter texts, and continue in your next reply. Reply with only the JSON object, in the format from the instructions.';
     const bad = String(badText || '');
     // Fenced: the bad reply can repeat card or chat text (planted instructions too).
@@ -794,4 +800,17 @@ function retryMessage(error, badText = '', { cut = false } = {}) {
     return `Your last reply couldn't be used: ${error}${quote}\nReply again with only the JSON object, in the format from the instructions.`;
 }
 
-module.exports = { TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
+// (a replace: how many places the app found)
+const foundText = x => (x.op === 'replace_in_chat' && x.shown?.hits ? ` Found${placesText(x)}.` : '');
+
+// The format as a JSON schema, for connections that can hold a model to one. Loose on purpose:
+// what a change needs is checked here, with a reason the model can use.
+const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}) }), text = { type: 'string' }, list = items => ({ type: 'array', items });
+const SCHEMA = obj({
+    think: text, say: text, lookups: list(obj({ tool: { type: 'string', enum: Object.keys(TOOLS) }, args: { type: 'object' } }, ['tool'])),
+    proposals: list({ ...obj({ op: { type: 'string', enum: Object.keys(OPS) }, why: text }, ['op']), additionalProperties: true }),
+    ask: obj({ question: text, choices: list(text) }, ['question']),
+    remember: list(obj({ about: text, text, id: text, forget: { type: 'boolean' }, avatar: text })), steps: list(obj({ text, state: text }, ['text'])),
+}, ['say']);
+
+module.exports = { SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
