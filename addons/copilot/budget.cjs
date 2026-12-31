@@ -20,7 +20,12 @@ const buildRoom = (maxContext, maxReply = 0) => (maxContext ? Math.max(replyRoom
 const moreRoom = (maxContext, wanted, had) => (maxContext && (had < wanted || had >= Math.floor(maxContext / 3))
     ? 'raise the context size in the profile\'s preset if the model can take more' : 'raise "Max Response Length" in the profile\'s preset');
 // Characters of lookup results one turn may read.
-const readBudget = maxContext => (maxContext ? clamp(maxContext * 2, 8000, 80000) : 80000);
+const readBudget = maxContext => (maxContext ? Math.max(clamp(maxContext * 2, 8000, 80000), Math.min(Math.floor(maxContext / 2), 240000)) : 80000);
+// Characters of one result: more with a big context, so a long preset or lorebook is read in one go.
+const resultMax = maxContext => clamp(Math.floor((maxContext || 0) / 4), 20000, 60000);
+// Characters of results from earlier messages that stay whole, so a follow-up doesn't read
+// everything again (none with a small context: there they go back as a line each).
+const keepResults = maxContext => (maxContext >= 32000 ? Math.min(60000, Math.floor(maxContext / 2)) : 0);
 
 // A reply cut to what it said (its proposals and lookups were replayed as stubs already).
 function sayOnly(m) {
@@ -91,4 +96,4 @@ function tooBigMessage(over, items = [], maxContext = 0) {
     return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultRoom, fit, tooBigMessage };
+module.exports = { MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };

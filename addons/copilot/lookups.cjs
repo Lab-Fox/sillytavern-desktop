@@ -239,11 +239,11 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 
 // Runs them in order. Returns { content (the message for the model), summary (lines for the panel) }.
 // limit: characters this step may read (what the turn has left); each result
-// gets an equal share, at most MAX_RESULT. seen: what was looked up in this
+// gets an equal share, at most max. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
-    const each = Math.max(500, Math.min(MAX_RESULT, Math.floor(limit / Math.max(1, lookups.length))));
+    const each = Math.max(500, Math.min(max, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
         if (signal?.aborted) break;
         const label = (SUMMARY[tool] || (() => tool))(args);

@@ -184,9 +184,14 @@ const own = (name, text, extra = '') => { fs.mkdirSync(pbDir, { recursive: true 
 const LONG = 'Write everything in the third person, past tense, and keep it under one hundred words.';
 const lastOf = r => r.at(-1).content;
 
-test('a fitting playbook rides at the end of every request of the turn, and only of that turn', async () => {
+test('a fitting playbook goes with every request of the turn, and only of that turn', async () => {
     const r = await turn('Make me a character card: a nervous baker', [{ say: 'Looking.', lookups: [{ tool: 'list_characters' }] }, { say: 'Here.' }]);
-    for (const q of requests) assert.match(lastOf(q), /<playbook name="make-card">[\s\S]*<\/playbook>\n\n<reminder>/);
+    assert.match(lastOf(requests[0]), /<playbook name="make-card">[\s\S]*<\/playbook>\n\n<reminder>/);
+    // The second request starts with all of the first but its closing reminder: what the user said and ticked keeps its place.
+    const [one, two] = requests, mine = one.length - 1;
+    assert.deepEqual(two.slice(0, mine), one.slice(0, mine));
+    assert.ok(one[mine].content.startsWith(`${two[mine].content}\n\n<reminder>`));
+    assert.match(lastOf(two), /^<lookup_results>[\s\S]*<\/lookup_results>\n\n<reminder>[^\n]*$/);
     assert.ok(lastOf(requests[0]).indexOf('</data>') < lastOf(requests[0]).indexOf('<playbook'));
     assert.deepEqual(r.s.messages[0].playbooks.map(p => [p.name, p.by]), [['make-card', 'auto']]);
     replies = [{ say: 'Hi.' }]; requests = [];
@@ -826,7 +831,7 @@ test('a finished plan is put away with the next message', async () => {
 
 test('the step limit offers to go on', async () => {
     const look = i => ({ say: 'x', lookups: [{ tool: 'read_messages', args: { from: i % 2, to: i % 2 } }] });
-    const r = await turn('Read it all', Array.from({ length: 6 }, (_, i) => look(i)));
+    const r = await turn('Read it all', Array.from({ length: 10 }, (_, i) => look(i)));
     assert.equal(r.msgs.at(-1).limit, true);
     const s = await again('go on', [{ say: 'ok' }]);
     assert.equal(s.messages.at(-1).content, 'ok');
@@ -1460,6 +1465,47 @@ test('a text as material: whole when it fits, else its beginning and read_text; 
     assert.equal(files(), 1);
     await H.sessionDelete(s.id, tab);
     assert.equal(files(), 0);
+});
+
+// ---- Batch 74: a busy provider, and what was read stays for the next message ----
+test('a provider that is busy is asked again by itself; one that wants money isn\'t', async () => {
+    let n = 0, says = 'API request failed: Got response status 429';
+    const what = [];
+    pushed = () => { H.state(tab).then(s => what.push(s.busy?.what)); };
+    world.onPage = x => { if (x === 'generate' && ++n === 1) throw new Error(says); };
+    const r = await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.equal(r.msgs.at(-1).content, 'Fine.');
+    assert.equal(n, 2);
+    assert.ok(what.includes('wait'));
+    n = 0; says = 'API request failed: status 429, insufficient credit';
+    const no = await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.equal(n, 1);
+    assert.ok(no.msgs.at(-1).error);
+    world.onPage = null; pushed = () => {};
+});
+
+test('what a stopped wait leaves: nothing', async () => {
+    let n = 0;
+    world.onPage = x => { if (x === 'generate') { n++; setTimeout(() => H.stop(), 50); throw new Error('Got response status 503'); } };
+    const r = await turn('How is it?', [{ say: 'Fine.' }]);
+    assert.equal(n, 1);
+    assert.equal(r.msgs.at(-1).stopped, true);
+    world.onPage = null;
+});
+
+test('what was looked up for the message before is still there, with room for it', async () => {
+    const was = world.context, look = [{ say: 'Reading.', lookups: [{ tool: 'read_card', args: { avatar: 'kit.png' } }] }, { say: 'Kit is tall.' }];
+    const next = async () => { replies = [{ say: 'As I said.' }]; requests = []; const p = new Promise(res => { finished = res; }); await H.send('And how tall?'); await p; return requests[0].map(m => m.content).join('\n'); };
+    await turn('Who is Kit?', look);
+    let all = await next();
+    assert.match(all, /read_card[^\n]*:\n[\s\S]*Kit is tall\.[\s\S]*<\/lookup_results>\n\(Read for an earlier message/);
+    assert.ok(!all.includes("<earlier_lookups>\n"));
+    // A small context gets a line instead.
+    world.context = 16000;
+    await turn('Who is Kit?', look);
+    all = await next();
+    assert.ok(all.includes("<earlier_lookups>\n") && !all.includes('Read for an earlier message'));
+    world.context = was;
 });
 
 // ---- Batch 73: the room for a reply ----

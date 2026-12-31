@@ -84,7 +84,7 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
     if (busyHere) showThinking(items.at(-1), st.busy.thinking);
     if (busyHere && st.busy.asks) items.push(askInternet(st.busy.asks));
     // Another session is answering: say which; Stop is only offered there.

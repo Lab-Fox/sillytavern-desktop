@@ -649,10 +649,10 @@ await P.ev(`await (async () => { const c = SillyTavern.getContext(); await fetch
 
 
 const before6 = fake.requests.length;
-for (let i = 0; i < 6; i++) fake.reply({ text: J(`Step ${i}.`, { lookups: [{ tool: 'list_presets' }] }) });
+for (let i = 0; i < 10; i++) fake.reply({ text: J(`Step ${i}.`, { lookups: [{ tool: 'list_presets' }] }) });
 await sendAndWait('Keep looking');
 const note = await Q.ev(`[...document.querySelectorAll('#log .msg .note')].at(-1)?.textContent || ''`);
-check('step limit', fake.requests.length - before6 === 6 && /Stopped after 6 rounds/.test(note), `${fake.requests.length - before6} requests | ${note}`);
+check('step limit', fake.requests.length - before6 === 10 && /Stopped after 10 rounds/.test(note), `${fake.requests.length - before6} requests | ${note}`);
 
 fake.reply({ text: J('Looking.', { lookups: [{ tool: 'list_characters' }] }) });
 fake.reply({ text: J('y'.repeat(400)), chunks: 40, delayMs: 150 });

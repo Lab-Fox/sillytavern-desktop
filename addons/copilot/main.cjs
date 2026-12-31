@@ -32,8 +32,8 @@ const memory = require('./memory.cjs');
 const steps = require('./steps.cjs');
 const summary = require('./summary.cjs');
 
-const MAX_STEPS = 6;
-const WEB_STEPS = 10;        // with the internet: a search, a few pages, then the work
+const MAX_STEPS = 10;
+const WEB_STEPS = 14;        // with the internet: a search, a few pages, then the work
 const BUILD_STEPS = 14;      // while an extension is built: writing it, looking things up, and five rounds of correcting
 const BUILDERS = ['make-extension', 'make-overhaul']; // their playbooks
 const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
@@ -279,10 +279,31 @@ const setPerProfile = (key, value) => { const m = api.storage.get(key, {}); m[pe
 // A reply longer than the model can write is refused by some providers: asked again
 // for a usual length, and that is kept for this connection until the app restarts.
 const SAFE_ROOM = 8192, tight = new Set();
+// A provider that is busy for a moment, or a connection that broke off: tried again by itself
+// (never when a part of the reply was there already).
+const BUSY = /\b(429|50[234]|529)\b|too many requests|rate.?limit|overloaded|temporarily|ECONNRESET|ETIMEDOUT|socket hang up|failed to fetch|network error/i;
+const PAID = /quota|credit|balance|billing|insufficient/i; // (waiting doesn't help there)
+const WAITS = [3000, 10000];
+const pause = (ms, signal) => new Promise((ok, no) => {
+    const stop = () => { clearTimeout(t); no(new Error('The request was stopped (aborted).')); }, t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+});
 const REFUSED = /\b400\b|bad request|max\w*[ _](completion_|output_|new_)?tokens|too many tokens|maximum (output|allowed)/i;
 async function generate(messages, maxTokens, { signal, onChunk, overridePayload } = {}) {
     const p = await profileInfo(), key = [p.id, p.api, p.model].join('|');
-    const send = max => api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens: max, stream: perProfile('streamOff', false) !== true, steady: perProfile('steadyOff', false) !== true, ...(overridePayload ? { overridePayload } : {}) }, { signal, onChunk });
+    let came = false;
+    const heard = c => { came = true; onChunk?.(c); };
+    const send = async max => {
+        for (let n = 0; ; n++) {
+            try { return await once(max); } catch (e) {
+                if (signal?.aborted || came || n >= WAITS.length || !BUSY.test(e.message || '') || PAID.test(e.message || '')) throw e;
+                const was = busy?.what;
+                if (busy) { busy.what = 'wait'; push({ type: 'step', sessionId: busy.sessionId }); }
+                try { await pause(WAITS[n], signal); } finally { if (busy) { busy.what = was; push({ type: 'step', sessionId: busy.sessionId }); } }
+            }
+        }
+    };
+    const once = max => api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, maxTokens: max, stream: perProfile('streamOff', false) !== true, steady: perProfile('steadyOff', false) !== true, ...(overridePayload ? { overridePayload } : {}) }, { signal, onChunk: heard });
     if (maxTokens <= SAFE_ROOM) return send(maxTokens);
     if (tight.has(key)) return send(SAFE_ROOM);
     try { return await send(maxTokens); } catch (e) {
@@ -353,7 +374,7 @@ const MAX_RECORD = 12000; // characters
 const recordSize = maxContext => (maxContext ? Math.max(1500, Math.min(MAX_RECORD, Math.floor(maxContext * 0.5))) : MAX_RECORD);
 const summedUp = (s, end = s.messages.length) => { const n = s.summary?.upTo; return Number.isInteger(n) && n > 0 && n <= end ? n : 0; };
 const recordOf = (s, end, max) => { const n = summedUp(s, end); return n ? [{ role: 'user', content: summary.record(s.messages.slice(0, n), { notes: s.summary.notes, max }) }] : []; };
-const talk = (s, maxContext) => [...recordOf(s, undefined, recordSize(maxContext)), ...protocol.history(s.messages.slice(summedUp(s)), { current: false })];
+const talk = (s, maxContext, whole = 0) => [...recordOf(s, undefined, recordSize(maxContext)), ...protocol.history(s.messages.slice(summedUp(s)), { current: false, whole })];
 
 const proposalsIn = s => (s?.messages || []).flatMap(m => m.proposals || []);
 const stepsNow = s => steps.view(s?.steps, proposalsIn(s));
@@ -406,8 +427,10 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
         try { made.push(await ctx.parts(page, item, c)); } catch (e) { made.push(ctx.noteBlock(item, e)); }
     }
     const blocks = made.map(x => (typeof x === 'string' ? x : ctx.assemble(x)));
-    // What is open and the material change as the user chats on, so they go in the
-    // tail: the start of the request (instructions + conversation) stays the same.
+    // What is open and the material change as the user chats on, so they go behind the
+    // user's message, not in front: instructions and conversation stay the same. They keep that
+    // place while the turn goes on, and what a look-up brings comes after them: each request
+    // of a turn starts like the one before, and a provider with a cache reads only what is new.
     const maxContext = profile.maxContext;
     const now = prompt.nowText(await page('now').catch(() => null));
     // ("Go on." may be the button's: the message before it tells the language)
@@ -424,13 +447,19 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // The running message's playbooks, for the whole turn (a deleted one is just gone).
     let guides = (extra ? typed : msgs[start]?.playbooks || []).map(p => ({ ...books.get(p.name), by: p.by })).filter(p => p.text);
     let without = []; // playbooks there was no room for
-    const tailOf = () => [now, memoryTail(s, c, { notes }), ctx.material(blocks), ...guides.map(playbooks.block), ...without.map(p => `(The playbook "${p.name}" doesn't fit into this request: go on without it.)`), tier === 'small' ? detailsFor(s, extra, guides) : '', steps.block(stepsNow(s)), s.askOnly ? prompt.ASK_ONLY : '', prompt.reminder(said)].filter(Boolean).join('\n\n');
+    const headOf = () => [now, memoryTail(s, c, { notes }), ctx.material(blocks), ...guides.filter(p => p.by !== 'model').map(playbooks.block)].filter(Boolean).join('\n\n');
+    // (a playbook the model read comes while the turn runs already: behind what it looked up)
+    const tailOf = () => [...guides.filter(p => p.by === 'model').map(playbooks.block), ...without.map(p => `(The playbook "${p.name}" doesn't fit into this request: go on without it.)`), tier === 'small' ? detailsFor(s, extra, guides) : '', steps.block(stepsNow(s)), s.askOnly ? prompt.ASK_ONLY : '', prompt.reminder(said)].filter(Boolean).join('\n\n');
     let tail = tailOf();
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
     // lookup before the running turn goes back as a summary.)
-    const runningOf = newest => [...protocol.history(msgs.slice(start), { newest }), ...(retry ? [{ role: 'user', content: retry }] : [])];
-    let running = runningOf(false), forgot = false;
+    const runningOf = newest => {
+        const [asked, ...rest] = protocol.history(msgs.slice(start), { newest }), head = headOf();
+        return [{ ...asked, content: [asked.content, head].filter(Boolean).join('\n\n') }, ...rest, ...(retry ? [{ role: 'user', content: retry }] : [])];
+    };
+    let forgot = false, running = runningOf(forgot);
+    const again = () => { running = runningOf(forgot); tail = tailOf(); return fit(); };
     const usual = building ? budget.buildRoom(maxContext, profile.maxReply) : budget.replyRoom(maxContext, profile.maxReply);
     let space = room ?? usual;
     let pinned = recordOf(s, start, recordSize(maxContext));
@@ -445,8 +474,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
             const shorter = await ctx.shorten(made[i], fitted.over + 40, count);
             if (!shorter) continue;
             blocks[i] = ctx.assemble(shorter);
-            tail = tailOf();
-            fitted = await fit();
+            fitted = await again();
         }
     };
     await shorten();
@@ -460,9 +488,9 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     await lessRoom();
     // Then what this turn looked up before its last step goes back as a line.
     if (!fitted.ok && msgs.slice(start).filter(m => m.role === 'lookup').length > 1) {
-        running = runningOf(forgot = true);
+        forgot = true;
         space = room ?? usual;
-        fitted = await fit();
+        fitted = await again();
         await shorten();
         await lessRoom();
     }
@@ -472,20 +500,24 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     if (!fitted.ok && guides.some(p => p.by !== 'user')) {
         without = guides.filter(p => p.by !== 'user');
         guides = guides.filter(p => p.by === 'user');
-        tail = tailOf();
-        fitted = await fit();
+        fitted = await again();
     }
     // Then what it remembers (never the house rules).
     if (!fitted.ok && hasNotes(s, c)) {
         remembered = '';
         notes = false;
-        tail = tailOf();
-        fitted = await fit();
+        fitted = await again();
     }
     if (!fitted.ok) {
         let sizes = [];
         try { sizes = await count(blocks); } catch { /* sizes unknown */ }
         throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })), maxContext)), { tooBig: true });
+    }
+    // Room to spare: what was looked up for the messages before stays whole (at most half of what is left).
+    const whole = budget.keepResults(maxContext), more = whole ? protocol.history(msgs.slice(summedUp(s, start), start), { current: false, whole }) : older;
+    if (whole && more.some((m, i) => m.content !== older[i].content)) {
+        const [a, b] = [await count(more.map(m => m.content)), await count(older.map(m => m.content))].map(l => l.reduce((n, x) => n + x, 0));
+        if (fitted.older <= fitted.left && fitted.older + a - b <= fitted.left / 2) fitted = { ...fitted, history: [...pinned, ...more, ...running] };
     }
     // (room: what the reply may take in this request; left: the tokens there were for
     // the older conversation; forgot: the turn's earlier results aren't in it)
@@ -574,7 +606,7 @@ async function mayGoOnline(tool, args, signal) {
 }
 // Runs a reply's lookups, with results as big as the next request has room for
 // (a text's tokens are only known once it is there: too big is read again, shorter).
-async function lookUp(wanted, { messages, limit, signal, attach, seen, session }) {
+async function lookUp(wanted, { messages, limit, max, signal, attach, seen, session }) {
     const talked = session?.messages || [];
     const turn = talked.slice(talked.findLastIndex(m => m.role === 'user') + 1);
     const tokens = async texts => (await count(texts)).reduce((n, x) => n + x, 0);
@@ -584,7 +616,7 @@ async function lookUp(wanted, { messages, limit, signal, attach, seen, session }
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; }, online: async (tool, args) => (await mayGoOnline(tool, args, signal) ? readSession(session.id, sessionsDir())?.messages || [] : null) });
+        found = await lookups.run(api, wanted, signal, { limit: most, max, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; }, online: async (tool, args) => (await mayGoOnline(tool, args, signal) ? readSession(session.id, sessionsDir())?.messages || [] : null) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -623,7 +655,7 @@ async function contextView() {
     const session = `${(await setupOf(s, profile)).text}${web.told(api, internetOn(), tier)}${mine}${memory.rulesText(snap)}`;
     const now = prompt.nowText(await page('now').catch(() => null));
     const end = [now, tier === 'small' ? detailsFor(s, null, []) : '', steps.block(stepsNow(s))].join('\n');
-    const [a, b, d, e, remembered, rule, ...turns] = await count([prompt.base(tier), session, end, prompt.REMINDER, notes, ctx.MATERIAL_RULE, ...talk(s, maxContext).map(m => m.content)]);
+    const [a, b, d, e, remembered, rule, ...turns] = await count([prompt.base(tier), session, end, prompt.REMINDER, notes, ctx.MATERIAL_RULE, ...talk(s, maxContext, budget.keepResults(maxContext)).map(m => m.content)]);
     const system = a + b + d + e + remembered;
     const conversation = turns.reduce((n, x) => n + x, 0);
     const ticked = items.filter(it => it.on && !it.error);
@@ -975,18 +1007,17 @@ function inPlainWords(text) {
 // reply). Counted by SillyTavern's tokenizer: the provider's own count differs a little.
 async function countSent(cost, messages) {
     const [system, ...talk] = messages;
-    // The last message of the user's side ends with the tail: blocks of material, our own
-    // instructions, and what was typed. After a lookup it stands behind the results.
-    const END = '</lookup_results>', at = talk.findLastIndex(m => m.role === 'user'), looked = [], rest = [];
-    let last = '';
-    talk.forEach((m, i) => {
-        const found = m.content.startsWith('<lookup_results>'), cut = found ? m.content.lastIndexOf(END) + END.length : 0;
-        if (i !== at) return void (found ? looked : rest).push(m.content);
-        if (found) looked.push(m.content.slice(0, cut));
-        last = m.content.slice(cut);
-    });
-    const take = re => { const found = last.match(re) || []; last = last.replace(re, ''); return found; };
-    const parts = { material: take(/<data [\s\S]*?<\/data>/g), instructions: [system.content, ...take(/<(playbook|how_to|steps|reminder)\b[\s\S]*?<\/\1>/g)], lookups: looked, conversation: [...rest, last] };
+    // In the user's messages: results of look-ups, blocks of material, our own instructions, and what was typed.
+    const END = '</lookup_results>', looked = [];
+    let typed = '';
+    const rest = talk.filter(m => m.role !== 'user').map(m => m.content);
+    for (const { content } of talk.filter(m => m.role === 'user')) {
+        const cut = content.startsWith('<lookup_results>') ? content.lastIndexOf(END) + END.length : 0;
+        if (cut) looked.push(content.slice(0, cut));
+        typed += `\n${content.slice(cut)}`;
+    }
+    const take = re => { const found = typed.match(re) || []; typed = typed.replace(re, ''); return found; };
+    const parts = { material: take(/<data [\s\S]*?<\/data>/g), instructions: [system.content, ...take(/<(playbook|how_to|steps|reminder)\b[\s\S]*?<\/\1>/g)], lookups: looked, conversation: [...rest, typed] };
     cost.requests++;
     cost.parts ??= {};
     for (const [k, list] of Object.entries(parts)) {
@@ -1333,7 +1364,7 @@ async function run(s) {
                 // Too much read in this turn: the model answers with what it has.
                 const found = read >= READ_BUDGET
                     ? { content: `<lookup_results>\nERROR: too much was read in this turn (over ${READ_BUDGET} characters). Answer with what you have, or ask the user to narrow it down.\n</lookup_results>`, summary: ['Stopped looking things up: too much read in one go'] }
-                    : await lookUp(wanted, { messages, limit: READ_BUDGET - read, signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
+                    : await lookUp(wanted, { messages, limit: READ_BUDGET - read, max: budget.resultMax(maxContext), signal: ctl.signal, attach, seen, session: readSession(s.id, dir) });
                 busy.what = '';
                 if (!wanted.some(l => /^try_/.test(l.tool))) read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');

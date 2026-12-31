@@ -743,13 +743,22 @@ function normalized(m, { code = true } = {}) {
 // current: false = none of these messages is the running turn (every lookup
 // result goes back as a summary).
 // (newest: of the running turn's lookups only the last one in full)
-function history(messages, { current = true, newest = false } = {}) {
+// whole: characters of the newest results from before the turn that stay as they were.
+function history(messages, { current = true, newest = false, whole = 0 } = {}) {
     let turn = current ? 0 : Infinity;
     if (current) messages.forEach((m, i) => { if (m.role === 'user') turn = i; });
     if (current && newest) turn = Math.max(turn, messages.findLastIndex(m => m.role === 'lookup') - 1);
+    const stay = new Set();
+    for (let i = messages.length - 1, room = whole; i >= 0 && room > 0; i--) {
+        const m = messages[i];
+        if (m.role !== 'lookup' || i > turn) continue;
+        room -= m.content.length;
+        if (room >= 0) stay.add(i);
+    }
     return messages.flatMap((m, i) => {
         if (m.role === 'user') return [{ role: 'user', content: m.content }];
         if (m.role === 'lookup') {
+            if (stay.has(i)) return [{ role: 'user', content: `${m.content}\n(Read for an earlier message of the user: look again if it may have changed since.)` }];
             if (i > turn) return [{ role: 'user', content: m.content }];
             // Older results only as a short, fenced summary (its arguments were the model's words).
             const items = (m.summary || []).map(s => String(s).slice(0, EARLIER_ITEM).replace(/</g, '‹'));

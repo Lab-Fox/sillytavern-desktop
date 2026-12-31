@@ -1,4 +1,4 @@
-// Co-pilot (Batch 73): room to think, and a reply that shows while it is written.
+// Co-pilot (Batches 73 and 74): room to think, a reply that shows while it is written, and requests that start like the one before.
 // A fake model answers: nothing reaches a real provider.
 //   node tests/app/room73.mjs [--shots <folder>]
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS.
@@ -60,6 +60,16 @@ try {
     // ---- a model that can't write that much ----
     await preset(1048576, 90000); fake.reply({ status: 400, error: 'max_tokens is too large' }); fake.reply(J('Shorter is fine.')); n = fake.requests.length; await type('And now?'); await waitFor(async () => fake.requests.length >= n + 2, 30000); await idle();
     check('refused for its length: asked for less', room(-2) === 90000 && room(-1) === 8192 && (await last()).includes('Shorter is fine.'), `${room(-2)},${room(-1)} ${(await last()).slice(0, 200)}`);
+
+    // ---- a turn with a look-up, the message after it, and a busy provider ----
+    await Q.ev(`document.querySelector('#btnNew')?.click(); 'ok'`); await sleep(800); n = fake.requests.length;
+    fake.reply(J('Reading.', { lookups: [{ tool: 'read_card', args: { avatar: 'default_Seraphina.png' } }] })); fake.reply(J('She guards the glade.')); await type('Who is she?'); await waitFor(async () => fake.requests.length >= n + 2, 30000); await idle();
+    const [r1, r2] = fake.requests.slice(n).map(r => r.body.messages), same = r1.findIndex((m, i) => m.content !== r2[i]?.content);
+    check('the second request starts like the first, up to the closing reminder', same === r1.length - 1 && r1[same].content.startsWith(`${r2[same].content}\n\n<reminder>`) && /<data /.test(r2[same].content) && /^<lookup_results>[\s\S]*<\/lookup_results>\n\n<reminder>/.test(r2.at(-1).content), `${same} of ${r1.length}, ${r2.length}`);
+    n = fake.requests.length; fake.reply({ status: 429, error: 'busy' }); fake.reply(J('Still she.')); await type('Sure?');
+    check('a busy provider: it says so', await waitFor(() => Q.ev(`/Trying again in a moment/.test(document.querySelector('#log .pending')?.innerText || '')`), 8000)); await shot('busy');
+    await waitFor(async () => fake.requests.length >= n + 2, 30000); await idle(); check('and asks again by itself', fake.requests.length === n + 2 && (await last()).includes('Still she.'), (await last()).slice(0, 200));
+    check('what it read for the message before is still there', /read_card[\s\S]*Read for an earlier message/.test(fake.requests.at(-1).body.messages.map(m => m.content).join('\n')));
 
     // ---- in one piece ----
     await Q.ev(`document.querySelector('#btnOptions').click(); 'ok'`); await waitFor(() => Q.ev(`document.querySelector('#streamBox').checked`)); await shot('options');
