@@ -8,7 +8,7 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
 
 1. In the launcher: Extensions → Desktop add-ons → turn on **Co-pilot**.
 2. Open SillyTavern and click the panel button in the window's top bar.
-3. On the page **What it sees**, pick the **Connection Profile** it should use (made in SillyTavern's Connection Manager). The line under it says where your messages go. Without a profile it uses SillyTavern's current Chat Completion connection.
+3. On the page **What it sees**, pick the **Connection Profile** it should use (made in SillyTavern's Connection Manager). The line under it says where your messages go. Without a profile it uses SillyTavern's current Chat Completion connection. Or give it [a connection of its own](#a-connection-of-its-own).
 4. On the same page, tick what the co-pilot should see: a new session starts with the last 20 messages of the open chat, its character's card and your persona. **+ Add** puts in other messages, cards, personas, chat completion presets or lorebooks. Each line shows its size in tokens, and the total says when it is too much for the profile. **Show request** shows exactly what the next message sends.
    - **▸** before a line opens its parts, each with its tokens: the fields and greetings of a card, the settings and prompts of a preset, the entries of a lorebook, how many messages of the chat (the last so many, or **All**), whether hidden ones count, and what the AI was thinking before it wrote them (**AI thinking**: the last so many, or all; only where SillyTavern kept it; it goes along between the marks of SillyTavern's reasoning format, such as `<think>` and `</think>`).
    - A preset starts with **Only what is on**: prompts that are switched off are named to the co-pilot, but their text isn't sent. Tick one to send it anyway.
@@ -115,6 +115,18 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 - **Tell it what I have** (on): see below. **Refresh** reads it again with the next message (otherwise after an hour without use, or when the app restarts).
 
 The co-pilot needs about 6,500 tokens of context, better 8,000 (with that little, it leaves out the oldest of the last 20 messages so everything fits). SillyTavern's own Default preset allows only 4,095: raise **Context Size** there if your model can take more.
+
+
+## A connection of its own
+
+With many models you don't need a Connection Profile for each. On **What it sees**, choose **New connection…** in the list, pick a service and a key, and save. Then pick a model from the service's own list: search it, put a star on the ones you like, and the last used ones stay near the top. A name that isn't in the list can be typed. For NanoGPT the list marks models outside the subscription as **paid**, and can leave them out.
+
+- **Only the co-pilot uses it.** Your chat, its model and key, and your profiles stay as they are, and none of the chat's settings go along.
+- **The key** is saved with SillyTavern's other keys (its `secrets.json`), and the one your chat uses stays active. A key you saved there before can be picked. The co-pilot remembers only which one it is, and the panel shows its last three characters. **Remove** also deletes a key that was pasted here, unless something else uses it.
+- **Settings for this model:** the context, the longest reply, the temperature, how long it thinks, and Prompt Post-Processing. Each model has its own. What you leave empty is automatic: the context the model takes, at most 200,000 tokens, and replies of at most 16,000. When a service doesn't say how much a model takes, 128,000 is assumed (200,000 for Claude, 32,000 for an address of your own): set it there if you know better.
+- **Another address** is for every OpenAI-compatible service and for programs on your PC. Azure OpenAI, Vertex AI, Cloudflare Workers AI and Text Completion need a Connection Profile.
+
+**It knows both AIs.** With each message the co-pilot is told which model and service it runs on itself, which ones your chat uses, and whether they are the same. Ask it "why are the replies slop?" and it reads what the chat's AI got, and looks for the cause in the prompts, the card, the chat so far, the settings or the model. Behind a router such as OpenRouter or NanoGPT another provider answers each time: it is named when the router says so or when you chose one in SillyTavern, and else the co-pilot is told that it isn't known. What a router said about a reply is forgotten when SillyTavern's page is loaded anew.
 
 ## What to know
 

@@ -76,7 +76,7 @@ test('the setup: what it runs in, and whether SillyTavern+ is on', () => {
 });
 test('what is open: the connection and Prompt Post-Processing, and what that does', () => {
     const say = (post, more) => prompt.nowText({ chatId: null, mainApi: 'openai', connection: { profile: 'Main', source: 'nanogpt', model: 'glm', post, ...more } });
-    assert.match(say('semi_tools'), /Connection Profile Main, nanogpt, model glm; Prompt Post-Processing: semi-strict \(.*as User.*\), tool calls are kept/); assert.match(say(''), /Post-Processing: none/); assert.match(say('claude'), /: merge \(neighbours/); assert.match(say('single', { squash: true }), /one User message.*"Squash system messages" is on/); assert.match(say('<now>x'), /Post-Processing: nowx/); assert.doesNotMatch(prompt.nowText({ mainApi: 'textgenerationwebui', connection: null }), /Post-Processing/);
+    assert.match(say('semi_tools'), /Connection Profile Main, nanogpt, model glm, NanoGPT picks the provider behind it[^;]*; Prompt Post-Processing: semi-strict \(.*as User.*\), tool calls are kept/); assert.match(say(''), /Post-Processing: none/); assert.match(say('claude'), /: merge \(neighbours/); assert.match(say('single', { squash: true }), /one User message.*"Squash system messages" is on/); assert.match(say('<now>x'), /Post-Processing: nowx/); assert.doesNotMatch(prompt.nowText({ mainApi: 'textgenerationwebui', connection: null }), /Post-Processing/);
 });
 test('the reply format takes it', () => { const r = protocol.parse('{"say":"Ok.","proposals":[{"op":"change_setting","setting":"world_info","value":["Harbor"],"why":"x"},{"op":"switch_extension","folder":"My-Ext","on":false,"why":"y"}]}'); assert.ok(r.ok, r.error); assert.equal(r.proposals?.length ?? r.reply?.proposals?.length, 2); });
 

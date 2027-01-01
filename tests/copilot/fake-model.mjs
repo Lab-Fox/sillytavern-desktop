@@ -7,16 +7,18 @@
 //   m.reply({ text: 'Reading.', calls: [{ name: 'read_card', args: { avatar: 'k.png' } }] });  // tool calls, in pieces
 //   m.reply({ status: 500, error: 'boom' });
 //   m.reply({ text: 'Hello there', chunks: 4, drop: 2 });    // the connection breaks after two pieces
-//   m.requests  → [{ body, closedEarly }]
+//   m.requests  → [{ body, headers, closedEarly }]
+//   m.models.list = [...]                                    // what GET /models answers; m.models.asked: the headers it came with
 import http from 'http';
 
 export async function start({ port = 20130 } = {}) {
     const script = [];
-    const requests = [];
+    const requests = [], models = { list: [{ id: 'fake-model', object: 'model' }], asked: [] };
     const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && /\/models$/.test(req.url)) {
+            models.asked.push(req.headers);
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ object: 'list', data: [{ id: 'fake-model', object: 'model' }] }));
+            res.end(JSON.stringify({ object: 'list', data: models.list }));
             return;
         }
         if (req.method !== 'POST' || !/\/chat\/completions$/.test(req.url)) { res.writeHead(404); res.end(); return; }
@@ -24,7 +26,7 @@ export async function start({ port = 20130 } = {}) {
         for await (const c of req) raw += c;
         let body = {};
         try { body = JSON.parse(raw); } catch { /* recorded as is */ }
-        const entry = { body, closedEarly: false };
+        const entry = { body, headers: req.headers, closedEarly: false };
         requests.push(entry);
         const next = script.shift() || { text: 'OK' };
         if (next.status) {
@@ -65,7 +67,7 @@ export async function start({ port = 20130 } = {}) {
     await new Promise(r => server.listen(port, '127.0.0.1', r));
     return {
         url: `http://127.0.0.1:${port}/v1`,
-        requests,
+        requests, models,
         reply: item => { script.push(item); },
         close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }),
     };

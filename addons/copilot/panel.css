@@ -412,3 +412,28 @@ main > .step.sys::after { background: var(--muted); }
 #madeReview .part { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 5px; }
 #madeReview > .target { font-weight: 600; font-size: 16px; }
 #madeReview > .outside { color: var(--warn); }
+
+/* A connection of its own: the model, its numbers, the form */
+#ownRow { margin-top: 6px; }
+#btnOwnModel { flex: 1; min-width: 0; text-align: start; overflow-wrap: anywhere; }
+#btnOwnModel::after { content: "▾"; float: right; color: inherit; opacity: 0.7; }
+#ownModels, #ownForm { margin-top: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+#ownList { max-height: min(46vh, 420px); overflow-y: auto; }
+#ownList h4 { margin: 6px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.model { display: flex; }
+.model .star { padding: 0; width: 28px; background: none; color: var(--muted); flex: none; }
+.model .star[aria-pressed="true"] { color: var(--accent); }
+#ownList .pick { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; text-align: start; background: none; padding: 4px 6px; font-size: 13px; }
+#ownList .pick:hover { background: var(--raise); }
+#ownList .pick[aria-current] { color: var(--accent); font-weight: 600; }
+#ownList .pick .id { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#ownList .pick .facts { color: var(--muted); font-size: 12px; font-weight: 400; flex: none; }
+#ownList .pick.typed { width: 100%; }
+#ownTune { margin-top: 6px; font-size: 13px; }
+#ownTune summary { cursor: pointer; color: var(--muted); }
+#ownTune label, #ownForm label { display: grid; grid-template-columns: minmax(90px, 2fr) 3fr; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
+#ownForm label { margin-top: 0; }
+#ownTune label > *, #ownForm label > * { min-width: 0; width: 100%; }
+#ownErr:empty, #ownNote:empty, #tuneSays:empty { display: none; }
+#ownErr { color: var(--bad); font-size: 13px; }
+#btnOwnRemove { margin-left: auto; }

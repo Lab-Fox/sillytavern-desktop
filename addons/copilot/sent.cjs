@@ -170,7 +170,7 @@ function analyze(record, { chat, entries, settings }) {
     const sent = msgs.filter(m => got.has(m)).map(m => ({ index: m.index, name: m.name, text: sentText(m) }));
     const parts = [part('chat', sent.map(m => m.text).join('\n')), part('card', join(card), card.map(x => x[0])), part('persona', join(persona)), part('lorebooks', lore.map(e => e.text).join('\n')),
         part('notes', join(notes), notes.map(x => x[0])), part('other', rest(frame, known))].filter(p => p.text.trim());
-    return { index: record.index, name: record.name, api: record.api, model: record.model, preset: record.preset, maxContext: record.maxContext, swipes: record.swipes, pictures: record.pictures || 0, chat: messages, fits,
+    return { index: record.index, name: record.name, api: record.api, model: record.model, by: record.by || '', preset: record.preset, maxContext: record.maxContext, swipes: record.swipes, pictures: record.pictures || 0, chat: messages, fits,
         // (with who said it: the text a model reads)
         chatText: sent.map(m => [m.index, `#${m.index} ${m.name}: ${m.text}`]), parts, entries: lore.map(e => ({ book: e.book, uid: e.uid, comment: e.comment, position: e.position, why: e.why, text: e.text })) };
 }
@@ -204,7 +204,7 @@ const fmt = n => Number(n || 0).toLocaleString('en-US');
 function text(a, tokens, before = null) {
     const of = key => a.parts.find(p => p.key === key), share = n => (tokens.total ? ` (${Math.round(n / tokens.total * 100)} %)` : '');
     const size = key => { const n = tokens.parts[key] || 0; return `${fmt(n)} tokens${share(n)}`; };
-    const out = [`Reply ${a.index} (${a.name})${[a.api, a.model].some(Boolean) ? `, from ${[a.api, a.model].filter(Boolean).join(', ')}` : ''}${a.preset ? `, preset ${a.preset}` : ''}.`,
+    const out = [`Reply ${a.index} (${a.name})${[a.api, a.model].some(Boolean) ? `, from ${[a.api, a.model].filter(Boolean).join(', ')}${a.by ? ` (the provider behind it: ${String(a.by).replace(/[<>\s]+/g, ' ')})` : ''}` : ''}${a.preset ? `, preset ${a.preset}` : ''}.`,
         `The AI got about ${fmt(tokens.total)} tokens${a.maxContext ? `; there was room for ${fmt(a.maxContext)}` : ''}.`, sentLine(a)];
     if (a.swipes?.count > 1 && a.swipes.shown !== a.swipes.count - 1) out.push(`SillyTavern only keeps the prompt of the newest of its ${a.swipes.count} swipes: the one on screen may have been made from something else.`);
     if (of('chat')) out.push(`- Chat: ${size('chat')}.`);
@@ -270,7 +270,7 @@ function view(g) {
     const was = before && new Set(before.entries.map(id)), is = new Set(a.entries.map(id));
     const row = e => ({ book: e.book, uid: e.uid, comment: e.comment, why: e.why });
     const textOf = p => (p.key === 'chat' ? a.chatText.map(x => x[1]).join('\n') : p.key === 'lorebooks' ? a.entries.map(e => `${keys.name(e)}\n${e.text}`).join('\n\n') : p.text);
-    return { chatId: g.chatId, records: g.records, index: g.index, name: a.name, model: a.model, preset: a.preset, maxContext: a.maxContext, total: tokens.total, swipes: a.swipes, pictures: a.pictures, chat: { ...a.chat, lost: undefined }, fits: a.fits,
+    return { chatId: g.chatId, records: g.records, index: g.index, name: a.name, model: a.model, by: a.by, preset: a.preset, maxContext: a.maxContext, total: tokens.total, swipes: a.swipes, pictures: a.pictures, chat: { ...a.chat, lost: undefined }, fits: a.fits,
         parts: a.parts.map(p => { const t = textOf(p); return { key: p.key, label: p.label, of: p.of, tokens: tokens.parts[p.key] || 0, text: t.length > SHOWN ? `${t.slice(0, SHOWN)}\n…(${fmt(t.length - SHOWN)} more characters)` : t }; }),
         entries: a.entries.map(e => ({ ...row(e), fresh: !!was && !was.has(id(e)) })), gone: (before?.entries || []).filter(e => !is.has(id(e))).map(row), before: before ? before.index : null };
 }

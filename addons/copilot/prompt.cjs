@@ -9,6 +9,7 @@
 // The SillyTavern facts below come from its source and docs (1.19), never
 // from memory: a wrong one would be repeated in every session.
 'use strict';
+const who = require('./who.cjs');
 const { TOOLS, OPS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN } = require('./protocol.cjs');
 const { SETTINGS } = require('./apply-preset.cjs');
 const { builtIns } = require('./playbooks.cjs');
@@ -301,7 +302,8 @@ function postText(v) {
     return `${Object.hasOwn(POST, kind) ? POST[kind] : name(kind, 30)}${/_tools$/.test(s) ? ', tool calls are kept' : ''}`;
 }
 // What is open now, on one line ('' when SillyTavern's page can't tell).
-function nowText(n) {
+// mine: the connection that answers here (who.cjs).
+function nowText(n, mine = null) {
     if (!n) return '';
     const out = [];
     if (!n.chatId) out.push('No chat is open');
@@ -312,11 +314,13 @@ function nowText(n) {
     if (n.preset) out.push(`chat completion preset selected: ${exact(n.preset) ?? `${name(n.preset)} (its exact name is in list_presets)`}`);
     if (n.connection) {
         const k = n.connection;
-        out.push(`the chat's AI: ${[k.profile && `Connection Profile ${name(k.profile)}`, k.source && name(k.source), k.model && `model ${name(k.model)}`].filter(Boolean).join(', ') || 'not chosen'}`, `Prompt Post-Processing: ${postText(k.post)}${k.squash ? ', and "Squash system messages" is on' : ''}`);
+        const from = { ...k, api: k.source }, behind = k.model ? [k.url ? `at ${who.place(from, isLocal)}` : '', who.provider(from)].filter(Boolean) : [];
+        out.push(`the chat's AI: ${[k.profile && `Connection Profile ${name(k.profile)}`, k.source && name(k.source), k.model && `model ${name(k.model)}`, ...behind].filter(Boolean).join(', ') || 'not chosen'}`, `Prompt Post-Processing: ${postText(k.post)}${k.squash ? ', and "Squash system messages" is on' : ''}`);
     }
     if (n.connection?.fit?.no?.length) out.push(`this model doesn't take: ${n.connection.fit.no.map(x => name(x, 30)).join(', ')} (not sent)`);
     if (n.connection?.fit?.effort) out.push(n.connection.fit.effort.length ? `its levels of reasoning effort: ${n.connection.fit.effort.map(x => name(x, 20)).join(', ')}` : 'it has no reasoning effort');
     if (n.textApi) { const t = n.textApi; out.push(`the chat's AI: Text Completion${[t.type && `, ${name(t.type)}`, t.model && `, model ${name(t.model)}`].filter(Boolean).join('')}`, `context template ${name(t.context) || 'none'}, ${t.instruct ? `instruct template ${name(t.instruct)}` : 'instruct mode off'}${t.sysprompt ? `, system prompt ${name(t.sysprompt)}` : ''}`); }
+    { const k = n.connection, t = who.tell(mine, k ? { ...k, api: k.source } : n.textApi ? { api: n.textApi.type, model: n.textApi.model, url: mine?.mode === 'tc' ? mine.url : '' } : null, isLocal); if (t) out.push(t); }
     if (n.mainApi && n.mainApi !== 'openai') out.push('SillyTavern is set to Text Completion, so chat completion presets don\'t apply to its replies');
     if (n.chatId) {
         const books = (n.lorebooks || []).filter(exact).slice(0, 10), more = (n.lorebooks || []).length - books.length;

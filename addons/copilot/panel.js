@@ -42,7 +42,7 @@ function drawAll() {
 // still loading): looked for again now and then, so the panel doesn't go on
 // saying so when it is back.
 let looked = 0;
-const profileLost = () => !!st.profileId && !profiles?.profiles?.some(p => p.id === st.profileId) && Date.now() - looked > 3000;
+const profileLost = () => !!st.profileId && !profiles?.profiles?.some(p => p.id === st.profileId) && !ownOf(st.profileId) && Date.now() - looked > 3000;
 async function loadProfiles() {
     clearTimeout(retry);
     looked = Date.now();
@@ -953,10 +953,12 @@ function renderProfiles() {
     const list = profiles?.available ? profiles.profiles : [];
     const opts = [el('option', null, 'SillyTavern\'s current connection')];
     opts[0].value = '';
-    for (const p of list) { const o = el('option', null, p.name); o.value = p.id; opts.push(o); }
+    const own = profiles?.own || [], group = (label, l) => { const g = el('optgroup'); g.label = label; g.append(...l.map(p => { const o = el('option', null, p.name); o.value = p.id; return o; })); return g; };
+    opts.push(group('Co-pilot\'s own', [...own, { id: '+', name: 'New connection…' }]));
+    if (list.length) opts.push(group('Connection Profiles', list));
     sel.replaceChildren(...opts);
     // The picked one isn't there: shown, so nobody thinks another connection is used.
-    if (st?.profileId && !list.some(p => p.id === st.profileId)) { const o = el('option', null, '(the profile you picked is missing)'); o.value = st.profileId; sel.append(o); }
+    if (st?.profileId && !list.some(p => p.id === st.profileId) && !ownOf(st.profileId)) { const o = el('option', null, '(the profile you picked is missing)'); o.value = st.profileId; sel.append(o); }
     sel.value = st?.profileId || '';
     renderWhere();
     $('#log .empty')?.replaceWith(welcome()); // (its tip depends on the profiles)
@@ -964,7 +966,9 @@ function renderProfiles() {
 
 function renderWhere() {
     const p = profiles?.profiles?.find(x => x.id === $('#profileSel').value);
-    setTimeout(drawUnder, 0);
+    setTimeout(drawUnder, 0); drawOwn();
+    const mine = ownNow();
+    if (mine) { $('#profileWhere').textContent = mine.model ? `Only the co-pilot uses it. Your chat stays as it is.${mine.facts.sub === false ? ' This model isn\'t in your subscription: it is paid.' : ''}` : 'Pick a model: nothing is sent before that.'; return; }
     const picked = $('#profileSel').value, other = profiles?.mainApi && profiles.mainApi !== 'openai';
     $('#profileWhere').textContent = profiles?.error ? profiles.error
         : picked && !p ? 'Nothing is sent until you pick another one (it was deleted, or Connection Manager is off).'
@@ -1154,8 +1158,8 @@ $('#btnCopyAll').addEventListener('click', async () => { const l = st?.current?.
 // The line below the box: who answers, and how much goes along.
 const kilo = n => (n >= 1000 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, '')}k` : String(n || 0));
 function drawUnder() {
-    const p = profiles?.profiles?.find(x => x.id === $('#profileSel').value), lost = !!$('#profileSel').value && !!profiles && !p, v = trayNow;
-    const who = lost ? 'Pick a connection' : p ? String(p.model || p.name).split('/').at(-1) : 'SillyTavern\'s connection';
+    const p = ownNow() || profiles?.profiles?.find(x => x.id === $('#profileSel').value), lost = !!$('#profileSel').value && !!profiles && !p, v = trayNow;
+    const who = lost ? 'Pick a connection' : p && ownNow() && !p.model ? 'Pick a model' : p ? String(p.model || p.name).split('/').at(-1) : 'SillyTavern\'s connection';
     const size = v ? `${kilo(v.total)}${v.maxContext ? ` of ${kilo(v.maxContext)}` : ''}` : '';
     $('#btnWhere').textContent = v?.over && !lost ? `Too much for it: ${size}` : `${who}${v ? `, ${size} tokens` : ''}`;
     $('#btnWhere').classList.toggle('bad', lost || !!v?.over);
@@ -1195,6 +1199,8 @@ const setOption = (key, value) => P.invoke('setOption', key, value).then(o => { 
 $('#btnOptions').addEventListener('click', () => { $('#optBox').hidden = false; loadOptions(); });
 $('#btnOptionsClose').addEventListener('click', () => { $('#optBox').hidden = true; });
 $('#profileSel').addEventListener('change', async e => {
+    if (e.target.value === '+') { e.target.value = st.profileId || ''; openForm(); return; }
+    shutForm(); shutModels();
     renderWhere();
     try { await P.invoke('setProfile', e.target.value || null); st.profileId = e.target.value || null; loadOptions(); loadTray(); } catch (err) { showError(err); }
 });
@@ -1489,7 +1495,7 @@ async function showSent(index = null, chatId = null) {
     if (!v) { body.replaceChildren(el('div', 'where', bad)); return; }
     const n = x => x.toLocaleString('en-US'), out = [], c = v.chat;
     out.push(el('div', 'sent-head', `Reply #${v.index} (${v.name})`));
-    out.push(el('div', 'where', [v.model, v.preset && `preset ${v.preset}`, `${n(v.total)} tokens${v.maxContext ? ` of ${n(v.maxContext)}` : ''}`].filter(Boolean).join(' · ')));
+    out.push(el('div', 'where', [v.model, v.by && `provider ${v.by}`, v.preset && `preset ${v.preset}`, `${n(v.total)} tokens${v.maxContext ? ` of ${n(v.maxContext)}` : ''}`].filter(Boolean).join(' · ')));
     if (v.swipes.count > 1 && v.swipes.shown !== v.swipes.count - 1) out.push(el('div', 'warnline', `SillyTavern keeps only the newest of its ${v.swipes.count} swipes: the one on screen may have been made from something else.`));
     if (v.fits === false) out.push(el('div', 'warnline', 'SillyTavern\'s record doesn\'t fit the messages before this reply (some were added, deleted or rewritten since), so this may be wrong.'));
     // The messages: what people look for first.
@@ -1778,7 +1784,7 @@ function drawTray(v) {
     trayNow = v; drawUnder();
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
-    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this profile, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
+    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this connection, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
     $('#trayList').replaceChildren(...v.items.flatMap(it => {
         const row = el('div', `ctx${it.on ? '' : ' off'}`);
         row.dataset.id = it.id;

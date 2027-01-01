@@ -46,7 +46,34 @@
   <div id="stage">
   <main id="log"></main>
   <div id="seesBox" class="page" hidden>
-    <label class="field">Connection <select id="profileSel" title="Connection Profile the co-pilot uses"></select></label>
+    <label class="field">Connection <select id="profileSel" title="The connection the co-pilot uses"></select></label>
+    <div id="ownRow" class="row" hidden><button id="btnOwnModel" title="Pick another model" aria-haspopup="true" aria-expanded="false"></button><button id="btnOwnEdit" title="Service, key and name of this connection">Edit</button></div>
+    <div id="ownModels" hidden>
+      <div class="row"><input id="ownSearch" placeholder="Search, or type a model's name" aria-label="Search models" spellcheck="false" autocomplete="off"><button id="btnOwnAgain" title="Ask the service for its models again">Refresh</button></div>
+      <label id="ownSubRow" class="where check" hidden><input type="checkbox" id="ownSub"> Only what my subscription includes</label>
+      <div id="ownList"></div>
+      <div class="where" id="ownNote" role="status"></div>
+    </div>
+    <details id="ownTune" hidden>
+      <summary>Settings for this model</summary>
+      <label title="How many tokens go along at most. More costs more with each message. Automatic: what the model takes, at most 200,000.">Context <input id="tuneContext" type="number" min="2000" step="1000"></label>
+      <label title="The most tokens one answer may have, thinking included.">Longest reply <input id="tuneReply" type="number" min="256" step="256"></label>
+      <label title="Automatic: 0.6 with Steady answers on, else the model's own.">Temperature <input id="tuneTemp" type="number" min="0" max="2" step="0.05"></label>
+      <label title="How long the model thinks before it answers. Not every model follows it.">Thinking <select id="tuneEffort"><option value="auto">Automatic</option><option value="min">Least</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="max">Most</option></select></label>
+      <label title="Only for services that refuse the usual order of messages. The ones with tools let the model's tool calls through.">Prompt Post-Processing <select id="tunePost"><option value="">None</option><option value="merge">Merge</option><option value="merge_tools">Merge, with tools</option><option value="semi">Semi-strict</option><option value="semi_tools">Semi-strict, with tools</option><option value="strict">Strict</option><option value="strict_tools">Strict, with tools</option><option value="single">Single user message</option></select></label>
+      <div class="where" id="tuneSays"></div>
+    </details>
+    <form id="ownForm" hidden autocomplete="off">
+      <strong id="ownTitle"></strong>
+      <label>Service <select id="ownSource"></select></label>
+      <label id="ownUrlRow" title="An OpenAI-compatible address, also of a program on your PC">Address <input id="ownUrl" placeholder="http://127.0.0.1:5001/v1" spellcheck="false"></label>
+      <label id="ownRegionRow">Which one <select id="ownRegion"></select></label>
+      <label>Key <select id="ownKey"></select></label>
+      <label id="ownKeyRow" title="It is saved with SillyTavern's other keys. The key your chat uses stays as it is.">New key <input id="ownKeyNew" type="password" placeholder="Paste it here" autocomplete="off" spellcheck="false"></label>
+      <label>Name <input id="ownName" maxlength="60" placeholder="Optional" spellcheck="false"></label>
+      <div class="err" id="ownErr" role="alert"></div>
+      <div class="row"><button type="submit" id="btnOwnSave" class="primary">Save</button><button type="button" id="btnOwnCancel">Cancel</button><button type="button" id="btnOwnRemove" class="danger">Remove</button></div>
+    </form>
     <div class="where" id="profileWhere"></div>
   <section id="tray">
     <div class="row tray-head">
@@ -227,5 +254,6 @@
     </div>
   </footer>
   <script src="panel.js"></script>
+  <script src="panel-own.js"></script>
 </body>
 </html>

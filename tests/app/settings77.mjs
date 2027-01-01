@@ -106,7 +106,7 @@ try {
 
     // ---- a turn that breaks off goes on from there ----
     lap('goes on'); const acts = () => Q.ev(`[...document.querySelectorAll('.turnacts button')].map(b => b.textContent).join()`), go = async (...replies) => { for (const x of replies) fake.reply(x); const n = fake.requests.length; await Q.ev(`document.querySelector('.turnacts .goon').click(); 'ok'`); await waitFor(async () => fake.requests.length >= n + replies.length, 30000); await idle(); return bodies().slice(n); };
-    r = await send('What does the guide of Harbor Lamp say?', J('I read it.', { lookups: [{ tool: 'read_extension_guide', args: { name: 'Harbor Lamp' } }] }), { status: 401, error: 'no such key' }, { status: 401, error: 'no such key' }); // (SillyTavern passes it on as a bad request: asked twice)
+    r = await send('What does the guide of Harbor Lamp say?', J('I read it.', { lookups: [{ tool: 'read_extension_guide', args: { name: 'Harbor Lamp' } }] }), { status: 401, error: 'no such key' }); // (SillyTavern makes a 400 of it; the page knows better, so it isn't asked twice)
     check('after an error: Continue, then Try again', await acts() === 'Continue,Try again,Edit my message', await acts()); await shot('3-continue');
     r = await go(J('It says /lamp.')); check('one request, with what was looked up', r.length === 1 && /Type \/lamp/.test(heard(r[0])) && (await last()).includes('It says /lamp.') && await acts() === 'Try again,Edit my message', `${r.length} ${await acts()}`);
     const HALF = { text: '{"think": "x", "say": "The lamp burns at dusk.", "proposals":\n\n', finish: 'stop' }; r = await send('Write the lamp a card', HALF, HALF);

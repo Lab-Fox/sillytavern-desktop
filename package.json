@@ -112,6 +112,7 @@
       "stclient.js",
       "stpage.js",
       "stsettings.js",
+      "stown.js",
       "changes.js",
       "examples/**",
       "assets/**",

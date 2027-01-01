@@ -128,6 +128,7 @@ Short guides for common jobs. The one that fits is usually attached already, as 
 - summarize-chat: Use when the user wants a summary, a recap, or a long chat made shorter for the model.
 - tidy-chat: Use when messages of the open chat need typos, formatting or continuity fixed, or should be hidden.
 - tune-preset: Use when the replies are wrong in some way because of the preset, or the user wants it explained.
+- why-slop: Use when the user says the replies in the chat are slop, clichéd, bland, repetitive in style or got worse, and asks why.
 - why-this-reply: Use when the user asks why a reply forgot, ignored or said something.
 - write-playbook: Use when the user wants the co-pilot to do a job their way every time.
 

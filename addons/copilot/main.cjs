@@ -28,6 +28,7 @@ const guard = require('./guard.cjs');
 const request = require('./request.cjs');
 const budget = require('./budget.cjs');
 const native = require('./native.cjs');
+const owned = require('./own.cjs'); // (connections of the co-pilot's own)
 const textCalls = require('./calls.cjs');
 const { fitFind, missingTarget, sameChange, inOrder } = require('./apply-util.cjs');
 const playbooks = require('./playbooks.cjs');
@@ -185,7 +186,7 @@ function followMove({ from, to }) {
             fs.rmSync(path.join(dir(a), INDEX), { force: true });
             if (!fs.readdirSync(dir(a)).length) fs.rmdirSync(dir(a));
         }
-        for (const key of ['openSession', 'profile']) {
+        for (const key of ['openSession', 'profile', 'own']) {
             const m = api.storage.get(key, {});
             if (m[a] !== undefined) { m[b] = m[a]; delete m[a]; api.storage.set(key, m); }
         }
@@ -266,7 +267,17 @@ async function showLook(proposals, s, text) {
 const push = message => api.sidepanel.send(message);
 
 // The connection that answers: the chosen profile's, or SillyTavern's current one.
+const ownUsed = () => owned.isOwn(perFolder('profile'));
+const ownList = () => owned.open({ get: () => perFolder('own'), set: v => setPerFolder('own', v) });
+const ownPage = (op, args = {}) => page('ownConnection', { op, ...args }).catch(e => { throw new Error(/No page function/.test(e.message) ? owned.PAGE_OLD : e.message); });
 async function profileInfo() {
+    // (one of the co-pilot's own: its key and model are known here)
+    if (owned.isOwn(perFolder('profile'))) {
+        const c = ownList().find(perFolder('profile'));
+        if (!c?.model) return { id: perFolder('profile'), own: true, missing: true, maxContext: 0 };
+        const p = await page('profiles', { own: { source: c.source, post: owned.sizes(c).post } }).catch(() => ({}));
+        return owned.profileOf(c, p.own);
+    }
     try {
         const p = await page('profiles');
         const chosen = p.profiles?.find(x => x.id === perFolder('profile'));
@@ -277,13 +288,16 @@ async function profileInfo() {
 }
 // The chosen profile is gone: nothing goes to another connection by itself.
 const MISSING = 'The Connection Profile you picked isn\'t there (deleted, or SillyTavern\'s Connection Manager is off). Pick another one under "What it sees": nothing was sent.';
-const mustExist = profile => { if (profile.missing) throw new Error(MISSING); return profile; };
+const NO_MODEL = 'Your own connection has no model yet, or it was removed. Pick one under "What it sees": nothing was sent.';
+const mustExist = profile => { if (profile.missing) throw new Error(profile.own ? NO_MODEL : MISSING); return profile; };
 // Options kept per profile ('' = no profile).
 const perProfile = (key, fallback) => { const m = api.storage.get(key, {}); const k = perFolder('profile') || ''; return Object.hasOwn(m, k) ? m[k] : fallback; };
 const setPerProfile = (key, value) => { const m = api.storage.get(key, {}); m[perFolder('profile') || ''] = value; api.storage.set(key, m); };
 // One request to the model, with the profile's options (steady answers, streaming).
 // A reply longer than the model can write is refused by some providers: asked again
 // for a usual length, and that is kept for this connection until the app restarts.
+const answeredBy = new Map(); // connection → the provider its router named with the last answer
+const mineNow = p => (p?.missing ? null : { ...p, api: p.source || p.api, by: answeredBy.get(connection(p)) || '' });
 const limits = new Map(); // connection → the context its provider named when it refused a longer request
 const SAFE_ROOM = 8192, tight = new Set(), works = new Set(); // (works: tools or a schema got through)
 // A provider that is busy for a moment, or a connection that broke off: tried again by itself
@@ -348,8 +362,10 @@ async function generate(messages, maxTokens, { signal, onChunk, overridePayload 
             }
         }
     };
-    const once = max => api.sillytavern.page('generate', { profileId: perFolder('profile'), messages, ...(messages.tools ? { tools: messages.tools } : {}), ...(messages.schema ? { schema: messages.schema } : {}), maxTokens: max, stream: perProfile('streamOff', false) !== true, steady: perProfile('steadyOff', false) !== true, ...(overridePayload ? { overridePayload } : {}) }, { signal, onChunk: heard });
-    const good = r => { if (messages.tools || messages.schema) works.add(key); return r; };
+    const mine = owned.isOwn(p.id) ? ownList().find(p.id) : null;
+    if (owned.isOwn(p.id) && !mine?.model) throw new Error(NO_MODEL);
+    const once = max => api.sillytavern.page('generate', { ...(mine ? { own: owned.requestOf(mine) } : { profileId: perFolder('profile') }), messages, ...(messages.tools ? { tools: messages.tools } : {}), ...(messages.schema ? { schema: messages.schema } : {}), maxTokens: max, stream: perProfile('streamOff', false) !== true, steady: perProfile('steadyOff', false) !== true, ...(overridePayload ? { overridePayload } : {}) }, { signal, onChunk: heard });
+    const good = r => { if (r?.by) answeredBy.set(key, r.by); else answeredBy.delete(key); if (messages.tools || messages.schema) works.add(key); return r; };
     if (maxTokens <= SAFE_ROOM) return good(await send(maxTokens));
     if (tight.has(key)) return good(await send(SAFE_ROOM));
     try { return good(await send(maxTokens)); } catch (e) {
@@ -483,7 +499,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // place while the turn goes on, and what a look-up brings comes after them: each request
     // of a turn starts like the one before, and a provider with a cache reads only what is new.
     const maxContext = profile.maxContext;
-    const now = prompt.nowText(await page('now').catch(() => null));
+    const now = prompt.nowText(await page('now').catch(() => null), mineNow(profile));
     // ("Go on." may be the button's: the message before it tells the language)
     const said = [...s.messages.filter(m => m.role === 'user' && !m.answer).map(m => m.content), ...(extra ? [extra] : [])].findLast((t, i) => i === 0 || !guard.goesOn(t));
     // (simpler instructions are for the format of our own: with tool calls there is none to get wrong)
@@ -578,7 +594,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     if (!fitted.ok) {
         let sizes = [];
         try { sizes = await count(blocks); } catch { /* sizes unknown */ }
-        throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })), maxContext)), { tooBig: true });
+        throw Object.assign(new Error(budget.tooBigMessage(fitted.over, items.map((i, k) => ({ label: i.label, tokens: sizes[k] || 0 })), maxContext, !!profile.own)), { tooBig: true });
     }
     // Room to spare: what was looked up for the messages before stays whole (at most half of what is left).
     const whole = budget.keepResults(maxContext), more = whole ? history(msgs.slice(summedUp(s, start), start), { current: false, whole }) : older;
@@ -720,7 +736,7 @@ async function contextView() {
         try { const { tokens, spare, of } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, of, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
     const session = `${(await setupOf(s, profile)).text}${web.told(api, internetOn(), tier)}${mine}${memory.rulesText(snap)}`;
-    const now = prompt.nowText(await page('now').catch(() => null));
+    const now = prompt.nowText(await page('now').catch(() => null), mineNow(profile));
     const end = [now, tier === 'small' ? detailsFor(s, null, []) : '', steps.block(stepsNow(s))].join('\n');
     const [a, b, d, e, remembered, rule, ...turns] = await count([prompt.base(tier), session, end, prompt.REMINDER, notes, ctx.MATERIAL_RULE, ...talk(s, maxContext, budget.keepResults(maxContext)).map(m => m.content)]);
     const system = a + b + d + e + remembered;
@@ -1093,7 +1109,7 @@ const STATUS = {
 function inPlainWords(text) {
     const n = Number(/(?:response status|status code|HTTP)\D{0,3}(\d{3})\b/i.exec(text)?.[1]) || 0;
     const what = STATUS[n] || (n >= 500 ? 'The provider (or the connection to it) has a problem right now: try again in a moment' : '');
-    const tip = [401, 403].includes(n) ? ' Check it in SillyTavern under API Connections.' : n === 404 ? ' Check the model in the Connection Profile.' : '';
+    const tip = [401, 403].includes(n) ? ownUsed() ? ' Check its key under "What it sees", Edit.' : ' Check it in SillyTavern under API Connections.' : n === 404 ? ownUsed() ? ' Check the model under "What it sees".' : ' Check the model in the Connection Profile.' : '';
     return !what ? text : what.endsWith('?') ? `${what} (${n})` : `${what} (${n}).${tip}`;
 }
 // What a turn sent, in tokens, and the biggest part of it (for the line under a
@@ -1169,8 +1185,8 @@ async function anotherVersion(id, part, n = null, wish = '') {
             text = await write((thought || cut) && (!maxContext || await size(messages) + more <= maxContext * 0.97) ? more : room);
         }
         if (ctl.signal.aborted) throw new Error('Stopped.');
-        if (!text) throw new Error(thought ? 'The model used all its room for thinking and never wrote the text. Turn its reasoning down, or pick another Connection Profile.' : 'The model sent no text. Try again, or pick another Connection Profile.');
-        if (cut) throw new Error(`The new text was cut off before its end${once ? ', twice' : ''}: the model has too little room for it. Turn its reasoning down, or pick another Connection Profile.`);
+        if (!text) throw new Error(thought ? 'The model used all its room for thinking and never wrote the text. Turn its reasoning down, or pick another connection.' : 'The model sent no text. Try again, or pick another connection.');
+        if (cut) throw new Error(`The new text was cut off before its end${once ? ', twice' : ''}: the model has too little room for it. Turn its reasoning down, or pick another connection.`);
         if (old.has(text.replace(/\s+/g, ' ').trim())) throw new Error('The model wrote the same text again. Say what should be different.');
         while (applying) await working; // (another card: this one waits, the text was paid for)
         if (ctl.signal.aborted) throw new Error('Stopped.');
@@ -1470,7 +1486,7 @@ async function run(s, on = null) {
                     // (a provider that sends nothing may need a moment)
                     if (empty && n > 1) await pause(WAITS[n - 2] ?? WAITS[0], ctl.signal);
                     toldAI.push({ show: about.replace('…', '.'), text: held ? protocol.restOf(held, !!retried?.tools, asks.why, asks.less, n) : retry });
-                    const had = Math.min(room, retried?.room ?? room), more = budget.moreRoom(maxContext, room, had);
+                    const had = Math.min(room, retried?.room ?? room), more = budget.moreRoom(maxContext, room, had, ownUsed());
                     const again = !retried ? { text: '' } : await ask1(retried, had, asks).catch(e => { if (first && !ctl.signal.aborted) return { text: '' }; throw e; });
                     let p2 = judge(again);
                     const over = n >= tries, acts = p2.ok && !!(p2.reply.proposals.length || p2.reply.ask || p2.reply.lookups.length || p2.dropped?.length);
@@ -1497,7 +1513,7 @@ async function run(s, on = null) {
                         const times = tries > 1 ? `${tries + 1} times` : 'twice';
                         const error = onlyThought(again) ? 'The model used all its room for thinking and never got to an answer. Turn its reasoning down, or ' + more + '.'
                             : !String(again.text || '').trim() && !again.fault ? `The model sent an empty reply${String(r.text || '').trim() ? ', after one that couldn\'t be used' : `, ${times}`}. The provider may have had an error it didn\'t pass on: check the model, your credit and SillyTavern\'s console, or try again.`
-                            : p2.cut ? `The reply was cut off ${times}: it is longer than the room this profile leaves for one. Ask for less at once (fewer or shorter changes), or ` + more + '.' : `The model couldn't produce a valid reply: ${p2.error}`;
+                            : p2.cut ? `The reply was cut off ${times}: it is longer than the room this connection leaves for one. Ask for less at once (fewer or shorter changes), or ` + more + '.' : `The model couldn't produce a valid reply: ${p2.error}`;
                         keep = about = '';
                         append({ role: 'assistant', content: '', raw: again.text, invalid: true, error, ...(onlyThought(again) ? { failedBy: 'thought' } : p2.cut ? { failedBy: 'cut' } : {}), at: Date.now() });
                         gaveUp = true; break;
@@ -2010,11 +2026,38 @@ module.exports = {
         h('theme', () => page('theme').catch(() => null));
         h('profiles', async () => {
             let r;
-            try { r = await api.sillytavern.page('profiles'); } catch (e) { return { available: false, profiles: [], selected: null, error: e.message, profileId: perFolder('profile') }; }
+            try { r = await api.sillytavern.page('profiles'); } catch (e) { return { available: false, profiles: [], selected: null, error: e.message, own: ownShown(), profileId: perFolder('profile') }; }
             // (a chosen one that isn't in the list stays chosen: SillyTavern may still be loading, and nothing may go elsewhere)
             const chosen = perFolder('profile');
-            return { ...r, error: '', profileId: chosen, missing: !!chosen && !r.profiles.some(p => p.id === chosen) };
+            return { ...r, error: '', own: ownShown(), profileId: chosen, missing: !!chosen && !r.profiles.some(p => p.id === chosen) && !ownList().find(chosen) };
         });
+        // Connections of its own. A pasted key goes straight to SillyTavern's key store: it is never kept or written down here.
+        const ownShown = () => ownList().all().map(({ facts, made, ...c }) => ({ ...c, facts: facts?.[c.model] || {}, sizes: owned.sizes({ ...c, facts }), auto: owned.sizes({ ...c, facts, models: {} }) }));
+        h('ownForm', async () => ({ services: Object.entries(owned.SERVICES).map(([id, s]) => ({ id, name: s.name, key: s.key, address: !!s.address, regions: s.regions || null })), keys: await ownPage('keys', { keys: Object.values(owned.SERVICES).map(s => s.key) }) }));
+        h('ownModels', async id => {
+            const c = ownList().find(id); if (!c) throw new Error('That connection isn\'t there any more.');
+            const { select, fixed } = owned.SERVICES[c.source], r = await ownPage('models', { ...owned.requestOf(c), select, fixed: !!fixed });
+            ownList().learn(id, r.models); return r;
+        });
+        h('ownSave', async x => {
+            const s = owned.SERVICES[x?.source]; if (!s) throw new Error('Pick a service.');
+            if (s.address) owned.address(x.url); // (before the key is saved)
+            const typed = String(x.keyValue || '').trim(), spec = { ...x }; delete spec.keyValue;
+            if (typed) spec.secretId = spec.madeKey = (await ownPage('keySave', { key: s.key, value: typed, label: `Co-pilot${x.name ? `: ${String(x.name).slice(0, 40)}` : ''}` })).id;
+            const c = ownList().save(spec);
+            setPerFolder('profile', c.id);
+            return { id: c.id, own: ownShown() };
+        });
+        h('ownRemove', async id => {
+            const list = ownList(), c = list.remove(id); let kept = '';
+            if (perFolder('profile') === id) setPerFolder('profile', null);
+            // (a key that was pasted here goes too, unless something else uses it)
+            for (const k of c?.made || []) if (!list.all().some(o => o.secretId === k.id)) kept = (await ownPage('keyDelete', k).catch(e => ({ kept: e.message }))).kept || kept;
+            return { own: ownShown(), kept };
+        });
+        h('ownPick', (id, model, facts) => { ownList().pick(id, model, facts); return ownShown(); });
+        h('ownStar', (id, model, on) => { ownList().star(id, model, !!on); return ownShown(); });
+        h('ownTune', (id, model, x) => { ownList().tune(id, model, x || {}); return ownShown(); });
         h('setProfile', id => { setPerFolder('profile', id ? String(id) : null); return true; });
         // Options: steady settings and the kind of instructions per profile, the
         // setup snapshot for all. auto: what "Automatic" picks now.

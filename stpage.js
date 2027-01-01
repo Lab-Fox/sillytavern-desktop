@@ -5,6 +5,7 @@
 // process reads from (so the page gets no new bridge to the app).
 import crypto from 'crypto';
 import { settingsPage, extensionsPage, switchesPage } from './stsettings.js';
+import { ownPage } from './stown.js';
 
 // The book shown in the World Info editor, before another save goes out. What the
 // user typed there is saved by SillyTavern itself within a second: waited for.
@@ -34,6 +35,41 @@ const FLUSH_EDITOR = `const flushed = await (async () => {
             return null;
         })();`;
 
+// One wrapper around the page's fetch: it hands a request that carries one of our signals to the one who asked (generate), and
+// notes which provider a router names with an answer to the chat (window.__stDesktopUp: only the name, the model and the time).
+// Everything else passes through as it is.
+const TAPS = `(window.__stDesktopTaps ??= (() => {
+            const map = new WeakMap(), own = window.fetch, seen = window.__stDesktopUp = [];
+            const note = async (r, model, at) => {
+                const from = r.clone().body.pipeThrough(new TextDecoderStream()).getReader(); let t = '';
+                try {
+                    while (t.length < 12000) { const { done, value } = await from.read(); t += value || ''; const m = /"provider":"([^"\\\\]{1,60})"/.exec(t); if (m) { seen.push({ model, by: m[1], at, end: Date.now() }); seen.splice(0, seen.length - 60); break; } if (done) break; }
+                } finally { from.cancel().catch(() => {}); }
+            };
+            window.fetch = function (url, init) {
+                const tap = init?.signal && map.get(init.signal), at = Date.now(), res = own.apply(this, arguments);
+                if (!tap) {
+                    if (typeof init?.body === 'string' && /chat-completions\\/generate$/.test(String(url?.url || url)) && /"chat_completion_source":"(openrouter|nanogpt|electronhub|aimlapi)"/.test(init.body)) res.then(r => { if (r.ok && r.body) return note(r, /"model":"([^"]+)"/.exec(init.body)?.[1] || '', at); }).catch(() => {});
+                    return res;
+                }
+                return res.then(r => {
+                    if (!r.ok) return r.clone().text().then(t => { tap(null, '', { status: r.status, says: r.statusText, text: t }); return r; }, () => r);
+                    if (!r.body) return r;
+                    const [a, b] = r.body.tee();
+                    tap(b, String(r.headers.get('content-type') || ''));
+                    return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
+                });
+            };
+            return map;
+        })())`;
+// Which provider a router is asked for. s: SillyTavern's settings, over: those of a preset or profile that win.
+const VIA = `((source, s, over = {}) => {
+            const list = v => { try { return (Array.isArray(v) ? v : JSON.parse(v || '[]')).map(String); } catch { return []; } };
+            if (source === 'openrouter') return { asks: list(over.openrouter_providers ?? s.openrouter_providers), others: (over.openrouter_allow_fallbacks ?? s.openrouter_allow_fallbacks) !== false };
+            if (source === 'nanogpt') return { asks: [over.nanogpt_provider ?? s.nanogpt_provider].filter(Boolean).map(String), others: false };
+            return null;
+        })`;
+
 // Each one: async (args, { chunk(data), signal }) => result. Page code: keep
 // it to what SillyTavern's getContext() offers.
 export const FUNCTIONS = {
@@ -44,7 +80,7 @@ export const FUNCTIONS = {
         const wi = await import('/scripts/world-info.js').catch(() => null);
         return { version: String(j.pkgVersion || ''), branch: String(j.gitBranch || ''), filterList: !!wi?.CHARACTER_FILTER_STATES };
     }`,
-    profiles: `async () => {
+    profiles: `async ({ own = null } = {}) => {
         // Before its settings are loaded the list is empty: that isn't an answer.
         if ((await import('/script.js')).settingsReady === false) throw new Error('SillyTavern is still loading (or its welcome screen is open).');
         const c = SillyTavern.getContext();
@@ -58,8 +94,11 @@ export const FUNCTIONS = {
         const currentMaxContext = Number(s.openai_max_context) || 0, currentMaxReply = Number(s.openai_max_tokens) || 0;
         // The connection used when no profile is chosen.
         const api = String(s.chat_completion_source || '');
-        const current = { mode: 'cc', url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext, maxReply: currentMaxReply, tools: takes(api, s.custom_prompt_post_processing), schema: holds(api) };
-        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, mainApi: c.mainApi, currentMaxContext, current };
+        const via = ${VIA};
+        const current = { mode: 'cc', via: via(api, s), url: String((api === 'custom' ? s.custom_url : s.reverse_proxy) || ''), api, model: String(c.getChatCompletionModel?.() || ''), maxContext: currentMaxContext, maxReply: currentMaxReply, tools: takes(api, s.custom_prompt_post_processing), schema: holds(api) };
+        // (what a connection of an add-on's own can do: stown.js)
+        const ownCan = own ? { own: { tools: takes(own.source, own.post), schema: holds(own.source) } } : {};
+        if (c.extensionSettings.disabledExtensions.includes('connection-manager') || !cm) return { available: false, profiles: [], selected: null, mainApi: c.mainApi, currentMaxContext, current, ...ownCan };
         let list = [];
         try { list = c.ConnectionManagerRequestService.getSupportedProfiles(); } catch { list = []; }
         // A profile's context size: text completion uses SillyTavern's text
@@ -77,10 +116,11 @@ export const FUNCTIONS = {
             available: true,
             profiles: list.map(p => ({ id: String(p.id), name: String(p.name || ''), api: String(p.api || ''), model: String(p.model || ''), preset: String(p.preset || ''), maxContext: sizeOf(p), maxReply: replyOf(p),
                 tools: p.mode !== 'tc' && takes(c.CONNECT_API_MAP?.[p.api]?.source, p['prompt-post-processing'] ?? s.custom_prompt_post_processing), schema: p.mode !== 'tc' && holds(c.CONNECT_API_MAP?.[p.api]?.source),
-                mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || '') })),
+                mode: p.mode === 'tc' ? 'tc' : 'cc', url: String(p['api-url'] || ''),
+                via: p.mode === 'tc' ? null : via(c.CONNECT_API_MAP?.[p.api]?.source, s, { ...(p.preset ? c.getPresetManager('openai')?.getCompletionPresetByName(p.preset) : {}), ...(p['openrouter-providers'] ? { openrouter_providers: p['openrouter-providers'] } : {}) }), source: String(c.CONNECT_API_MAP?.[p.api]?.source || p.api || '') })),
             selected: cm.selectedProfile || null, mainApi: c.mainApi,
             others: Math.max(0, (cm.profiles || []).length - list.length), // (for APIs the co-pilot can't use)
-            currentMaxContext, current,
+            currentMaxContext, current, ...ownCan,
         };
     }`,
     tokenCount: `async ({ text } = {}) => ({ count: await SillyTavern.getContext().getTokenCountAsync(String(text ?? '')) })`,
@@ -136,6 +176,7 @@ export const FUNCTIONS = {
     settings: String(settingsPage),
     extensions: String(extensionsPage),
     switches: String(switchesPage),
+    ownConnection: String(ownPage),
     // SillyTavern's own switch for an extension; the page is loaded anew by the user. A page that isn't ready says nothing.
     extensionSwitch: `async ({ name, on }) => {
         const s = await import('/script.js'), e = await import('/scripts/extensions.js');
@@ -187,7 +228,7 @@ export const FUNCTIONS = {
         const c = SillyTavern.getContext(), pu = c.powerUserSettings;
         const group = c.groupId ? c.groups.find(g => g.id === c.groupId) : null;
         const ch = !group && c.characterId !== undefined ? c.characters[c.characterId] : null;
-        const g = window.__stDesktopGen;
+        const g = window.__stDesktopGen, taps = ${TAPS}, cs = c.chatCompletionSettings || {}, src = String(cs.chat_completion_source || ''), via = ${VIA};
         const persona = P.user_avatar || null;
         // The lorebooks SillyTavern looks in for this chat: global, the character's, the chat's, the persona's.
         // (in a group: those of every member, each is used while that one speaks)
@@ -202,6 +243,8 @@ export const FUNCTIONS = {
             preset: c.getPresetManager('openai')?.getSelectedPresetName?.() || null, mainApi: String(c.mainApi || ''),
             // How the chat reaches its AI (names only), and what happens to the prompt on the way
             connection: c.mainApi === 'openai' ? { source: String(c.chatCompletionSettings?.chat_completion_source || ''), model: String(c.getChatCompletionModel?.() || ''), post: String(c.chatCompletionSettings?.custom_prompt_post_processing ?? ''), squash: !!c.chatCompletionSettings?.squash_system_messages,
+                // (where it goes, and who answered last behind a router, as far as it was named)
+                url: String((src === 'custom' ? cs.custom_url : cs.reverse_proxy) || ''), via: via(src, cs), by: (window.__stDesktopUp || []).findLast(x => x.model === String(c.getChatCompletionModel?.() || ''))?.by || '',
                 profile: String((c.extensionSettings?.disabledExtensions || []).includes('connection-manager') ? '' : (c.extensionSettings?.connectionManager?.profiles || []).find(p => p.id === c.extensionSettings.connectionManager.selectedProfile)?.name || ''),
                 // (what this model takes, as far as SillyTavern+ knows it: page/modelfit.js)
                 fit: (() => { const f = window.__stDesktopPageKit?.parts?.modelfit?.state?.(), n = f?.on ? f.now : null; return n?.model ? { no: Object.entries(n.fields || {}).filter(([, x]) => x.use === false).map(([k]) => k), effort: Array.isArray(n.effort) ? n.effort : null } : null; })() } : null,
@@ -519,7 +562,8 @@ export const FUNCTIONS = {
         let pictures = 0;
         const text = v => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(p => (p?.type === 'text' ? s(p.text) : (pictures++, ''))).filter(Boolean).join('\\n') : s(v?.content));
         const messages = Array.isArray(r.rawPrompt) ? r.rawPrompt.map(x => ({ role: x?.role ?? null, ...(x?.name ? { name: s(x.name) } : {}), text: text(x?.content) })) : [{ role: null, text: text(r.rawPrompt) }];
-        out.record = { index: at, name: s(m.name), api: s(m.extra?.api), model: s(m.extra?.model), preset: s(r.presetName), mainApi: s(r.main_api), maxContext: Number(r.this_max_context) || 0, pictures, messages, messagesCount: Number(r.messagesCount) || 0, injected: !!r.chatInjects,
+        out.record = { index: at, name: s(m.name), api: s(m.extra?.api), model: s(m.extra?.model),
+            by: (() => { const a = +new Date(m.gen_started), b = +new Date(m.gen_finished); return s((window.__stDesktopUp || []).findLast(x => x.model === m.extra?.model && x.at >= a - 1000 && x.at <= b)?.by); })(), preset: s(r.presetName), mainApi: s(r.main_api), maxContext: Number(r.this_max_context) || 0, pictures, messages, messagesCount: Number(r.messagesCount) || 0, injected: !!r.chatInjects,
             // (SillyTavern's record leaves these out when they stand at a depth: as they are now)
             now: { persona: names(c.powerUserSettings?.persona_description), characterNote: names(ch?.data?.extensions?.depth_prompt?.prompt) },
             swipes: { count: Array.isArray(m.swipes) ? m.swipes.length : 1, shown: Number(m.swipe_id) || 0 },
@@ -1186,17 +1230,19 @@ export const FUNCTIONS = {
     // tools: function tools the model may call (chat completion only). SillyTavern's own answer leaves
     // the calls out, so the response of just this request is read a second time beside it:
     // schema: a JSON schema for the answer (loose: strict is off), where the connection can do that.
+    // own: a connection that is no profile and not the chat's (stown.js): { source, model, secretId, url, post, temperature, effort,
+    // set }. Nothing of the chat's settings goes along with it.
     // toolCalls [{ id, name, args (JSON text or an object) }], finish ("length": cut off), usage.
-    generate: `async ({ profileId = null, messages = [], tools = null, schema = null, maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
+    generate: `async ({ profileId = null, own = null, messages = [], tools = null, schema = null, maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
         const c = SillyTavern.getContext();
         if (!Array.isArray(messages) || !messages.length) throw new Error('No messages to send.');
         const msgs = messages.map(m => ({ role: String(m.role), content: String(m.content ?? ''), ...(Array.isArray(m.tool_calls) ? { tool_calls: m.tool_calls, ...(m.reasoning_content ? { reasoning_content: String(m.reasoning_content) } : {}) } : {}), ...(m.tool_call_id ? { tool_call_id: String(m.tool_call_id) } : {}) }));
         const max = Math.max(1, Math.min(Math.floor(Number(maxTokens)) || 1024, 131072));
         const cmOff = c.extensionSettings.disabledExtensions.includes('connection-manager');
         const given = overridePayload && typeof overridePayload === 'object' && !Array.isArray(overridePayload) ? overridePayload : {};
-        const profile = profileId && !cmOff ? c.extensionSettings.connectionManager?.profiles?.find(p => p.id === String(profileId)) : null;
+        const profile = profileId && !own && !cmOff ? c.extensionSettings.connectionManager?.profiles?.find(p => p.id === String(profileId)) : null;
         const mode = profile ? (profile.mode === 'tc' ? 'tc' : 'cc') : 'cc';
-        const calls = [], more = { finish: '', usage: null };
+        const calls = [], more = { finish: '', usage: null, by: '' };
         const read = d => {
             const at = i => (calls[i] ??= { id: '', name: '', args: '' });
             const put = (i, id, name, args) => { const x = at(i); if (id) x.id = String(id); if (name && !x.name) x.name = String(name); if (args && typeof args === 'object') x.args = args; else if (typeof args === 'string') x.args = (typeof x.args === 'string' ? x.args : '') + args; };
@@ -1209,26 +1255,20 @@ export const FUNCTIONS = {
             const co = d?.delta?.message?.tool_calls || (Array.isArray(d?.message?.tool_calls) ? null : d?.message?.tool_calls);
             if (co && !Array.isArray(co)) put(d.index ?? 0, co.id, co.function?.name, co.function?.arguments); else if (Array.isArray(d?.message?.tool_calls)) d.message.tool_calls.forEach((t, i) => put(i, t.id, t.function?.name, t.function?.arguments));
             for (const p of d?.candidates?.[0]?.content?.parts || d?.responseContent?.parts || []) if (p?.functionCall) put(calls.length, '', p.functionCall.name, p.functionCall.args || {});
+            if (typeof d?.provider === 'string' && d.provider) more.by = d.provider.slice(0, 60);
             const end = ch?.finish_reason || d?.delta?.stop_reason || d?.stop_reason || d?.delta?.finish_reason || d?.candidates?.[0]?.finishReason;
             if (end) more.finish = /^(length|max_tokens)$/i.test(end) ? 'length' : String(end);
             if (d?.usage || d?.usageMetadata) more.usage = { ...more.usage, ...(d.usage || d.usageMetadata) };
         };
-        // One wrapper for the whole page: it only does something for a request that carries one of our signals.
-        const taps = window.__stDesktopTaps ??= (() => {
-            const map = new WeakMap(), own = window.fetch;
-            window.fetch = function (url, init) {
-                const tap = init?.signal && map.get(init.signal), res = own.apply(this, arguments);
-                return !tap ? res : res.then(r => {
-                    if (!r.ok || !r.body) return r;
-                    const [a, b] = r.body.tee();
-                    tap(b, String(r.headers.get('content-type') || ''));
-                    return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
-                });
-            };
-            return map;
-        })();
-        let reading = null;
-        if (mode === 'cc' && signal) taps.set(signal, (body, type) => {
+        const taps = ${TAPS};
+        let reading = null, refused = '';
+        // What the provider said when it refused: SillyTavern keeps only the number (and makes a 400 of a 401).
+        const why = no => {
+            let t = String(no.text || ''); try { const j = JSON.parse(t), e = j.error ?? j; t = String(e?.message || (typeof e === 'string' ? e : '') || j.message || j.detail || ''); } catch { if (/<html|<!doctype/i.test(t)) t = ''; }
+            return 'Got response status ' + (no.status === 400 && /unauthorized/i.test(no.says) ? 401 : no.status) + (t && t !== '[object Object]' ? ': ' + t.slice(0, 400) : '');
+        };
+        if (mode === 'cc' && signal) taps.set(signal, (body, type, no) => {
+            if (no) { refused = why(no); return; }
             reading = (async () => {
                 const from = body.pipeThrough(new TextDecoderStream()).getReader(), lines = !/json/.test(type) || stream;
                 let rest = '';
@@ -1241,9 +1281,9 @@ export const FUNCTIONS = {
                 if (!lines) try { read(JSON.parse(rest)); } catch { /* not JSON */ }
             })().catch(() => {});
         });
-        const answer = async x => { await reading; const list = calls.filter(k => k?.name); return { ...x, ...(list.length ? { toolCalls: list } : {}), ...(more.finish ? { finish: more.finish } : {}), ...(more.usage ? { usage: JSON.parse(JSON.stringify(more.usage)) } : {}) }; };
+        const answer = async x => { await reading; const list = calls.filter(k => k?.name); return { ...x, ...(list.length ? { toolCalls: list } : {}), ...(more.finish ? { finish: more.finish } : {}), ...(more.by ? { by: more.by } : {}), ...(more.usage ? { usage: JSON.parse(JSON.stringify(more.usage)) } : {}) }; };
         let overrides = { ...given, ...(mode === 'cc' && Array.isArray(tools) && tools.length ? { tools, tool_choice: 'auto' } : {}), ...(mode === 'cc' && schema ? { json_schema: { name: 'reply', description: 'The reply', strict: false, value: schema } } : {}) };
-        if (steady) {
+        if (steady && !own) {
             const num = v => (Number.isFinite(Number(v)) ? Number(v) : null);
             if (mode === 'tc') {
                 const p = (profile?.preset && c.getPresetManager('textgenerationwebui')?.getCompletionPresetByName?.(profile.preset)) || c.textCompletionSettings || {};
@@ -1259,13 +1299,27 @@ export const FUNCTIONS = {
         const r = c.powerUserSettings?.reasoning || {};
         const reasoningTemplate = { prefix: String(r.prefix ?? ''), suffix: String(r.suffix ?? '') };
         let res, fallback = false;
-        if (profileId && !cmOff) {
+        if (own) {
+            const C = c.ChatCompletionService, custom = own.source === 'custom', bearer = { mode: 'bearer', required: false }, credential = { mode: 'legacy-custom', id: own.secretId || null };
+            const t = own.temperature ?? (steady ? 0.6 : undefined), post = String(own.post || '');
+            // Left out on purpose: what the chat has set for itself. (Before the service's own fields: those count.)
+            const out = Object.fromEntries(['frequency_penalty', 'presence_penalty', 'top_p', 'top_k', 'top_a', 'min_p', 'repetition_penalty', 'seed', 'n', 'stop', 'logprobs', 'logit_bias', 'verbosity', 'request_image_resolution', 'request_image_aspect_ratio', 'provider', 'quantizations', 'allow_fallbacks',
+                'use_fallback', 'middleout', 'nanogpt_provider', 'nanogpt_payg_override', 'additional_parameters', 'reverse_proxy', 'proxy_password'].map(k => [k, undefined]));
+            const snapshot = custom ? { version: 1, settings: { custom_url: own.url, custom_model: own.model, custom_include_headers: '', 
+                // (SillyTavern sends the effort there only for models of OpenAI)
+                custom_include_body: own.effort && own.effort !== 'auto' ? 'reasoning_effort: ' + (own.effort === 'min' ? 'minimal' : own.effort) : '', custom_exclude_body: '', custom_prompt_post_processing: post }, provider: null, models: { mode: 'discover', suggestions: [] }, auth: bearer, credential } : undefined;
+            const body = await C.presetToGeneratePayload({ show_thoughts: true, reasoning_effort: own.effort || 'auto', enable_web_search: false, function_calling: false, reverse_proxy: '', proxy_password: '', bias_preset_selected: '', seed: -1, n: 1, openai_max_tokens: max }, {}, {
+                ...out, stream: !!stream, messages: msgs, max_tokens: max, model: own.model, chat_completion_source: own.source, temperature: t, request_images: false,
+                ...(custom ? {} : { secret_id: own.secretId || undefined, custom_prompt_post_processing: post }), ...(own.set || {}), ...overrides,
+            }, snapshot);
+            try { res = await C.sendRequest(body, true, signal); } catch (e) { throw refused ? new Error(refused, { cause: e }) : e; }
+        } else if (profileId && !cmOff) {
             try {
                 res = await c.ConnectionManagerRequestService.sendRequest(String(profileId), msgs, max, { stream: !!stream, signal, includePreset: true, includeInstruct: true }, overrides);
             } catch (e) {
                 // SillyTavern says only "API request failed": the provider's own reason is in cause.
-                const why = e?.cause?.message;
-                throw new Error(why && !String(e.message).includes(why) ? e.message + ': ' + why : e.message, { cause: e });
+                const said = refused || e?.cause?.message;
+                throw new Error(said && !String(e.message).includes(said) ? e.message + ': ' + said : e.message, { cause: e });
             }
         } else {
             if (c.mainApi !== 'openai') throw new Error('Pick a Connection Profile: without one, only a Chat Completion connection can be used.');

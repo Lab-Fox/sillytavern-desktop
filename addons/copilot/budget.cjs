@@ -17,8 +17,9 @@ const retryRoom = (maxContext, room, maxReply = 0) => Math.max(room, Math.min(Ma
 // Code is long: more room for a reply while an extension is built, if the context has it.
 const buildRoom = (maxContext, maxReply = 0) => (maxContext ? Math.max(replyRoom(maxContext, maxReply), Math.min(MORE, Math.floor(maxContext / 3))) : 8192);
 // What gives a reply more room: the context when that is what held it back, else the preset's limit.
-const moreRoom = (maxContext, wanted, had) => (maxContext && (had < wanted || had >= Math.floor(maxContext / 3))
-    ? 'raise the context size in the profile\'s preset if the model can take more' : 'raise "Max Response Length" in the profile\'s preset');
+// (own: a connection of the co-pilot's own has these in the panel)
+const moreRoom = (maxContext, wanted, had, own = false) => (maxContext && (had < wanted || had >= Math.floor(maxContext / 3))
+    ? `raise the context ${own ? 'under "Settings for this model"' : 'size in the profile\'s preset'} if the model can take more` : own ? 'raise "Longest reply" under "Settings for this model"' : 'raise "Max Response Length" in the profile\'s preset');
 // Characters of lookup results one turn may read.
 const readBudget = maxContext => (maxContext ? Math.max(clamp(maxContext * 2, 8000, 80000), Math.min(Math.floor(maxContext / 2), 240000)) : 80000);
 // Characters of one result: more with a big context, so a long preset or lorebook is read in one go.
@@ -91,14 +92,14 @@ function resultRoom({ left = Infinity, reply = 0, room = MIN_ROOM, earlier = 0 }
 
 // What the panel says when a request can't fit: the biggest ticked items
 // first; or, when unticking wouldn't be enough, that the context is too small.
-function tooBigMessage(over, items = [], maxContext = 0) {
+function tooBigMessage(over, items = [], maxContext = 0, own = false) {
     const n = x => Math.round(x).toLocaleString('en-US');
     if (maxContext && items.reduce((sum, i) => sum + (i.tokens || 0), 0) < over) {
-        return `This profile's context (${n(maxContext)} tokens) is too small for the co-pilot. Raise the context size in the profile's preset if the model can take more, or pick another Connection Profile.`;
+        return own ? `This context (${n(maxContext)} tokens) is too small for the co-pilot. Raise it under "Settings for this model" if the model can take more, or pick another model.` : `This profile's context (${n(maxContext)} tokens) is too small for the co-pilot. Raise the context size in the profile's preset if the model can take more, or pick another Connection Profile.`;
     }
     const big = items.filter(i => i.tokens > 0).sort((a, b) => b.tokens - a.tokens).slice(0, 3);
     const which = big.length ? ` (largest: ${big.map(i => `"${i.label}" (about ${n(i.tokens)} tokens)`).join(', ')})` : '';
-    return `This request is too big for the profile's context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
+    return `This request is too big for the ${own ? 'model' : 'profile'}'s context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
 module.exports = { textOf, MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };
