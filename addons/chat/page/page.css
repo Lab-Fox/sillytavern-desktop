@@ -1,8 +1,8 @@
 body { display: flex; }
-.row { display: flex; align-items: center; gap: 8px; } .row.end { justify-content: flex-end; } .gap { flex: 1; }
+.row { display: flex; align-items: center; gap: 8px; } .gap { flex: 1; }
 #side { width: 232px; flex: none; border-right: var(--px) solid var(--border); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 #list { flex: 1; overflow-y: auto; min-height: 0; margin-right: -8px; padding-right: 8px; }
-#list h3 { font-size: 12.5px; font-weight: 400; color: var(--muted); margin: 10px 8px 3px; }
+#list h3, #list .none { font-size: 12.5px; font-weight: 400; color: var(--muted); margin: 10px 8px 3px; }
 #list h3:first-child { margin-top: 0; }
 .chat { position: relative; display: flex; border: var(--px) solid transparent; border-radius: var(--nav-radius); }
 .chat .name { flex: 1; min-width: 0; background: none; border: 0; text-align: left; padding: 4px 7px; color: var(--muted); font-size: 14.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -14,11 +14,17 @@ body { display: flex; }
 .chat input { padding: 3px 6px; font-size: 14.5px; }
 .chat.busy .name::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; background: var(--accent2); vertical-align: 2px; }
 
+.chat.found { flex-direction: column; } .chat.found .name { color: var(--text); flex: none; width: 100%; } .chat.found .near { margin: 0 7px 5px; font-size: 13px; line-height: 1.35; color: var(--muted); cursor: pointer; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.near mark { background: none; color: var(--accent2); } ::highlight(found) { background: var(--accent2); color: var(--on-accent); }
+#search { padding: 3px 8px; font-size: 14.5px; }
+
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 #top { display: flex; align-items: center; gap: 10px; padding: 9px 22px; border-bottom: var(--px) solid var(--border); min-height: 50px; }
 #btnModel { max-width: 65%; } #modelName { overflow: hidden; text-overflow: ellipsis; } #btnModel svg.i { width: 14px; height: 14px; }
 #serviceName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pop { position: absolute; z-index: 5; top: 46px; left: 22px; width: min(460px, calc(100% - 44px)); max-height: calc(100% - 70px); padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+#instr { position: absolute; z-index: 5; top: 46px; right: 22px; width: min(460px, calc(100% - 44px)); max-height: calc(100% - 70px); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; } #instr textarea { resize: vertical; min-height: 60px; }
+#btnInstr.set { color: var(--accent2); }
 #pop .row > :first-child { flex: 1; min-width: 0; }
 #models { overflow-y: auto; min-height: 0; flex: 0 1 auto; }
 #models h4 { font-size: 12.5px; font-weight: 400; color: var(--muted); padding: 6px 4px 2px; }
@@ -31,11 +37,20 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: r
 
 #scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px; }
 #log { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; min-height: 100%; }
-.me { align-self: flex-end; max-width: 82%; background: var(--panel2); border: var(--px) solid var(--border); border-radius: var(--card-radius); padding: 8px 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.mine { align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; } .mine.editing { width: 82%; align-items: stretch; }
+.me { max-width: 100%; background: var(--panel2); border: var(--px) solid var(--border); border-radius: var(--card-radius); padding: 8px 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .ai { min-width: 0; }
 .ai .body { user-select: text; overflow-wrap: anywhere; }
-.ai .acts { display: flex; align-items: center; gap: 12px; margin-top: 6px; min-height: 22px; color: var(--muted); font-size: 13px; }
-.ai .acts button { background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; } .ai .acts button:hover { color: var(--accent2); } .ai .acts svg.i { width: 15px; height: 15px; }
+.mine .acts { margin: 0 0 -12px; opacity: 0; } .mine:hover .acts, .mine:focus-within .acts, .mine .acts.keep { opacity: 1; }
+#log.busy .acts { visibility: hidden; }
+.acts { display: flex; align-items: center; gap: 12px; margin-top: 6px; min-height: 22px; color: var(--muted); font-size: 13px; }
+.acts button { background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; } .acts button:hover { color: var(--accent2); } .acts svg.i { width: 15px; height: 15px; } .acts button:disabled { opacity: .4; cursor: default; color: inherit; }
+.acts .versions { display: inline-flex; align-items: center; gap: 4px; }
+.line { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; text-align: center; } .line::before, .line::after { content: ""; flex: 1; border-top: var(--px) solid var(--border); }
+.files, #files { display: flex; flex-wrap: wrap; gap: 8px; } .files { justify-content: flex-end; } #files { padding: 2px 2px 8px; }
+.file { display: flex; align-items: center; gap: 7px; max-width: 240px; border: var(--px) solid var(--border); background: var(--panel); padding: 3px 8px; font-size: 13.5px; } .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file svg.i { width: 15px; height: 15px; } .file button { background: none; border: 0; cursor: pointer; display: grid; color: var(--muted); } .file button:hover { color: var(--bad); }
+.file img { display: block; height: 34px; max-width: 60px; object-fit: cover; } .files .file.pic { padding: 3px; max-width: 100%; } .files .file.pic img { height: auto; max-width: 100%; }
+main.drop #box { border-color: var(--accent2); border-style: dashed; }
 .think { margin-bottom: 8px; color: var(--muted); font-size: 14px; } .think summary { cursor: pointer; width: fit-content; } .think summary:hover { color: var(--text); }
 .think div { border-left: var(--px) solid var(--border); margin: 6px 0 4px 4px; padding-left: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 40vh; overflow-y: auto; }
 .wait { color: var(--muted); }

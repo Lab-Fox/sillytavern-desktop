@@ -19,6 +19,11 @@ SillyTavern Desktop is licensed under AGPL-3.0 (see `LICENSE`). It bundles or us
 - `@paulrichez/streaming-markdown` 0.4.3 by Paul Richez (https://github.com/PaulRichez/streaming-markdown), a fork of `streaming-markdown`, Copyright (c) 2024 Damian Tarnawski
 - License: **MIT** (full text: `addons/chat/page/smd-LICENSE.txt`)
 
+## PDF.js (`addons/chat/page/pdf/`)
+
+- `pdfjs-dist` 6.5.438 by Mozilla and others (https://github.com/mozilla/pdf.js), unchanged: `build/pdf.min.mjs` and `build/pdf.worker.min.mjs`, renamed
+- License: **Apache-2.0** (full text: `addons/chat/page/pdf/LICENSE.txt`)
+
 ## ST-Copilot (`stsettings.js`)
 
 Reading settings from the controls in SillyTavern's panels, and the pattern of names that stand for secrets, follow ST-Copilot by Supker (https://github.com/Supker/ST-Copilot), licensed under AGPL-3.0 like this app.

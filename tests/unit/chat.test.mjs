@@ -6,7 +6,7 @@ import os from 'os';
 import path from 'path';
 import { createRequire, registerHooks } from 'module';
 const require = createRequire(import.meta.url);
-const services = require('../../addons/chat/services.cjs'), makeKeys = require('../../addons/chat/keys.cjs'), talk = require('../../addons/chat/talk.cjs'), files = require('../../addons/chat/chats.cjs'), chat = require('../../addons/chat/main.cjs');
+const services = require('../../addons/chat/services.cjs'), makeKeys = require('../../addons/chat/keys.cjs'), talk = require('../../addons/chat/talk.cjs'), files = require('../../addons/chat/chats.cjs'), chat = require('../../addons/chat/main.cjs'), tree = require('../../addons/chat/tree.cjs'), { tokens, compose, joiner, lastWords } = require('../../addons/chat/send.cjs');
 
 const tmp = () => fs.mkdtempSync(path.join(process.env.ST_RUNS || os.tmpdir(), 'chat-unit-'));
 const safeStorage = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from([...Buffer.from(s)].map(b => b ^ 7)), decryptString: b => Buffer.from([...b].map(x => x ^ 7)).toString() };
@@ -143,6 +143,89 @@ test('a chat deleted while it is answered stays deleted', async () => {
     const a = app(async (_u, o) => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(d({ content: 'x' }))); o.signal.addEventListener('abort', () => c.error(new DOMException('x', 'AbortError'))); } })));
     connected(a); const { id } = a.H.send(null, 'q'); await until(() => a.sent.some(m => m.type === 'piece')); a.H.remove(id);
     await new Promise(r => setTimeout(r, 50)); assert.deepEqual(a.H.state().chats, []); assert.ok(!fs.existsSync(path.join(a.dir, 'user/chats', `${id}.json`))); a.done();
+});
+
+test('versions: cut, show, go back, and a chat of 1.0.0', () => {
+    const M = (id, role, at) => ({ id, role, text: id, at }), c = tree.link({ messages: [M('u1', 'user', 1), M('a1', 'assistant', 2), M('u2', 'user', 3), M('a2', 'assistant', 4)] }), line = () => c.messages.map(m => m.id).join(' ');
+    tree.cutAfter(c, 'u1'); assert.equal(line(), 'u1'); c.messages.push({ ...M('b1', 'assistant', 5), up: 'u1' });
+    assert.deepEqual(tree.view(c)[1].v, { n: 2, of: 2, prev: 'a1', next: null });
+    tree.show(c, 'a1'); assert.equal(line(), 'u1 a1 u2 a2');
+    tree.cutAfter(c, 'a1'); c.messages.push({ ...M('v2', 'user', 6), up: 'a1' }, { ...M('c2', 'assistant', 7), up: 'v2' });
+    tree.show(c, 'b1'); assert.equal(line(), 'u1 b1'); tree.show(c, 'a1'); assert.equal(line(), 'u1 a1 v2 c2', 'what was seen last');
+    tree.show(c, 'u2'); assert.equal(line(), 'u1 a1 u2 a2'); tree.drop(c, 'a2'); assert.equal(line(), 'u1 a1 u2');
+    tree.show(c, 'b1'); tree.drop(c, 'b1'); assert.equal(line(), 'u1 a1 u2'); assert.equal(tree.all(c).length, 5);
+    tree.cutAfter(c, null); assert.equal(line(), ''); assert.equal(tree.all(c).length, 5); assert.throws(() => tree.show(c, 'x'), /isn't there/);
+});
+
+test('a long chat loses its beginning, in steps, never the newest message', () => {
+    const list = []; for (let i = 0; i < 20; i++) list.push({ id: `u${i}`, role: 'user', text: 'x'.repeat(3500) }, { id: `a${i}`, role: 'assistant', text: 'y'.repeat(3500) }); list.push({ id: 'u20', role: 'user', text: 'now' });
+    const go = more => compose({ list, instructions: ['Be brief', ''], context: 20000, read: () => '', ...more });
+    assert.equal(go({ context: 200000 }).from, null); assert.equal(go({ context: undefined }).messages.length, 42);
+    const a = go(); assert.match(a.from, /^u/); assert.deepEqual(a.messages[0], { role: 'system', content: 'Be brief' }); assert.equal(a.messages[1].role, 'user'); assert.equal(a.messages.at(-1).content, 'now');
+    assert.ok(a.messages.reduce((n, m) => n + tokens(m.content), 0) < 15000 * 0.76);
+    assert.equal(go({ was: 'u14' }).from, 'u14', 'it stays where it was while that fits'); assert.equal(go({ was: 'u2' }).from, a.from);
+    assert.throws(() => compose({ list: [{ id: 'u', role: 'user', text: 'x'.repeat(99999) }], context: 8000, read: () => '' }), /too long for the model: about 29k tokens, and there is room for 6k/);
+});
+
+test('files and pictures in what is sent', () => {
+    const list = [{ id: '1', role: 'user', text: 'see', files: [{ id: 'f', name: 'a"<b>.txt', kind: 'text' }, { id: 'p', name: 'p.png', kind: 'picture' }] }, { id: '2', role: 'assistant', text: 'ok' }, { id: '3', role: 'user', text: 'and?' }], read = f => (f.kind === 'text' ? 'inside' : 'data:image/png;base64,AA');
+    assert.deepEqual(compose({ list, read }).messages[0].content, [{ type: 'text', text: '<file name="a__b_.txt">\ninside\n</file>\n\nsee' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }]);
+    assert.match(compose({ list, read, pictures: false }).messages[0].content, /that you can't see\]\n\nsee$/);
+    assert.throws(() => compose({ list: list.slice(0, 1), read, pictures: false }), /takes no pictures/);
+});
+
+test('going on: the two parts meet in the right place', () => {
+    const whole = (old, fresh) => { const j = joiner(old); let seen = ''; for (let i = 1; i <= fresh.length; i++) { const t = j(fresh.slice(0, i)); if (t !== null) { assert.ok(t.startsWith(seen), `${seen} | ${t}`); seen = t; } } const t = j(fresh, true); assert.ok(t.startsWith(seen)); return old + t; };
+    const old = 'The fox went into the forest and there it asked the quest';
+    assert.equal(whole(old, `${lastWords(old)}ion again.`), 'The fox went into the forest and there it asked the question again.');
+    assert.equal(whole(old, `Sure, here it is:\n\n${lastWords(old)}ion.`), 'The fox went into the forest and there it asked the question.');
+    assert.equal(whole('One two three four', 'five six'), 'One two three four five six'); assert.equal(whole('One two three four', ', five'), 'One two three four, five');
+    assert.equal(whole('Say: it was a long night', 'a long night, and cold'), 'Say: it was a long night, and cold');
+    assert.equal(whole('```js\nconst a = 1;\n', '```js\nconst a = 1;\n    b();'), '```js\nconst a = 1;\n    b();');
+    assert.equal(whole('- one thing here\n', '- one thing here\n- two'), '- one thing here\n- two');
+    assert.equal(whole('狐は森に行って', 'そこで寝た'), '狐は森に行ってそこで寝た');
+    const long = 'Start of it all, and much more. '.repeat(20) + 'The very end is near'; assert.equal(whole(long, `${long}, he said`), `${long}, he said`);
+});
+
+test('edit, answer again, versions, continue, stopped before a word', async () => {
+    const asked = []; let mode = 'ok', n = 0;
+    const a = app(async (_u, o) => { asked.push(JSON.parse(o.body).messages); n++; if (mode === 'hang') return new Promise((_y, no) => o.signal.addEventListener('abort', () => no(new DOMException('x', 'AbortError')))); return mode === 'cut' ? sse(d({ content: 'It is a long way to the' }), 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n') : sse(d({ content: mode === 'rest' ? 'It is a long way to the sea.' : `A${n}` })); });
+    connected(a); const idle = () => until(() => !a.H.state().running.length), texts = () => a.H.chat(id).messages.map(m => m.text).join(' ');
+    a.H.instructions(null, { all: 'Everywhere', one: 'Only here' }); const { id } = a.H.send(null, 'q1'); await idle(); a.H.send(id, 'q2'); await idle();
+    assert.equal(asked[0][0].content, 'Everywhere\n\nOnly here'); assert.equal(a.H.state().instructions.fresh, ''); assert.equal(a.H.chat(id).instructions, 'Only here');
+    let m = a.H.chat(id).messages; a.H.edit(id, m[0].id, 'q1 new'); await idle(); assert.equal(texts(), 'q1 new A3'); assert.equal(asked.at(-1).length, 2);
+    m = a.H.chat(id).messages; assert.equal(m[0].v.of, 2); a.H.version(id, m[0].v.prev); assert.equal(texts(), 'q1 A1 q2 A2');
+    m = a.H.chat(id).messages; a.H.again(id, m[3].id); await idle(); assert.equal(texts(), 'q1 A1 q2 A4'); assert.deepEqual(a.sent.at(-1).message.v, { n: 2, of: 2, prev: m[3].id, next: null });
+    mode = 'hang'; a.H.again(id); assert.equal(texts(), 'q1 A1 q2'); assert.throws(() => a.H.version(id, m[3].id), /Wait/); a.H.stop(id); assert.equal(texts(), 'q1 A1 q2 A4');
+    mode = 'cut'; a.H.send(id, 'q3'); await idle(); assert.equal(a.H.chat(id).messages[5].cut, true);
+    mode = 'rest'; a.H.more(id); await idle(); m = a.H.chat(id).messages; assert.equal(m.length, 6); assert.equal(m[5].text, 'It is a long way to the sea.'); assert.ok(!m[5].cut); assert.match(asked.at(-1).at(-1).content, /was cut off/);
+    mode = 'hang'; a.H.more(id); a.H.stop(id); assert.equal(a.H.chat(id).messages[5].text, 'It is a long way to the sea.');
+    const s = await a.H.search('a2'); assert.equal(s.length, 1); assert.ok(!texts().includes('A2')); a.H.version(id, s[0].message); assert.ok(texts().includes('A2'));
+    a.done();
+});
+
+test('a new answer that fails, then another message: the good answer is the one that stays', async () => {
+    let bad = false; const a = app(async () => (bad ? new Response('', { status: 500 }) : sse(d({ content: 'good' })))); connected(a); const idle = () => until(() => !a.H.state().running.length);
+    const { id } = a.H.send(null, 'q'); await idle(); bad = true; a.H.again(id); await idle(); assert.ok(a.H.chat(id).messages[1].error); bad = false; a.H.send(id, 'next'); await idle();
+    assert.deepEqual(a.H.chat(id).messages.map(m => m.text), ['q', 'good', 'next', 'good']); a.done();
+});
+
+test('files: kept until sent, deleted with the chat, back with Undo', async () => {
+    const asked = []; const a = app(async (_u, o) => { asked.push(JSON.parse(o.body).messages); return sse(d({ content: 'ok' })); }); const c = connected(a), idle = () => until(() => !a.H.state().running.length);
+    a.H.attach(null, { name: 'C:\\x\\notes.txt', kind: 'text', text: 'the word is heron' }); a.H.attach(null, { name: 'p.png', kind: 'picture', type: 'image/png', data: 'AAAA' }); assert.deepEqual(a.H.state().files.map(f => f.name), ['notes.txt', 'p.png']);
+    a.H.pick(c, 'blind', { pictures: false }); assert.throws(() => a.H.send(null, ''), /takes no pictures/); assert.equal(a.H.state().files.length, 2); assert.equal(a.H.state().chats.length, 0);
+    a.H.pick(c, 'm1'); const { id } = a.H.send(null, ''); await idle(); assert.equal(a.H.state().files.length, 0); assert.equal(a.H.state().chats[0].title, 'notes.txt'); assert.match(asked[0][0].content[0].text, /heron/); assert.equal(asked[0][0].content[1].image_url.url, 'data:image/png;base64,AAAA');
+    const m = a.H.chat(id).messages[0]; a.H.edit(id, m.id, 'What is it?'); await idle(); assert.match(asked[1][0].content[0].text, /heron[^]*What is it/); assert.ok(a.H.picture(id, m.files[1]).startsWith('data:image/png'));
+    a.H.remove(id); assert.ok(!fs.existsSync(path.join(a.dir, 'user/files', id))); a.H.bringBack(id); assert.match(a.H.picture(id, m.files[1]), /AAAA/);
+    assert.throws(() => a.H.attach(id, { name: 'x', kind: 'picture', type: 'image/svg+xml', data: 'AA' }), /picture/); assert.throws(() => a.H.picture('../..', m.files[1]), /isn't there/); assert.throws(() => a.H.picture(id, { id: '../../x' }), /isn't there/);
+    const f = a.H.attach(id, { name: 'y.txt', kind: 'text', text: 'y' }); a.H.detach(id, f[0].id); assert.equal(a.H.chat(id).files.length, 0); a.done();
+});
+
+test('search: all words in one message, title, special characters', async () => {
+    const a = app(async () => sse(d({ content: 'The **Heron** stands in the water.\nIt costs 5 (five) euros.' }))); connected(a); const idle = () => until(() => !a.H.state().running.length);
+    const { id } = a.H.send(null, 'Birds at the lake'); await idle(); a.H.send(null, 'Something else'); await idle();
+    assert.equal((await a.H.search('heron WATER')).length, 2); assert.equal((await a.H.search('heron birds')).length, 0); assert.deepEqual((await a.H.search('birds')).map(x => x.id), [id]); assert.equal((await a.H.search('5 (five)')).length, 2); assert.deepEqual(await a.H.search('  '), []); assert.equal((await a.H.search('.*')).length, 0);
+    a.H.rename(id, 'Grüße'); const r = await a.H.search('grüße'); assert.deepEqual([r.length, r[0].message], [1, null]); assert.deepEqual((await a.H.search('stands'))[0].near, ['The Heron ', 'stands', ' in the water. It costs 5 (five) euros.']); a.done();
 });
 
 test('an add-on page reaches its own folder and the app\'s look, nothing else', async () => {

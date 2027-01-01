@@ -1,5 +1,6 @@
 // The page of the add-on Chat (addons/chat/main.cjs answers its calls). Everything from a service or a file is shown as text.
 import { writer } from './md.js';
+import { readFile } from './files.js';
 
 const P = window.desktopPage, $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -9,6 +10,7 @@ let conns = { list: [], id: null }, chats = [], busy = new Set();
 let open = null;    // id of the chat that is shown, null: a new one
 let live = null;    // the answer that is coming in: { chat, text, think, started, thinkMs, ui }
 let opening = 0;
+let instr = { all: '', one: '' }, files = []; // of the chat that is shown
 
 const conn = () => conns.list.find(c => c.id === conns.id) || null;
 function problem(e) { $('problem').textContent = e ? String(e.message || e) : ''; $('problem').hidden = !e; }
@@ -21,6 +23,7 @@ function dayOf(at) {
 }
 function drawList() {
     if ($('list').querySelector('input')) return; // (a name is being typed)
+    if ($('search').value.trim()) { drawFound(); return; }
     const out = []; let last = '';
     for (const c of chats) {
         const day = dayOf(c.changed); if (day !== last) { out.push(el('h3', null, day)); last = day; }
@@ -32,6 +35,38 @@ function drawList() {
         row.append(name, tools); out.push(row);
     }
     const at = $('list').scrollTop; $('list').replaceChildren(...out); $('list').scrollTop = at;
+}
+let found = null, searching = 0, searchTimer = 0;
+function drawFound() {
+    if (!found) return;
+    const out = found.map(c => {
+        const row = el('div', `chat found${c.id === open ? ' on' : ''}`), name = el('button', 'name', c.title), go = () => show(c.id, { at: c.message, mark: $('search').value, focus: false });
+        row.dataset.id = c.id; name.type = 'button'; name.title = c.title; name.addEventListener('click', go); row.append(name);
+        if (c.near) { const n = el('div', 'near'); n.append(c.near[0], el('mark', null, c.near[1]), c.near[2]); n.addEventListener('click', go); row.append(n); }
+        return row;
+    });
+    $('list').replaceChildren(...(out.length ? out : [el('p', 'none', 'Nothing found.')]));
+}
+async function search() {
+    const q = $('search').value.trim(), job = ++searching;
+    if (!q) { found = null; drawList(); return; }
+    const l = await tryIt(() => P.invoke('search', q)); if (!l || job !== searching) return;
+    found = l; drawFound();
+}
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, $('search').value.trim() ? 150 : 0); });
+$('search').addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('search').value) { e.preventDefault(); $('search').value = ''; search(); }
+    if ((e.key === 'Enter' && !e.isComposing) || e.key === 'ArrowDown') { e.preventDefault(); const b = $('list').querySelector('.name'); if (e.key === 'Enter') b?.click(); else b?.focus(); }
+});
+$('list').addEventListener('keydown', e => { if (!/^Arrow(Up|Down)$/.test(e.key) || !e.target.matches('.name')) return; e.preventDefault(); const l = [...$('list').querySelectorAll('.name')], i = l.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1); (l[i] || (i < 0 ? $('search') : null))?.focus(); });
+addEventListener('keydown', e => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); $('search').focus(); $('search').select(); } });
+// The words that were looked for, marked in a message (no change to its elements).
+function markWords(box, words) {
+    CSS.highlights.delete('found'); if (!box || !words) return;
+    const w = words.trim().split(/\s+/).filter(Boolean).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); if (!w.length) return;
+    const re = new RegExp(w.join('|'), 'giu'), l = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) for (const m of walk.currentNode.data.matchAll(re)) { const r = new Range(); r.setStart(walk.currentNode, m.index); r.setEnd(walk.currentNode, m.index + m[0].length); l.push(r); }
+    CSS.highlights.set('found', new Highlight(...l)); return l[0];
 }
 function rename(row, c) {
     const box = el('input'); box.type = 'text'; box.value = c.title; box.maxLength = 120; box.setAttribute('aria-label', 'Name of the chat');
@@ -63,16 +98,59 @@ function endOf(box, m, last) {
     else if (m.stopped) box.append(el('p', 'note', 'Stopped.'));
     else if (m.cut) box.append(el('p', 'note', 'The answer stopped here because it reached the model\'s limit.'));
     const acts = el('div', 'acts');
-    if (m.text) { const b = tool('copy', 'Copy the answer', async () => { await tryIt(() => P.invoke('copy', m.text)); b.replaceChildren(icon('check')); setTimeout(() => b.replaceChildren(icon('copy')), 1200); }); acts.append(b); }
-    if (last && (m.error || (m.stopped && !m.text))) { const b = el('button', 'again'); b.type = 'button'; b.append(icon('refresh'), 'Try again'); b.addEventListener('click', () => tryIt(() => P.invoke('again', open))); acts.append(b); }
+    if (m.text) acts.append(copyTool('Copy the answer', m.text), tool('refresh', 'Answer again', () => again(m.id)));
+    if (m.v) acts.append(versions(m));
+    if (last && !m.text) acts.append(word('refresh', 'Try again', 'again', () => again(m.id)));
+    else if (last && (m.cut || m.stopped || m.error)) acts.append(word('right', 'Continue', 'more', () => tryIt(() => P.invoke('more', open))));
     if (m.model) acts.append(el('span', null, m.model));
     box.append(acts);
 }
+const word = (name, text, cls, fn) => { const b = el('button', cls); b.type = 'button'; b.append(icon(name), text); b.addEventListener('click', fn); return b; };
+const copyTool = (label, text) => { const b = tool('copy', label, async () => { await tryIt(() => P.invoke('copy', text)); b.replaceChildren(icon('check')); setTimeout(() => b.replaceChildren(icon('copy')), 1200); }); return b; };
+const again = id => tryIt(() => P.invoke('again', open, id));
+function versions(m) {
+    const box = el('span', 'versions'), to = id => tryIt(async () => { await P.invoke('version', open, id); await show(open, { at: id, keep: true, focus: false }); });
+    const a = tool('left', 'The version before', () => to(m.v.prev)), b = tool('right', 'The next version', () => to(m.v.next)); a.disabled = !m.v.prev; b.disabled = !m.v.next;
+    box.append(a, el('span', null, `${m.v.n} / ${m.v.of}`), b); return box;
+}
+// A file or a picture, in a message or above the box. off: what takes it away again.
+function fileChip(f, chat, off) {
+    const c = el('div', `file${f.kind === 'picture' ? ' pic' : ''}`); c.title = f.name;
+    if (f.kind === 'picture') { const i = el('img'); i.alt = f.name; if (!off && f.w) { const part = Math.min(1, 220 / f.h, 400 / f.w); i.style.width = `${Math.max(16, Math.round(f.w * part))}px`; i.style.aspectRatio = `${f.w} / ${f.h}`; } c.append(i); P.invoke('picture', chat, f).then(u => { i.src = u; }, () => { i.replaceWith(el('span', null, f.name)); }); } else c.append(icon('file'), el('span', null, f.name));
+    if (off) c.append(tool('x', `Take out ${f.name}`, off));
+    return c;
+}
+function drawMine(m, last) {
+    const box = el('div', 'mine'); box.dataset.id = m.id;
+    if (m.files?.length) { const l = el('div', 'files'); l.append(...m.files.map(f => fileChip(f, open))); box.append(l); }
+    if (m.text) box.append(el('div', 'me', m.text));
+    const acts = el('div', 'acts');
+    if (m.text) acts.append(copyTool('Copy', m.text));
+    acts.append(tool('pencil', 'Edit', () => editMine(box, m, last)));
+    if (m.v) acts.append(versions(m));
+    if (last) acts.append(word('refresh', 'Answer', 'again', () => again(m.id)));
+    acts.classList.toggle('keep', !!m.v || last); box.append(acts);
+    return box;
+}
+function editMine(box, m, last) {
+    const t = el('textarea'), row = el('div', 'row'), ok = el('button', 'btn sm primary', 'Send'), no = el('button', 'btn sm ghost', 'Cancel'), size = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 4}px`; };
+    t.value = m.text; t.setAttribute('aria-label', 'Your message'); ok.type = no.type = 'button'; row.append(el('span', 'gap'), no, ok);
+    box.classList.add('editing'); box.querySelector('.me')?.remove(); box.querySelector('.acts').remove(); box.append(t, row); size(); t.focus({ preventScroll: true }); box.scrollIntoView({ block: 'nearest' });
+    const back = () => box.replaceWith(drawMine(m, last));
+    const send = () => { if (t.value.trim() === m.text) { back(); return; } tryIt(async () => { const id = open; await P.invoke('edit', id, m.id, t.value); if (open === id) await show(id); }); };
+    t.addEventListener('input', size); no.addEventListener('click', back); ok.addEventListener('click', send);
+    t.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Escape') { back(); $('text').focus(); } if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+}
+// Where the part begins that the AI still gets.
+function drawLine(from) {
+    $('log').querySelector('.line')?.remove();
+    const m = from && $('log').querySelector(`[data-id="${CSS.escape(from)}"]`); if (m) m.before(el('p', 'line', 'The AI no longer gets what is above: the chat is longer than this model can read.'));
+}
 function drawMessage(m, last) {
-    if (m.role === 'user') return el('div', 'me', m.text);
+    if (m.role === 'user') return drawMine(m, last);
     const { box, think, body } = aiShell(); box.dataset.id = m.id;
     if (m.think?.trim()) { think.d.hidden = false; think.t.textContent = m.think.trim(); think.s.textContent = m.thinkMs ? `Thought for ${seconds(m.thinkMs)}` : 'Thoughts'; }
-    if (m.text) { const w = writer(body); w.write(m.text); w.end(); }
+    if (m.text) { const w = writer(body); w.write(m.text); w.end(); body.normalize(); } // (the parser leaves the text in crumbs: words couldn't be marked)
     endOf(box, m, last);
     return box;
 }
@@ -81,22 +159,26 @@ function drawEmpty() {
     if (!conns.list.length) { const b = el('button', 'btn primary', 'Connect to an AI'); b.type = 'button'; b.id = 'btnFirst'; b.addEventListener('click', () => openForm()); box.append(el('p', null, 'Pick a service and a key, and you can write.'), b); } else if (!conn()?.model) { const b = el('button', 'btn primary', 'Pick a model'); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); openModels(); }); box.append(b); } else box.append(el('p', null, 'What would you like to know?'));
     $('log').replaceChildren(box);
 }
-async function show(id, { focus = true } = {}) {
-    keepDraft(); problem(null); shutModels();
+// at: the message to go to (keep: it stays where it is on the screen), mark: words to mark in it.
+async function show(id, { focus = true, at = null, keep = false, mark = '' } = {}) {
+    keepDraft(); problem(null); shutModels(); shutInstr();
     const job = ++opening; let c = null;
-    if (id) { c = await tryIt(() => P.invoke('chat', id)); if (!c || job !== opening) return; } else { const s = await tryIt(() => P.invoke('state')); if (!s || job !== opening) return; c = { messages: [], draft: s.draft }; }
-    open = id; live = null;
+    if (id) { c = await tryIt(() => P.invoke('chat', id)); if (!c || job !== opening) return; if (at && !c.answer && !c.messages.some(m => m.id === at)) { await tryIt(() => P.invoke('version', id, at)); c = await tryIt(() => P.invoke('chat', id)); if (!c || job !== opening) return; } } else { const s = await tryIt(() => P.invoke('state')); if (!s || job !== opening) return; c = { messages: [], draft: s.draft, files: s.files, instructions: s.instructions.fresh }; instr.all = s.instructions.all; }
+    const stay = keep && open === id ? $('scroll').scrollTop : null;
+    open = id; live = null; files = c.files || []; instr.one = c.instructions || ''; drawFiles(); drawInstr();
     if (c.messages.length || c.answer) { const end = c.answer ? -1 : c.messages.length - 1; $('log').replaceChildren(...c.messages.map((m, i) => drawMessage(m, i === end))); } else drawEmpty();
-    if (c.answer) startLive(id, c.answer);
-    $('text').value = c.draft || ''; fit(); drawList(); drawSend(); toEnd();
+    if (c.answer) startLive(id, c.answer); else drawLine(c.messages.findLast(m => m.role === 'assistant')?.from);
+    $('text').value = c.draft || ''; fit(); drawList(); drawSend(); CSS.highlights.delete('found');
+    const to = at && $('log').querySelector(`[data-id="${CSS.escape(at)}"]`);
+    if (stay !== null) { $('scroll').scrollTop = stay; $('btnDown').hidden = nearEnd(); } else if (to) { const first = markWords(to, mark); $('scroll').scrollTop += (first || to).getBoundingClientRect().top - $('scroll').getBoundingClientRect().top - 80; $('btnDown').hidden = nearEnd(); } else toEnd();
     if (focus) $('text').focus();
 }
 
 // ---- an answer that is coming in ----
 function startLive(chat, a) {
     const ui = aiShell(), wait = el('p', 'wait', 'Waiting for the answer…');
-    $('log').querySelectorAll('.again').forEach(b => b.remove()); $('log').querySelector('.empty')?.remove();
-    ui.box.append(wait); $('log').append(ui.box);
+    $('log').querySelector('.empty')?.remove(); ui.box.dataset.id = a.id;
+    ui.box.append(wait); $('log').append(ui.box); drawLine(a.from);
     live = { chat, text: '', think: '', thinkMs: a.thinkMs, started: a.started, ui, wait, out: writer(ui.body) };
     piece({ text: a.text, think: a.think, thinkMs: a.thinkMs, at: { text: 0, think: 0 } });
 }
@@ -113,8 +195,12 @@ function piece(p) {
 P.onMessage(m => {
     if (m.type === 'start') {
         busy.add(m.chat); drawList();
-        // (after "Try again" the failed answer goes)
-        if (m.chat === open) { const l = $('log').lastElementChild; if (l?.classList.contains('ai') && l.querySelector('.again')) l.remove(); startLive(m.chat, m.answer); drawSend(); toEnd(); }
+        // (what stood after the message that is answered goes; if that message isn't drawn yet, show() is on its way)
+        if (m.chat === open) {
+            const l = [...$('log').children], i = l.findIndex(x => x.dataset.id === m.after); if (i < 0) return;
+            l.slice(i + 1).forEach(x => x.remove()); if (l[i].matches('.mine') && !l[i].matches('.editing')) l[i].querySelector('.again')?.remove();
+            startLive(m.chat, m.answer); drawSend(); toEnd();
+        }
     } else if (m.type === 'piece') { if (live && live.chat === m.chat) piece(m); } else if (m.type === 'end') {
         busy.delete(m.chat); chats = m.chats;
         if (live && live.chat === m.chat) {
@@ -130,7 +216,7 @@ P.onMessage(m => {
 const fit = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
 function drawSend() {
     const b = $('btnSend'), on = open && busy.has(open);
-    b.textContent = on ? 'Stop' : 'Send'; b.classList.toggle('primary', !on); b.disabled = !on && !$('text').value.trim();
+    b.textContent = on ? 'Stop' : 'Send'; b.classList.toggle('primary', !on); b.disabled = !on && !$('text').value.trim() && !files.length; $('log').classList.toggle('busy', !!on);
 }
 let draftTimer = 0, draftOf;
 function keepDraft() { if (!draftTimer) return; clearTimeout(draftTimer); draftTimer = 0; P.invoke('draft', draftOf, $('text').value).catch(() => {}); }
@@ -138,20 +224,20 @@ let sending = false;
 async function sendIt() {
     if (sending) return;
     if (open && busy.has(open)) { await tryIt(() => P.invoke('stop', open)); return; }
-    const text = $('text').value; if (!text.trim()) return;
+    const text = $('text').value; if (reading) { problem('A file is still being read.'); return; } if (!text.trim() && !files.length) return;
     if (!conns.list.length) { openForm(); return; }
     if (!conn()?.model) { openModels(); return; }
-    sending = true; clearTimeout(draftTimer); draftTimer = 0;
+    sending = true; keepInstr(); clearTimeout(draftTimer); draftTimer = 0;
     const was = open;
     try {
         problem(null);
         const r = await P.invoke('send', was, text);
         chats = r.chats;
-        if (open === was) { open = r.id; $('text').value = ''; fit(); await show(r.id); } else drawList();
+        if (open === was) { open = r.id; $('text').value = ''; files = []; fit(); await show(r.id); } else drawList();
     } catch (e) { problem(e); } finally { sending = false; drawSend(); } // (what was typed is still in the box)
 }
 $('text').addEventListener('input', () => { fit(); drawSend(); draftOf = open; clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 500); });
-$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!(open && busy.has(open))) sendIt(); } });
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!(open && busy.has(open))) sendIt(); } if (e.key === 'ArrowUp' && !$('text').value && !(open && busy.has(open))) { const l = [...$('log').querySelectorAll('.mine')].at(-1)?.querySelector('[title="Edit"]'); if (l) { e.preventDefault(); l.click(); } } });
 $('btnSend').addEventListener('click', sendIt);
 $('btnNew').addEventListener('click', () => show(null));
 $('btnDown').addEventListener('click', toEnd);
@@ -164,6 +250,37 @@ $('log').addEventListener('click', async e => {
     await tryIt(() => P.invoke('copy', b.closest('.code').querySelector('pre').textContent.replace(/\n$/, ''))); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1200);
 });
 
+// ---- files and pictures ----
+let reading = 0;
+function drawFiles() {
+    const chat = open; $('files').hidden = !files.length;
+    $('files').replaceChildren(...files.map(f => fileChip(f, chat, () => tryIt(async () => { const l = await P.invoke('detach', chat, f.id); if (open === chat) { files = l; drawFiles(); drawSend(); $('text').focus(); } }))));
+    const c = conn(); $('filesNote').textContent = reading ? 'Reading…' : files.some(f => f.kind === 'picture') && c?.facts[c.model]?.pictures === false ? 'This model takes no pictures.' : '';
+}
+async function addFiles(list) {
+    const chat = open, l = [...list]; if (!l.length) return; problem(null); const bad = [];
+    reading++; drawFiles();
+    for (const f of l) { try { const now = await P.invoke('attach', chat, await readFile(f)); if (open === chat) { files = now; drawFiles(); } } catch (e) { bad.push(e.message); } }
+    reading--; drawFiles(); drawSend(); if (bad.length) problem(bad.join(' ')); $('text').focus();
+}
+$('btnFile').addEventListener('click', () => $('pickFile').click());
+$('pickFile').addEventListener('change', () => { const l = [...$('pickFile').files]; $('pickFile').value = ''; addFiles(l); });
+$('text').addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length && !e.clipboardData.getData('text/plain')) { e.preventDefault(); addFiles(l); } });
+const main = document.querySelector('main'), withFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', e => { if (!withFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; main.classList.add('drop'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) main.classList.remove('drop'); });
+addEventListener('drop', e => { main.classList.remove('drop'); if (!withFiles(e)) return; e.preventDefault(); addFiles(e.dataTransfer.files); });
+
+// ---- instructions ----
+let instrTimer = 0, instrJob = null;
+const drawInstr = () => { const b = $('btnInstr'), on = !!(instr.all.trim() || instr.one.trim()); b.classList.toggle('set', on); b.title = on ? 'The AI gets instructions with every message' : ''; };
+function keepInstr() { clearTimeout(instrTimer); const j = instrJob; instrJob = null; if (j) P.invoke('instructions', j.chat, j.x).catch(problem); }
+function shutInstr() { keepInstr(); $('instr').hidden = true; $('btnInstr').setAttribute('aria-expanded', 'false'); }
+$('btnInstr').addEventListener('click', () => { if (!$('instr').hidden) { shutInstr(); return; } shutModels(); $('iAll').value = instr.all; $('iOne').value = instr.one; $('instr').hidden = false; $('btnInstr').setAttribute('aria-expanded', 'true'); (instr.all && !instr.one ? $('iOne') : $('iAll')).focus(); });
+for (const [box, name] of [['iAll', 'all'], ['iOne', 'one']]) $(box).addEventListener('input', () => { instr[name] = $(box).value; instrJob = { chat: open, x: { ...instrJob?.x, [name]: $(box).value } }; clearTimeout(instrTimer); instrTimer = setTimeout(keepInstr, 400); drawInstr(); });
+$('instr').addEventListener('keydown', e => { if (e.key === 'Escape') { shutInstr(); $('btnInstr').focus(); } });
+addEventListener('blur', keepInstr);
+
 // ---- the model ----
 const lists = new Map(); // connection → { models, problem }
 const big = n => (n >= 1000000 ? `${(n / 1000000).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -174,12 +291,13 @@ function drawConn() {
     const opts = conns.list.map(x => { const o = el('option', null, x.name); o.value = x.id; return o; }), more = el('option', null, 'New connection…'); more.value = '+';
     $('conn').replaceChildren(...opts, more); $('conn').value = c?.id || '+';
     if ($('log').querySelector('.empty')) drawEmpty();
+    drawFiles();
 }
 function setConns(x) { conns = x; drawConn(); }
 function shutModels() { $('pop').hidden = true; $('btnModel').setAttribute('aria-expanded', 'false'); }
 async function openModels(fresh = false) {
     const c = conn(); if (!c) { openForm(); return; }
-    $('pop').hidden = false; $('btnModel').setAttribute('aria-expanded', 'true'); if (!fresh) $('find').value = ''; $('find').focus();
+    shutInstr(); $('pop').hidden = false; $('btnModel').setAttribute('aria-expanded', 'true'); if (!fresh) $('find').value = ''; $('find').focus();
     if (fresh || !lists.get(c.id)?.models.length) {
         lists.delete(c.id); drawModels('Asking for its models…');
         let r; try { r = { models: await P.invoke('models', c.id), problem: '' }; } catch (e) { r = { models: [], problem: String(e.message) }; }
@@ -196,7 +314,7 @@ function drawModels(note = '') {
     const of = ids => ids.map(id => by.get(id) || { id, ...c.facts[id] }).filter(fits), first = of(c.stars), used = of(c.recent.filter(x => !c.stars.includes(x)));
     const shown = new Set([...first, ...used].map(m => m.id)), rest = r.models.filter(m => !shown.has(m.id) && fits(m)), MOST = 100;
     const line = m => {
-        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.context ? big(m.context) : '', m.sub === false ? 'paid' : ''].filter(Boolean).join(', ');
+        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.pictures ? 'pictures' : '', m.context ? big(m.context) : '', m.sub === false ? 'paid' : ''].filter(Boolean).join(', ');
         star.type = b.type = 'button'; star.title = on ? 'Take the star off' : 'Keep it at the top'; star.setAttribute('aria-label', `${star.title}: ${m.id}`); star.setAttribute('aria-pressed', String(on));
         b.append(el('span', 'id', m.id), el('span', 'facts', facts)); if (m.name && m.name !== m.id) b.title = m.name; if (m.id === c.model) b.setAttribute('aria-current', 'true');
         star.addEventListener('click', e => { e.stopPropagation(); tryIt(async () => { setConns(await P.invoke('star', c.id, m.id, !on)); drawModels(); }); });
@@ -223,7 +341,7 @@ $('pop').addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' && (i >= 0 || e.target === $('find'))) { e.preventDefault(); l[i + 1]?.focus(); }
     if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); (l[i - 1] || $('find')).focus(); }
 });
-document.addEventListener('pointerdown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && !$('btnModel').contains(e.target)) shutModels(); });
+document.addEventListener('pointerdown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && !$('btnModel').contains(e.target)) shutModels(); if (!$('instr').hidden && !$('instr').contains(e.target) && !$('btnInstr').contains(e.target)) shutInstr(); });
 
 // ---- the form ----
 let form = null; // { services, was } while it is open
@@ -270,4 +388,4 @@ $('btnRemove').addEventListener('click', async () => {
 });
 
 // ---- start ----
-tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); setConns(s.connections); await show(s.running[0] || null); });
+tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); instr.all = s.instructions.all; setConns(s.connections); await show(s.running[0] || null); });
