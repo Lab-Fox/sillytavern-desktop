@@ -21,7 +21,7 @@ async function installed(api, { own = false } = {}) {
     const list = [];
     // (the user's own folder comes first: SillyTavern takes that one when both have it)
     for (const [dir, all, st] of [[path.join(root, 'data', h, 'extensions'), false], [path.join(root, 'public', 'scripts', 'extensions', 'third-party'), true], ...(own ? [[path.join(root, 'public', 'scripts', 'extensions'), true, true]] : [])]) {
-        let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); } catch { /* none */ }
+        let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() || (e.isSymbolicLink() && fs.statSync(path.join(dir, e.name), { throwIfNoEntry: false })?.isDirectory())).map(e => e.name); } catch { /* none */ } // (a linked folder too, as SillyTavern does)
         for (const folder of names) {
             const from = path.join(dir, folder), m = readJson(path.join(from, 'manifest.json'));
             if (!m || list.some(x => x.folder === folder)) continue;
@@ -96,8 +96,8 @@ async function check(api, { mine = true, step = () => {}, signal = null } = {}) 
             step({ what: 'rest', n: left.length }); all = await go(left, { limit, use: true });
         }
         // It comes up, and then one can't write or read in it any more
-        let broken = null;
-        if (all.ready && !all.used && none.used) { broken = await guilty(left, async some => { step({ what: 'halves', n: some.length }); const r = await go(some, { limit, use: true }); return r.ready && !r.used; }); left = left.filter(x => !broken.includes(x)); step({ what: 'rest', n: left.length }); const again = await go(left, { limit, use: true }); again.errors = [...all.errors, ...again.errors]; all = again; }
+        const broken = [];
+        while (all.ready && !all.used && none.used && left.length && broken.length < MOST) { const who = await guilty(left, async some => { step({ what: 'halves', n: some.length }); const r = await go(some, { limit, use: true }); return r.ready && !r.used; }); broken.push(...who); left = left.filter(x => !who.includes(x)); step({ what: 'rest', n: left.length }); const again = await go(left, { limit, use: true }); again.errors = [...all.errors, ...again.errors]; all = again; }
         // Slower to draw, and a profile doesn't say by whom (CSS)
         let heavy = []; const more = all.ready ? (all.style || 0) - (none.style || 0) : 0;
         if (more > SLOW_STYLE && left.length) { heavy = await guilty(left, async some => { step({ what: 'halves', n: some.length }); const r = await go(some, { limit, use: true }); return r.ready && r.style - none.style > more / 2; }); if (heavy.length > 1) heavy = []; }
@@ -106,7 +106,7 @@ async function check(api, { mine = true, step = () => {}, signal = null } = {}) 
             const mineOf = (all.errors || []).filter(e => e.level !== 'warning' && e.level !== 'blocked' && ownerOf(e) === x.folder && !known.has(clean(e.text)));
             o.start = all.times?.[TP + x.folder] || 0; o.use = all.cpu?.[x.folder] || 0; if (heavy.includes(x)) o.draw = Math.round(more);
             for (const e of mineOf) { const text = clean(e.text), same = o.errors.find(y => y.text === text); if (same) same.count += e.count; else if (o.errors.length < 5) o.errors.push({ text, count: e.count, cut: CUT_OFF.test(e.text) }); } const real = o.errors.filter(e => !e.cut);
-            o.verdict = stops.includes(x) ? 'stops' : together.includes(x) ? 'together' : broken?.includes(x) ? 'breaks' : !all.ready ? 'unknown' : real.length ? 'errors' : o.start >= SLOW_START || o.use >= SLOW_USE || o.draw ? 'slow' : o.errors.length ? 'cut' : 'fine';
+            o.verdict = stops.includes(x) ? 'stops' : together.includes(x) ? 'together' : broken.includes(x) ? 'breaks' : !all.ready ? 'unknown' : real.length ? 'errors' : o.start >= SLOW_START || o.use >= SLOW_USE || o.draw ? 'slow' : o.errors.length ? 'cut' : 'fine';
             return o;
         });
         const ORDER = ['stops', 'breaks', 'together', 'errors', 'slow', 'unknown', 'cut', 'fine', 'off']; list.sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || (b.start + b.use) - (a.start + a.use));
@@ -133,7 +133,7 @@ async function turn(api, folder, on, { kept = false } = {}) {
     // The page doesn't come up: its settings file, with a copy kept
     const s = readJson(got.file); if (!s?.extension_settings) return { ok: false, error: 'SillyTavern\'s settings couldn\'t be read.' };
     const was = s.extension_settings.disabledExtensions || [], now = on ? was.filter(n => n !== x.id) : [...new Set([...was, x.id])];
-    if (!kept) await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension-switch', target: { folder, on }, before: was, after: now, files: [got.rel] });
+    if (!kept) await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension-switch', target: { folder, on }, before: !on, after: on, files: [got.rel] });
     s.extension_settings.disabledExtensions = now; const tmp = `${got.file}.tmp-copilot`; fs.writeFileSync(tmp, JSON.stringify(s, null, 4)); fs.renameSync(tmp, got.file);
     return { ok: true, name: x.name, how: 'file' };
 }

@@ -122,3 +122,53 @@ test('the example of the playbook keeps one settings object: a handler that hold
     const text = fs.readFileSync(new URL('../../addons/copilot/playbooks/make-extension.md', import.meta.url), 'utf8'), line = /^function settings\(\).*$/m.exec(text)[0], store = {}, settings = new Function('ctx', 'NAME', line + '\nreturn settings;')(() => ({ extensionSettings: store }), 'x');
     const held = settings(); held.enabled = false; assert.equal(settings(), held); assert.equal(settings().enabled, false); assert.equal(store.x, held);
 });
+
+// Bug hunt of 2027-01-01
+const ready = async (w, s, js, name = 'Word counter') => { await L.run(w.api, [{ tool: 'try_extension', args: { name, files: { 'index.js': js }, test: 'return 1' } }], null, { store: s }); return { op: 'install_extension', shown: await B.currentOf(w.api, {}, s) }; };
+
+test('a new version and Undo leave what the user put into the folder: a picture, a folder of their own', async () => {
+    const w = made(), s = store(); try {
+        assert.ok((await B.apply(w.api, await ready(w, s, JS))).ok); const dir = w.dir('word-counter'), pic = Buffer.from([137, 80, 78, 71, 255, 0, 254]); fs.writeFileSync(path.join(dir, 'my icon.png'), pic); fs.mkdirSync(path.join(dir, 'sounds')); fs.writeFileSync(path.join(dir, 'sounds', 'a.ogg'), pic);
+        const p = await ready(w, s, JS.replace('"a"', '"b"')); assert.equal(p.shown.problem, undefined); assert.ok(!('my icon.png' in p.shown.before)); const r = await B.apply(w.api, p); assert.ok(r.ok, r.error); const kept = () => fs.readFileSync(path.join(dir, 'my icon.png')).equals(pic) && fs.readFileSync(path.join(dir, 'sounds', 'a.ogg')).equals(pic); assert.ok(kept(), 'after the new version'); assert.match(fs.readFileSync(path.join(dir, 'index.js'), 'utf8'), /"b"/);
+        assert.ok((await B.undo(w.api, r.change, w.api.changes.get(r.change.journal))).ok); assert.ok(kept(), 'after Undo'); assert.match(fs.readFileSync(path.join(dir, 'index.js'), 'utf8'), /"a"/);
+    } finally { w.done(); }
+});
+
+test('its folder is in use: said, the old one stays, and no second copy is left for SillyTavern to load', { skip: process.platform !== 'win32' }, async () => {
+    const w = made(), s = store(); let h = null; try {
+        assert.ok((await B.apply(w.api, await ready(w, s, JS))).ok); const p = await ready(w, s, JS.replace('"a"', '"b"')); h = fs.openSync(path.join(w.dir('word-counter'), 'index.js'), 'r'); const n = w.journal.length, r = await B.apply(w.api, p).catch(e => ({ ok: false, threw: e.message }));
+        assert.equal(r.ok, false); assert.equal(r.threw, undefined, 'it answers'); assert.match(r.error, /in use/); assert.deepEqual(fs.readdirSync(w.dir('')), ['word-counter']); assert.match(fs.readFileSync(path.join(w.dir('word-counter'), 'index.js'), 'utf8'), /"a"/); void n;
+    } finally { if (h !== null) fs.closeSync(h); w.done(); }
+});
+
+test('an extension of the same name for all users: it would be hidden, so it is said', async () => {
+    const w = made(), s = store(); try { w.put('public/scripts/extensions/third-party/word-counter/manifest.json', '{"display_name":"Theirs"}'); assert.match((await ready(w, s, JS)).shown.problem || '', /another extension/); } finally { w.done(); }
+});
+
+test('several names in one file', () => {
+    const w = made(); try { w.put('src/two.js', 'function one() {}\nfunction two() {}\n'); const r = B.readCode(w.root, { file: 'src/two.js', search: 'one | two | three' }); assert.match(r, /two\.js:1/); assert.match(r, /two\.js:2/); assert.match(r, /"three" isn't in/); } finally { w.done(); }
+});
+
+test('an overhaul: the first extension is corrected after the second one was tried, before anything is installed', async () => {
+    const w = made(), s = store(), run = args => L.run(w.api, [{ tool: 'try_extension', args }], null, { store: s }); try {
+        await run({ name: 'First', files: { 'index.js': JS }, test: 'return 1' }); await run({ name: 'Second', files: { 'index.js': '// two' }, test: 'return 1' });
+        assert.match((await L.run(w.api, [{ tool: 'read_extension', args: { name: 'First' } }], null, { store: s })).content, /document\.title = "a"/);
+        const r = await run({ name: 'First', edits: [{ find: '"a"', replace: '"b"' }], test: 'return 1' }); assert.match(r.content, /It returned/); assert.match(s.get().files['index.js'], /"b"/); assert.equal((await B.currentOf(w.api, {}, s)).name, 'First');
+        await run({ name: 'Second', edits: [{ find: '// two', replace: '// three' }], test: 'return 1' }); assert.equal(s.get().files['index.js'], '// three');
+    } finally { w.done(); }
+});
+
+test('an installed one is corrected at once, without reading it first', async () => {
+    const w = made(), s = store(); try { assert.ok((await B.apply(w.api, await ready(w, s, JS))).ok); const t = store(), r = await L.run(w.api, [{ tool: 'try_extension', args: { name: 'Word counter', edits: [{ find: '"a"', replace: '"b"' }], test: 'return 1' } }], null, { store: t }); assert.match(r.content, /It returned/); assert.match(t.get().files['index.js'], /"b"/); } finally { w.done(); }
+});
+
+test('an interceptor on window is told to SillyTavern too', () => { for (const g of ['globalThis', 'window']) assert.equal(JSON.parse(B.manifestOf(B.merge(null, { name: 'A b', files: { 'index.js': `${g}.ab_interceptor = async () => {};` } }).draft)).generate_interceptor, 'ab_interceptor'); });
+
+test('a new version of one that was switched off: it is on again, and it says so; others stay as they are', async () => {
+    const w = made(), s = store(); try {
+        assert.equal((await B.apply(w.api, await ready(w, s, JS))).note, undefined); const set = 'data/default-user/settings.json', off = () => JSON.parse(fs.readFileSync(path.join(w.root, set), 'utf8')).extension_settings.disabledExtensions; w.put(set, JSON.stringify({ extension_settings: { disabledExtensions: ['third-party/word-counter', 'third-party/other'] } }));
+        const real = w.api.sillytavern.page; w.api.sillytavern.page = async (n, a) => (n === 'extensionSwitch' ? { ok: false } : real(n, a)); w.api.changes.record = (r => async x => (x.kind === 'extension' ? r(x) : assert.fail('no second entry')))(w.api.changes.record);
+        const r = await B.apply(w.api, await ready(w, s, JS.replace('"a"', '"b"'))); assert.ok(r.ok); assert.match(r.note, /on again/); assert.deepEqual(off(), ['third-party/other']);
+        w.put(set, JSON.stringify({ extension_settings: { disabledExtensions: ['third-party/word-counter'] } })); w.api.sillytavern.page = async (n, a) => (n === 'extensionSwitch' ? { refused: 'SillyTavern doesn\'t know that extension' } : real(n, a)); const q = await B.apply(w.api, await ready(w, s, JS.replace('"a"', '"c"'))); assert.ok(q.ok); assert.match(q.note, /switch it on under Extensions/);
+    } finally { w.done(); }
+});

@@ -49,3 +49,7 @@ test('a profile\'s time goes to the nearest extension up the callers', () => {
     const p = { nodes: [n(1, '', [2, 5, 7], '(root)'), n(2, 'http://127.0.0.1:1/script.js', [3]), n(3, tp('My%20One'), [4]), n(4, 'http://127.0.0.1:1/lib/jquery.js'), n(5, '', [], '(idle)'), n(7, tp('b'), [8]), n(8, tp('c'))], samples: [2, 4, 5, 8, 7, 3], timeDeltas: [0, 2000, 3000, 9000, 4000, 1000, 5000] };
     assert.deepEqual(cpuOf(p), { '': 2, 'My One': 8, c: 4, b: 1 });
 });
+
+// Bug hunt of 2027-01-01
+test('two with which nobody can write any more: both are named', () => run(many(5, { mute: { mute: true }, still: { mute: true } }), (r, w) => { assert.equal(w.of(r, 'mute'), 'breaks'); assert.equal(w.of(r, 'still'), 'breaks'); assert.equal(w.of(r, 'good1'), 'fine'); }));
+test('a folder that is a link is an extension too, as SillyTavern sees it', async () => { const w = made({ a: {} }); try { const real = path.join(w.root, 'elsewhere'); fs.mkdirSync(real); fs.writeFileSync(path.join(real, 'manifest.json'), '{"display_name":"Linked","js":"index.js"}'); fs.symlinkSync(real, path.join(w.root, 'data/default-user/extensions/linked'), 'junction'); assert.ok((await R.installed(w.api)).list.some(x => x.folder === 'linked')); } finally { w.done(); } });

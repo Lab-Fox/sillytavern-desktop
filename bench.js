@@ -71,6 +71,7 @@ export function cpuOf(profile) {
 export function createBench({ userData, stRoot, freePort, startServer, stopServer, startAi, log, BrowserWindow, session, title = 'Test SillyTavern', changed = () => {}, quitting = () => false }) {
     const root = path.join(userData, 'bench'), code = path.join(root, 'SillyTavern'), data = path.join(root, 'data'), stampFile = path.join(root, 'stamp.json');
     let srv = null, ai = null, win = null, port = 0, state = 'stopped', problem = '', busy = null, idle = null, ses = null, step = '';
+    let guests = false; // (copies of the user's extensions are in it, for a check)
     let hung = false; // (its page crashed or keeps itself busy without end: nothing in it answers until it is loaded anew)
     let entries = [], usual = new Set(); // (usual: what it says by itself at every start)
     const plain = text => text.split('\n')[0].replace(/\d+/g, '#');
@@ -141,14 +142,17 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
 
     // ---- running ----
     async function begin(again = false) {
-        set('starting'); entries = []; last = null; usual = new Set(); hung = false; let old = false;
+        set('starting'); entries = []; last = null; usual = new Set(); hung = false; let before = false;
         try {
             fs.mkdirSync(root, { recursive: true });
             const copied = await copy();
+            // Nothing of the last run: an extension that was tried last, or the user's from a check that was cut off. Its errors would be
+            // taken for what SillyTavern says at every start, and never be told again.
+            guests = false; if (fs.existsSync(own)) { fs.rmSync(path.join(own, 'extensions'), gone); toBase(); }
             // (another copy of the app may take the port between looking and listening)
             let aiPort = 0; const taken = [];
             for (let k = 0; !ai; k++) { aiPort = await freePort(20431, taken); try { ai = await startAi(aiPort, { asked: body => hand(body) }); } catch (e) { if (e.code !== 'EADDRINUSE' || k > 4) throw e; taken.push(aiPort); } }
-            const settings = path.join(data, 'default-user', 'settings.json'), fresh = !fs.existsSync(settings); old = !again && !(copied && fresh);
+            const settings = path.join(data, 'default-user', 'settings.json'), fresh = !fs.existsSync(settings); before = !again && !(copied && fresh);
             const guard = path.join(root, 'guard.cjs'); fs.writeFileSync(guard, GUARD);
             let said = false; // (that it listens: from its own mouth)
             const run = () => startServer(code, port, 'test SillyTavern', { quiet: true, args: ['--require', guard], onLine: (line, err) => { if (/listening on/i.test(line)) said = true; if (err || /error/i.test(line)) serverLine(line); }, serverArgs: ['--configPath', path.join(root, 'config.yaml'), '--dataRoot', data, '--listen', 'false', '--browserLaunchEnabled', 'false'],
@@ -178,11 +182,11 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         } catch (e) {
             await teardown();
             // What an earlier run left in it may be why. All of it is made up, so it is made anew, once.
-            if (old && !quitting()) { log(`The test SillyTavern didn't start (${String(e.message || e)}): it is made anew.`); try { clean(); dropCode(); return await begin(true); } catch (e2) { set('broken', String(e2.message || e2)); throw e2; } }
+            if (before && !quitting()) { log(`The test SillyTavern didn't start (${String(e.message || e)}): it is made anew.`); try { clean(); dropCode(); return await begin(true); } catch (e2) { set('broken', String(e2.message || e2)); throw e2; } }
             set('broken', String(e.message || e)); throw e;
         }
     }
-    function clean() { fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); fs.rmSync(path.join(root, 'config.yaml'), { force: true }); }
+    function clean() { fs.rmSync(full, { force: true }); fs.rmSync(base, gone); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); fs.rmSync(path.join(root, 'config.yaml'), { force: true }); }
     // What its AI was asked goes to its page too, before the answer does: a test looks at it there (t.sent())
     async function hand(body) { if (alive() && !hung) await within(win.webContents.executeJavaScript(`(window.__benchSent ??= []).push(${JSON.stringify(body)}); window.__benchSent.splice(0, window.__benchSent.length - 20); 1`), 3000).catch(() => {}); }
     // Past its first run, with the made-up AI chosen. Before the page reads it.
@@ -193,12 +197,24 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         s.oai_settings = { ...s.oai_settings, chat_completion_source: 'custom', custom_url: url, custom_model: 'made-up', stream_openai: true, openai_max_context: 32000 };
         fs.writeFileSync(file, JSON.stringify(s, null, 4));
     }
-    // How its data was when it had started: what is tried begins from there each time, whatever was done in it before.
-    const base = path.join(root, 'base'), own = path.join(data, 'default-user'), parts = ['settings.json', 'chats', 'characters'];
-    function keepBase() { fs.rmSync(base, { recursive: true, force: true }); for (const p of parts) if (fs.existsSync(path.join(own, p))) fs.cpSync(path.join(own, p), path.join(base, p), { recursive: true }); }
-    // (and none of the copies SillyTavern makes of its settings: the user's own for their extensions may be in them)
-    // (emptied, never deleted: ten minutes after its first save SillyTavern looks into that folder, and its server ends when it isn't there)
-    function toBase() { const b = path.join(own, 'backups'); fs.mkdirSync(b, { recursive: true }); for (const f of fs.readdirSync(b)) fs.rmSync(path.join(b, f), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, 'settings.json'))) for (const p of parts) { fs.rmSync(path.join(own, p), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); if (fs.existsSync(path.join(base, p))) fs.cpSync(path.join(base, p), path.join(own, p), { recursive: true }); } }
+    // How its data was when it had started: what is tried begins from there each time, whatever was done in it before. All of it but what
+    // is big or made anew by SillyTavern itself. Its folders are emptied, never deleted: ten minutes after its first save SillyTavern
+    // looks into "backups", and its server ends when that isn't there. (And no copy of its settings stays: the user's own for their
+    // extensions may be in it.)
+    const base = path.join(root, 'base'), own = path.join(data, 'default-user'), full = path.join(root, 'base.json'), KEEP = /^(backups|extensions|thumbnails|backgrounds|assets|vectors|stats\.json|content\.log|_.*)$/i, gone = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };
+    function mirror(from, to, top = false) {
+        fs.mkdirSync(to, { recursive: true }); const list = fs.readdirSync(from, { withFileTypes: true }).filter(e => !(top && KEEP.test(e.name))), names = new Set(list.map(e => e.name));
+        for (const e of fs.readdirSync(to, { withFileTypes: true })) if (!names.has(e.name) && !(top && KEEP.test(e.name))) { const x = path.join(to, e.name); if (top && e.isDirectory()) for (const f of fs.readdirSync(x)) fs.rmSync(path.join(x, f), gone); else fs.rmSync(x, gone); }
+        for (const e of list) {
+            const a = path.join(from, e.name), b = path.join(to, e.name); if (e.isDirectory()) { mirror(a, b); continue; } if (!e.isFile()) continue;
+            const x = fs.statSync(a), y = fs.statSync(b, { throwIfNoEntry: false }); if (y && y.size === x.size && Math.abs(y.mtimeMs - x.mtimeMs) < 2) continue;
+            fs.copyFileSync(a, b); fs.utimesSync(b, x.atime, x.mtime);
+        }
+    }
+    function keepBase() { fs.rmSync(full, { force: true }); mirror(own, base, true); fs.writeFileSync(full, '{}'); }
+    function toBase() { const b = path.join(own, 'backups'); fs.mkdirSync(b, { recursive: true }); for (const f of fs.readdirSync(b)) fs.rmSync(path.join(b, f), gone); if (fs.existsSync(full)) mirror(base, own, true); }
+    // (what its page keeps by itself)
+    const freshPage = () => ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] }).catch(() => {});
     async function openPage() {
         const partition = 'bench', home = `http://127.0.0.1:${port}`;
         ses = session.fromPartition(partition); // not "persist:": nothing kept
@@ -228,20 +244,19 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
     // (an answer that never comes, from a page that hangs)
     const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('The page doesn\'t answer.')), ms); t.unref?.(); })]).finally(() => clearTimeout(t)); };
     // Extensions of the user (copies of their code, never the ones they use) for a check: which of them breaks or slows the page.
-    let guests = false;
     const guestsAt = path.join(data, 'default-user', 'extensions');
     async function borrow(list) {
         await blank(); fs.rmSync(guestsAt, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = true;
         for (const x of list) {
             if (!/^[^\\/:*?"<>|]{1,120}$/.test(x.folder) || /^\.+$/.test(x.folder)) throw new Error('A name that can\'t be used.');
             const from = path.resolve(x.from);
-            await fs.promises.cp(from, path.join(guestsAt, x.folder), { recursive: true, filter: async f => !/^(\.git|node_modules)$/.test(path.basename(f)) && !(await fs.promises.lstat(f)).isSymbolicLink() });
+            await fs.promises.cp(from, path.join(guestsAt, x.folder), { recursive: true, filter: async f => !/^(\.git|node_modules)$/.test(path.basename(f)) && (f === from || !(await fs.promises.lstat(f)).isSymbolicLink()), ...((await fs.promises.lstat(from)).isSymbolicLink() ? { dereference: true } : {}) });
         }
     }
     // One start of its page with some of them off. → { ready, ms, times: { name: ms }, error }
     async function round({ off = [], settings = null, limit = 30000 } = {}) {
         if (!guests) throw new Error('There are no extensions to check in it.');
-        const wc = win.webContents; await blank(); toBase();
+        const wc = win.webContents; await blank(); await freshPage(); toBase();
         const file = path.join(own, 'settings.json'), s = JSON.parse(fs.readFileSync(file, 'utf8'));
         s.extension_settings = { ...settings, ...s.extension_settings, disabledExtensions: [...off] }; fs.writeFileSync(file, JSON.stringify(s));
         entries = []; last = null; ai.seen?.splice(0); const t0 = Date.now(); let ready = false, error = '';
@@ -275,7 +290,11 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         try {
             await cmd('Performance.enable'); await cmd('Profiler.enable'); await cmd('Profiler.setSamplingInterval', { interval: 500 }); await cmd('Profiler.start');
             const a = sum(await cmd('Performance.getMetrics')); let value = null, error = '';
-            try { value = await within(wc.executeJavaScript(String(codeText), true), ms); } catch (e) { error = String(e.message || e).slice(0, 300); }
+            // (a page that gives no sign for twelve seconds hangs: nothing can be measured any more, and it is ended)
+            let over = false, lost; const silent = new Promise((_, no) => { lost = no; }); silent.catch(() => {});
+            (async () => { while (!over) { await new Promise(r => setTimeout(r, 1500)); if (!over) await within(wc.executeJavaScript('1'), 12000).catch(e => { if (!over && /doesn't answer/.test(e.message)) lost(new Error(BUSY)); }); } })();
+            try { value = await Promise.race([within(wc.executeJavaScript(String(codeText), true), ms), silent]); } catch (e) { error = String(e.message || e).slice(0, 300); } finally { over = true; }
+            if (error === BUSY || hung) { await crash(); return { value: null, error: error || BUSY, cpu: {}, style: 0, script: 0, hung: true }; }
             const b = sum(await within(cmd('Performance.getMetrics'), 10000)), { profile } = await within(cmd('Profiler.stop'), 20000);
             return { value, error, cpu: cpuOf(profile), style: Math.round(b.RecalcStyleDuration - a.RecalcStyleDuration + b.LayoutDuration - a.LayoutDuration), script: Math.round(b.ScriptDuration - a.ScriptDuration) };
         } finally { try { d.detach(); } catch { /* gone */ } }
@@ -292,7 +311,7 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         throw new Error(busy ? BUSY : 'Its page didn\'t get ready in a minute.');
     }
     async function teardown() {
-        const w = win, s = srv, a = ai; state = 'closing'; win = srv = ai = null; clearTimeout(idle);
+        const w = win, s = srv, a = ai; state = 'closing'; guests = false; win = srv = ai = null; clearTimeout(idle);
         try { if (w && !w.isDestroyed()) w.destroy(); } catch { /* gone */ }
         if (s) await stopServer(s).catch(() => {});
         await a?.close().catch(() => {});
@@ -302,7 +321,9 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
     // One thing at a time: a second start waits for the first, a stop for the start.
     const alone = fn => { const run = (busy || Promise.resolve()).catch(() => {}).then(fn); busy = run; run.catch(() => {}).finally(() => { if (busy === run) busy = null; }); return run; };
     const alive = () => state === 'running' && !!win && !win.isDestroyed() && !!srv && !srv.exited;
-    const start = () => (alive() ? (used(), Promise.resolve(info())) : alone(async () => { if (alive()) return info(); if (win || srv || ai) await teardown(); return begin(); }));
+    // (the user's SillyTavern was updated meanwhile: the new one is the one to try things in)
+    const old = async () => { const have = readStamp(), now = guests ? null : await versionOf(); return !!have && !!now && (have.commit !== now.commit || have.from !== now.from); };
+    const start = async () => (alive() && !await old() ? (used(), info()) : alone(async () => { if (alive() && !await old()) return info(); if (win || srv || ai) await teardown(); return begin(); }));
     const stop = () => alone(async () => { if (win || srv || ai) await teardown(); set('stopped'); return info(); });
     const live = () => { if (!alive()) throw new Error('The test SillyTavern isn\'t running.'); used(); return win.webContents; };
 
@@ -325,17 +346,21 @@ export function createBench({ userData, stRoot, freePort, startServer, stopServe
         // (ms: how long it may take; a page that is busy without end is ended then)
         run: (codeText, ms = 60000) => inPage(codeText, Math.max(500, Number(ms) || 60000)),
         // An extension of files { name: text } in it, and only that one, on data as at the start, with the test chat open. null: none.
-        trial: (folder, files, { also = [], look = null } = {}) => alone(async () => {
+        trial: async (folder, files, { also = [], look = null } = {}) => {
+          // (a check of the user's extensions is running: its copies stay until it is over)
+          if (files || also.length || look) { for (const end = Date.now() + 5 * 60000; guests && Date.now() < end;) { used(); await new Promise(r => setTimeout(r, 200)); } if (guests) throw new Error('The test SillyTavern is busy with the check of the user\'s extensions.'); }
+          return alone(async () => {
             const wc = live(), at = path.join(own, 'extensions');
             const list = [...(files ? [{ folder, files }] : []), ...also]; // (also: more of them; look: values of power_user, as a theme has them)
             if (list.some(x => !/^[a-z0-9][a-z0-9_-]{0,48}$/.test(x.folder) || Object.keys(x.files).some(f => !/^[a-z0-9][a-z0-9_-]{0,40}\.[a-z0-9]{1,5}$/i.test(f)))) throw new Error('A name that can\'t be used.');
             await blank(); await new Promise(r => setTimeout(r, 150));
-            fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = false; toBase();
+            fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); guests = false; await freshPage(); toBase();
             for (const x of list) { fs.mkdirSync(path.join(at, x.folder), { recursive: true }); for (const [f, text] of Object.entries(x.files)) fs.writeFileSync(path.join(at, x.folder, f), text); }
             if (look) { const file = path.join(own, 'settings.json'), s = JSON.parse(fs.readFileSync(file, 'utf8')); s.power_user = { ...s.power_user, ...look }; fs.writeFileSync(file, JSON.stringify(s, null, 4)); }
             entries = []; last = null; ai.seen?.splice(0); ai.next?.splice(0);
             await load(); await within(wc.executeJavaScript(SEED), 40000); await new Promise(r => setTimeout(r, 700)); changed(); return info();
-        }),
+          });
+        },
         borrow: list => alone(() => { live(); return borrow(list); }), round: o => alone(() => { live(); return round(o); }), measure: (c, ms) => alone(() => { live(); return measure(c, ms); }),
         sent: () => (ai?.seen || []).map(s => s.text),
         show() { live(); win.show(); win.focus(); changed(); return info(); },

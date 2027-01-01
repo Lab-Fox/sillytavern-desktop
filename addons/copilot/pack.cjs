@@ -92,9 +92,9 @@ async function together(api, messages, test) {
 
 // ---- one from somebody else ----
 async function review(api, pack) {
-    const have = await build.installed(api), h = await handleOf(api), dir = path.join(api.sillytavern.folder(), 'data', h, 'extensions'), ext = [];
+    const have = await build.installed(api), ext = [];
     for (const x of pack.extensions) {
-        const old = have.find(y => y.folder === x.folder), taken = !old && fs.existsSync(path.join(dir, x.folder));
+        const old = have.find(y => y.folder === x.folder), taken = await build.taken(api, x.folder);
         ext.push({ name: x.name, folder: x.folder, files: x.files, before: old?.files || null, powers: build.powers(x.files), state: taken ? 'taken' : !old ? 'new' : build.sameFiles(old.files, x.files) ? 'same' : 'replaces' });
     }
     return { name: pack.name, about: pack.about, by: pack.by, sillytavern: pack.sillytavern, look: pack.look, extensions: ext };

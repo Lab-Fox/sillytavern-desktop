@@ -49,7 +49,7 @@ function merge(old, a) {
     if (Object.keys(files).length > MAX_FILES) return { problem: `at most ${MAX_FILES} files` };
     const size = Object.values(files).reduce((n, t) => n + t.length, 0);
     if (size > MAX_SIZE) return { problem: `it is too long (${size} characters, at most ${MAX_SIZE}): do less, or simpler` };
-    const js = files['index.js'], intercept = /globalThis(?:\.|\[['"])([A-Za-z_$][\w$]*_interceptor)\b/.exec(js)?.[1] || '';
+    const js = files['index.js'], intercept = /(?:globalThis|window)(?:\.|\[['"])([A-Za-z_$][\w$]*_interceptor)\b/.exec(js)?.[1] || '';
     return { draft: { name, folder, files, intercept, version: base?.version || 1 } };
 }
 
@@ -97,7 +97,7 @@ function powers(files) {
 // ---- trying it ----
 // The helpers of a test. Nothing of them is needed in the extension itself.
 const HARNESS = `async (code, limit) => {
-    const c = () => SillyTavern.getContext(), sleep = ms => new Promise(r => setTimeout(r, ms)), log = [];
+    const c = () => SillyTavern.getContext(), sleep = ms => new Promise(r => setTimeout(r, ms)), log = []; let faults = 0;
     const one = x => { const e = typeof x === 'string' ? document.querySelector(x) : x?.jquery ? x[0] : x; if (!e) throw new Error('There is no ' + x + ' on the page.'); return e; };
     const t = { ctx: c, sleep, log: (...a) => { log.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 500)); },
         until: async (f, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { const v = await f(); if (v) return v; } throw new Error('It never came true: ' + String(f).slice(0, 200)); },
@@ -106,8 +106,15 @@ const HARNESS = `async (code, limit) => {
         slash: async s => { const r = await c().executeSlashCommandsWithOptions(s, { handleParserErrors: false, handleExecutionErrors: false }); return r?.pipe; },
         like: async ({ model, postProcessing, streaming } = {}) => { const o = (await import('/scripts/openai.js')).oai_settings; if (model !== undefined) o.custom_model = String(model); if (postProcessing !== undefined) o.custom_prompt_post_processing = String(postProcessing); if (streaming !== undefined) o.stream_openai = !!streaming; },
         sent: () => (window.__benchSent || []).at(-1) || null,
-        send: async s => { if (c().mainApi !== 'openai' || (await import('/scripts/openai.js')).oai_settings.chat_completion_source !== 'custom') throw new Error('Your test switched the connection away from the made-up AI: only that one can be reached here. Leave the source as it is; t.like({ model, postProcessing }) makes it look like the setup of the user.'); const n = c().chat.length; await t.type('#send_textarea', s); one('#send_but').click(); await t.until(() => c().chat.length >= n + 2 && !c().isGenerating() && !document.body.dataset.generating, 15000); await sleep(400); return c().chat.at(-1).mes; },
-        answer: async s => { console.debug(typeof s === 'string' ? '[bench answer]' + s : '[bench reply]' + JSON.stringify(s)); await sleep(120); },
+        send: async s => { if (c().mainApi !== 'openai' || (await import('/scripts/openai.js')).oai_settings.chat_completion_source !== 'custom') throw new Error('Your test switched the connection away from the made-up AI: only that one can be reached here. Leave the source as it is; t.like({ model, postProcessing }) makes it look like the setup of the user.'); const n = c().chat.length; await t.type('#send_textarea', s); one('#send_but').click(); let still = 0, said = '';
+            for (const end = Date.now() + 15000; Date.now() < end && still < 2500; await sleep(60)) {
+                const rest = !c().isGenerating() && !document.body.dataset.generating; said = [...document.querySelectorAll('#toast-container .toast')].map(e => e.innerText.trim().replace(/\\s+/g, ' ')).join(' | ') || said;
+                if (rest && c().chat.length >= n + 2) { await sleep(400); return c().chat.at(-1).mes; }
+                still = rest ? still + 60 : 0;
+            }
+            if (faults) { faults--; return null; }
+            throw new Error('No answer came' + (still ? '' : ' in 15 seconds') + '.' + (said ? ' The page says: ' + said.slice(0, 300) : '')); },
+        answer: async s => { if (s?.error) faults++; console.debug(typeof s === 'string' ? '[bench answer]' + s : '[bench reply]' + JSON.stringify(s)); await sleep(120); },
         openChat: async name => { const i = c().characters.findIndex(x => x.name === name); if (i < 0) throw new Error('No character ' + name); const there = () => c().name2 === name && c().chat.length; for (let k = 0; k < 4 && !there(); k++) { await c().selectCharacterById(i); await t.until(there, 2500).catch(() => {}); } if (!there()) throw new Error('The chat with ' + name + ' did not open.'); await sleep(400); } };
     let timer; const past = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test took longer than ' + limit / 1000 + ' seconds.')), limit); });
     try { const f = new (Object.getPrototypeOf(async () => {}).constructor)('t', code), v = await Promise.race([f(t), past]); return { ok: true, value: v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v), log }; }
@@ -159,6 +166,10 @@ async function once(api, draft, test, more) {
     void startErrors;
     return { ok, tested: !!ran, errors: bad.length, text: out.join('\n'), result: ran ? (ran.ok ? ran.value : ran.error).slice(0, 600) : '' };
 }
+// The draft of a session is the one that was sent last; the ones before it (an overhaul has several) go along in "others".
+const OTHERS = 8, alone = d => { const { others: _, ...x } = d; return x; };
+function keep(store, d, picture) { const was = store.get(), l = { ...(was?.others || {}), ...(was && was.folder !== d.folder ? { [was.folder]: alone(was) } : {}) }; delete l[d.folder]; const names = Object.keys(l).slice(-OTHERS); store.set({ ...alone(d), ...(names.length ? { others: Object.fromEntries(names.map(n => [n, l[n]])) } : {}) }, picture); }
+const draftOf = (store, folder) => { const d = store.get(); return !folder || d?.folder === folder ? d : d?.others?.[folder] || null; };
 // store: { get(), set(draft) } of the session
 // (asked once more for the same look-up when its result had to be cut shorter: it isn't run again)
 const told = new WeakMap();
@@ -166,14 +177,15 @@ async function tryIt(api, a, store) {
     if (told.has(a)) return told.get(a);
     if (!api.bench?.trial) throw new Error('this app is too old to build extensions: tell the user that they need a newer SillyTavern Desktop');
     if (String(a.test || '').length > MAX_TEST) throw new Error(`the test is too long (${String(a.test).length} characters, at most ${MAX_TEST}): test one thing at a time`);
-    const old = store.get(), m = merge(old, a);
+    // (one of the session, else the installed one, when only corrections were sent)
+    const want = slug(a.name), old = draftOf(store, want) || (want && a.edits?.length ? (await installed(api).catch(() => [])).find(e => e.folder === want) : null) || store.get(), m = merge(old, a);
     if (m.problem) throw new Error(m.problem);
     looks.delete(store.of || store);
     const d = m.draft; let r;
     try { r = await trial(api, d, a.test); }
-    catch (e) { store.set({ ...d, tried: null }); if (!e.benchDown) throw e; throw new Error(`${e.message}\nIt was already started again by itself, without luck. Your files are kept: to try the same again, send try_extension with the name and the test only. ${e.starting ? 'If that fails too, tell the user this reason, and that ⋯ → Test SillyTavern → Start anew may help.' : 'Something in the files or the test may end its server: try with less.'}`); }
+    catch (e) { keep(store, { ...d, tried: null }); if (!e.benchDown) throw e; throw new Error(`${e.message}\nIt was already started again by itself, without luck. Your files are kept: to try the same again, send try_extension with the name and the test only. ${e.starting ? 'If that fails too, tell the user this reason, and that ⋯ → Test SillyTavern → Start anew may help.' : 'Something in the files or the test may end its server: try with less.'}`); }
     let picture = null; try { picture = await api.bench.picture({ width: 900 }); } catch { /* none */ }
-    store.set({ ...d, tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
+    keep(store, { ...d, tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
     told.set(a, r.text);
     return r.text;
 }
@@ -192,6 +204,7 @@ function readCode(root, { guide, search, file, from }, room = 9000) {
         if (!allowed(full) || !fs.existsSync(path.join(root, full))) throw new Error(`"${full.slice(0, 80)}" can't be read. Search first; files are like public/scripts/st-context.js, or src/endpoints/chats.js for its server.`);
         const all = fs.readFileSync(path.join(root, full), 'utf8').split(/\r?\n/), out = [];
         let i = Math.max(1, Number(from) || 1), size = 0;
+        if (String(search || '').includes(' | ')) { const l = [...new Set(String(search).split(' | ').map(x => x.trim()).filter(Boolean))].slice(0, 5); return l.map(x => readCode(root, { file: full, search: x }, Math.floor(room / l.length)).slice(0, Math.floor(room / l.length))).join('\n'); }
         if (search) { const q = String(search).toLowerCase(), hits = all.map((l, n) => [n + 1, l]).filter(([, l]) => l.toLowerCase().includes(q)).slice(0, 40); return hits.length ? hits.map(([n, l]) => `${full}:${n}: ${l.trim().slice(0, 200)}`).join('\n') : `"${search}" isn't in ${full}.`; }
         for (; i <= all.length && size < room; i++) { const l = `${guide ? '' : `${i}: `}${all[i - 1].slice(0, 300)}`; out.push(l); size += l.length + 1; }
         return `${out.join('\n')}${i <= all.length ? `\n(${all.length - i + 1} more lines: go on with "from": ${i})` : ''}`;
@@ -228,7 +241,10 @@ function hereToo(root, url, text) {
 
 // ---- the user's own SillyTavern ----
 async function placeOf(api, folder) { const h = await handleOf(api), root = api.sillytavern.folder(); if (!fs.existsSync(path.join(root, 'data', h, 'settings.json'))) throw new Error('This SillyTavern keeps its data somewhere else, so nothing was written.'); return { rel: `data/${h}/extensions/${folder}`, dir: path.join(root, 'data', h, 'extensions', folder) }; }
-const readDir = dir => { try { return Object.fromEntries(fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => [e.name, fs.readFileSync(path.join(dir, e.name), 'utf8')])); } catch { return null; } };
+// (only files an extension of ours can have: a picture read as text would be broken when it is written again. null: no extension)
+const readDir = dir => { try { const l = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && FILE.test(e.name)); return l.length ? Object.fromEntries(l.map(e => [e.name, fs.readFileSync(path.join(dir, e.name), 'utf8')])) : null; } catch { return null; } };
+// Somebody else's extension of that name: in the user's folder, or the one for all users, which ours would hide
+const taken = async (api, folder) => { const now = readDir((await placeOf(api, folder)).dir); return now ? !ours(now) : fs.existsSync(path.join(api.sillytavern.folder(), 'public', 'scripts', 'extensions', 'third-party', folder, 'manifest.json')); };
 const ours = files => { try { return JSON.parse(files['manifest.json']).author === MADE; } catch { return false; } };
 const sameFiles = (a, b) => { const k = Object.keys(a || {}).sort(); return !!a && !!b && k.join() === Object.keys(b).sort().join() && k.every(f => a[f].replace(/\r\n/g, '\n') === b[f].replace(/\r\n/g, '\n')); };
 async function installed(api) {
@@ -239,11 +255,11 @@ async function installed(api) {
 }
 // The code of one made here: of this session, or installed (then it becomes the draft, to go on from)
 async function readOwn(api, a, store) {
-    const have = await installed(api).catch(() => []), d = store.get(), want = slug(a.name);
-    const x = want ? (d?.folder === want ? d : have.find(e => e.folder === want)) : d || (have.length === 1 ? have[0] : null);
+    const have = await installed(api).catch(() => []), d = store.get(), want = slug(a.name), mine = want ? draftOf(store, want) : d;
+    const x = want ? mine || have.find(e => e.folder === want) : d || (have.length === 1 ? have[0] : null);
     if (!x) return have.length ? `Extensions you made for the user: ${have.map(e => `"${e.name}"`).join(', ')}. Say which with "name".` : 'You made no extension yet that is installed.';
-    if (x !== d) store.set({ ...x, tried: null });
-    return [`"${x.name}"${x === d ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`)].join('\n');
+    if (x !== d) keep(store, { ...x, tried: x === mine ? x.tried : null });
+    return [`"${x.name}"${x === mine ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`)].join('\n');
 }
 
 const nowThere = async (api, folder) => readDir((await placeOf(api, folder)).dir);
@@ -255,35 +271,48 @@ async function currentOf(api, p, store) {
     if (!d.tried.ok) return { problem: 'its last try went wrong: fix that first and try it again' };
     if (!d.tried.tested) return { problem: 'it was never tested: send try_extension again with a "test" that uses it' };
     const { dir } = await placeOf(api, d.folder), before = readDir(dir);
-    if (before && !ours(before)) return { problem: `the user has another extension in the folder "${d.folder}": give yours another name and try it again` };
+    if (await taken(api, d.folder)) return { problem: `the user has another extension in the folder "${d.folder}": give yours another name and try it again` };
     let old = 0; try { old = Number(JSON.parse(before['manifest.json']).version.split('.')[2]) + 1; } catch { /* new */ }
     const files = whole({ ...d, version: before ? old + 1 : 1 });
     return { name: d.name, folder: d.folder, files, before, powers: powers(d.files), result: d.tried.result, lines: Object.values(d.files).reduce((n, t) => n + lines(t), 0) };
 }
-function write(dir, files) {
-    // (whole or not at all: a new folder beside it, then swapped)
-    const tmp = `${dir}.new`, old = `${dir}.old`;
-    fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(old, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
-    for (const [f, text] of Object.entries(files)) { if (!FILE.test(f)) throw new Error(`"${f}" can't be written.`); fs.writeFileSync(path.join(tmp, f), text); }
-    if (fs.existsSync(dir)) fs.renameSync(dir, old);
-    try { fs.renameSync(tmp, dir); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dir); throw e; }
-    fs.rmSync(old, { recursive: true, force: true });
+// An extension's folder as a whole, or not at all: made beside the extensions (SillyTavern loads every folder among them that has a
+// manifest), then swapped. files null: taken out. What isn't one of our files (a picture, a folder the user put in) stays.
+// between: done when the old one is out of the way and nothing was written yet (the copy for Undo).
+const IN_USE = 'Its folder is in use by another program (a file of it is open somewhere). Close that, then try again. Nothing was changed.';
+async function swap(dir, files, between = () => {}) {
+    for (const f of Object.keys(files || {})) if (!FILE.test(f)) throw new Error(`"${f}" can't be written.`);
+    const aside = path.join(dir, '..', '..', `.copilot-${path.basename(dir)}`), tmp = `${aside}.new`, old = `${aside}.old`, rm = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rm(tmp); rm(old); fs.mkdirSync(tmp, { recursive: true }); fs.mkdirSync(path.dirname(dir), { recursive: true });
+    try {
+        for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) if (!e.isFile() || !FILE.test(e.name)) fs.cpSync(path.join(dir, e.name), path.join(tmp, e.name), { recursive: true });
+        for (const [f, text] of Object.entries(files || {})) fs.writeFileSync(path.join(tmp, f), text);
+        for (let i = 0; fs.existsSync(dir); i++) try { fs.renameSync(dir, old); } catch (e) { if (!/^(EPERM|EBUSY|EACCES)$/.test(e.code)) throw e; if (i > 4) throw Object.assign(new Error(IN_USE), { inUse: true }); await new Promise(r => setTimeout(r, 150)); }
+        try { await between(); if (files || fs.readdirSync(tmp).length) fs.renameSync(tmp, dir); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dir); throw e; }
+    } finally { rm(tmp); }
+    try { rm(old); } catch { /* out of SillyTavern's sight, and gone with the next one */ }
 }
 async function apply(api, p) {
     const s = p.shown; if (!s?.files) return fail('This extension wasn\'t checked when it was made: ask the co-pilot again.');
     const { rel, dir } = await placeOf(api, s.folder), now = readDir(dir);
     if (now ? !sameFiles(now, s.before) : s.before) return fail('The extension in your SillyTavern was changed after this was made: ask the co-pilot again.');
-    const target = { name: s.name, folder: s.folder };
-    const journal = await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension', target, before: now, after: s.files, files: [...new Set([...Object.keys(now || {}), ...Object.keys(s.files)])].map(f => `${rel}/${f}`) });
-    write(dir, s.files);
-    return { ok: true, change: { journal, op: p.op, target, file: rel }, reload: true };
+    const target = { name: s.name, folder: s.folder }; let journal;
+    try { await swap(dir, s.files, async () => { journal = await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension', target, before: now, after: s.files, files: [...new Set([...Object.keys(now || {}), ...Object.keys(s.files)])].map(f => `${rel}/${f}`) }); }); } catch (e) { if (e.inUse) return fail(e.message); throw e; }
+    return { ok: true, change: { journal, op: p.op, target, file: rel }, reload: true, ...(await switchOn(api, s.folder)) };
+}
+// It was switched off, perhaps because of the fault this one mends: installed means on.
+async function switchOn(api, folder) {
+    const repair = require('./repair.cjs'); try {
+        const x = (await repair.installed(api)).list.find(e => e.folder === folder); if (!x || x.on) return {};
+        const r = await repair.turn(api, folder, true, { kept: true }); return { note: r.ok ? 'It was switched off in SillyTavern: it is on again.' : 'It is switched off in SillyTavern: switch it on under Extensions.' };
+    } catch { return {}; }
 }
 async function undo(api, change, e, { choice } = {}) {
     const { dir } = await placeOf(api, e.target?.folder || change.target.folder), now = readDir(dir);
     if (!now && !e.before) return { ok: true, how: 'item', reload: true };
     if (choice !== 'mine' && !sameFiles(now, e.after)) return { conflict: { current: now ? 'Its files were changed after it was installed.' : 'It isn\'t there any more.', before: e.before ? 'The version before' : 'Not installed', after: 'The version the co-pilot installed' } };
-    if (e.before) write(dir, e.before); else fs.rmSync(dir, { recursive: true, force: true });
+    try { await swap(dir, e.before || null); } catch (x) { if (x.inUse) return fail(x.message); throw x; }
     return { ok: true, how: 'item', reload: true };
 }
 
-module.exports = { nowThere, nextVersion, HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, hereToo, installed, readOwn, currentOf, apply, undo, slug, sameFiles };
+module.exports = { taken, nowThere, nextVersion, HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, hereToo, installed, readOwn, currentOf, apply, undo, slug, sameFiles };

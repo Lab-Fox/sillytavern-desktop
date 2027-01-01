@@ -14,9 +14,9 @@ function made({ busy = 0, stolen = 0, ready = true, seed = { characters: 3, mess
     put(st, { 'package.json': '{"version":"1.20.2"}', 'server.js': '1', 'src/a.js': '1', 'public/index.html': '1', 'public/scripts/extensions/third-party/Mine/index.js': 'secret', 'data/default-user/secrets.json': 'secret', 'data/default-user/chats/x.jsonl': 'secret', 'config.yaml': 'secret', 'plugins/p/index.js': 'secret', 'backups/b.zip': 'secret', 'node_modules/express/package.json': '{}' });
     const w = { tmp, st, user, log, starts: 0, stops: 0, lines: null, args: null, wins: [], handlers: {} };
     const BrowserWindow = class { constructor(o) { this.o = o; this.on_ = {}; w.wins.push(this); const self = this; this.webContents = { setAudioMuted() {}, setWindowOpenHandler(f) { w.open = f; }, on(k, f) { self.on_[k] = f; }, loadURL: async u => { w.url = u; }, executeJavaScript: async c => c === 'endless' ? new Promise(() => {}) : (c.includes('ch_name') ? seed : c.includes('__benchTimes') ? { 'third-party/one': [100, 130], regex: [150, 160] } : !w.stuck), forcefullyCrashRenderer: () => { w.crashed = (w.crashed || 0) + 1; } }; } on(k, f) { this.on_[k] = f; } isVisible() { return !!this.v; } show() { this.v = true; } focus() {} hide() { this.v = false; } destroy() { this.dead = true; } isDestroyed() { return !!this.dead; } };
-    const session = { fromPartition: p => ({ p, clearStorageData: async () => {}, webRequest: { onBeforeRequest: f => { w.request = f; } }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, removeAllListeners() {}, on() {} }) };
+    const session = { fromPartition: p => ({ p, clearStorageData: async () => { w.cleared = (w.cleared || 0) + 1; }, webRequest: { onBeforeRequest: f => { w.request = f; } }, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, removeAllListeners() {}, on() {} }) };
     w.bench = createBench({ userData: user, stRoot: () => st, freePort: async (from, off = []) => { while (off.includes(from)) from++; return from; }, stopServer: async () => { w.stops++; }, startAi: async p => (busy-- > 0 ? Promise.reject(Object.assign(new Error('in use'), { code: 'EADDRINUSE' })) : { url: `http://127.0.0.1:${p}/v1`, close: async () => { w.aiClosed = true; } }), log: l => log.push(l), BrowserWindow, session, quitting: () => !!w.quitting,
-        startServer: (dir, port, _label, o) => { w.starts++; w.lines = o.onLine; w.args = o.serverArgs; w.env = o.env; put(path.join(user, 'bench', 'data', 'default-user'), { 'settings.json': JSON.stringify({ firstRun: true, power_user: { a: 1 } }) }); const bad = w.broken?.(); if (bad) return { ready: Promise.resolve(false), exited: true, child: { once() {} } }; if (!ready) o.onLine('Error: Cannot find module "x"', true); else if (stolen > 0) { stolen--; return { ready: Promise.resolve(true), exited: true, child: { once() {} } }; } else o.onLine('SillyTavern is listening on IPv4: 127.0.0.1', false); w.srv = { ready: Promise.resolve(ready), exited: false, child: { once(k, f) { w.exit = () => { w.srv.exited = true; f(1); }; } } }; return w.srv; } });
+        startServer: (dir, port, _label, o) => { w.starts++; w.lines = o.onLine; w.args = o.serverArgs; w.env = o.env; if (!w.keep || !fs.existsSync(path.join(user, 'bench', 'data', 'default-user', 'settings.json'))) put(path.join(user, 'bench', 'data', 'default-user'), { 'settings.json': JSON.stringify({ firstRun: true, power_user: { a: 1 } }) }); const bad = w.broken?.(); if (bad) return { ready: Promise.resolve(false), exited: true, child: { once() {} } }; if (!ready) o.onLine('Error: Cannot find module "x"', true); else if (stolen > 0) { stolen--; return { ready: Promise.resolve(true), exited: true, child: { once() {} } }; } else o.onLine('SillyTavern is listening on IPv4: 127.0.0.1', false); w.srv = { ready: Promise.resolve(ready), exited: false, child: { once(k, f) { w.exit = () => { w.srv.exited = true; f(1); }; } } }; return w.srv; } });
     w.done = () => fs.rmSync(tmp, { recursive: true, force: true });
     return w;
 }
@@ -158,4 +158,24 @@ test('the made-up AI: an answer with thinking, a fault, and the whole request is
         ai.next.push({ text: 'Yes.', thinking: 'Hm.' }, { error: 429, text: 'Slow down' }, 'plain'); const a = (await (await ask()).json()).choices[0].message; assert.equal(a.content, 'Yes.'); assert.equal(a.reasoning_content, 'Hm.'); assert.equal(got[0].messages[0].reasoning_content, 'seed');
         const b = await ask(); assert.equal(b.status, 429); assert.match((await b.json()).error.message, /Slow down/); assert.equal((await (await ask()).json()).choices[0].message.content, 'plain');
     } finally { await ai.close(); }
+});
+
+// Bug hunt of 2027-01-01
+test('a new start: without the last extension, on data as at the start, also after a check that was cut off', async () => {
+    const w = made(); try {
+        await w.bench.start(); const own = path.join(w.user, 'bench', 'data', 'default-user'), set = path.join(own, 'settings.json'), was = JSON.parse(fs.readFileSync(path.join(w.user, 'bench', 'base', 'settings.json'), 'utf8')); await w.bench.trial('one', { 'index.js': '1' }); fs.writeFileSync(set, JSON.stringify({ ...was, extension_settings: { theirs: 1 } })); await w.bench.stop(); let seen = null; w.broken = () => { seen = { ext: fs.existsSync(path.join(own, 'extensions', 'one')), theirs: 'theirs' in (JSON.parse(fs.readFileSync(set, 'utf8')).extension_settings || {}) }; return false; };
+        w.keep = true; await w.bench.start(); assert.deepEqual(seen, { ext: false, theirs: false });
+    } finally { w.done(); }
+});
+
+test('a trial takes away what the one before made: lorebooks, themes, the page\'s storage', async () => {
+    const w = made(); try {
+        await w.bench.start(); const own = path.join(w.user, 'bench', 'data', 'default-user'); put(own, { 'worlds/left.json': '{}', 'themes/left.json': '{}', 'groups/left.json': '{}' }); const n = w.cleared || 0; await w.bench.trial('one', { 'index.js': '1' }); for (const d of ['worlds', 'themes', 'groups']) assert.deepEqual(fs.readdirSync(path.join(own, d)), [], d); assert.equal(w.cleared, n + 1);
+    } finally { w.done(); }
+});
+
+test('a try waits for a check that runs, and doesn\'t take its extensions away', async () => {
+    const w = made(); try {
+        await w.bench.start(); const src = path.join(w.tmp, 'theirs'); put(src, { 'index.js': '1' }); await w.bench.borrow([{ folder: 'one', from: src }]); let done = false; const t = w.bench.trial('two', { 'index.js': '2' }).then(() => { done = true; }); await new Promise(r => setTimeout(r, 400)); assert.equal(done, false); assert.equal((await w.bench.round({})).ready, true); await w.bench.trial('', null); await t; assert.deepEqual(fs.readdirSync(path.join(w.user, 'bench', 'data', 'default-user', 'extensions')), ['two']);
+    } finally { w.done(); }
 });
