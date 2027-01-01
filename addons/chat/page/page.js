@@ -1,6 +1,7 @@
 // The page of the add-on Chat (addons/chat/main.cjs answers its calls). Everything from a service or a file is shown as text.
 import { writer } from './md.js';
 import { readFile } from './files.js';
+import { tr, learn } from './words.js';
 
 const P = window.desktopPage, $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -19,7 +20,7 @@ const tryIt = async fn => { problem(null); try { return await fn(); } catch (e) 
 // ---- the list of chats ----
 function dayOf(at) {
     const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), now = new Date(), d = new Date(at), ago = Math.round((day(now) - day(d)) / 86400000);
-    return ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : ago < 7 ? 'Last 7 days' : d.toLocaleDateString(document.documentElement.lang || 'en', { month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+    return ago <= 0 ? tr('Today') : ago === 1 ? tr('Yesterday') : ago < 7 ? tr('Last 7 days') : d.toLocaleDateString(document.documentElement.lang || 'en', { month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
 }
 function drawList() {
     if ($('list').querySelector('input')) return; // (a name is being typed)
@@ -30,8 +31,8 @@ function drawList() {
         const row = el('div', `chat${c.id === open ? ' on' : ''}${busy.has(c.id) ? ' busy' : ''}`), name = el('button', 'name', c.title), tools = el('span', 'tools');
         row.dataset.id = c.id; name.type = 'button'; name.title = c.title; if (c.id === open) name.setAttribute('aria-current', 'true');
         name.addEventListener('click', () => show(c.id)); name.addEventListener('dblclick', () => rename(row, c));
-        name.addEventListener('keydown', e => { if (e.key === 'F2') rename(row, c); if (e.key === 'Delete') remove(c); });
-        tools.append(tool('pencil', 'Rename', () => rename(row, c)), ...(canSave ? [tool('save', 'Save as a file', () => tryIt(async () => { const f = await P.invoke('save', c.id); if (f) toast(`Saved as ${f}`); }))] : []), tool('trash', 'Delete', () => remove(c)));
+        name.addEventListener('keydown', e => { if (e.key === 'F2') rename(row, c); if (e.key === tr('Delete')) remove(c); });
+        tools.append(tool('pencil', tr('Rename'), () => rename(row, c)), ...(canSave ? [tool('save', tr('Save as a file'), () => tryIt(async () => { const f = await P.invoke('save', c.id); if (f) toast(tr('Saved as {name}', { name: f })); }))] : []), tool('trash', tr('Delete'), () => remove(c)));
         row.append(name, tools); out.push(row);
     }
     const at = $('list').scrollTop; $('list').replaceChildren(...out); $('list').scrollTop = at;
@@ -45,7 +46,7 @@ function drawFound() {
         if (c.near) { const n = el('div', 'near'); n.append(c.near[0], el('mark', null, c.near[1]), c.near[2]); n.addEventListener('click', go); row.append(n); }
         return row;
     });
-    $('list').replaceChildren(...(out.length ? out : [el('p', 'none', 'Nothing found.')]));
+    $('list').replaceChildren(...(out.length ? out : [el('p', 'none', tr('Nothing found.'))]));
 }
 async function search() {
     const q = $('search').value.trim(), job = ++searching;
@@ -69,7 +70,7 @@ function markWords(box, words) {
     CSS.highlights.set('found', new Highlight(...l)); return l[0];
 }
 function rename(row, c) {
-    const box = el('input'); box.type = 'text'; box.value = c.title; box.maxLength = 120; box.setAttribute('aria-label', 'Name of the chat');
+    const box = el('input'); box.type = 'text'; box.value = c.title; box.maxLength = 120; box.setAttribute('aria-label', tr('Name of the chat'));
     row.replaceChildren(box); box.focus(); box.select();
     let done = false;
     const end = async keep => { if (done) return; done = true; const t = box.value.trim(); box.remove(); if (keep && t && t !== c.title) await tryIt(async () => { chats = await P.invoke('rename', c.id, t); }); drawList(); };
@@ -82,16 +83,16 @@ async function remove(c) {
     await tryIt(async () => {
         chats = await P.invoke('remove', c.id); busy.delete(c.id);
         if (open === c.id) await show(null); else drawList();
-        toast('Chat deleted.', () => tryIt(async () => { $('toast').hidden = true; chats = await P.invoke('bringBack', c.id); await show(c.id); }));
+        toast(tr('Chat deleted.'), () => tryIt(async () => { $('toast').hidden = true; chats = await P.invoke('bringBack', c.id); await show(c.id); }));
     });
 }
 
 // ---- the chat ----
 const nearEnd = () => $('scroll').scrollHeight - $('scroll').scrollTop - $('scroll').clientHeight < 60;
 const toEnd = () => { $('scroll').scrollTop = $('scroll').scrollHeight; $('btnDown').hidden = true; };
-const seconds = ms => { const s = Math.max(1, Math.round(ms / 1000)); return s === 1 ? '1 second' : s < 90 ? `${s} seconds` : `${Math.round(s / 60)} minutes`; };
+const seconds = ms => { const s = Math.max(1, Math.round(ms / 1000)); return s === 1 ? tr('1 second') : s < 90 ? tr('{n} seconds', { n: s }) : tr('{n} minutes', { n: Math.round(s / 60) }); };
 
-function thinkBox() { const d = el('details', 'think'), s = el('summary', null, 'Thinking…'), t = el('div'); d.append(s, t); d.hidden = true; return { d, s, t }; }
+function thinkBox() { const d = el('details', 'think'), s = el('summary', null, tr('Thinking…')), t = el('div'); d.append(s, t); d.hidden = true; return { d, s, t }; }
 function aiShell() { const box = el('div', 'ai'), think = thinkBox(), body = el('div', 'body'); box.append(think.d, body); return { box, think, body }; }
 // [1] in an answer with sources: a link to the first one. Not in code.
 function cite(body, sources) {
@@ -110,19 +111,19 @@ function sourceList(list) { const box = el('div', 'sources'); box.append(...list
 const count = n => n.toLocaleString(document.documentElement.lang || 'en'), money = n => `$${n >= 1 ? n.toFixed(2) : n >= 0.001 ? n.toFixed(3) : n.toFixed(5)}`;
 function drawUsed(u) {
     const on = u && u.in + u.out > 0, cost = on && u.cost > 0 ? `, ${money(u.cost)}` : '';
-    $('used').textContent = on ? `${count(u.in + u.out)} tokens${cost}` : ''; $('used').title = on ? `This chat so far: ${count(u.in)} tokens sent, ${count(u.out)} written by the AI${cost}` : '';
+    $('used').textContent = on ? tr('{n} tokens', { n: count(u.in + u.out) }) + cost : ''; $('used').title = on ? tr('This chat so far: {in} tokens sent, {out} written by the AI', { in: count(u.in), out: count(u.out) }) + cost : '';
 }
 function endOf(box, m, last) {
     if (m.sources?.length && m.text) box.append(sourceList(m.sources));
     if (m.error) box.append(el('p', 'note err', m.error));
-    else if (m.stopped) box.append(el('p', 'note', 'Stopped.'));
-    else if (m.cut) box.append(el('p', 'note', 'The answer stopped here because it reached the model\'s limit.'));
+    else if (m.stopped) box.append(el('p', 'note', tr('Stopped.')));
+    else if (m.cut) box.append(el('p', 'note', tr('The answer stopped here because it reached the model\'s limit.')));
     const acts = el('div', 'acts');
-    if (m.text) acts.append(copyTool('Copy the answer', m.text), tool('refresh', 'Answer again', () => again(m.id)));
+    if (m.text) acts.append(copyTool(tr('Copy the answer'), m.text), tool('refresh', tr('Answer again'), () => again(m.id)));
     if (m.v) acts.append(versions(m));
-    if (last && !m.text) acts.append(word('refresh', 'Try again', 'again', () => again(m.id)));
-    else if (last && (m.cut || m.stopped || m.error)) acts.append(word('right', 'Continue', 'more', () => tryIt(() => P.invoke('more', open))));
-    if (m.model) { const s = el('span', null, m.model); if (m.usage) s.title = `${count(m.usage.in)} tokens sent, ${count(m.usage.out)} written${m.usage.cost > 0 ? `, ${money(m.usage.cost)}` : ''}`; acts.append(s); }
+    if (last && !m.text) acts.append(word('refresh', tr('Try again'), 'again', () => again(m.id)));
+    else if (last && (m.cut || m.stopped || m.error)) acts.append(word('right', tr('Continue'), 'more', () => tryIt(() => P.invoke('more', open))));
+    if (m.model) { const s = el('span', null, m.model); if (m.usage) s.title = tr('{in} tokens sent, {out} written', { in: count(m.usage.in), out: count(m.usage.out) }) + (m.usage.cost > 0 ? `, ${money(m.usage.cost)}` : ''); acts.append(s); }
     box.append(acts);
 }
 const word = (name, text, cls, fn) => { const b = el('button', cls); b.type = 'button'; b.append(icon(name), text); b.addEventListener('click', fn); return b; };
@@ -130,14 +131,14 @@ const copyTool = (label, text) => { const b = tool('copy', label, async () => { 
 const again = id => tryIt(() => P.invoke('again', open, id));
 function versions(m) {
     const box = el('span', 'versions'), to = id => tryIt(async () => { await P.invoke('version', open, id); await show(open, { at: id, keep: true, focus: false }); });
-    const a = tool('left', 'The version before', () => to(m.v.prev)), b = tool('right', 'The next version', () => to(m.v.next)); a.disabled = !m.v.prev; b.disabled = !m.v.next;
+    const a = tool('left', tr('The version before'), () => to(m.v.prev)), b = tool('right', tr('The next version'), () => to(m.v.next)); a.disabled = !m.v.prev; b.disabled = !m.v.next;
     box.append(a, el('span', null, `${m.v.n} / ${m.v.of}`), b); return box;
 }
 // A file or a picture, in a message or above the box. off: what takes it away again.
 function fileChip(f, chat, off) {
     const c = el('div', `file${f.kind === 'picture' ? ' pic' : ''}`); c.title = f.name;
     if (f.kind === 'picture') { const i = el('img'); i.alt = f.name; if (!off && f.w) { const part = Math.min(1, 220 / f.h, 400 / f.w); i.style.width = `${Math.max(16, Math.round(f.w * part))}px`; i.style.aspectRatio = `${f.w} / ${f.h}`; } c.append(i); P.invoke('picture', chat, f).then(u => { i.src = u; }, () => { i.replaceWith(el('span', null, f.name)); }); } else c.append(icon('file'), el('span', null, f.name));
-    if (off) c.append(tool('x', `Take out ${f.name}`, off));
+    if (off) c.append(tool('x', tr('Take out {name}', { name: f.name }), off));
     return c;
 }
 function drawMine(m, last) {
@@ -145,16 +146,16 @@ function drawMine(m, last) {
     if (m.files?.length) { const l = el('div', 'files'); l.append(...m.files.map(f => fileChip(f, open))); box.append(l); }
     if (m.text) box.append(el('div', 'me', m.text));
     const acts = el('div', 'acts');
-    if (m.text) acts.append(copyTool('Copy', m.text));
-    acts.append(tool('pencil', 'Edit', () => editMine(box, m, last)));
+    if (m.text) acts.append(copyTool(tr('Copy'), m.text));
+    const edit = tool('pencil', tr('Edit'), () => editMine(box, m, last)); edit.className = 'edit'; acts.append(edit);
     if (m.v) acts.append(versions(m));
-    if (last) acts.append(word('refresh', 'Answer', 'again', () => again(m.id)));
+    if (last) acts.append(word('refresh', tr('Answer'), 'again', () => again(m.id)));
     acts.classList.toggle('keep', !!m.v || last); box.append(acts);
     return box;
 }
 function editMine(box, m, last) {
-    const t = el('textarea'), row = el('div', 'row'), ok = el('button', 'btn sm primary', 'Send'), no = el('button', 'btn sm ghost', 'Cancel'), size = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 4}px`; };
-    t.value = m.text; t.setAttribute('aria-label', 'Your message'); ok.type = no.type = 'button'; row.append(el('span', 'gap'), no, ok);
+    const t = el('textarea'), row = el('div', 'row'), ok = el('button', 'btn sm primary', tr('Send')), no = el('button', 'btn sm ghost', tr('Cancel')), size = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 4}px`; };
+    t.value = m.text; t.setAttribute('aria-label', tr('Your message')); ok.type = no.type = 'button'; row.append(el('span', 'gap'), no, ok);
     box.classList.add('editing'); box.querySelector('.me')?.remove(); box.querySelector('.acts').remove(); box.append(t, row); size(); t.focus({ preventScroll: true }); box.scrollIntoView({ block: 'nearest' });
     const back = () => box.replaceWith(drawMine(m, last));
     const send = () => { if (t.value.trim() === m.text) { back(); return; } tryIt(async () => { const id = open; await P.invoke('edit', id, m.id, t.value); if (open === id) await show(id); }); };
@@ -164,19 +165,19 @@ function editMine(box, m, last) {
 // Where the part begins that the AI still gets.
 function drawLine(from) {
     $('log').querySelector('.line')?.remove();
-    const m = from && $('log').querySelector(`[data-id="${CSS.escape(from)}"]`); if (m) m.before(el('p', 'line', 'The AI no longer gets what is above: the chat is longer than this model can read.'));
+    const m = from && $('log').querySelector(`[data-id="${CSS.escape(from)}"]`); if (m) m.before(el('p', 'line', tr('The AI no longer gets what is above: the chat is longer than this model can read.')));
 }
 function drawMessage(m, last) {
     if (m.role === 'user') return drawMine(m, last);
     const { box, think, body } = aiShell(); box.dataset.id = m.id;
-    if (m.think?.trim()) { think.d.hidden = false; think.t.textContent = m.think.trim(); think.s.textContent = m.thinkMs ? `Thought for ${seconds(m.thinkMs)}` : 'Thoughts'; }
+    if (m.think?.trim()) { think.d.hidden = false; think.t.textContent = m.think.trim(); think.s.textContent = m.thinkMs ? tr('Thought for {time}', { time: seconds(m.thinkMs) }) : tr('Thoughts'); }
     if (m.text) { const w = writer(body); w.write(m.text); w.end(); body.normalize(); if (m.sources?.length) cite(body, m.sources); } // (the parser leaves the text in crumbs: words couldn't be marked)
     endOf(box, m, last);
     return box;
 }
 function drawEmpty() {
     const box = el('div', 'empty');
-    if (!conns.list.length) { const b = el('button', 'btn primary', 'Connect to an AI'); b.type = 'button'; b.id = 'btnFirst'; b.addEventListener('click', () => openForm()); box.append(el('p', null, 'Pick a service and a key, and you can write.'), b); } else if (!conn()?.model) { const b = el('button', 'btn primary', 'Pick a model'); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); openModels(); }); box.append(b); } else box.append(el('p', null, 'What would you like to know?'));
+    if (!conns.list.length) { const b = el('button', 'btn primary', tr('Connect to an AI')); b.type = 'button'; b.id = 'btnFirst'; b.addEventListener('click', () => openForm()); box.append(el('p', null, tr('Pick a service and a key, and you can write.')), b); } else if (!conn()?.model) { const b = el('button', 'btn primary', tr('Pick a model')); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); openModels(); }); box.append(b); } else box.append(el('p', null, tr('What would you like to know?')));
     $('log').replaceChildren(box);
 }
 // at: the message to go to (keep: it stays where it is on the screen), mark: words to mark in it.
@@ -196,7 +197,7 @@ async function show(id, { focus = true, at = null, keep = false, mark = '' } = {
 
 // ---- an answer that is coming in ----
 function startLive(chat, a) {
-    const ui = aiShell(), wait = el('p', 'wait', a.step || 'Waiting for the answer…');
+    const ui = aiShell(), wait = el('p', 'wait', a.step || tr('Waiting for the answer…'));
     $('log').querySelector('.empty')?.remove(); ui.box.dataset.id = a.id;
     ui.box.append(wait); $('log').append(ui.box); drawLine(a.from);
     live = { chat, text: '', think: '', thinkMs: a.thinkMs, started: a.started, ui, wait, out: writer(ui.body) };
@@ -209,7 +210,7 @@ function piece(p) {
     const at = nearEnd(), { ui } = live;
     if (p.think) { live.think += p.think; if (live.think.trim()) { ui.think.d.hidden = false; ui.think.t.append(live.think === p.think ? p.think.trimStart() : p.think); live.wait.remove(); } }
     if (p.text) { live.text += p.text; live.out.write(p.text); live.wait.remove(); }
-    if (p.thinkMs) ui.think.s.textContent = `Thought for ${seconds(p.thinkMs)}`;
+    if (p.thinkMs) ui.think.s.textContent = tr('Thought for {time}', { time: seconds(p.thinkMs) });
     if (at) toEnd(); else $('btnDown').hidden = false;
 }
 P.onMessage(m => {
@@ -236,7 +237,7 @@ P.onMessage(m => {
 const fit = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
 function drawSend() {
     const b = $('btnSend'), on = open && busy.has(open);
-    b.textContent = on ? 'Stop' : 'Send'; b.classList.toggle('primary', !on); b.disabled = !on && !$('text').value.trim() && !files.length; $('log').classList.toggle('busy', !!on);
+    b.textContent = on ? tr('Stop') : tr('Send'); b.classList.toggle('primary', !on); b.disabled = !on && !$('text').value.trim() && !files.length; $('log').classList.toggle('busy', !!on);
 }
 let draftTimer = 0, draftOf;
 function keepDraft() { if (!draftTimer) return; clearTimeout(draftTimer); draftTimer = 0; P.invoke('draft', draftOf, $('text').value).catch(() => {}); }
@@ -244,7 +245,7 @@ let sending = false;
 async function sendIt() {
     if (sending) return;
     if (open && busy.has(open)) { await tryIt(() => P.invoke('stop', open)); return; }
-    const text = $('text').value; if (reading) { problem('A file is still being read.'); return; } if (!text.trim() && !files.length) return;
+    const text = $('text').value; if (reading) { problem(tr('A file is still being read.')); return; } if (!text.trim() && !files.length) return;
     if (!conns.list.length) { openForm(); return; }
     if (!conn()?.model) { openModels(); return; }
     sending = true; keepInstr(); clearTimeout(draftTimer); draftTimer = 0;
@@ -257,7 +258,7 @@ async function sendIt() {
     } catch (e) { problem(e); } finally { sending = false; drawSend(); } // (what was typed is still in the box)
 }
 $('text').addEventListener('input', () => { fit(); drawSend(); draftOf = open; clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 500); });
-$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!(open && busy.has(open))) sendIt(); } if (e.key === 'ArrowUp' && !$('text').value && !(open && busy.has(open))) { const l = [...$('log').querySelectorAll('.mine')].at(-1)?.querySelector('[title="Edit"]'); if (l) { e.preventDefault(); l.click(); } } });
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!(open && busy.has(open))) sendIt(); } if (e.key === 'ArrowUp' && !$('text').value && !(open && busy.has(open))) { const l = [...$('log').querySelectorAll('.mine')].at(-1)?.querySelector('.edit'); if (l) { e.preventDefault(); l.click(); } } });
 $('btnSend').addEventListener('click', sendIt);
 $('btnNew').addEventListener('click', () => show(null));
 $('btnDown').addEventListener('click', toEnd);
@@ -267,7 +268,7 @@ addEventListener('blur', keepDraft);
 $('log').addEventListener('click', async e => {
     const a = e.target.closest('a'); if (a) { e.preventDefault(); const h = a.getAttribute('href'); if (h) P.invoke('link', h); return; }
     const b = e.target.closest('.code .copy'); if (!b) return;
-    await tryIt(() => P.invoke('copy', b.closest('.code').querySelector('pre').textContent.replace(/\n$/, ''))); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1200);
+    await tryIt(() => P.invoke('copy', b.closest('.code').querySelector('pre').textContent.replace(/\n$/, ''))); b.textContent = tr('Copied'); setTimeout(() => { b.textContent = tr('Copy'); }, 1200);
 });
 
 // ---- files and pictures ----
@@ -275,7 +276,7 @@ let reading = 0;
 function drawFiles() {
     const chat = open; $('files').hidden = !files.length;
     $('files').replaceChildren(...files.map(f => fileChip(f, chat, () => tryIt(async () => { const l = await P.invoke('detach', chat, f.id); if (open === chat) { files = l; drawFiles(); drawSend(); $('text').focus(); } }))));
-    const c = conn(); $('filesNote').textContent = reading ? 'Reading…' : files.some(f => f.kind === 'picture') && c?.facts[c.model]?.pictures === false ? 'This model takes no pictures.' : '';
+    const c = conn(); $('filesNote').textContent = reading ? tr('Reading…') : files.some(f => f.kind === 'picture') && c?.facts[c.model]?.pictures === false ? tr('This model takes no pictures.') : '';
 }
 async function addFiles(list) {
     const chat = open, l = [...list]; if (!l.length) return; problem(null); const bad = [];
@@ -300,7 +301,7 @@ $('webNo').addEventListener('click', () => { setWeb(false); $('text').focus(); }
 
 // ---- instructions ----
 let instrTimer = 0, instrJob = null;
-const drawInstr = () => { const b = $('btnInstr'), on = !!(instr.all.trim() || instr.one.trim()); b.classList.toggle('set', on); b.title = on ? 'The AI gets instructions with every message' : ''; };
+const drawInstr = () => { const b = $('btnInstr'), on = !!(instr.all.trim() || instr.one.trim()); b.classList.toggle('set', on); b.title = on ? tr('The AI gets instructions with every message') : ''; };
 function keepInstr() { clearTimeout(instrTimer); const j = instrJob; instrJob = null; if (j) P.invoke('instructions', j.chat, j.x).catch(problem); }
 function shutInstr() { keepInstr(); $('instr').hidden = true; $('btnInstr').setAttribute('aria-expanded', 'false'); }
 $('btnInstr').addEventListener('click', () => { if (!$('instr').hidden) { shutInstr(); return; } shutModels(); $('iAll').value = instr.all; $('iOne').value = instr.one; $('instr').hidden = false; $('btnInstr').setAttribute('aria-expanded', 'true'); (instr.all && !instr.one ? $('iOne') : $('iAll')).focus(); });
@@ -313,9 +314,9 @@ const lists = new Map(); // connection → { models, problem }
 const big = n => (n >= 1000000 ? `${(n / 1000000).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 function drawConn() {
     const c = conn();
-    $('modelName').textContent = !c ? 'Connect to an AI' : c.model || 'Pick a model'; $('btnModel').title = [c?.model, c?.name].filter(Boolean).join(', ');
-    $('serviceName').textContent = c ? c.name + (c.off ? ' (not running)' : '') : ''; $('btnConnEdit').hidden = !!c?.app;
-    const opts = conns.list.map(x => { const o = el('option', null, x.name + (x.off ? ' (not running)' : x.app ? ' (this PC)' : '')); o.value = x.id; return o; }), more = el('option', null, 'New connection…'); more.value = '+';
+    $('modelName').textContent = !c ? tr('Connect to an AI') : c.model || tr('Pick a model'); $('btnModel').title = [c?.model, c?.name].filter(Boolean).join(', ');
+    $('serviceName').textContent = c ? c.name + (c.off ? ` (${tr('not running')})` : '') : ''; $('btnConnEdit').hidden = !!c?.app;
+    const opts = conns.list.map(x => { const o = el('option', null, x.name + (x.off ? ` (${tr('not running')})` : x.app ? ` (${tr('this PC')})` : '')); o.value = x.id; return o; }), more = el('option', null, tr('New connection…')); more.value = '+';
     $('conn').replaceChildren(...opts, more); $('conn').value = c?.id || '+';
     if ($('log').querySelector('.empty')) drawEmpty();
     drawFiles();
@@ -327,7 +328,7 @@ async function openModels(fresh = false) {
     const c = conn(); if (!c) { openForm(); return; }
     shutInstr(); $('pop').hidden = false; $('btnModel').setAttribute('aria-expanded', 'true'); if (!fresh) $('find').value = ''; $('find').focus();
     if (fresh || !lists.get(c.id)?.models.length) {
-        lists.delete(c.id); drawModels('Asking for its models…');
+        lists.delete(c.id); drawModels(tr('Asking for its models…'));
         let r; try { r = { models: await P.invoke('models', c.id), problem: '' }; } catch (e) { r = { models: [], problem: String(e.message) }; }
         lists.set(c.id, r); if (c.app) setConns(await P.invoke('connections'));
         if (conn()?.id !== c.id) return;
@@ -342,19 +343,19 @@ function drawModels(note = '') {
     const of = ids => ids.map(id => by.get(id) || { id, ...c.facts[id] }).filter(fits), first = of(c.stars), used = of(c.recent.filter(x => !c.stars.includes(x)));
     const shown = new Set([...first, ...used].map(m => m.id)), rest = r.models.filter(m => !shown.has(m.id) && fits(m)), MOST = 100;
     const line = m => {
-        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.pictures ? 'pictures' : '', m.context ? big(m.context) : '', m.sub === false ? 'paid' : '', m.price && !m.sub && m.price[0] + m.price[1] > 0 ? `$${m.price[0]} / $${m.price[1]}` : ''].filter(Boolean).join(', ');
-        star.type = b.type = 'button'; star.title = on ? 'Take the star off' : 'Keep it at the top'; star.setAttribute('aria-label', `${star.title}: ${m.id}`); star.setAttribute('aria-pressed', String(on));
-        b.append(el('span', 'id', m.id), el('span', 'facts', facts)); if (m.price) b.querySelector('.facts').title = 'Price of a million tokens: sent / written'; if (m.name && m.name !== m.id) b.title = m.name; if (m.id === c.model) b.setAttribute('aria-current', 'true');
+        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.pictures ? tr('pictures') : '', m.context ? big(m.context) : '', m.sub === false ? tr('paid') : '', m.price && !m.sub && m.price[0] + m.price[1] > 0 ? `$${m.price[0]} / $${m.price[1]}` : ''].filter(Boolean).join(', ');
+        star.type = b.type = 'button'; star.title = on ? tr('Take the star off') : tr('Keep it at the top'); star.setAttribute('aria-label', `${star.title}: ${m.id}`); star.setAttribute('aria-pressed', String(on));
+        b.append(el('span', 'id', m.id), el('span', 'facts', facts)); if (m.price) b.querySelector('.facts').title = tr('Price of a million tokens: sent / written'); if (m.name && m.name !== m.id) b.title = m.name; if (m.id === c.model) b.setAttribute('aria-current', 'true');
         star.addEventListener('click', e => { e.stopPropagation(); tryIt(async () => { setConns(await P.invoke('star', c.id, m.id, !on)); drawModels(); }); });
         b.addEventListener('click', () => pick(m.id, by.get(m.id)));
         d.append(star, b); return d;
     };
     const part = (title, l) => (l.length ? [...(title ? [el('h4', null, title)] : []), ...l.map(line)] : []);
-    const out = [...part('Starred', first), ...part('Used last', used), ...part(first.length || used.length ? 'All' : '', rest.slice(0, MOST))];
-    if (rest.length > MOST) out.push(el('p', 'small muted', `${rest.length - MOST} more: type a part of the name.`));
-    if (typed && !by.has(typed) && !/\s/.test(typed)) { const b = el('button', 'typed link', `Use "${typed}"`); b.type = 'button'; b.addEventListener('click', () => pick(typed)); out.push(b); }
+    const out = [...part(tr('Starred'), first), ...part(tr('Used last'), used), ...part(first.length || used.length ? tr('All') : '', rest.slice(0, MOST))];
+    if (rest.length > MOST) out.push(el('p', 'small muted', tr('{n} more: type a part of the name.', { n: rest.length - MOST })));
+    if (typed && !by.has(typed) && !/\s/.test(typed)) { const b = el('button', 'typed link', tr('Use "{name}"', { name: typed })); b.type = 'button'; b.addEventListener('click', () => pick(typed)); out.push(b); }
     $('models').replaceChildren(...out);
-    $('modelsNote').textContent = note || r.problem || (r.models.length && !out.length ? 'None with that name.' : ''); $('modelsNote').classList.toggle('err', !note && !!r.problem);
+    $('modelsNote').textContent = note || r.problem || (r.models.length && !out.length ? tr('None with that name.') : ''); $('modelsNote').classList.toggle('err', !note && !!r.problem);
 }
 const pick = (model, facts) => tryIt(async () => { setConns(await P.invoke('pick', conns.id, model, facts || null)); shutModels(); drawSend(); $('text').focus(); });
 $('btnModel').addEventListener('click', () => ($('pop').hidden ? openModels() : shutModels()));
@@ -380,18 +381,18 @@ async function openForm(was = null) {
     const has = s => s.saved.length && !s.address, ready = list.filter(has), rest = list.filter(s => !has(s) && !s.address);
     $('fService').replaceChildren(...[['Key saved in SillyTavern', ready], ['Other services', rest], ['Your own', list.filter(s => s.address)]].filter(x => x[1].length).map(x => group(...x)));
     $('fService').value = was?.source || (ready[0] || rest[0]).id;
-    $('formTitle').textContent = was ? 'Change this connection' : 'Connect to an AI'; $('fUrl').value = was?.url || ''; $('fName').value = was?.name || ''; $('fNameRow').hidden = !was;
-    $('btnRemove').hidden = !was; $('btnRemove').textContent = 'Remove'; $('fErr').textContent = ''; $('fNew').value = '';
+    $('formTitle').textContent = was ? tr('Change this connection') : tr('Connect to an AI'); $('fUrl').value = was?.url || ''; $('fName').value = was?.name || ''; $('fNameRow').hidden = !was;
+    $('btnRemove').hidden = !was; $('btnRemove').textContent = tr('Remove'); $('fErr').textContent = ''; $('fNew').value = '';
     drawForm(); $('formBack').hidden = false; $('fService').focus();
 }
 function drawForm() {
     const s = form.services.find(x => x.id === $('fService').value), same = form.was?.source === s.id ? form.was : null, opt = (v, t) => { const o = el('option', null, t); o.value = v; return o; };
     $('fUrlRow').hidden = !s.address; $('fRegionRow').hidden = !s.regions; if (s.regions) { $('fRegion').replaceChildren(...s.regions.map(r => opt(...r))); $('fRegion').value = same?.region || s.regions[0][0]; }
-    const keep = same?.key && same.key.st === undefined ? [opt('keep', `The one I pasted${same.key.end ? ` (…${same.key.end})` : ''}`)] : [];
-    $('fKey').replaceChildren(...keep, ...(s.address ? [opt('none', 'No key')] : []), ...s.saved.map(k => opt(`st:${k.id}`, `Saved in SillyTavern: ${k.label || 'key'}${k.end ? ` (…${k.end})` : ''}`)), opt('new', 'A new key…'));
+    const keep = same?.key && same.key.st === undefined ? [opt('keep', tr('The one I pasted') + (same.key.end ? ` (…${same.key.end})` : ''))] : [];
+    $('fKey').replaceChildren(...keep, ...(s.address ? [opt('none', tr('No key'))] : []), ...s.saved.map(k => opt(`st:${k.id}`, tr('Saved in SillyTavern: {name}', { name: k.label || tr('Key') }) + (k.end ? ` (…${k.end})` : ''))), opt('new', tr('A new key…')));
     const saved = same?.key?.st !== undefined ? s.saved.find(k => k.id === same.key.st) : s.saved.find(k => k.active) || s.saved[0];
     $('fKey').value = keep.length ? 'keep' : saved ? `st:${saved.id}` : s.address ? 'none' : 'new';
-    if (same?.key?.st !== undefined && !saved) $('fErr').textContent = 'Its key isn\'t in SillyTavern any more. Pick another one.';
+    if (same?.key?.st !== undefined && !saved) $('fErr').textContent = tr('Its key isn\'t in SillyTavern any more. Pick another one.');
     drawKey();
 }
 const drawKey = () => { $('fKeyRow').hidden = $('fKey').options.length === 1; $('fNewRow').hidden = $('fKey').value !== 'new'; };
@@ -402,7 +403,7 @@ $('btnCancel').addEventListener('click', () => { shutForm(); $('text').focus(); 
 $('formBack').addEventListener('keydown', e => { if (e.key === 'Escape') { shutForm(); $('text').focus(); } });
 $('form').addEventListener('submit', async e => {
     e.preventDefault(); $('fErr').textContent = ''; const k = $('fKey').value;
-    if (k === 'new' && !$('fNew').value.trim()) { $('fErr').textContent = 'Paste the key first.'; $('fNew').focus(); return; }
+    if (k === 'new' && !$('fNew').value.trim()) { $('fErr').textContent = tr('Paste the key first.'); $('fNew').focus(); return; }
     const key = k === 'keep' ? null : k === 'none' ? { none: true } : k === 'new' ? { text: $('fNew').value } : { st: k.slice(3) };
     $('btnSave').disabled = true;
     try {
@@ -411,9 +412,16 @@ $('form').addEventListener('submit', async e => {
     } catch (err) { $('fErr').textContent = String(err.message); } finally { $('btnSave').disabled = false; }
 });
 $('btnRemove').addEventListener('click', async () => {
-    if ($('btnRemove').textContent === 'Remove') { $('btnRemove').textContent = 'Remove it: sure?'; return; }
+    if ($('btnRemove').textContent === tr('Remove')) { $('btnRemove').textContent = tr('Remove it: sure?'); return; }
     try { setConns(await P.invoke('disconnect', form.was.id)); shutForm(); } catch (e) { $('fErr').textContent = String(e.message); }
 });
 
 // ---- start ----
-tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); instr.all = s.instructions.all; web = s.web; canSave = s.canSave; $('btnWeb').hidden = !web.there; P.invoke('connections').then(setConns).catch(() => {}); setConns(s.connections); await show(s.running[0] || null); });
+// The texts first, then the page shows (page.css hides it until then).
+async function start() {
+    try { learn(await P.invoke('words', document.documentElement.lang)); } catch { /* English */ }
+    document.body.classList.add('ready');
+    await tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); instr.all = s.instructions.all; web = s.web; canSave = s.canSave; $('btnWeb').hidden = !web.there; P.invoke('connections').then(setConns).catch(() => {}); setConns(s.connections); await show(s.running[0] || null); });
+}
+const look = () => { if (document.documentElement.dataset.ready === undefined) requestAnimationFrame(look); else start(); };
+look();

@@ -12,6 +12,7 @@
     "Downloads files": "下載檔案",
     "Spellchecker words": "拼字檢查詞彙",
     "Reads your SillyTavern files": "讀取你的 SillyTavern 檔案",
+    "Own page in the launcher": "啟動器中有自己的頁面",
     "Could not refresh the add-on list ({reason}); showing the one from {when}.": "無法重新整理附加元件清單（{reason}）；顯示的是 {when} 的清單。",
     "Could not load the add-on list: {reason}": "無法載入附加元件清單：{reason}",
     "it needs SillyTavern Desktop {version} or newer": "需要 SillyTavern Desktop {version} 或更新版本",

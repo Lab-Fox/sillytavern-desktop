@@ -28,6 +28,7 @@ export const USES = {
     download: N('Downloads files'),
     spellcheck: N('Spellchecker words'),
     files: N('Reads your SillyTavern files'),
+    page: N('Own page in the launcher'),
 };
 
 let log = () => {};

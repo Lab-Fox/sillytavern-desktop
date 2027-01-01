@@ -12,6 +12,7 @@
     "Downloads files": "ファイルをダウンロード",
     "Spellchecker words": "スペルチェックの単語",
     "Reads your SillyTavern files": "SillyTavern のファイルを読み取る",
+    "Own page in the launcher": "ランチャー内の専用ページ",
     "Could not refresh the add-on list ({reason}); showing the one from {when}.": "アドオン一覧を更新できませんでした（{reason}）。{when} の一覧を表示しています。",
     "Could not load the add-on list: {reason}": "アドオン一覧を読み込めませんでした：{reason}",
     "it needs SillyTavern Desktop {version} or newer": "SillyTavern Desktop {version} 以降が必要です",

@@ -61,6 +61,7 @@ An extension's main module runs inside the app with **full access to your PC**, 
 | `main` | no | Main module, a path inside the extension folder |
 | `panel` | no | Launcher panel script, a path inside the extension folder |
 | `sidepanel` | no | An HTML page docked on the right of the SillyTavern window, a path inside the extension folder (needs app 1.9.0; see below) |
+| `translations` | no | The name and description in the app's other languages: `{ "ja": { "name": "…", "description": "…" } }`, by the names of the files in `locales/` (needs app 1.9.3) |
 | `page`, `pageIcon` | no | An HTML page of its own in the launcher, with a button in its sidebar, and the name of one of the launcher's icons for it, such as `chat` (needs app 1.9.3; see below) |
 | `uses` | no | What it does, shown to users before they install it: `pages`, `contextMenu`, `menu`, `panel`, `page`, `download`, `spellcheck`, `files` (reads SillyTavern's files). Only a description: the main module can do anything either way |
 

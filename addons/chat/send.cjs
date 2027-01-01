@@ -1,5 +1,6 @@
 // What goes to the service: instructions, the messages that fit, files and pictures. And how a continued answer is joined.
 'use strict';
+const { tr } = require('./words.cjs');
 
 const PICTURE = 1600; // tokens, about what services count for one of the size kept here
 // (no service tells it beforehand; rather too many than too few. Letters outside ASCII take more.)
@@ -18,14 +19,14 @@ function begin(list, room, was) {
     const found = users.find(i => sums[i] <= room * 0.75) ?? users.find(i => sums[i] <= room);
     if (found !== undefined) return found;
     const need = sums[users.at(-1) ?? 0];
-    throw new Error(`This is too long for the model: about ${k(need)} tokens, and there is room for ${k(Math.floor(room))}. Shorten it, take a file out, or pick a model with more room.`);
+    throw new Error(tr('This is too long for the model: about {need} tokens, and there is room for {room}. Shorten it, take a file out, or pick a model with more room.', { need: k(need), room: k(Math.floor(room)) }));
 }
 
 // list: the messages up to the one to answer. read(file) → its text, or a picture's data address. more: an answer to go on with.
 function compose({ list, instructions = [], context, most, pictures, read, was, more, reserve = 0 }) {
     const sys = instructions.map(t => String(t || '').trim()).filter(Boolean).join('\n\n');
     const last = list.filter(m => m.role === 'user').at(-1);
-    if (pictures === false && last?.files?.some(f => f.kind === 'picture')) throw new Error('This model takes no pictures. Pick another model, or take the picture out.');
+    if (pictures === false && last?.files?.some(f => f.kind === 'picture')) throw new Error(tr('This model takes no pictures. Pick another model, or take the picture out.'));
     const use = list.filter(m => m.text || m.files?.length), extra = more ? [{ role: 'user', content: goOn(more.text) }] : [];
     const room = context ? context - Math.min(most || 16000, Math.floor(context / 4)) - tokens(sys) - reserve - extra.reduce((n, m) => n + tokens(m.content), 0) : Infinity;
     const at = begin(use, room, was);

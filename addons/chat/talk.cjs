@@ -1,12 +1,13 @@
 // Talking to a service in OpenAI's form: its list of models, and an answer that comes in pieces.
 'use strict';
+const { tr } = require('./words.cjs');
 
 // A service that refuses: in plain words, with what it said itself.
 function refusal(status, said, key) {
-    const what = status === 401 || status === 403 ? 'The service refused the key.' : status === 402 ? 'There is no credit left on this account.' : status === 404 ? 'The service doesn\'t know this model or address.'
-        : status === 413 ? 'The chat is too long for this model.' : status === 429 ? 'Too many requests, or a limit is used up. Wait a little, then try again.' : status >= 500 ? 'The service has a problem right now.' : 'The service refused the request.';
+    const what = status === 401 || status === 403 ? tr('The service refused the key.') : status === 402 ? tr('There is no credit left on this account.') : status === 404 ? tr('The service doesn\'t know this model or address.')
+        : status === 413 ? tr('The chat is too long for this model.') : status === 429 ? tr('Too many requests, or a limit is used up. Wait a little, then try again.') : status >= 500 ? tr('The service has a problem right now.') : tr('The service refused the request.');
     const t = clean(said, key);
-    return new Error(`${what}${t ? ` It said: ${t}` : ''} (${status})`);
+    return new Error(`${what}${t ? ` ${tr('It said: {text}', { text: t })}` : ''} (${status})`);
 }
 // (some services repeat the key in what they say)
 const clean = (s, key) => { let t = String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); if (key) t = t.split(key).join('…'); return t.slice(0, 400); };
@@ -14,7 +15,7 @@ const saidIn = text => { try { const j = JSON.parse(text), e = Array.isArray(j) 
 function unreachable(e, base) {
     if (e?.name === 'AbortError') return e;
     const local = /^https?:\/\/(127\.|localhost|\[::1\]|192\.168\.|10\.)/i.test(base);
-    return new Error(local ? 'Nothing answers at that address. Is the program running?' : 'The service can\'t be reached. Is the internet connection working?');
+    return new Error(local ? tr('Nothing answers at that address. Is the program running?') : tr('The service can\'t be reached. Is the internet connection working?'));
 }
 const auth = key => (key ? { authorization: `Bearer ${key}` } : {});
 // redirect 'error': a key is never carried on to another address.
@@ -43,7 +44,7 @@ async function models({ fetch, base, key, service, signal }) {
         const context = num(m.top_provider?.context_length, m.context_length, m.max_context_length, m.context_window, m.max_model_len, m.meta?.n_ctx), pictures = typeof m.capabilities?.vision === 'boolean' ? m.capabilities.vision : Array.isArray(from) ? from.includes('image') : undefined;
         out.push({ id, name: String(m.name || m.display_name || id).slice(0, 200), ...(context ? { context } : {}), ...(pictures !== undefined ? { pictures } : {}), ...priceOf(m.pricing), ...(typeof m.subscription?.included === 'boolean' ? { sub: m.subscription.included } : {}) });
     }
-    if (!out.length) throw new Error('The service sent no list of models. You can type the model\'s name.');
+    if (!out.length) throw new Error(tr('The service sent no list of models. You can type the model\'s name.'));
     return out;
 }
 
@@ -74,7 +75,7 @@ async function answer({ fetch, base, key, service, model, messages, signal, onPi
     let raw = '', apart = '', finish = '', ended = false, usage = null;
     const now = done => { const s = split(raw, done); return { think: apart + s.think, text: s.text }; };
     const take = j => {
-        if (j?.error) throw new Error(`The service broke off: ${clean(j.error.message || j.error, key) || 'no reason given'}`);
+        if (j?.error) throw Object.assign(new Error(tr('The service broke off: {reason}', { reason: clean(j.error.message || j.error, key) || tr('no reason given') })), { said: true });
         usage = usageOf(j?.usage) || usage;
         const c = j?.choices?.[0], d = c?.delta || c?.message; if (c?.finish_reason) finish = c.finish_reason;
         if (!d) return;
@@ -95,11 +96,11 @@ async function answer({ fetch, base, key, service, model, messages, signal, onPi
             if (!ended) { line((rest + dec.decode()).replace(/\r$/, '')); line(''); }
         }
     } catch (e) {
-        if (e?.name === 'AbortError' || signal?.aborted || /^The service broke off/.test(e.message)) throw e;
-        throw new Error('The connection broke off in the middle of the answer.');
+        if (e?.name === 'AbortError' || signal?.aborted || e.said) throw e;
+        throw new Error(tr('The connection broke off in the middle of the answer.'));
     }
     const out = now(true);
-    if (!out.text.trim()) throw new Error(finish === 'length' ? 'The model used up its room with thinking and wrote no answer.' : finish === 'content_filter' ? 'The service\'s filter held the answer back.' : 'The model sent an empty answer.');
+    if (!out.text.trim()) throw new Error(finish === 'length' ? tr('The model used up its room with thinking and wrote no answer.') : finish === 'content_filter' ? tr('The service\'s filter held the answer back.') : tr('The model sent an empty answer.'));
     return { ...out, cut: finish === 'length', ...(usage ? { usage } : {}) };
 }
 module.exports = { models, answer, split, refusal };

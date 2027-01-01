@@ -2,10 +2,34 @@
     "name": "Chat",
     "version": "1.0.0",
     "author": "Lab-Fox",
-    "description": "A plain chat with an AI, in the launcher: pick a service and a model, and write. Works while SillyTavern is stopped. Chats stay on this PC, apart from SillyTavern's.",
+    "description": "A plain chat with an AI, in the launcher: pick a service or an AI app on this PC, and write. Files, web search, several versions of an answer. Works while SillyTavern is stopped. Chats stay on this PC, apart from SillyTavern's.",
     "minAppVersion": "1.9.2",
     "main": "main.cjs",
     "page": "page/index.html",
     "pageIcon": "chat",
-    "uses": ["page"]
+    "uses": [
+        "page"
+    ],
+    "translations": {
+        "id": {
+            "name": "Obrolan",
+            "description": "Obrolan biasa dengan AI, di launcher: pilih layanan atau aplikasi AI di PC ini, lalu tulis. Berkas, pencarian web, beberapa versi jawaban. Tetap bisa dipakai saat SillyTavern berhenti. Obrolan tersimpan di PC ini, terpisah dari obrolan SillyTavern."
+        },
+        "ja": {
+            "name": "チャット",
+            "description": "ランチャーの中で使える、AI との普通のチャットです。サービスかこの PC の AI アプリを選んで書くだけ。ファイル、ウェブ検索、回答の複数バージョンに対応。SillyTavern が止まっていても使えます。チャットはこの PC に、SillyTavern のものとは別に保存されます。"
+        },
+        "ko": {
+            "name": "채팅",
+            "description": "런처에서 쓰는 평범한 AI 채팅입니다. 서비스나 이 PC의 AI 앱을 고르고 쓰면 됩니다. 파일, 웹 검색, 답변의 여러 버전을 지원합니다. SillyTavern이 멈춰 있어도 쓸 수 있습니다. 채팅은 SillyTavern의 채팅과 따로 이 PC에 저장됩니다."
+        },
+        "zh-CN": {
+            "name": "聊天",
+            "description": "启动器里的普通 AI 聊天：选择一个服务或这台电脑上的 AI 应用，就可以开始写。支持文件、网络搜索和回答的多个版本。SillyTavern 停止时也能用。聊天保存在这台电脑上，与 SillyTavern 的聊天分开。"
+        },
+        "zh-TW": {
+            "name": "聊天",
+            "description": "啟動器裡的普通 AI 聊天：選擇一個服務或這台電腦上的 AI 應用程式，就可以開始寫。支援檔案、網路搜尋和回答的多個版本。SillyTavern 停止時也能用。聊天儲存在這台電腦上，與 SillyTavern 的聊天分開。"
+        }
+    }
 }

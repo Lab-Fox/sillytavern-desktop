@@ -1,3 +1,4 @@
+body:not(.ready) { visibility: hidden; }
 body { display: flex; }
 .row { display: flex; align-items: center; gap: 8px; } .gap { flex: 1; }
 #side { width: 232px; flex: none; border-right: var(--px) solid var(--border); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }

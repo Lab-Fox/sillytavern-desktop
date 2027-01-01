@@ -1,3 +1,4 @@
+import { tr } from './words.js';
 // A file the user adds, read here in the sealed page: text, the text of a PDF, or a picture in a size that models take.
 const SIDE = 1568, SMALL = 600000, MOST = 60000000;
 const base64 = blob => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
@@ -23,20 +24,20 @@ let lib = null;
 async function pdfText(bytes, name) {
     lib ||= (async () => { const pdf = await import('./pdf/pdf.js'); globalThis.pdfjsWorker = await import('./pdf/worker.js'); return pdf; })().catch(e => { lib = null; throw e; });
     const pdf = await lib; let doc;
-    try { doc = await pdf.getDocument({ data: bytes, useSystemFonts: false, disableFontFace: true, useWasm: false, useWorkerFetch: false, verbosity: 0 }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? `"${name}" is locked with a password.` : `"${name}" can't be read: the PDF is damaged.`); }
+    try { doc = await pdf.getDocument({ data: bytes, useSystemFonts: false, disableFontFace: true, useWasm: false, useWorkerFetch: false, verbosity: 0 }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? tr('"{name}" is locked with a password.', { name }) : tr('"{name}" can\'t be read: the PDF is damaged.', { name })); }
     try {
         const out = [];
         for (let i = 1; i <= doc.numPages; i++) { const page = await doc.getPage(i), t = await page.getTextContent(); out.push(t.items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('').trim()); page.cleanup(); }
-        const text = out.filter(Boolean).join('\n\n'); if (!text) throw new Error(`There is no text in "${name}". It is probably scanned: add pictures of its pages.`);
+        const text = out.filter(Boolean).join('\n\n'); if (!text) throw new Error(tr('There is no text in "{name}". It is probably scanned: add pictures of its pages.', { name }));
         return text;
     } finally { doc.loadingTask?.destroy?.(); }
 }
 export async function readFile(file) {
     const name = file.name || 'picture.png';
-    if (file.size > MOST) throw new Error(`"${name}" is too big.`);
-    if (/^image\/(?!svg)/.test(file.type)) { const p = await picture(file); if (!p) throw new Error(`"${name}" can't be read as a picture.`); return { name, kind: 'picture', ...p }; }
+    if (file.size > MOST) throw new Error(tr('"{name}" is too big.', { name }));
+    if (/^image\/(?!svg)/.test(file.type)) { const p = await picture(file); if (!p) throw new Error(tr('"{name}" can\'t be read as a picture.', { name })); return { name, kind: 'picture', ...p }; }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-') return { name, kind: 'text', text: await pdfText(bytes, name) };
-    const text = textOf(bytes); if (text === null) throw new Error(`"${name}" can't be read. Text files, PDFs and pictures can.`);
+    const text = textOf(bytes); if (text === null) throw new Error(tr('"{name}" can\'t be read. Text files, PDFs and pictures can.', { name }));
     return { name, kind: 'text', text: text.replace(/^\ufeff/, '') };
 }

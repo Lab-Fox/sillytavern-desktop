@@ -56,6 +56,8 @@ function readManifest(id) {
     return m;
 }
 
+// Its name and description in the app's language, when the manifest has them ("translations": { ja: { name, description } }).
+const own = m => ({ name: m.name, description: m.description, ...m.translations?.[host.language?.()] });
 export function list() {
     let ids = [];
     // (.old: left over from an update that was interrupted)
@@ -65,8 +67,8 @@ export function list() {
         try {
             const m = readManifest(id);
             Object.assign(e, {
-                name: String(m.name || id).slice(0, 60), version: String(m.version || '').slice(0, 20),
-                author: String(m.author || '').slice(0, 60), description: String(m.description || '').slice(0, 300),
+                name: String(own(m).name || id).slice(0, 60), version: String(m.version || '').slice(0, 20),
+                author: String(m.author || '').slice(0, 60), description: String(own(m).description || '').slice(0, 300),
                 hasPanel: !!m.panel,
                 sidepanel: m.sidepanel ? String(m.sidepanel) : null,
                 uses: (Array.isArray(m.uses) ? m.uses : []).map(String).slice(0, 12),
@@ -597,7 +599,7 @@ export function launcherPages() {
         const m = entry.manifest;
         if (entry.error || !m?.page) continue;
         const file = path.join(dir, id, String(m.page));
-        out.push({ id, name: String(m.name || id).slice(0, 24), icon: /^[a-z]{1,20}$/.test(m.pageIcon) ? m.pageIcon : 'puzzle', root: path.dirname(file), file: path.basename(file) });
+        out.push({ id, name: String(own(m).name || id).slice(0, 24), icon: /^[a-z]{1,20}$/.test(m.pageIcon) ? m.pageIcon : 'puzzle', root: path.dirname(file), file: path.basename(file) });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
 }

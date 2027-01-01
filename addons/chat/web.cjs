@@ -1,5 +1,6 @@
 // The web for one message: what to search for (the model says), a few pages read by the app (api.web), and the text the model gets.
 'use strict';
+const { tr } = require('./words.cjs');
 
 const PAGES = 4, MOST = 8, PAGE_MS = 15000, ASK_MS = 45000;
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -16,14 +17,14 @@ const toAsk = (history, question) => [{ role: 'user', content: `Today is ${today
 // web: api.web. ask(messages, signal) → what the model wrote. room: characters for all pages. onStep(text): for the page.
 // Returns { sources: [{ title, url }], text }.
 async function look({ web, ask, history, question, room, signal, onStep = () => {} }) {
-    onStep('Thinking about what to search for…');
+    onStep(tr('Thinking about what to search for…'));
     let said = ''; try { said = await ask(toAsk(history, question), AbortSignal.any([signal, AbortSignal.timeout(ASK_MS)])); } catch (e) { if (signal.aborted) throw e; }
     const lists = [], failed = [];
     for (const q of queries(said, question)) {
-        onStep(`Searching: ${q}`);
+        onStep(tr('Searching: {words}', { words: q }));
         try { lists.push((await web.search(q, { signal })).results); } catch (e) { if (signal.aborted) throw e; failed.push(e.message); }
     }
-    if (!lists.length) throw new Error(`The web search didn't work. ${failed[0] || ''}`.trim());
+    if (!lists.length) throw new Error(`${tr('The web search didn\'t work.')} ${failed[0] || ''}`.trim());
     // (the best of each search first)
     const hits = [], seen = new Set();
     for (let i = 0; i < 10; i++) for (const l of lists) if (l[i] && !seen.has(l[i].url)) { seen.add(l[i].url); hits.push(l[i]); }
@@ -31,7 +32,7 @@ async function look({ web, ask, history, question, room, signal, onStep = () => 
     const each = Math.floor(room / (PAGES + 1)), texts = [];
     for (const [i, h] of hits.entries()) {
         let text = '';
-        if (i < PAGES) { onStep(`Reading ${host(h.url)}`); try { text = (await web.read(h.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]) })).text; } catch (e) { if (signal.aborted) throw e; } }
+        if (i < PAGES) { onStep(tr('Reading {site}', { site: host(h.url) })); try { text = (await web.read(h.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]) })).text; } catch (e) { if (signal.aborted) throw e; } }
         texts.push((text && text.length > (h.text || '').length ? text : h.text || '').slice(0, each));
     }
     const body = hits.map((h, i) => `<source number="${i + 1}" title="${h.title.replace(/["<>]/g, '\'')}" url="${h.url.replace(/["<>]/g, '')}">\n${plain(texts[i])}\n</source>`).join('\n\n').slice(0, room + 4000);

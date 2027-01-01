@@ -41,7 +41,7 @@ try {
     const L = a.launcher;
     const until = async (fn, what, k = 100) => { for (let i = 0; i < k; i++) { if (await fn().catch(() => false)) return true; await sleep(100); } console.log(`   (never: ${what})`); return false; };
     await until(() => L.ev(`!!document.querySelector('#nav [data-page="addon-chat"]')`), 'nav'); await L.ev(`go('addon-chat')`);
-    const F = await a.page('chat/index.html');
+    let F = await a.page('chat/index.html');
     const click = s => F.ev(`document.querySelector(${J(s)}).click()`), type = (s, v) => F.ev(`{ const e = document.querySelector(${J(s)}); e.value = ${J(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }`), text = s => F.ev(`document.querySelector(${J(s)})?.textContent ?? null`);
     const shot = async name => { const r = await L.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.result.data, 'base64')); };
     const idle = () => until(() => F.ev(`document.querySelector('#btnSend').textContent === 'Send' && !document.querySelector('.wait')`), 'idle', 300), say = async m => { await type('#text', m); await click('#btnSend'); await sleep(200); await idle(); };
@@ -68,6 +68,16 @@ try {
     check('numbers are links, others and code aren\'t', await F.ev(`[...document.querySelectorAll('.ai:last-child .cite')].map(x => x.textContent + new URL(x.href).pathname).join()`) === '[1]/fox,[1]/fox,[2]/cub' && /\[9\], \[1\]/.test(await text('.ai:last-child .body')), await text('.ai:last-child .body'));
     check('the sources below', await F.ev(`document.querySelectorAll('.sources a').length`) === 2 && await F.ev(`document.querySelector('#btnWeb').getAttribute('aria-pressed')`) === 'false'); await shot('5-web-answer');
     const n = asked.length; await say('Thanks'); check('the next message doesn\'t search', asked.length === n + 1);
+
+    // another language: the page, the sidebar and the add-on's entry
+    for (const [l, chat, send, find] of [['ja', 'チャット', '送信', 'チャットを検索'], ['id', 'Obrolan', 'Kirim', 'Cari obrolan'], ['ko', '채팅', '보내기', '채팅 검색'], ['zh-CN', '聊天', '发送', '搜索聊天'], ['zh-TW', '聊天', '傳送', '搜尋聊天'], ['en', 'Chat', 'Send', 'Search chats']]) {
+        await L.ev(`D.setLanguage('${l}').then(() => 1)`).catch(() => {}); await sleep(1500); F = await a.page('chat/index.html').catch(() => F);
+        const ok = await until(() => L.ev(`document.querySelector('#nav [data-page="addon-chat"]').textContent.trim() === ${J(chat)}`), `${l} sidebar`) && await until(async () => await text('#btnSend') === send && await F.ev(`document.querySelector('#search').placeholder`) === find, `${l} page`).catch(() => false);
+        check(`language ${l}`, ok && await F.ev(`document.documentElement.scrollWidth <= innerWidth`)); await shot(`8-${l}`);
+        if (l === 'ja') { await click('#btnModel'); await sleep(400); await shot('8-ja-models'); await click('#btnConnEdit'); await until(() => F.ev(`!document.querySelector('#formBack').hidden`), 'form'); await shot('8-ja-form'); await click('#btnCancel'); await click('#btnInstr'); await sleep(200); await shot('8-ja-instructions'); await click('#btnInstr'); check('its entry under Extensions', await L.ev(`D.extList().then(r => JSON.stringify(r).includes('チャット'))`)); }
+    }
+
+    await until(() => F.ev(`[...document.querySelectorAll('.chat .name')].some(b => b.textContent === 'Hello' && (b.click(), true))`), 'the chat again'); await until(() => F.ev(`!!document.querySelector('.chat.on')`), 'shown');
 
     // a file
     const out = path.join(DATA, 'saved.md'); await a.main.ev(`{ const { dialog } = require('electron'); dialog.showSaveDialog = async (_w, o) => { globalThis.asked86 = (o || _w).defaultPath; return { canceled: false, filePath: ${J(out)} }; }; 1 }`);

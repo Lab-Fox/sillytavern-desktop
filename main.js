@@ -3974,7 +3974,7 @@ if (gotLock) {
         web = createWeb({ BrowserWindow, session, log: logLine, local: process.env.ST_DESKTOP_WEB_URL || '' }); // (the address: tests only)
         ext.initExtensions({
             userData: USER_DATA,
-            bench, web, talking: () => ai.talking(), sandbox: createSandbox({ BrowserWindow, session, ipcMain, preload: path.join(__dirname, 'sandbox-preload.cjs'), log: logLine }),
+            bench, web, talking: () => ai.talking(), language: () => i18n.current().id, sandbox: createSandbox({ BrowserWindow, session, ipcMain, preload: path.join(__dirname, 'sandbox-preload.cjs'), log: logLine }),
             // (an add-on's file or folder, where the user wants it)
             saveFile: async ({ name, text }) => {
                 const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { defaultPath: path.join(app.getPath('documents'), path.basename(name)) });

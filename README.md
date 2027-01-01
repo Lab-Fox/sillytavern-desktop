@@ -111,11 +111,12 @@ New to all this? **Ask mode** (`Shift+F1`, or the magnifier with a question mark
 
 ## Add-ons
 
-Optional extras in a side panel or in the text box. Get them in the launcher under **Extensions → Desktop add-ons → Get add-ons**. Each one stays off until you turn it on.
+Optional extras in a side panel, in the text box or in the launcher. Get them in the launcher under **Extensions → Desktop add-ons → Get add-ons**. Each one stays off until you turn it on.
 
 | Add-on | What it does | Goes online? |
 |---|---|---|
 | [**Co-pilot**](addons/copilot/README.md) | An assistant that makes and fixes cards, lorebooks, personas, presets and chat messages. Every change waits for your click and can be undone. | Your own AI connection |
+| [**Chat**](addons/chat/README.md) (with 1.9.3) | A plain chat with an AI in the launcher, apart from SillyTavern and its characters: your own service, or an AI app on your PC. Files, web search, and every version of an answer stays. | The AI you pick, and a search engine when you click Web |
 | [**Writing helper**](addons/writing-helper/README.md) | Word suggestions, autocorrect and a dictionary that knows roleplay words and your characters' names. | Only to download its word lists once |
 | [**Story Reader**](addons/story-reader/README.md) | Searches all your chats, jumps to the message, and shows a chat like a book. Bookmarks, and export as `.epub`, `.html` or `.md`. | No |
 | [**Card Tracker**](addons/card-tracker/README.md) | Tells you when a card from Chub.ai has a new version, shows what changed, and updates the parts you choose. Your own edits stay. | Chub.ai, when you check |
@@ -135,7 +136,7 @@ Want to make your own? See the [extension guide](EXTENSIONS.md).
 - **Drag and drop** character cards, lorebooks and presets onto the launcher to import them.
 - **Screenshots with `F8`:** choose an area, draw on it, hide private text, then copy or save it.
 - **Themes:** SillyTavern and Fox are built in, with four example themes, a Theme Studio that needs no code, and `.sttheme` files to share.
-- **Six languages:** English, Bahasa Indonesia, 日本語, 한국어, 简体中文 and 繁體中文. SillyTavern+ and Ask mode are in English and Indonesian so far. The add-ons are in English.
+- **Six languages:** English, Bahasa Indonesia, 日本語, 한국어, 简体中文 and 繁體中文. SillyTavern+ and Ask mode are in English and Indonesian so far. The add-ons are in English, Chat speaks all six.
 
 <table>
   <tr>

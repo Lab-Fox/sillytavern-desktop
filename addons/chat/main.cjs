@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { tr, use } = require('./words.cjs');
 const services = require('./services.cjs');
 const makeKeys = require('./keys.cjs');
 const talk = require('./talk.cjs');
@@ -20,7 +21,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
     const userDir = path.join(api.dir, 'user');
     fs.mkdirSync(userDir, { recursive: true });
     // (the app shows this before it removes the add-on)
-    fs.writeFileSync(path.join(userDir, 'before-removal.txt'), 'All chats you wrote in it are deleted too.');
+    fs.writeFileSync(path.join(userDir, 'before-removal.txt'), tr('All chats you wrote in it are deleted too.'));
     const keys = makeKeys(electron.safeStorage);
     const conns = services.open({ get: () => api.storage.get('connections', []), set: l => api.storage.set('connections', l) });
     const chats = chatFiles.open(userDir, { broken: f => api.log(`A chat file can't be read and was left as it is: ${f}`) });
@@ -48,16 +49,16 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
     const shown = c => ({ id: c.id, source: c.source, service: S(c).name, name: c.name, url: c.url, region: c.region, model: c.model || '', stars: c.stars || [], recent: c.recent || [], facts: c.facts || {}, app: !!c.app, off: off(c), key: c.key?.st ? { st: c.key.st.id } : c.key ? { end: c.key.end || '' } : null });
     const current = () => conns.find(api.storage.get('connection')) || conns.all().find(c => !off(c)) || null;
     const connState = () => ({ list: conns.all().filter(c => !off(c) || c.id === current()?.id).map(shown), id: current()?.id || null });
-    const ready = () => { const c = current(); if (!c) throw new Error('Make a connection first.'); if (!c.model) throw new Error('Pick a model first.'); return c; };
+    const ready = () => { const c = current(); if (!c) throw new Error(tr('Make a connection first.')); if (!c.model) throw new Error(tr('Pick a model first.')); return c; };
     const way = c => {
-        if (c.app) { const a = apps.get(c.app); if (!a) throw new Error(`${c.name} isn't running. Start it, or pick another model.`); return { fetch, base: a.url, key: a.key, service: S(c) }; }
+        if (c.app) { const a = apps.get(c.app); if (!a) throw new Error(tr('{name} isn\'t running. Start it, or pick another model.', { name: c.name })); return { fetch, base: a.url, key: a.key, service: S(c) }; }
         return { fetch, base: services.baseOf(c), key: keys.open(c.key, S(c).st), service: S(c) };
     };
 
     // ---- answers ----
     // (only what was sent: the next piece goes on from there)
     const state = r => ({ id: r.message.id, text: r.message.text.slice(0, r.sent.text), think: (r.message.think || '').slice(0, r.sent.think), started: r.started, step: r.step || '', thinkMs: r.message.thinkMs || 0, model: r.message.model, from: r.message.from || null });
-    const free = i => { if (running.has(i)) throw new Error('Wait for the answer, or stop it.'); };
+    const free = i => { if (running.has(i)) throw new Error(tr('Wait for the answer, or stop it.')); };
     const shownMessage = (chat, m) => { const v = tree.versions(chat, m); return v ? { ...m, v } : m; };
     // What is sent for the messages up to this one. It says what doesn't work before anything is changed.
     const roomOf = c => apps.get(c.app)?.context || c.facts?.[c.model]?.context || 0;
@@ -65,7 +66,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
     function prepare(chat, list, c, more) {
         const facts = c.facts?.[c.model] || {}, web = !more && list.findLast(m => m.role === 'user')?.web, one = chat ? chat.instructions : api.storage.get('newInstructions', '');
         const was = [...list, ...(more ? [more] : [])].filter(m => m.role === 'assistant').at(-1)?.from;
-        way(c); if (web && !api.web) throw new Error('This version of the app can\'t search the web.');
+        way(c); if (web && !api.web) throw new Error(tr('This version of the app can\'t search the web.'));
         return compose({ reserve: web ? webRoom(c) : 0, list: more ? [...list, more] : list, instructions: [api.storage.get('instructions', ''), one], context: roomOf(c), most: S(c).most, pictures: facts.pictures, was, more, read: f => files.read(f.fresh ? 'new' : chat.id, f) });
     }
     function store(r) { r.saved = Date.now(); if (chats.has(r.chat.id)) chats.save(r.chat); }
@@ -98,7 +99,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
             if (message.text || message.think || message.error) { if (!chat.messages.includes(message)) chat.messages.push(message); }
             else if (message.up && tree.all(chat).some(m => m.id === message.up)) tree.show(chat, message.up); // (the version that was there before is shown again)
             chat.changed = Date.now();
-            try { store(r); } catch (e) { api.log(`ERROR: a chat could not be saved: ${e.message}`); message.error = `The chat could not be saved: ${e.message}`; }
+            try { store(r); } catch (e) { api.log(`ERROR: a chat could not be saved: ${e.message}`); message.error = tr('The chat could not be saved: {reason}', { reason: e.message }); }
             send({ type: 'end', chat: chat.id, message: chat.messages.includes(message) ? shownMessage(chat, message) : null, used: used(chat), chats: chats.list() });
         };
         const step = t => { if (running.get(chat.id) !== r) return; r.step = t; send({ type: 'step', chat: chat.id, text: t }); };
@@ -114,7 +115,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
                 if (running.get(chat.id) !== r) return;
                 if (found.sources.length) message.sources = found.sources;
                 const last = plan.messages.at(-1); last.content = typeof last.content === 'string' ? `${found.text}\n\n${last.content}` : [{ type: 'text', text: found.text }, ...last.content];
-                step('Waiting for the answer…');
+                step(tr('Waiting for the answer…'));
             }
             const out = await talk.answer({ ...w, model: c.model, messages: plan.messages, signal: ctl.signal, onPiece: p => {
                 if (running.get(chat.id) !== r) return;
@@ -132,13 +133,15 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
     const go = (chat, c, plan, more) => { run(chat, c, plan, more).catch(e => api.log(`ERROR: ${e.message}`)); return chat; };
 
     const H = {
+        // The page says which language the launcher has, and gets the texts.
+        words: lang => { const d = use(lang); fs.writeFileSync(path.join(userDir, 'before-removal.txt'), tr('All chats you wrote in it are deleted too.')); return d; },
         state: () => ({ connections: connState(), chats: chats.list(), running: [...running.keys()], web: { there: !!api.web, ok: !!api.storage.get('webOk', false) }, canSave: !!api.files?.save, draft: drafts().new || '', files: pending('new'), instructions: { all: api.storage.get('instructions', ''), fresh: api.storage.get('newInstructions', '') } }),
         chat: i => { const r = running.get(i), c = r ? r.chat : chats.get(i); return { id: c.id, title: c.title, messages: tree.view(c).filter(m => m.id !== r?.message.id), answer: r ? state(r) : null, draft: drafts()[i] || '', files: pending(i), instructions: c.instructions || '', used: used(c) }; },
         // chat: its id, or null for a new one
         // web: search the web for it first
         send: (i, text, { web = false } = {}) => {
             const c = ready(), key = i || 'new', t = String(text || '').trim(), list = pending(key);
-            if (!t && !list.length) throw new Error('Write something first.');
+            if (!t && !list.length) throw new Error(tr('Write something first.'));
             if (i) free(i);
             const chat = i ? chats.get(i) : chats.create(t || list[0].name), last = chat.messages.at(-1);
             if (!i) { const own = api.storage.get('newInstructions', ''); if (own) chat.instructions = own; }
@@ -156,7 +159,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
             const c = ready(); free(i);
             const chat = chats.get(i), at = mid ? chat.messages.findIndex(m => m.id === mid) : chat.messages.length - 1, m = chat.messages[at];
             const ask = m?.role === 'assistant' ? chat.messages[at - 1] : m;
-            if (ask?.role !== 'user') throw new Error('There is nothing to answer.');
+            if (ask?.role !== 'user') throw new Error(tr('There is nothing to answer.'));
             const plan = prepare(chat, chat.messages.slice(0, chat.messages.indexOf(ask) + 1), c);
             if (m !== ask && !m.text) tree.drop(chat, m.id);
             tree.cutAfter(chat, ask.id); chats.save(chat); go(chat, c, plan); return true;
@@ -165,15 +168,15 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
         more: i => {
             const c = ready(); free(i);
             const chat = chats.get(i), m = chat.messages.at(-1);
-            if (m?.role !== 'assistant' || !m.text) throw new Error('There is nothing to go on with.');
+            if (m?.role !== 'assistant' || !m.text) throw new Error(tr('There is nothing to go on with.'));
             go(chat, c, prepare(chat, chat.messages.slice(0, -1), c, m), m); return true;
         },
         // My message in other words: the old one and what came after it stay as a version. Its files go along.
         edit: (i, mid, text) => {
             const c = ready(); free(i);
             const chat = chats.get(i), at = chat.messages.findIndex(m => m.id === mid && m.role === 'user'), was = chat.messages[at], t = String(text || '').trim();
-            if (!was) throw new Error('That message isn\'t there any more.');
-            if (!t && !was.files?.length) throw new Error('Write something first.');
+            if (!was) throw new Error(tr('That message isn\'t there any more.'));
+            if (!t && !was.files?.length) throw new Error(tr('Write something first.'));
             const m = { id: id(), role: 'user', text: t, at: tree.stamp(chat), up: was.up, ...(was.files ? { files: was.files } : {}), ...(was.web && t ? { web: true } : {}) };
             const plan = prepare(chat, [...chat.messages.slice(0, at), m], c);
             tree.cutAfter(chat, was.up); chat.messages.push(m); chat.changed = Date.now();
@@ -193,7 +196,7 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
         },
 
         // Files for the next message: kept here until it is sent.
-        attach: (i, x) => { const key = i || 'new', l = pending(key); if (l.length >= MOST_FILES) throw new Error(`Not more than ${MOST_FILES} files in one message.`); if (i) chats.get(i); const f = files.add(key, x); setPending(key, [...l, f]); return pending(key); },
+        attach: (i, x) => { const key = i || 'new', l = pending(key); if (l.length >= MOST_FILES) throw new Error(tr('Not more than {n} files in one message.', { n: MOST_FILES })); if (i) chats.get(i); const f = files.add(key, x); setPending(key, [...l, f]); return pending(key); },
         detach: (i, fid) => { const key = i || 'new'; files.drop(key, fid); setPending(key, pending(key).filter(f => f.id !== fid)); return pending(key); },
         picture: (i, f) => files.read(i || 'new', { ...f, kind: 'picture', type: String(f?.type).match(/^image\/[a-z]+$/)?.[0] || 'image/png' }),
         stop: i => { const r = running.get(i); if (r) { r.ctl.abort(); r.end({ stopped: true }); } return true; },
@@ -204,11 +207,11 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
             undo.get(i).unref?.();
             return chats.list();
         },
-        bringBack: i => { if (!undo.has(i)) throw new Error('It is gone for good.'); clearTimeout(undo.get(i)); undo.delete(i); chats.bringBack(i); files.bringBack(i); return chats.list(); },
+        bringBack: i => { if (!undo.has(i)) throw new Error(tr('It is gone for good.')); clearTimeout(undo.get(i)); undo.delete(i); chats.bringBack(i); files.bringBack(i); return chats.list(); },
         draft: (i, text) => { draft(i || 'new', text); return true; },
 
         // For the form: the services, and which of them have a key in SillyTavern.
-        form: () => { const folder = api.sillytavern.folder(); return Object.entries(services.SERVICES).filter(([, s]) => !s.app).map(([k, s]) => ({ id: k, name: s.name, address: !!s.address, regions: s.regions?.map(r => [r[0], r[1]]) || null, saved: keys.saved(folder, s.st) })); },
+        form: () => { const folder = api.sillytavern.folder(); return Object.entries(services.SERVICES).filter(([, s]) => !s.app).map(([k, s]) => ({ id: k, name: s.address ? tr(s.name) : s.name, address: !!s.address, regions: s.regions?.map(r => [r[0], r[1]]) || null, saved: keys.saved(folder, s.st) })); },
         // key: { text } pasted, { st: id } saved in SillyTavern, { none } or nothing (keep)
         connect: x => {
             const s = services.SERVICES[x?.source], k = x?.key;
@@ -222,8 +225,8 @@ function activate(api, { electron = require('electron'), fetch = (...a) => elect
         connections: async () => { await lookBeside(); seeApps(); const c = current(); if (c?.app && !c.model && !off(c)) await H.models(c.id).catch(() => {}); return connState(); },
         use: i => { if (conns.find(i)) api.storage.set('connection', i); return connState(); },
         models: async i => {
-            const c = conns.find(i); if (!c) throw new Error('That connection isn\'t there any more.');
-            let l; try { l = await talk.models({ ...way(c), signal: AbortSignal.timeout(30000) }); } catch (e) { throw /abort|timeout/i.test(e.name) ? new Error('The service didn\'t answer in time.') : e; }
+            const c = conns.find(i); if (!c) throw new Error(tr('That connection isn\'t there any more.'));
+            let l; try { l = await talk.models({ ...way(c), signal: AbortSignal.timeout(30000) }); } catch (e) { throw /abort|timeout/i.test(e.name) ? new Error(tr('The service didn\'t answer in time.')) : e; }
             // (an app on this PC has one model loaded: there is nothing to pick)
             if (c.app && l.length === 1 && c.model !== l[0].id) conns.pick(i, l[0].id, l[0]);
             return l;

@@ -12,6 +12,7 @@
     "Downloads files": "Mengunduh file",
     "Spellchecker words": "Kata pemeriksa ejaan",
     "Reads your SillyTavern files": "Membaca file SillyTavern kamu",
+    "Own page in the launcher": "Halaman sendiri di launcher",
     "Could not refresh the add-on list ({reason}); showing the one from {when}.": "Daftar add-on tidak bisa diperbarui ({reason}); menampilkan daftar dari {when}.",
     "Could not load the add-on list: {reason}": "Daftar add-on tidak bisa dimuat: {reason}",
     "it needs SillyTavern Desktop {version} or newer": "butuh SillyTavern Desktop {version} atau yang lebih baru",
