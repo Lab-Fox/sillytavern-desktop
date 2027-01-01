@@ -27,6 +27,8 @@ const SERVICES = {
     perplexity: S('Perplexity', 'https://api.perplexity.ai', 'perplexity'),
     pollinations: S('Pollinations', 'https://gen.pollinations.ai/v1', 'pollinations'),
     // (a saved "custom" key of SillyTavern belongs to some other address: it isn't offered)
+    // (an AI app that runs on this PC: its address is asked for anew every time, see main.cjs)
+    app: { name: 'On this PC', url: '', st: null, address: true, app: true },
     custom: { name: 'Another address (OpenAI-compatible)', url: '', st: null, address: true },
 };
 const RECENT = 8;
@@ -39,7 +41,7 @@ function address(v) {
     return u.toString().replace(/\/+$/, '').replace(/\/(chat\/completions|completions|models)$/i, '').replace(/\/+$/, '');
 }
 const baseOf = c => { const s = SERVICES[c.source]; return s.address ? c.url : (s.regions?.find(r => r[0] === c.region) || [])[2] || s.url; };
-const factsOf = m => Object.fromEntries(['context', 'sub', 'pictures'].filter(k => m?.[k] !== undefined).map(k => [k, m[k]]));
+const factsOf = m => Object.fromEntries(['context', 'sub', 'pictures', 'price'].filter(k => m?.[k] !== undefined).map(k => [k, m[k]]));
 
 // get()/set(list): where they are kept. A key is { enc } (encrypted by Windows), { st: { folder, id } } (stays in SillyTavern) or null.
 function open({ get, set }) {
@@ -61,6 +63,8 @@ function open({ get, set }) {
             set(was ? all().map(o => (o.id === c.id ? c : o)) : [...all(), c]);
             return c;
         },
+        // The entry of an AI app, made when it is seen for the first time.
+        ofApp(app, name) { const was = all().find(c => c.app === app); if (was) return was; const c = { id: crypto.randomBytes(6).toString('hex'), source: 'app', app, name, url: '', region: '', key: null }; set([...all(), c]); return c; },
         remove: id => set(all().filter(c => c.id !== id)),
         pick: (id, model, facts) => change(id, c => {
             const m = String(model || '').trim().slice(0, 300); if (!m) throw new Error('Pick a model.');

@@ -3957,7 +3957,7 @@ if (gotLock) {
         tunnel.initTunnel({ userData: USER_DATA, logLine, changed: s => broadcast('tunnel', tunnelView(s)) });
         ai.initAiApps({
             userData: USER_DATA, settings: () => settings, save: () => saveSettings(settings), stRoot,
-            changed: (_id, v) => broadcast('ai-app', v), logged: (id, line) => broadcast('ai-log', { id, line }),
+            changed: (_id, v) => { broadcast('ai-app', v); if (v.group === 'text') ext.emit('ai-apps-changed'); }, logged: (id, line) => broadcast('ai-log', { id, line }),
             modelProgress: p => broadcast('model-progress', p),
         });
         if (settings.ownRuntime && !rt.apply(true)) logLine('WARNING: "use this app\'s own Node.js and Git" is on, but they are missing. Download them again under Tools → Node.js and Git.');
@@ -3974,7 +3974,7 @@ if (gotLock) {
         web = createWeb({ BrowserWindow, session, log: logLine, local: process.env.ST_DESKTOP_WEB_URL || '' }); // (the address: tests only)
         ext.initExtensions({
             userData: USER_DATA,
-            bench, web, sandbox: createSandbox({ BrowserWindow, session, ipcMain, preload: path.join(__dirname, 'sandbox-preload.cjs'), log: logLine }),
+            bench, web, talking: () => ai.talking(), sandbox: createSandbox({ BrowserWindow, session, ipcMain, preload: path.join(__dirname, 'sandbox-preload.cjs'), log: logLine }),
             // (an add-on's file or folder, where the user wants it)
             saveFile: async ({ name, text }) => {
                 const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { defaultPath: path.join(app.getPath('documents'), path.basename(name)) });

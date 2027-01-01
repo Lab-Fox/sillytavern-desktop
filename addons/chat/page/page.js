@@ -31,7 +31,7 @@ function drawList() {
         row.dataset.id = c.id; name.type = 'button'; name.title = c.title; if (c.id === open) name.setAttribute('aria-current', 'true');
         name.addEventListener('click', () => show(c.id)); name.addEventListener('dblclick', () => rename(row, c));
         name.addEventListener('keydown', e => { if (e.key === 'F2') rename(row, c); if (e.key === 'Delete') remove(c); });
-        tools.append(tool('pencil', 'Rename', () => rename(row, c)), tool('trash', 'Delete', () => remove(c)));
+        tools.append(tool('pencil', 'Rename', () => rename(row, c)), ...(canSave ? [tool('save', 'Save as a file', () => tryIt(async () => { const f = await P.invoke('save', c.id); if (f) toast(`Saved as ${f}`); }))] : []), tool('trash', 'Delete', () => remove(c)));
         row.append(name, tools); out.push(row);
     }
     const at = $('list').scrollTop; $('list').replaceChildren(...out); $('list').scrollTop = at;
@@ -76,13 +76,13 @@ function rename(row, c) {
     box.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
     box.addEventListener('blur', () => end(true));
 }
-let toastTimer = 0;
+let toastTimer = 0, canSave = false;
+function toast(text, undo = null) { $('toastText').textContent = text; $('btnUndo').hidden = !undo; $('btnUndo').onclick = undo; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, undo ? 12000 : 4000); }
 async function remove(c) {
     await tryIt(async () => {
         chats = await P.invoke('remove', c.id); busy.delete(c.id);
         if (open === c.id) await show(null); else drawList();
-        $('toastText').textContent = 'Chat deleted.'; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 12000);
-        $('btnUndo').onclick = () => tryIt(async () => { $('toast').hidden = true; chats = await P.invoke('bringBack', c.id); await show(c.id); });
+        toast('Chat deleted.', () => tryIt(async () => { $('toast').hidden = true; chats = await P.invoke('bringBack', c.id); await show(c.id); }));
     });
 }
 
@@ -93,7 +93,27 @@ const seconds = ms => { const s = Math.max(1, Math.round(ms / 1000)); return s =
 
 function thinkBox() { const d = el('details', 'think'), s = el('summary', null, 'Thinking…'), t = el('div'); d.append(s, t); d.hidden = true; return { d, s, t }; }
 function aiShell() { const box = el('div', 'ai'), think = thinkBox(), body = el('div', 'body'); box.append(think.d, body); return { box, think, body }; }
+// [1] in an answer with sources: a link to the first one. Not in code.
+function cite(body, sources) {
+    const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), l = []; while (walk.nextNode()) if (/[[【]\d/.test(walk.currentNode.data) && !walk.currentNode.parentElement.closest('pre, code, a')) l.push(walk.currentNode);
+    for (const n of l) {
+        const out = [];
+        for (const part of n.data.split(/([[【]\d{1,2}(?:\s*,\s*\d{1,2})*[\]】])/)) {
+            const nums = /^[[【][\d\s,]+[\]】]$/.test(part) ? part.match(/\d+/g).map(Number) : []; if (!nums.length || nums.some(x => !sources[x - 1])) { out.push(part); continue; }
+            for (const x of nums) { const a = el('a', 'cite', `[${x}]`); a.setAttribute('href', sources[x - 1].url); a.title = sources[x - 1].title; out.push(a); }
+        }
+        n.replaceWith(...out);
+    }
+}
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+function sourceList(list) { const box = el('div', 'sources'); box.append(...list.map((s, i) => { const a = el('a', null, `${i + 1} ${hostOf(s.url)}`); a.setAttribute('href', s.url); a.title = `${s.title}\n${s.url}`; return a; })); return box; }
+const count = n => n.toLocaleString(document.documentElement.lang || 'en'), money = n => `$${n >= 1 ? n.toFixed(2) : n >= 0.001 ? n.toFixed(3) : n.toFixed(5)}`;
+function drawUsed(u) {
+    const on = u && u.in + u.out > 0, cost = on && u.cost > 0 ? `, ${money(u.cost)}` : '';
+    $('used').textContent = on ? `${count(u.in + u.out)} tokens${cost}` : ''; $('used').title = on ? `This chat so far: ${count(u.in)} tokens sent, ${count(u.out)} written by the AI${cost}` : '';
+}
 function endOf(box, m, last) {
+    if (m.sources?.length && m.text) box.append(sourceList(m.sources));
     if (m.error) box.append(el('p', 'note err', m.error));
     else if (m.stopped) box.append(el('p', 'note', 'Stopped.'));
     else if (m.cut) box.append(el('p', 'note', 'The answer stopped here because it reached the model\'s limit.'));
@@ -102,7 +122,7 @@ function endOf(box, m, last) {
     if (m.v) acts.append(versions(m));
     if (last && !m.text) acts.append(word('refresh', 'Try again', 'again', () => again(m.id)));
     else if (last && (m.cut || m.stopped || m.error)) acts.append(word('right', 'Continue', 'more', () => tryIt(() => P.invoke('more', open))));
-    if (m.model) acts.append(el('span', null, m.model));
+    if (m.model) { const s = el('span', null, m.model); if (m.usage) s.title = `${count(m.usage.in)} tokens sent, ${count(m.usage.out)} written${m.usage.cost > 0 ? `, ${money(m.usage.cost)}` : ''}`; acts.append(s); }
     box.append(acts);
 }
 const word = (name, text, cls, fn) => { const b = el('button', cls); b.type = 'button'; b.append(icon(name), text); b.addEventListener('click', fn); return b; };
@@ -150,7 +170,7 @@ function drawMessage(m, last) {
     if (m.role === 'user') return drawMine(m, last);
     const { box, think, body } = aiShell(); box.dataset.id = m.id;
     if (m.think?.trim()) { think.d.hidden = false; think.t.textContent = m.think.trim(); think.s.textContent = m.thinkMs ? `Thought for ${seconds(m.thinkMs)}` : 'Thoughts'; }
-    if (m.text) { const w = writer(body); w.write(m.text); w.end(); body.normalize(); } // (the parser leaves the text in crumbs: words couldn't be marked)
+    if (m.text) { const w = writer(body); w.write(m.text); w.end(); body.normalize(); if (m.sources?.length) cite(body, m.sources); } // (the parser leaves the text in crumbs: words couldn't be marked)
     endOf(box, m, last);
     return box;
 }
@@ -161,11 +181,11 @@ function drawEmpty() {
 }
 // at: the message to go to (keep: it stays where it is on the screen), mark: words to mark in it.
 async function show(id, { focus = true, at = null, keep = false, mark = '' } = {}) {
-    keepDraft(); problem(null); shutModels(); shutInstr();
+    keepDraft(); problem(null); shutModels(); shutInstr(); if (id !== open) setWeb(false);
     const job = ++opening; let c = null;
     if (id) { c = await tryIt(() => P.invoke('chat', id)); if (!c || job !== opening) return; if (at && !c.answer && !c.messages.some(m => m.id === at)) { await tryIt(() => P.invoke('version', id, at)); c = await tryIt(() => P.invoke('chat', id)); if (!c || job !== opening) return; } } else { const s = await tryIt(() => P.invoke('state')); if (!s || job !== opening) return; c = { messages: [], draft: s.draft, files: s.files, instructions: s.instructions.fresh }; instr.all = s.instructions.all; }
     const stay = keep && open === id ? $('scroll').scrollTop : null;
-    open = id; live = null; files = c.files || []; instr.one = c.instructions || ''; drawFiles(); drawInstr();
+    open = id; live = null; files = c.files || []; instr.one = c.instructions || ''; drawFiles(); drawInstr(); drawUsed(c.used);
     if (c.messages.length || c.answer) { const end = c.answer ? -1 : c.messages.length - 1; $('log').replaceChildren(...c.messages.map((m, i) => drawMessage(m, i === end))); } else drawEmpty();
     if (c.answer) startLive(id, c.answer); else drawLine(c.messages.findLast(m => m.role === 'assistant')?.from);
     $('text').value = c.draft || ''; fit(); drawList(); drawSend(); CSS.highlights.delete('found');
@@ -176,7 +196,7 @@ async function show(id, { focus = true, at = null, keep = false, mark = '' } = {
 
 // ---- an answer that is coming in ----
 function startLive(chat, a) {
-    const ui = aiShell(), wait = el('p', 'wait', 'Waiting for the answer…');
+    const ui = aiShell(), wait = el('p', 'wait', a.step || 'Waiting for the answer…');
     $('log').querySelector('.empty')?.remove(); ui.box.dataset.id = a.id;
     ui.box.append(wait); $('log').append(ui.box); drawLine(a.from);
     live = { chat, text: '', think: '', thinkMs: a.thinkMs, started: a.started, ui, wait, out: writer(ui.body) };
@@ -201,8 +221,8 @@ P.onMessage(m => {
             l.slice(i + 1).forEach(x => x.remove()); if (l[i].matches('.mine') && !l[i].matches('.editing')) l[i].querySelector('.again')?.remove();
             startLive(m.chat, m.answer); drawSend(); toEnd();
         }
-    } else if (m.type === 'piece') { if (live && live.chat === m.chat) piece(m); } else if (m.type === 'end') {
-        busy.delete(m.chat); chats = m.chats;
+    } else if (m.type === 'connections') setConns(m.connections); else if (m.type === 'step') { if (live && live.chat === m.chat) live.wait.textContent = m.text; } else if (m.type === 'piece') { if (live && live.chat === m.chat) piece(m); } else if (m.type === 'end') {
+        busy.delete(m.chat); chats = m.chats; if (m.chat === open) drawUsed(m.used);
         if (live && live.chat === m.chat) {
             const at = nearEnd(), { ui } = live, shown = ui.think.d.open; live = null;
             if (m.message) { const now = drawMessage(m.message, true); if (shown) now.querySelector('.think').open = true; ui.box.replaceWith(now); } else { ui.box.remove(); show(open, { focus: false }); }
@@ -231,9 +251,9 @@ async function sendIt() {
     const was = open;
     try {
         problem(null);
-        const r = await P.invoke('send', was, text);
+        const r = await P.invoke('send', was, text, { web: webOn });
         chats = r.chats;
-        if (open === was) { open = r.id; $('text').value = ''; files = []; fit(); await show(r.id); } else drawList();
+        if (open === was) { open = r.id; $('text').value = ''; files = []; setWeb(false); fit(); await show(r.id); } else drawList();
     } catch (e) { problem(e); } finally { sending = false; drawSend(); } // (what was typed is still in the box)
 }
 $('text').addEventListener('input', () => { fit(); drawSend(); draftOf = open; clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 500); });
@@ -271,6 +291,13 @@ addEventListener('dragover', e => { if (!withFiles(e)) return; e.preventDefault(
 addEventListener('dragleave', e => { if (!e.relatedTarget) main.classList.remove('drop'); });
 addEventListener('drop', e => { main.classList.remove('drop'); if (!withFiles(e)) return; e.preventDefault(); addFiles(e.dataTransfer.files); });
 
+// ---- the web, for the next message ----
+let web = { there: false, ok: false }, webOn = false;
+function setWeb(on) { webOn = on; $('btnWeb').setAttribute('aria-pressed', String(on)); $('webAsk').hidden = true; }
+$('btnWeb').addEventListener('click', () => { if (webOn || web.ok) { setWeb(!webOn); $('text').focus(); } else { $('webAsk').hidden = !$('webAsk').hidden; if (!$('webAsk').hidden) $('webYes').focus(); } });
+$('webYes').addEventListener('click', () => tryIt(async () => { await P.invoke('webOk'); web.ok = true; setWeb(true); $('text').focus(); }));
+$('webNo').addEventListener('click', () => { setWeb(false); $('text').focus(); });
+
 // ---- instructions ----
 let instrTimer = 0, instrJob = null;
 const drawInstr = () => { const b = $('btnInstr'), on = !!(instr.all.trim() || instr.one.trim()); b.classList.toggle('set', on); b.title = on ? 'The AI gets instructions with every message' : ''; };
@@ -286,9 +313,9 @@ const lists = new Map(); // connection → { models, problem }
 const big = n => (n >= 1000000 ? `${(n / 1000000).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 function drawConn() {
     const c = conn();
-    $('modelName').textContent = !c ? 'Connect to an AI' : c.model || 'Pick a model'; $('btnModel').title = c?.model || '';
-    $('serviceName').textContent = c ? c.name : '';
-    const opts = conns.list.map(x => { const o = el('option', null, x.name); o.value = x.id; return o; }), more = el('option', null, 'New connection…'); more.value = '+';
+    $('modelName').textContent = !c ? 'Connect to an AI' : c.model || 'Pick a model'; $('btnModel').title = [c?.model, c?.name].filter(Boolean).join(', ');
+    $('serviceName').textContent = c ? c.name + (c.off ? ' (not running)' : '') : ''; $('btnConnEdit').hidden = !!c?.app;
+    const opts = conns.list.map(x => { const o = el('option', null, x.name + (x.off ? ' (not running)' : x.app ? ' (this PC)' : '')); o.value = x.id; return o; }), more = el('option', null, 'New connection…'); more.value = '+';
     $('conn').replaceChildren(...opts, more); $('conn').value = c?.id || '+';
     if ($('log').querySelector('.empty')) drawEmpty();
     drawFiles();
@@ -296,12 +323,13 @@ function drawConn() {
 function setConns(x) { conns = x; drawConn(); }
 function shutModels() { $('pop').hidden = true; $('btnModel').setAttribute('aria-expanded', 'false'); }
 async function openModels(fresh = false) {
+    if (!fresh) P.invoke('connections').then(setConns).catch(() => {}); // (an AI app may have been started since)
     const c = conn(); if (!c) { openForm(); return; }
     shutInstr(); $('pop').hidden = false; $('btnModel').setAttribute('aria-expanded', 'true'); if (!fresh) $('find').value = ''; $('find').focus();
     if (fresh || !lists.get(c.id)?.models.length) {
         lists.delete(c.id); drawModels('Asking for its models…');
         let r; try { r = { models: await P.invoke('models', c.id), problem: '' }; } catch (e) { r = { models: [], problem: String(e.message) }; }
-        lists.set(c.id, r);
+        lists.set(c.id, r); if (c.app) setConns(await P.invoke('connections'));
         if (conn()?.id !== c.id) return;
     }
     drawModels();
@@ -314,9 +342,9 @@ function drawModels(note = '') {
     const of = ids => ids.map(id => by.get(id) || { id, ...c.facts[id] }).filter(fits), first = of(c.stars), used = of(c.recent.filter(x => !c.stars.includes(x)));
     const shown = new Set([...first, ...used].map(m => m.id)), rest = r.models.filter(m => !shown.has(m.id) && fits(m)), MOST = 100;
     const line = m => {
-        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.pictures ? 'pictures' : '', m.context ? big(m.context) : '', m.sub === false ? 'paid' : ''].filter(Boolean).join(', ');
+        const on = c.stars.includes(m.id), d = el('div', 'model'), star = el('button', 'star', on ? '★' : '☆'), b = el('button', 'pick'), facts = [m.pictures ? 'pictures' : '', m.context ? big(m.context) : '', m.sub === false ? 'paid' : '', m.price && !m.sub && m.price[0] + m.price[1] > 0 ? `$${m.price[0]} / $${m.price[1]}` : ''].filter(Boolean).join(', ');
         star.type = b.type = 'button'; star.title = on ? 'Take the star off' : 'Keep it at the top'; star.setAttribute('aria-label', `${star.title}: ${m.id}`); star.setAttribute('aria-pressed', String(on));
-        b.append(el('span', 'id', m.id), el('span', 'facts', facts)); if (m.name && m.name !== m.id) b.title = m.name; if (m.id === c.model) b.setAttribute('aria-current', 'true');
+        b.append(el('span', 'id', m.id), el('span', 'facts', facts)); if (m.price) b.querySelector('.facts').title = 'Price of a million tokens: sent / written'; if (m.name && m.name !== m.id) b.title = m.name; if (m.id === c.model) b.setAttribute('aria-current', 'true');
         star.addEventListener('click', e => { e.stopPropagation(); tryIt(async () => { setConns(await P.invoke('star', c.id, m.id, !on)); drawModels(); }); });
         b.addEventListener('click', () => pick(m.id, by.get(m.id)));
         d.append(star, b); return d;
@@ -388,4 +416,4 @@ $('btnRemove').addEventListener('click', async () => {
 });
 
 // ---- start ----
-tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); instr.all = s.instructions.all; setConns(s.connections); await show(s.running[0] || null); });
+tryIt(async () => { const s = await P.invoke('state'); chats = s.chats; busy = new Set(s.running); instr.all = s.instructions.all; web = s.web; canSave = s.canSave; $('btnWeb').hidden = !web.there; P.invoke('connections').then(setConns).catch(() => {}); setConns(s.connections); await show(s.running[0] || null); });

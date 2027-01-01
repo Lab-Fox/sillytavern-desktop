@@ -400,6 +400,11 @@ export function view(app) {
     };
 }
 export const list = () => APPS.map(view);
+// The text AIs that are up now, with their OpenAI-style address (for add-ons).
+export const talking = () => APPS.filter(a => a.group === 'text' && a.st && getState(a.id).server && getState(a.id).status === 'running').map(a => {
+    const o = optionsOf(a), port = Number(o.port) || a.port;
+    return { id: a.id, name: a.name, url: new URL('v1', a.st.url(port, o)).href, key: a.st.key?.(dirOf(a)) || '', context: Number(o.ctx) || 0 };
+});
 export const logOf = id => getState(id).log.slice();
 // Apps with something to show in the launcher's console (cheap: no disk checks).
 export const logSources = () => APPS.filter(a => getState(a.id).log.length || ['installing', 'starting', 'running', 'stopping'].includes(getState(a.id).status))

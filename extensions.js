@@ -250,6 +250,9 @@ function makeApi(id, entry) {
             search: (query, o = {}) => host.web.search(String(query), { signal: o.signal || null }), // → { source, results: [{ title, url, text }] }
             read: (url, o = {}) => host.web.read(String(url), { signal: o.signal || null }), // → { url, title, text, links: [{ text, url }] }
         }),
+        // The AI apps for text that the launcher runs right now: [{ id, name, url (OpenAI-style, …/v1), key, context }].
+        // Event 'ai-apps-changed' when one starts, is ready or stops.
+        aiApps: Object.freeze({ running: () => host.talking?.() || [] }),
         // Code nobody vouches for, in a closed page (sandbox.js): no Node, no files, no internet, no SillyTavern. What it may do is what
         // `ask(name, args)` does for it, for the names in `can`. names(code) → the tools it has; run(code, tool, args, …) → its answer.
         sandbox: Object.freeze({

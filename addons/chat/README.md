@@ -15,9 +15,14 @@ A plain chat with an AI, in the launcher of SillyTavern Desktop. It has nothing 
 - **Files and pictures**: the clip button, drop, or paste. Text files and PDFs go along as text, pictures only to models that take them. A scanned PDF has no text: add pictures of its pages.
 - **Long chats**: what no longer fits into the model is left out from the top, and a line shows where. This needs the model's size from the service; without it everything is sent.
 
+- **AI apps on this PC**: what the launcher runs under AI apps (KoboldCpp, llama.cpp, ...) is there by itself while it runs, and so are Ollama and LM Studio at their usual addresses.
+- **Web**: for one message, the model writes what to search for, the app searches and reads a few pages, and the answer names its sources. Off until you click it.
+- **Tokens and price** of a chat, when the service tells them. What a subscription covers costs nothing.
+- **Save as a file**: the chat as Markdown (point at it in the list).
+
 **Where things go**
 
-- Your messages go to the service you picked, and nowhere else.
+- Your messages go to the service you picked, and nowhere else. With **Web**, short searches go to DuckDuckGo (or Parallel or Exa when that fails), and the pages found are opened without your logins.
 - A pasted key is encrypted by Windows. A key from SillyTavern stays there: the add-on remembers which one it is and reads it when you send. A key only goes to its own service.
 - Chats are files in the add-on's folder (`user/chats`). Their files and pictures are in `user/files`. A deleted chat can be brought back for a minute, then it is gone with its files.
 

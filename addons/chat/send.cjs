@@ -22,18 +22,20 @@ function begin(list, room, was) {
 }
 
 // list: the messages up to the one to answer. read(file) → its text, or a picture's data address. more: an answer to go on with.
-function compose({ list, instructions = [], context, most, pictures, read, was, more }) {
+function compose({ list, instructions = [], context, most, pictures, read, was, more, reserve = 0 }) {
     const sys = instructions.map(t => String(t || '').trim()).filter(Boolean).join('\n\n');
     const last = list.filter(m => m.role === 'user').at(-1);
     if (pictures === false && last?.files?.some(f => f.kind === 'picture')) throw new Error('This model takes no pictures. Pick another model, or take the picture out.');
     const use = list.filter(m => m.text || m.files?.length), extra = more ? [{ role: 'user', content: goOn(more.text) }] : [];
-    const room = context ? context - Math.min(most || 16000, Math.floor(context / 4)) - tokens(sys) - extra.reduce((n, m) => n + tokens(m.content), 0) : Infinity;
+    const room = context ? context - Math.min(most || 16000, Math.floor(context / 4)) - tokens(sys) - reserve - extra.reduce((n, m) => n + tokens(m.content), 0) : Infinity;
     const at = begin(use, room, was);
+    // (what a web search found before: only names and addresses, the numbers in the answer mean these)
+    const found = m => { const s = use[use.indexOf(m) + 1]?.sources; return m.role === 'user' && s?.length ? `\n\n<found_on_the_web>\n${s.map((x, i) => `${i + 1}. ${x.title} ${x.url}`).join('\n')}\n</found_on_the_web>` : ''; };
     const content = m => {
-        if (!m.files?.length) return m.text;
+        if (!m.files?.length) return m.text + found(m);
         const texts = m.files.filter(f => f.kind !== 'picture').map(f => `<file name="${attr(f.name)}">\n${read(f)}\n</file>`), pics = m.files.filter(f => f.kind === 'picture');
         if (pictures === false) texts.push(...pics.map(f => `[A picture, "${attr(f.name)}", that you can't see]`));
-        const text = [...texts, m.text].filter(Boolean).join('\n\n');
+        const text = [...texts, m.text + found(m)].filter(Boolean).join('\n\n');
         return pics.length && pictures !== false ? [...(text ? [{ type: 'text', text }] : []), ...pics.map(f => ({ type: 'image_url', image_url: { url: read(f) } }))] : text;
     };
     return { messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...use.slice(at).map(m => ({ role: m.role, content: content(m) })), ...extra], from: at ? use[at].id : null };
