@@ -273,9 +273,13 @@ main > .step.sys::after { background: var(--muted); }
 #memoryShelves { display: flex; flex-direction: column; gap: 10px; }
 #memoryShelves.off { opacity: .5; }
 .shelf { display: flex; flex-direction: column; gap: 4px; }
-.memline { display: flex; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 13px; }
+.memline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 13px; }
 .memline .line { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .memline input { flex: 1; min-width: 0; }
+.memline textarea { flex: 1 0 100%; min-width: 0; resize: vertical; }
+.memline .more { flex: 1 0 100%; min-width: 0; }
+.more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.more .text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 4px 0; }
 #memoryNote.err { color: var(--bad); }
 #tidyBox { overflow-wrap: anywhere; border: 1px solid var(--accent); border-radius: 6px; padding: 6px 8px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 #tidyBox .del { color: var(--bad); text-decoration: line-through; }
@@ -437,3 +441,32 @@ main > .step.sys::after { background: var(--muted); }
 #ownErr:empty, #ownNote:empty, #tuneSays:empty { display: none; }
 #ownErr { color: var(--bad); font-size: 13px; }
 #btnOwnRemove { margin-left: auto; }
+#memoryBox .two { flex-wrap: wrap; gap: 6px 12px; }
+#memoryBox .two select, #memoryBox .two input { font-size: 12px; max-width: 100%; }
+#memoryChars { width: 90px; }
+.memline .badge { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.memline.unsent .line { color: var(--muted); }
+#ruleList { display: flex; flex-direction: column; gap: 6px; }
+.rule { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 13px; }
+.rule.off .line { color: var(--muted); }
+.rule .line { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.rule input[type="text"], .rule textarea, .rule .for { flex: 1 0 100%; min-width: 0; }
+.rule .for { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+.rule .for label { display: flex; gap: 4px; align-items: center; }
+#skillGet { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+#skillGet[hidden] { display: none; }
+#skillForm input { flex: 1; min-width: 0; }
+#skillFound { display: flex; flex-direction: column; gap: 6px; }
+#skillNote.warn, #memoryCost.warn { color: var(--warn); }
+.memline .line { flex: 1 1 100%; }
+#memoryBox .memline textarea, #memoryBox .rule textarea { flex: 1 0 100%; width: 100%; box-sizing: border-box; }
+#booksBox h3 { margin: 6px 0 0; font-size: 14px; }
+#pluginsPart { display: flex; flex-direction: column; gap: 6px; }
+#pluginsPart[hidden] { display: none; }
+#pluginsList { display: flex; flex-direction: column; gap: 6px; }
+.may { margin: 0; padding-left: 18px; font-size: 12px; }
+.maywarn { color: var(--warn); font-size: 12px; }
+.more .text.code { font-family: Consolas, monospace; white-space: pre; }
+#pluginsList .title { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.book .label, .proposal .label { font-size: 13px; }
+#memoryBox .row { flex-wrap: wrap; }

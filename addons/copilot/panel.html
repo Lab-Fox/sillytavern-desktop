@@ -21,7 +21,7 @@
     <button id="btnJob" aria-current="page">Job</button>
     <button id="btnSees" title="What goes to the AI, and through which connection">What it sees</button>
     <button id="btnChanges" title="Changes made in this session">Changes<span class="n"></span></button>
-    <button id="btnBooks" title="Playbooks: guides the co-pilot follows for common jobs">Playbooks</button>
+    <button id="btnBooks" title="Skills: guides the co-pilot follows for common jobs">Skills</button>
     <button id="btnMore" class="icon" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
   </nav>
   <div id="msgMenu" class="menu" role="menu" hidden>
@@ -41,7 +41,7 @@
   <div id="state" data-state="loading" hidden></div>
   <section id="steps" hidden>
     <ol id="stepsList"></ol>
-    <div class="row"><button id="btnGoOn" class="primary">Continue</button><button id="btnStepsClose" title="Drop this plan">Drop the plan</button></div>
+    <div class="row"><button id="btnGoOn" class="primary">Continue</button><button id="btnStepsKeep" title="So that it can do the next one the same way" hidden>Keep as a skill…</button><button id="btnStepsClose" title="Drop this plan">Drop the plan</button></div>
   </section>
   <div id="stage">
   <main id="log"></main>
@@ -200,13 +200,23 @@
     <div id="sessionsList"></div>
   </div>
   <div id="booksBox" class="page" hidden>
-    <div class="row"><strong>Playbooks</strong><button id="btnBookNew">+ New</button><button id="btnBooksClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-    <div class="where">Short guides the co-pilot follows for common jobs. Type / in the message box to use one.</div>
+    <div class="row"><strong>Skills and plugins</strong><button id="btnBookNew">+ New</button><button id="btnSkillGet" title="Ready-made skills and plugins, from GitHub or this PC">Add…</button><button id="btnBooksClose" class="icon" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="where">Guides the co-pilot follows for common jobs. Only a line of each is sent until one is needed. Type / in the message box to use one.</div>
     <label class="where auto"><input type="checkbox" id="autoBookBox" checked> Add the one that fits by itself</label>
+    <div id="skillGet" hidden>
+      <div class="where">Skills in the open SKILL.md format, as other AI tools use them, and plugins for this co-pilot. You see each one before it is added. Scripts in a skill are never run.</div>
+      <form class="row" id="skillForm"><input id="skillUrl" placeholder="github.com/owner/name" spellcheck="false" aria-label="Address on GitHub"><button type="submit">Look</button></form>
+      <div class="row"><button id="btnSkillFolder">From a folder…</button><button id="btnSkillZip">From a zip…</button><button id="btnSkillClose">Cancel</button></div>
+      <input type="file" id="skillFolder" webkitdirectory hidden><input type="file" id="skillZip" accept=".zip,.skill" hidden>
+      <div class="where" id="skillNote"></div>
+      <div id="skillFound"></div>
+    </div>
+    <div id="pluginsPart"><h3>Plugins</h3><div class="where">New tools for the co-pilot. Their code runs in a closed page and can do only what stands under each. Ask for one: "Make a plugin for yourself that…"</div><div id="pluginsList"></div></div>
+    <h3 id="skillsHead">Skills</h3>
     <div id="booksList"></div>
     <form id="bookForm" hidden>
-      <label>Name <input id="bookName" maxlength="40" placeholder="my-card-style" spellcheck="false"></label>
-      <label>When to use it <input id="bookAbout" maxlength="160" placeholder="Use when the user wants a new card."></label>
+      <label>Name <input id="bookName" maxlength="64" placeholder="my-card-style" spellcheck="false"></label>
+      <label>When to use it <input id="bookAbout" maxlength="1024" placeholder="Use when the user wants a new card."></label>
       <label title="Phrases you would type for this job. Every word of a phrase has to be in your message.">Add it by itself for <input id="bookTriggers" placeholder="new card, my style"></label>
       <label>How to do it <textarea id="bookText" rows="14"></textarea></label>
       <div class="err" id="bookErr"></div>
@@ -220,15 +230,30 @@
       <div class="where">Standing instructions, followed in every session. What you write in a message wins over them.</div>
       <textarea id="rulesText" rows="5" placeholder="Cards in third person, past tense.&#10;Never write what {{user}} does."></textarea>
       <div class="row"><button id="btnRulesSave" disabled>Save house rules</button><span class="where" id="rulesNote"></span></div>
+      <div id="ruleList"></div>
+      <div class="row"><button id="btnRuleAdd" title="One with a title and a switch, always or only for one kind of work">Add another rule…</button></div>
     </section>
     <section>
       <h3>Memory</h3>
       <div class="where">What the co-pilot keeps between sessions. It saves what you tell it about your wishes by itself and shows each line under its reply. It goes to your AI provider with your messages.</div>
       <label class="where check"><input type="checkbox" id="memoryOn" checked> Remember things</label>
       <label class="where check" title="For the open session only. What it remembers already is still used."><input type="checkbox" id="memoryPrivate"> Keep this session private: save nothing from it</label>
+      <div class="row two">
+        <label class="where">Sent with each message <select id="memorySize"><option value="small">A little</option><option value="normal">Normal</option><option value="large">A lot</option><option value="own">My own number…</option></select></label>
+        <label class="where" id="memoryOwn" hidden>Characters <input type="number" id="memoryChars" min="300" max="100000" step="500"></label>
+        <label class="where">Save <select id="memorySave"><option value="auto">my own words at once</option><option value="ask">only after my click</option><option value="asked">only when I ask for it</option></select></label>
+      </div>
+      <div class="where" id="memoryCost"></div>
       <div id="memoryShelves"></div>
       <div class="row"><button id="btnTidy" title="Asks the AI to merge lines that say the same. You see the result before anything changes.">Tidy memory…</button><span class="where" id="memoryNote"></span></div>
       <div id="tidyBox" hidden></div>
+    </section>
+    <section>
+      <h3>All of it</h3>
+      <div class="where" id="keepsCost"></div>
+      <div class="row"><button id="btnKeepsSkills">Skills and plugins…</button><button id="btnKeepsSave" title="Memory, house rules, your skills and your plugins">Save all in one file…</button><button id="btnKeepsLoad">Bring back…</button></div>
+      <input type="file" id="keepsFile" accept=".json" hidden>
+      <div class="where" id="keepsNote"></div>
     </section>
   </div>
   </div>
@@ -244,7 +269,7 @@
   <div id="slashList" hidden></div>
   <footer>
     <div class="write">
-      <textarea id="input" rows="2" placeholder="Say what you want (/ for playbooks)"></textarea>
+      <textarea id="input" rows="2" placeholder="Say what you want (/ for skills)"></textarea>
       <button id="btnSend" data-mode="send" title="Send" aria-label="Send"><span class="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></span><span class="stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7Z"/></svg></span></button>
     </div>
     <div class="under">

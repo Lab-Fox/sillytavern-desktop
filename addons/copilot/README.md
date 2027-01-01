@@ -16,7 +16,7 @@ It can look things up in your SillyTavern by itself (cards, chats, presets, pers
    - The co-pilot is told what you left out. When it can't do without a part it may read it, which takes one more request. Untick **It may look up what I left out**, and it has to ask you.
 5. Go back to **Job**, write and press Enter (Shift+Enter for a new line). The round button stops a reply early.
 
-The panel has a few pages: **Job** is the conversation, from top to bottom; **What it sees**, **Changes** and **Playbooks** stand beside it, and **⋯** has the rest. A click on the title lists all sessions, **+** starts a new one. Below the message box you see who answers and how much goes along. The colors are those of your SillyTavern theme.
+The panel has a few pages: **Job** is the conversation, from top to bottom; **What it sees**, **Changes** and **Skills** stand beside it, and **⋯** has the rest. A click on the title lists all sessions, **+** starts a new one. Below the message box you see who answers and how much goes along. The colors are those of your SillyTavern theme.
 
 You don't have to explain SillyTavern or what is open: the co-pilot starts every session knowing how cards, lorebooks, personas, presets and chats work, what you have, and which character, chat, persona and preset are in use. "Make this character's greeting shorter" is enough. Write in your own language; changes to existing things keep the language they are in.
 
@@ -91,16 +91,29 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 
 **Long sessions** don't run full. When the older messages take too much of the model's context, the AI gets a summary of them instead: your own messages as you wrote them, the changes and what became of them, and a few notes by the AI (one extra request). You still see everything; a line in the conversation shows where the summary ends, and a click on it shows its text. `/compact` does it at once. A click on the title lists all sessions and finds them by name, character or what was said.
 
-**Playbooks** are short guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, settings inside a preset, regexes of a preset, setting samplers, personas, making a card from a text, keeping the story so far, finding out why a reply came out like that, renaming someone, translating or rewriting messages, cleaning up or summarizing a chat.
+**Skills** are guides the co-pilot follows for common jobs: making or reviewing a card, first messages, moving lore from a card to a lorebook, making lorebook entries, finding out why an entry never fires, fixing a preset, settings inside a preset, regexes of a preset, setting samplers, personas, making a card from a text, keeping the story so far, finding out why a reply came out like that, renaming someone, translating or rewriting messages, cleaning up or summarizing a chat.
 
-- The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Playbooks view.)
+- The one that fits your message is added by itself. You see it above the message box before you send; × leaves it out of that message. (Add the one that fits by itself can be turned off in the Skills view.)
 - Type `/` in the message box to pick one yourself, for example `/first-message a rainy night at the docks`.
-- The page **Playbooks** has the list: read them, write your own, or make your own version of a built-in one (it is used instead; deleting it brings the built-in one back). You can also ask: "Make a playbook for how I like my cards." A playbook the co-pilot proposes is only saved with your click, and its card shows the whole text: read it, because the co-pilot will follow it from then on.
+- The page **Skills** has the list: read them, write your own, or make your own version of a built-in one (it is used instead; deleting it brings the built-in one back). You can also ask: "Make a skill for how I like my cards", or press **Keep as a skill…** when a job with a plan is done. One the co-pilot proposes is only saved with your click, and its card shows the whole text: read it, because the co-pilot will follow it from then on.
+- Skills use the open [`SKILL.md` format](https://agentskills.io) that other AI tools use too. **Add…** takes them from a GitHub address, a folder or a zip, and shows each one before it is added. A skill can have files of its own (link lists, examples): they are only read when needed. Scripts in a skill are never run.
+
+**Plugins** (on the page **Skills**)
+
+- A plugin gives the co-pilot new tools, for example one that counts what a character repeats. Ask for one ("Make a plugin for yourself that…"), write one, or add one from GitHub, a folder or a zip. The guide for writing one is [`playbooks/make-plugin.md`](playbooks/make-plugin.md).
+- Its code runs in a closed page: no files, no keys, no internet, nothing of SillyTavern. What it needs it has to ask for: reading the open chat, your cards, presets or lorebooks, named websites, or keeping data of its own. Its card says so in plain words, and warns when one could send something private to a website.
+- Only you turn one on, after you saw it. When one of its files changes, it is off until you look again. **Look** shows what it did lately.
+- A plugin can't change anything: what it finds goes to the co-pilot, and a change is a card with Apply as always. It can't keep keys or passwords. (An add-on for the app can do more, and has full access to your PC.)
+- The closed page is a strong fence, not a perfect one. Turn on only what you trust.
 
 **Memory and house rules** (under **⋯**)
 
-- **House rules** are standing instructions you write once ("Cards in third person, past tense"). They are followed in every session; what you write in a message wins over them.
-- **Memory** is what the co-pilot keeps between sessions. When you tell it a lasting wish ("I hate greetings that end with a question") it saves a short line by itself and shows it under the reply, with Undo and Edit. There are lines about you (for every SillyTavern folder), about this SillyTavern, and about single cards (sent only while that card is in play).
+- **House rules** are standing instructions you write once ("Cards in third person, past tense"). They are followed in every session; what you write in a message wins over them. Write as many as you like, as long as you like: **Add another rule…** makes one with a title and a switch, that counts always or only for presets, cards, lorebooks, the chat, personas, settings or building. The view says what they cost. No rule can switch off your click on a change.
+- **Memory** is what the co-pilot keeps between sessions. When you tell it a lasting wish ("I hate greetings that end with a question") it saves a short line by itself and shows it under the reply, with Undo and Edit. There are lines about you (for every SillyTavern folder), about this SillyTavern, and about single cards and presets (sent only while that one is in play).
+- **Nothing is too long.** A note is one line, and what is longer (a list of links, a guide) becomes its **details**: only the line goes with your messages, the details are read when they are needed. Links you let it keep can be opened in later sessions.
+- **Sent with each message** sets how much of its notes goes along: a little, normal, a lot, or a number of your own. Notes there is no room for stay, and are found when they are needed. A pinned note always goes along; one with a last day stops by itself.
+- **Save** sets how it saves: your own words at once, every note only after your click, or only when you ask for it.
+- It can look through your earlier sessions ("what did we change in that preset last week?"), but never a private one.
 - A line that comes from a card or chat it read, or that you never said, is **not** saved: you are asked first ("Remember this?").
 - Type `/remember I like short greetings` to save a line yourself, and `/forget` to see everything and delete lines. **Tidy memory** asks the AI to merge lines that say the same; you see the result before anything changes.
 - **Keep this session private** saves nothing from the open session. **Remember things** turns memory off altogether: nothing is saved or sent.
@@ -145,6 +158,8 @@ With many models you don't need a Connection Profile for each. On **What it sees
 - If the app was closed in the middle of a change, the change says so, and you can look at it or take it back.
 - It works on this PC's SillyTavern, the one the launcher uses. On other tabs (a read-only copy, another install, SillyTavern on another computer) the panel says so.
 - **Thinking** on a reply is the model's own short note on what it understood. It is never sent back.
+- **Save all in one file…** (under Memory) keeps notes, rules, skills and plugins in one file; **Bring back…** reads it. Plugins come back switched off.
 - Memory and house rules are in one file in this add-on's folder (`user/memory.json`). They go to your AI provider with your messages. A remembered line never counts as you asking for a change.
-- Your own playbooks are text files in this add-on's folder (`user/playbooks`), the same for every SillyTavern folder. Their names and "when to use it" lines go to your AI provider with every message, the text only when one is used.
+- Plugins are in `user/plugins`, their own data in `user/plugin-data`. What they give back goes to your AI provider, like everything the co-pilot looks up.
+- Your own skills are text files in this add-on's folder (`user/playbooks`), the same for every SillyTavern folder. Their names and "when to use it" lines go to your AI provider with every message, the text only when one is used.
 - Sessions are kept per SillyTavern folder, in this add-on's own folder (`user/sessions`), never in SillyTavern's chats.

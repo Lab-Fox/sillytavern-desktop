@@ -54,7 +54,14 @@ const SUMMARY = {
     read_text: a => (a.search ? `Searched ${a.name} for "${a.search}"` : `Read on in ${a.name}`),
     web_search: a => web.says('web_search', a),
     read_page: a => web.says('read_page', a),
-    read_playbook: a => `Read the playbook ${a.name}`,
+    read_memory: a => `Read its notes${a.search ? ` for "${a.search}"` : ''}`,
+    search_sessions: a => `Searched earlier sessions for "${a.search}"`,
+    read_session: () => 'Read an earlier session',
+    read_playbook: a => `Read the skill ${a.name}`,
+    use_plugin: a => `Used ${a.tool} of the plugin ${a.plugin}`,
+    try_plugin: () => 'Tried the plugin in its closed page',
+    read_plugin: a => `Read the files of the plugin${a.name ? ` ${a.name}` : ''}`,
+    read_playbook_file: a => `Read ${a.file} of the skill ${a.name}${a.search ? ` for "${a.search}"` : ''}`,
 };
 
 // api: the add-on's api (api.sillytavern.page / request).
@@ -62,7 +69,7 @@ const SUMMARY = {
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
 // held(kind, name): what the user left out and doesn't want looked up, as (key, off) => true; null: nothing.
 const LEFT = 'left out by the user, who doesn\'t want it looked up: ask them to tick it if you need it';
-async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null, online = null } = {}) {
+async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null, online = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -211,10 +218,34 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             if (text == null) throw new Error(`There is no text "${String(a.name).slice(0, 60)}" among the ticked material.`);
             return note + (a.search != null && String(a.search).trim() ? texts.search(text, a.search) : texts.part(text, a.from || 0, room));
         }
+        case 'read_memory': {
+            const id = String(a.id ?? '').replace(/[[\]\s]/g, '');
+            if (!id) {
+                if (!String(a.search ?? '').trim()) throw new Error('Give the "id" of a line, or words to "search" for.');
+                const l = past?.notes(a.search) || [];
+                return l.length ? l.slice(0, 40).map(y => `- [${y.id}] (${y.about}) ${y.text}${y.more ? ` (details: ${y.more.length.toLocaleString('en-US')} characters)` : ''}`).join('\n') : 'No line in your memory has these words. Try fewer or others.';
+            }
+            const x = noteOf?.(id);
+            if (!x) throw new Error(`There is no line ${id.slice(0, 12)} in your memory.`);
+            if (!x.more) return `[${id}] ${x.text}\n(It has no details.)`;
+            return `[${id}] ${x.text}\n${a.search != null && String(a.search).trim() ? texts.search(x.more, a.search) : texts.part(x.more, a.from || 0, Math.max(500, room - 400))}`;
+        }
+        case 'search_sessions': {
+            if (!String(a.search ?? '').trim()) throw new Error('"search" is empty.');
+            const l = (await past?.search(String(a.search))) || [];
+            return l.length ? `Sessions with these words, the latest first (read one with read_session):\n${l.slice(0, 15).map(x => `- ${x.id} "${x.name}", ${new Date(x.updatedAt).toISOString().slice(0, 10)}${x.about ? `, with ${x.about}` : ''}${x.found ? `: ${x.found}` : ''}`).join('\n')}` : 'No earlier session has all these words. Try fewer or others.';
+        }
+        case 'read_session': { const t = past?.read(String(a.id ?? '').trim()); if (!t) throw new Error('There is no such session, or it is private. search_sessions has the ids.'); return texts.part(t, a.from || 0, Math.min(room, 12000)); }
         case 'web_search': case 'read_page': {
             const messages = await online?.(tool, a); // (the user's yes)
             if (!messages) throw new Error('The user doesn\'t want you to use the internet. Go on with what you have, and say what you couldn\'t check.');
             return tool === 'web_search' ? web.search(api, a, { signal }) : build.hereToo(api.sillytavern.folder(), a.url, await web.read(api, a, { signal, messages, room }));
+        }
+        case 'use_plugin': case 'try_plugin': case 'read_plugin': { if (!plugin) throw new Error('There are no plugins.'); return plugin(tool, a, signal, room); }
+        case 'read_playbook_file': {
+            const t = bookFile?.(String(a.name ?? '').toLowerCase(), String(a.file ?? '').replace(/^\.?\//, ''));
+            if (t == null) throw new Error(`The playbook ${String(a.name).slice(0, 64)} has no file "${String(a.file).slice(0, 80)}".`);
+            return a.search != null && String(a.search).trim() ? texts.search(t, a.search) : texts.part(t, a.from || 0, room);
         }
         case 'read_playbook': if (!playbook) throw new Error('There are no playbooks.'); return playbook(a.name);
         default: throw new Error(`Unknown tool ${tool}.`);
@@ -251,7 +282,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // limit: characters this step may read (what the turn has left); each result
 // gets an equal share, at most max. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, playbook = null, seen = new Map(), textOf = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, playbook = null, seen = new Map(), textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(max, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
@@ -262,7 +293,7 @@ async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, p
         const same = JSON.stringify([tool, args]), named = /^try_/.test(tool) || web.TOOLS.includes(tool) ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more; and an address the model wrote isn't one that was read)
         if (seen.get(same) >= each) { results.push(`${named}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook, signal, textOf, room: each - 200, held, store, checkUp, together, online });
+            const got = await runOne(api, tool, args, { playbook, signal, textOf, noteOf, past, bookFile, plugin, room: each - 200, held, store, checkUp, together, online });
             const made = got?.parts ? assemble(got, each) : null;
             if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)).filter(Boolean));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);

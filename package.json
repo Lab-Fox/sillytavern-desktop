@@ -80,6 +80,8 @@
       "bench.js",
       "bench-ai.js",
       "web.js",
+      "sandbox.js",
+      "sandbox-preload.cjs",
       "extensions.js",
       "appupdate.js",
       "lan.js",

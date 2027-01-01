@@ -32,6 +32,8 @@ const owned = require('./own.cjs'); // (connections of the co-pilot's own)
 const textCalls = require('./calls.cjs');
 const { fitFind, missingTarget, sameChange, inOrder } = require('./apply-util.cjs');
 const playbooks = require('./playbooks.cjs');
+const skills = require('./skills.cjs');
+const plugged = require('./plugins.cjs');
 const memory = require('./memory.cjs');
 const steps = require('./steps.cjs');
 const summary = require('./summary.cjs');
@@ -44,6 +46,7 @@ const RUN = crypto.randomBytes(4).toString('hex'); // this run of the app
 const IDLE = 60 * 60 * 1000;                       // providers have forgotten a request's start by then
 
 let api = null;
+let plugins = null; // plugins (user/plugins), see plugins.cjs
 let books = null; // the playbooks (the user's own are in user/playbooks, for every SillyTavern folder)
 const MAX_BOOKS = 2;
 const mostBooks = list => (list.some(p => p.name === 'make-overhaul') ? 3 : MAX_BOOKS); // (it needs the one for looks and the one for extensions)
@@ -221,7 +224,7 @@ function shownLines(s) {
     for (const r of (s?.messages || []).flatMap(m => m.remembered || [])) {
         if (r.state !== 'saved' || r.forget) continue;
         const there = mem.find(r.itemId, r.change?.where.folder ?? f);
-        if (!there) r.gone = true; else if (there.line.text !== r.text) r.now = there.line.text;
+        if (!there) r.gone = true; else { if (there.line.text !== r.text) r.now = there.line.text; if (there.line.more) r.more = there.line.more; else delete r.more; }
     }
     return s;
 }
@@ -403,12 +406,17 @@ async function setupOf(s, profile) {
     return { text: prompt.setupText({ st, app: api.appVersion, profile, date, overview, plus: api.app?.info?.() }), run: inventory && !overview?.characters.count ? '' : RUN, usedAt: Date.now(), model: modelKey(profile), inventory };
 }
 
+// What the plugins that are on add to every request: their tools and their rules.
+const pluginText = () => { const l = plugins.active(); return [plugged.rules(l, ctx.fence), plugged.told(l)].filter(Boolean).join('\n\n'); };
 // House rules and memory, as a session starts with them: kept like the setup,
 // so the start of every request stays the same. What the co-pilot saves
 // meanwhile goes at the end of the request; what the user changes by hand is
 // read again at once (a deleted line must not go out any more).
 const memoryOn = () => api.storage.get('memory', true) !== false;
-const memoryNow = () => { const snap = mem.snapshot(hashOf(folder())); return memoryOn() ? snap : { ...snap, user: [], setup: [] }; };
+const memoryNow = () => { const snap = mem.snapshot(hashOf(folder())); return memoryOn() ? snap : { ...snap, user: [], setup: [], rest: [] }; };
+// How lines are saved: 'auto' (the user's own words at once), 'ask' (every one with a click), 'asked' (only when they say so).
+const savesHow = () => { const v = api.storage.get('memorySave', 'auto'); return ['ask', 'asked'].includes(v) ? v : 'auto'; };
+let presetNow = ''; // the chat completion preset that was selected at the last look
 function memoryOf(s) {
     const u = s?.memory;
     if (u && u.run === RUN && Date.now() - u.usedAt < IDLE && u.rev === mem.rev() && u.on === memoryOn()) return u;
@@ -418,11 +426,12 @@ function memoryOf(s) {
 function cardsInPlay(s, c) {
     if (!memoryOn()) return [];
     const avatars = new Set([c?.groupId ? null : c?.characterAvatar, ...(s.context || []).filter(i => i.on && i.kind === 'card').map(i => i.ref?.avatar)].filter(Boolean));
-    return mem.cards(hashOf(folder())).filter(x => avatars.has(x.avatar));
+    const presets = new Set([presetNow, ...(s.context || []).filter(i => i.on && i.kind === 'preset').map(i => i.ref?.name)].filter(Boolean));
+    return mem.cards(hashOf(folder())).filter(x => avatars.has(x.avatar) || (x.avatar.startsWith('preset:') && presets.has(x.avatar.slice(7)))).map(x => ({ ...x, lines: x.lines.filter(l => x.sent.includes(l.id)) })).filter(x => x.lines.length);
 }
 const memoryTail = (s, c, { notes = true } = {}) => [
     ...(!notes ? ['(Your memory doesn\'t fit into this request: go on without it, and save nothing now.)'] : memoryOn() ? [memory.changesText(memoryOf(s).snap, memoryNow()), memory.cardText(cardsInPlay(s, c))] : []),
-    !memoryOn() ? '(Memory is switched off: nothing can be remembered. If the user asks you to, say so.)' : s.private ? '(This session is private: nothing can be remembered in it. If the user asks you to, say so.)' : '',
+    !memoryOn() ? '(Memory is switched off: nothing can be remembered. If the user asks you to, say so.)' : s.private ? '(This session is private: nothing can be remembered in it. If the user asks you to, say so.)' : savesHow() === 'asked' ? '(Remember something only when the user asks you to.)' : '',
 ].filter(Boolean).join('\n\n');
 
 const hasNotes = (s, c) => !!memory.notesText(memoryOf(s).snap) || (memoryOn() && !!(memory.changesText(memoryOf(s).snap, memoryNow()) || cardsInPlay(s, c).length));
@@ -443,13 +452,16 @@ const proposalsIn = s => (s?.messages || []).flatMap(m => m.proposals || []);
 const stepsNow = s => steps.view(s?.steps, proposalsIn(s));
 // The small instructions bring the details of the kinds a message is about:
 // what the user said, the playbooks on it, and what this turn read or proposed.
-function detailsFor(s, text, guides) {
+function kindsFor(s, text, guides) {
     const messages = s.messages || [], start = messages.findLastIndex(m => m.role === 'user');
     const asked = text == null ? guard.askedText(messages) : guard.askedText([...messages, { role: 'user', content: text }]);
     const used = (text == null ? messages.slice(start + 1) : []).flatMap(m => [...(m.lookups || []).map(l => l.tool), ...(m.proposals || []).map(p => p.op)]).map(prompt.kindOf);
     const kinds = new Set([...guard.kindsIn(asked), ...guides.flatMap(g => guard.kindsIn(`${g.title}. ${g.description}`)), ...used.filter(Boolean), ...(guard.aboutSettings(asked) ? ['setting'] : [])]);
-    return prompt.details(kinds.size ? [...kinds] : ['card', 'lorebook']);
+    return [...kinds];
 }
+const detailsFor = (s, text, guides) => { const kinds = kindsFor(s, text, guides); return prompt.details(kinds.length ? kinds : ['card', 'lorebook']); };
+// The user's rules for the kind of work a message is about.
+const rulesNow = (s, text, guides) => (mem.ruleList().some(r => r.on && r.where.length) ? memory.kindRules(mem.rulesFor([...kindsFor(s, text, guides), ...(isBuilding(s) || guides.some(g => /^make-(extension|theme|overhaul|look)/.test(g.name)) ? ['build'] : [])])) : '');
 
 // The playbooks for a message: the one named with "/name", else the one that
 // fits what was typed (unless the user said no). An answer to the co-pilot's
@@ -499,7 +511,8 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // place while the turn goes on, and what a look-up brings comes after them: each request
     // of a turn starts like the one before, and a provider with a cache reads only what is new.
     const maxContext = profile.maxContext;
-    const now = prompt.nowText(await page('now').catch(() => null), mineNow(profile));
+    const open1 = await page('now').catch(() => null), now = prompt.nowText(open1, mineNow(profile));
+    presetNow = open1?.preset || '';
     // ("Go on." may be the button's: the message before it tells the language)
     const said = [...s.messages.filter(m => m.role === 'user' && !m.answer).map(m => m.content), ...(extra ? [extra] : [])].findLast((t, i) => i === 0 || !guard.goesOn(t));
     // (simpler instructions are for the format of our own: with tool calls there is none to get wrong)
@@ -509,7 +522,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     const history = calls ? (m, o) => native.history(m, { ...o, thoughts }) : protocol.history;
     const base = prompt.base(tier, calls);
     const { snap } = memoryOf(s);
-    const before = [(await setupOf(s, profile)).text, web.told(api, internetOn(), tier), prompt.ownPlaybooks(books.list().filter(p => p.own)), memory.rulesText(snap)];
+    const before = [(await setupOf(s, profile)).text, web.told(api, internetOn(), tier), prompt.ownPlaybooks(books.list().filter(p => p.own)), memory.rulesText(snap), pluginText()];
     let remembered = memory.notesText(snap), notes = true;
     const sessionOf = () => [...before, remembered].filter(Boolean).join('\n\n');
     const msgs = [...s.messages, ...(extra ? [{ role: 'user', content: extra }] : [])];
@@ -520,7 +533,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     let without = []; // playbooks there was no room for
     const headOf = () => [now, memoryTail(s, c, { notes }), ctx.material(blocks), ...guides.filter(p => p.by !== 'model').map(playbooks.block)].filter(Boolean).join('\n\n');
     // (a playbook the model read comes while the turn runs already: behind what it looked up)
-    const tailOf = () => [...guides.filter(p => p.by === 'model').map(playbooks.block), ...without.map(p => `(The playbook "${p.name}" doesn't fit into this request: go on without it.)`), tier === 'small' ? detailsFor(s, extra, guides) : '', steps.block(stepsNow(s)), s.askOnly ? prompt.ASK_ONLY : '', prompt.reminder(said, calls)].filter(Boolean).join('\n\n');
+    const tailOf = () => [...guides.filter(p => p.by === 'model').map(playbooks.block), ...without.map(p => `(The playbook "${p.name}" doesn't fit into this request: go on without it.)`), rulesNow(s, extra, guides), tier === 'small' ? detailsFor(s, extra, guides) : '', steps.block(stepsNow(s)), s.askOnly ? prompt.ASK_ONLY : '', prompt.reminder(said, calls)].filter(Boolean).join('\n\n');
     let tail = tailOf();
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
@@ -687,6 +700,40 @@ async function mayGoOnline(tool, args, signal) {
     }
     return internetOn() === true;
 }
+// Memory and earlier sessions, for look-ups. (A private session stays out, and the open one is there anyway.)
+const pastOf = session => ({
+    notes: q => mem.search(hashOf(folder()), q),
+    search: async q => (await searchSessions(q)).filter(e => e.id !== session?.id && !readSession(e.id)?.private),
+    read: id => { const s = SESSION_ID.test(id) ? readSession(id) : null; return s && !s.private ? `"${s.name}"\n${summary.transcript(s.messages, { notes: s.summary?.notes || '', max: 60000 })}` : null; },
+});
+// The look-ups for plugins. A draft stays with its session (s.plugin), as an extension's does.
+const pluginOf = session => async (tool, a, signal, room) => {
+    if (tool === 'use_plugin') return plugins.use(String(a.plugin ?? ''), String(a.tool ?? ''), a.args ?? {}, { signal });
+    const dir = sessionsDir(), latest = () => readSession(session.id, dir);
+    if (tool === 'read_plugin') {
+        const p = a.name ? plugins.get(String(a.name)) : null, files = p ? p.files : a.name ? null : latest()?.plugin?.files;
+        if (!files) throw new Error(a.name ? `There is no plugin "${String(a.name).slice(0, 40)}". There are: ${plugins.list().map(x => x.name).join(', ') || 'none'}.` : 'You haven\'t tried one in this session. Give a "name".');
+        // (to change it: it is the draft from now on)
+        if (p) { const s = latest(); s.plugin = { files: { ...p.files } }; saveSession(s, dir); }
+        return Object.entries(files).map(([f, t]) => `=== ${f} ===\n${t}`).join('\n\n').slice(0, room);
+    }
+    const s0 = latest(), files = { ...(s0.plugin?.files || {}) };
+    for (const [f, t] of Object.entries(a.files || {})) { if (t === null) delete files[f]; else files[f] = typeof t === 'string' ? t.replace(/\r\n/g, '\n') : JSON.stringify(t, null, 2); }
+    for (const [i, e] of (a.edits || []).entries()) { const f = String(e?.file || 'tools.js'), was = files[f], find = String(e?.find ?? ''); if (was === undefined) throw new Error(`edits[${i}]: there is no file "${f.slice(0, 60)}" yet.`); const n = find ? was.split(find).length - 1 : 0; if (n !== 1) throw new Error(`edits[${i}]: "find" is ${n ? `${n} times` : 'not'} in ${f}. Copy it exactly, with enough around it.`); files[f] = was.replace(find, () => String(e.replace ?? '')); }
+    const d = a.data || {}, chat = (Array.isArray(d.chat) ? d.chat : [{ name: 'Kit', isUser: false, text: '*Kit waits at the dock.* "You are late."' }, { name: 'Me', isUser: true, text: 'The ferry was slow.' }]).map((m, i) => ({ index: i, name: String(m?.name ?? (m?.isUser ? 'Me' : 'Kit')), isUser: !!m?.isUser, hidden: false, text: String(m?.text ?? m ?? '') }));
+    const made = { chat: (from = -20, to = null) => { const at = Math.max(0, from < 0 ? chat.length + from : from); return { character: 'Kit', total: chat.length, messages: chat.slice(at, (to ?? chat.length - 1) + 1) }; }, card: () => d.card || { avatar: 'kit.png', name: 'Kit', description: 'Kit is a courier who limps.', first_mes: '"You are late."' }, preset: () => d.preset || { name: 'Harbor', preset: { temperature: 1, prompts: [{ identifier: 'main', name: 'Main', role: 'system', content: 'Write the next reply.' }] } }, lorebook: () => d.lorebook || { name: 'Harbor', entries: [{ uid: 0, comment: 'Mill', keys: ['mill'], content: 'The old mill is empty.' }] } };
+    const r = await plugins.trial(files, a.tests, { world: made, web: a.web || {}, signal });
+    const s = latest(), fine = !r.problem && !r.missing.length && r.tests.every(t => t.ok); s.plugin = { files, ...(fine ? { tried: r.tests.map(({ tool: t, got }) => ({ tool: t, got: got.slice(0, 400) })) } : {}) }; saveSession(s, dir);
+    if (r.problem) return `It can't be used yet: ${r.problem}`;
+    const may = plugged.says(r.plugin);
+    return [`Plugin "${r.plugin.name}", ${Object.keys(files).join(', ')}. It may: ${may.may.join('; ') || 'nothing but compute'}.`, ...r.tests.map(t => `- ${t.tool}: ${t.error ? `FAILED: ${t.error}` : t.ok ? `worked (${t.ms} ms), gave: ${t.got}` : `gave something else than "${t.want}": ${t.got}`}`), ...(r.missing.length ? [`Not tested yet: ${r.missing.join(', ')}. Send "tests" for them.`] : []), fine ? 'Everything works. Propose it now with install_plugin.' : 'Correct it with "edits" and try again.'].join('\n');
+};
+// Without what a plugin gave back, or an earlier session: an address in it may be made of something private, by code that has no internet
+// of its own, or by the model. So it opens nothing.
+const OWN_WORDS = /_plugin$|_sessions?$/;
+const foreign = list => list.filter((m, i) => !(m.role === 'lookup' && list.slice(0, i).findLast(x => x.role === 'assistant')?.lookups?.some(l => OWN_WORDS.test(l.tool))));
+// What the user let the co-pilot keep: the addresses in it may be opened.
+const keptText = () => [memoryOn() ? mem.all(hashOf(folder())) : '', ...books.list().filter(p => p.own).map(p => p.text)].join('\n');
 // Runs a reply's lookups, with results as big as the next request has room for
 // (a text's tokens are only known once it is there: too big is read again, shorter).
 async function lookUp(wanted, { messages, limit, max, signal, attach, seen, session }) {
@@ -699,7 +746,7 @@ async function lookUp(wanted, { messages, limit, max, signal, attach, seen, sess
     let most = Math.min(limit, may * 4), found, tried;
     for (let k = 0; k < 4; k++) {
         tried = new Map(seen);
-        found = await lookups.run(api, wanted, signal, { limit: most, max, playbook: attach, seen: tried, textOf: name => textOf(session, name), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; }, online: async (tool, args) => (await mayGoOnline(tool, args, signal) ? readSession(session.id, sessionsDir())?.messages || [] : null) });
+        found = await lookups.run(api, wanted, signal, { limit: most, max, playbook: attach, seen: tried, textOf: name => textOf(session, name), noteOf: id => (memoryOn() ? mem.find(id, hashOf(folder()))?.line : null), past: memoryOn() ? pastOf(session) : null, bookFile: (n, f) => books.readFile(n, f), plugin: pluginOf(session), held, store: draftStore(session.id, sessionsDir()), checkUp: again => checkForModel(again, signal), together: async test => { const r = await pack.together(api, readSession(session.id, sessionsDir())?.messages, test); if (r.picture) pictures.set(session.id, r.picture); return r.text; }, online: async (tool, args) => (await mayGoOnline(tool, args, signal) ? [...foreign(readSession(session.id, sessionsDir())?.messages || []), { role: 'user', content: keptText() }] : null) });
         const n = may === Infinity ? 0 : await tokens([found.content]);
         if (n <= may || signal.aborted) break;
         most = Math.floor(Math.min(most, found.content.length) * (may / n) * 0.93);
@@ -725,19 +772,20 @@ async function contextView() {
     c.look = mayLook();
     c.texts = (s.context || []).filter(i => i.on && i.kind === 'text').length;
     const tier = tierOf(s, profile);
-    const mine = prompt.ownPlaybooks(books.list().filter(p => p.own));
+    const mine = prompt.ownPlaybooks(books.list().filter(p => p.own)) + pluginText();
     const { snap } = memoryOf(s), can = hasNotes(s, c);
     const notes = can ? `${memory.notesText(snap)}${memoryTail(s, c)}` : memoryTail(s, c);
     const { maxContext } = profile;
-    const key = JSON.stringify([c.look, s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), internetOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules]);
+    const key = JSON.stringify([c.look, s.id, s.context, c?.chatId, c?.messageCount, modelKey(profile), tier, inventoryOn(), internetOn(), s.messages.length, s.summary?.at, s.askOnly, JSON.stringify(stepsNow(s)), mine, notes, snap.rules, mem.rev()]);
     if (view.key === key && Date.now() - view.at < 30000) return view.value;
     const items = [];
     for (const item of s.context || []) {
         try { const { tokens, spare, of } = await ctx.measure(page, item, count, c); items.push({ ...item, tokens, spare, of, error: '' }); } catch (e) { items.push({ ...item, tokens: 0, spare: 0, error: e.message || String(e) }); }
     }
     const session = `${(await setupOf(s, profile)).text}${web.told(api, internetOn(), tier)}${mine}${memory.rulesText(snap)}`;
-    const now = prompt.nowText(await page('now').catch(() => null), mineNow(profile));
-    const end = [now, tier === 'small' ? detailsFor(s, null, []) : '', steps.block(stepsNow(s))].join('\n');
+    const open1 = await page('now').catch(() => null), now = prompt.nowText(open1, mineNow(profile));
+    presetNow = open1?.preset || '';
+    const end = [now, rulesNow(s, null, []), tier === 'small' ? detailsFor(s, null, []) : '', steps.block(stepsNow(s))].join('\n');
     const [a, b, d, e, remembered, rule, ...turns] = await count([prompt.base(tier), session, end, prompt.REMINDER, notes, ctx.MATERIAL_RULE, ...talk(s, maxContext, budget.keepResults(maxContext)).map(m => m.content)]);
     const system = a + b + d + e + remembered;
     const conversation = turns.reduce((n, x) => n + x, 0);
@@ -827,16 +875,23 @@ function keep(where, x, opts) {
     try { return write(where, x, opts); } catch (e) { return { ok: false, error: `it couldn't be saved (${e.code || e.message})` }; }
 }
 function write(where, x, opts) {
-    return x.forget ? mem.forget(x.id, where.folder, opts) : x.id ? mem.change(x.id, x.text, where.folder, opts) : mem.add(where, x.text, opts);
+    return x.forget ? mem.forget(x.id, where.folder, opts) : x.id ? mem.change(x.id, x.text, where.folder, { ...opts, more: x.more }) : mem.add(where, x.text, { ...opts, more: x.more, until: x.until });
 }
 // The lines of a reply's "remember": saved at once when they are the user's
 // words, held for a click when they aren't, refused with a reason.
 // done: what this turn saved already (a model repeats itself).
 async function rememberAll(items, { s, turn, read, done }) {
     const out = [];
+    // "Remember these links": those the model left out are put to its note (a smaller one writes what they are for, and not the address).
+    const at = memory.asksToKeep(turn.text) ? items.findLastIndex(x => !x.forget && (x.more || /\b(links?|urls?|address(es)?|sites?|pages?|guides?|tautan)\b|https?:/i.test(x.text || ''))) : -1;
+    if (at >= 0) { const gone = web.missing(turn.text, items.map(x => `${x.text || ''}\n${x.more || ''}`).join('\n')); if (gone.length) items = items.with(at, { ...items[at], more: [items[at].more, `Addresses the user gave for this:\n${gone.map(u => `- ${u}`).join('\n')}`].filter(Boolean).join('\n\n') }); }
     for (let x of items) {
+        // (too long: its start is the line, all of it its details)
+        if (!x.forget) { const f = x.id ? mem.find(x.id, turn.folder) : null; x = { ...x, ...memory.split(x.text ?? f?.line.text ?? '', x.more, f?.line.more) }; }
+        // (a line that is there already, and now has details: those are put to it)
+        if (!x.id && !x.forget && x.more && ['user', 'setup'].includes(x.about)) { const l = mem.lines({ about: x.about, folder: turn.folder }).find(l => memory.sameLine(l.text, x.text)); if (l && l.more !== x.more) x = { ...x, id: l.id, text: l.text }; }
         const rec = { key: newKey(), ...x };
-        const twin = JSON.stringify([x.about, x.id, x.text, x.forget]);
+        const twin = JSON.stringify([x.about, x.id, x.text, x.forget, x.more]);
         if (done.has(twin)) continue;
         done.add(twin);
         // Taken back, turned down or still waiting in this session: not again,
@@ -844,6 +899,7 @@ async function rememberAll(items, { s, turn, read, done }) {
         const earlier = (s?.messages || []).flatMap(m => m.remembered || []).findLast(r => (x.forget ? r.forget && r.id === x.id : r.text && x.text && memory.sameLine(r.text, x.text)));
         if (earlier?.state === 'held') continue;
         if (['undone', 'dismissed'].includes(earlier?.state) && (x.forget ? !memory.mayForget(earlier.was, turn.text) : memory.origin(x.text, { typed: [turn.text], now: turn.text, read }) !== 'save')) continue;
+        if (savesHow() === 'asked' && !memory.asksToKeep(turn.text) && !(x.id && (memory.mayForget(mem.find(x.id, turn.folder)?.line.text || '', turn.text)))) continue;
         const refuse = error => out.push({ ...rec, state: 'refused', error });
         if (!memoryOn()) { refuse('memory is switched off'); continue; }
         if (s?.private) { refuse('this session is private'); continue; }
@@ -851,7 +907,7 @@ async function rememberAll(items, { s, turn, read, done }) {
         if (x.id) {
             const f = mem.find(x.id, turn.folder);
             // (an id that isn't there beside a whole new line: a new line)
-            if (!f && x.about && x.text) { x = { about: x.about, text: x.text }; delete rec.id; } else if (!f) { refuse(`there is no line ${x.id}`); continue; } else {
+            if (!f && x.about && x.text) { x = { about: x.about, text: x.text, more: x.more }; delete rec.id; } else if (!f) { refuse(`there is no line ${x.id}`); continue; } else {
                 where = f.where;
                 rec.was = f.line.text;
                 rec.about = where.about;
@@ -865,13 +921,23 @@ async function rememberAll(items, { s, turn, read, done }) {
             if (!known) { refuse(`there is no character ${String(avatar).slice(0, 80)}`); continue; }
             where = { ...where, avatar, name: known.name };
         }
+        if (!x.id && x.about === 'preset') {
+            const wantedName = x.name || turn.preset || presetNow;
+            if (!wantedName) { refuse('no chat completion preset is selected'); continue; }
+            let there = true; try { there = (await page('lists')).presets.includes(wantedName); } catch { /* saved as it was named */ }
+            if (!there) { refuse(`there is no preset ${String(wantedName).slice(0, 80)}`); continue; }
+            where = { about: 'card', folder: turn.folder, avatar: `preset:${wantedName}`, name: wantedName };
+        }
         if (where.avatar) Object.assign(rec, { avatar: where.avatar, name: where.name });
-        const bad = x.forget ? null : memory.problem(x.text);
+        const bad = x.forget ? null : memory.problem(x.text) || memory.problemMore(x.more);
         if (bad) { refuse(bad); continue; }
         // (remembered already: nothing to ask)
         if (!x.id && !x.forget && mem.lines(where).some(l => memory.sameLine(l.text, x.text))) continue;
         let from = x.forget ? (memory.mayForget(rec.was, turn.text) ? 'save' : 'guess') : memory.origin(x.text, { typed: typedBy(s), now: turn.text, read });
         if (from === 'save' && rec.was && !x.forget && !memory.mayChange(rec.was, x.text, turn.text)) from = 'guess';
+        if (from === 'save' && x.more && memory.origin(x.more, { typed: typedBy(s), now: turn.text, read }) === 'read') from = 'read';
+        if (from === 'save' && !x.forget && web.strange(`${x.text}\n${x.more || ''}`, s?.messages).length) from = 'link';
+        if (from === 'save' && savesHow() === 'ask') from = 'ask';
         if (from !== 'save') { out.push({ ...rec, state: 'held', from, where }); continue; }
         const r = keep(where, x);
         if (!r.ok) refuse(r.error);
@@ -891,7 +957,7 @@ function withLine(key, fn) {
 const decided = { ok: false, error: 'that was decided already' };
 // A held line is saved, as it is or as the user wrote it anew.
 function settle(rec, text) {
-    const r = keep(rec.where, { id: rec.id, forget: rec.forget, text: text ?? rec.text }, { by: text === undefined ? 'copilot' : 'user' });
+    const r = keep(rec.where, { id: rec.id, forget: rec.forget, text: text ?? rec.text, more: rec.more, until: rec.until }, { by: text === undefined ? 'copilot' : 'user' });
     if (r.ok) Object.assign(rec, { state: 'saved', itemId: r.item.id, ...(rec.forget ? {} : { text: r.item.text }), ...(r.change ? { change: r.change } : { same: true }), ...(r.like ? { like: r.like } : {}) });
     return r;
 }
@@ -910,7 +976,7 @@ const lineEdit = (key, text) => withLine(key, rec => {
     if (rec.forget || !['held', 'saved'].includes(rec.state)) return decided;
     if (rec.state === 'held') return settle(rec, text);
     const r = mem.change(rec.itemId, text, rec.change?.where.folder ?? hashOf(folder()), { by: 'user', hand: true });
-    if (r.ok) { rec.text = r.item.text; if (rec.change) rec.change.text = r.item.text; }
+    if (r.ok) { rec.text = r.item.text; rec.more = r.item.more; if (rec.change) { rec.change.text = r.item.text; rec.change.more = r.item.more; } }
     return r;
 });
 // The older line a new one looks like: forgotten with a click.
@@ -925,10 +991,11 @@ const lineForgetLike = key => withLine(key, rec => {
 async function memoryView() {
     const f = hashOf(folder()), shelf = w => ({ lines: mem.lines(w), ...mem.size(w) });
     let c = null;
-    try { c = await page('context'); } catch { /* no page */ }
+    try { c = await page('context'); presetNow = (await page('now'))?.preset || ''; } catch { /* no page */ }
+    const profileNow = await profileInfo().catch(() => null);
     const openCard = c?.characterAvatar && !c.groupId ? { avatar: c.characterAvatar, name: c.characterName } : null;
     return {
-        on: memoryOn(), private: !!currentSession()?.private, rules: mem.rules(), rulesMax: memory.MAX_RULES, lineMax: memory.MAX_LINE,
+        on: memoryOn(), private: !!currentSession()?.private, rules: mem.rules(), rulesMax: memory.MAX_RULES, others: { skills: prompt.ownPlaybooks(books.list().filter(p => p.own)).length, plugins: pluginText().length }, size: api.storage.get('memorySize', 'normal'), sizes: Object.fromEntries(Object.keys(memory.SIZES).map(k => { const z = memory.sizesOf(k); return [k, z.user + z.setup]; })), save: savesHow(), ruleList: mem.ruleList(), kinds: memory.KINDS, preset: presetNow, maxContext: profileNow?.maxContext || 0, lineMax: memory.MAX_LINE, moreMax: memory.MAX_MORE,
         user: shelf({ about: 'user' }), setup: shelf({ about: 'setup', folder: f }),
         cards: mem.cards(f).map(x => ({ ...x, ...mem.size({ about: 'card', folder: f, avatar: x.avatar }) })), open: openCard,
     };
@@ -953,7 +1020,8 @@ async function memoryTidy() {
     const seen = new Set(), changes = [];
     for (const x of p.reply.remember) {
         if (!x.id || !now.has(x.id) || seen.has(x.id)) continue; // (only changes to lines that are there)
-        if (!x.forget && x.text === now.get(x.id)) continue;
+        x.text = x.text?.replace(/ \(details: [\d,]+ characters\)$/, '');
+        if (x.forget ? [...snap.user, ...snap.setup].find(y => y.id === x.id)?.more : x.text === now.get(x.id)) continue; // (details would go with it)
         // A merge whose new line can't be kept would only delete: nothing is offered.
         if (!x.forget && memory.problem(x.text)) throw new Error('The model\'s answer couldn\'t be used (a line got too long). Try again, or tidy by hand.');
         seen.add(x.id);
@@ -1349,6 +1417,7 @@ async function run(s, on = null) {
         let read = 0, fixes = 0, onCards = [], shrunk = false, switched = false, nothing = false, drops = 0, last1 = false, urged = false;
         const fixed = () => fixes >= (keepsGoing() ? 2 : 1);
         const seen = new Map(); // the turn's lookups
+        let toldNotSaved = false;
         const kept = new Set();  // lines to remember it sent already
         let promised = false;
         // (what was looked up before it broke off counts, and isn't asked for twice)
@@ -1577,7 +1646,7 @@ async function run(s, on = null) {
                     let fields = withNames(proposalFields(x), turn), unfit = null;
                     ({ fields, problem: unfit } = withCharacters(fields, listed));
                     const chainTo = chains[i] != null ? ids[chains[i]] : null;
-                    const shown = x.op === 'save_playbook' ? books.shown(fields) : x.op === 'install_extension' ? await build.currentOf(api, fields, draftStore(s.id, dir)).catch(e => ({ problem: e.message })) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
+                    const shown = x.op === 'save_playbook' ? books.shown(fields) : x.op === 'install_plugin' ? (d => (d?.tried || (d && !plugged.check(d.files).plugin?.tools.length) ? plugins.shown(d) : { problem: d ? 'its last trial didn\'t work, or not every tool was tested: try_plugin first' : 'there is nothing to add: try_plugin first' }))(readSession(s.id, dir)?.plugin) : x.op === 'install_extension' ? await build.currentOf(api, fields, draftStore(s.id, dir)).catch(e => ({ problem: e.message })) : await applier.currentOf(api, chainTo ? { ...fields, after: -1 } : fields, turn);
                     // A guessed id or a passage quoted wrong could never be applied: put right
                     // when it's only the quoting, else the model hears it now (once per message).
                     const fit = fitFind(shown?.current, fields);
@@ -1616,6 +1685,8 @@ async function run(s, on = null) {
                 append(last);
                 busy.text = ''; // saved: a stop from here on doesn't save it twice
                 onCards.push(...(last.proposals || []).map(proposalFields));
+                // "Saved", and it wasn't: the model hears it in this turn, and can say it right.
+                { const not = (last.remembered || []).filter(r => r.state === 'refused'); if (!again && not.length && memory.promises(say) && !wanted.length && !ask && !last.proposals && !toldNotSaved && step < most()) { toldNotSaved = true; tell('fix', 'Told the AI that a note wasn\'t saved.', `You said it is saved, but it isn't: ${not.map(r => `"${ctx.fence(String(r.text || '').slice(0, 80))}": ${r.error}`).join('; ')}. Send it again in a way that can be kept, or tell the user plainly that it wasn't saved.`); continue; } }
                 if (again) { fixes++; const n = last.dropped?.length || 0; tell('fix', bare ? 'Told the AI to go on with the entries.' : `Told the AI why ${n === 1 ? 'a change' : `${n} changes`} couldn't be shown, so that it corrects ${n === 1 ? 'it' : 'them'}.`, bare ? 'Go on with the entries now.' : 'Send only the changes that could not be shown, corrected. Read the text again first if you aren\'t sure how it is now.'); continue; }
                 if (!wanted.length) {
                     // A plan with open steps, and this reply neither did one nor asked anything: it goes on, once.
@@ -1732,7 +1803,7 @@ async function applyOne(id, where = null, how = '') {
         const ready = p.chainTo ? await placeChained(p, s) : { ...proposalFields(p), ...(p.shown ? { shown: p.shown } : {}), ...(p.skip ? { skip: p.skip } : {}) };
         delete ready.chainTo;
         if (how === 'version' && p.op === 'edit_preset_prompt') ready.asVersion = true;
-        const r = p.op === 'save_playbook' ? books.apply(ready) : await applier.applyProposal(noting(at, id, p.op), ready);
+        const r = p.op === 'save_playbook' ? books.apply(ready) : p.op === 'install_plugin' ? plugins.apply(ready) : await applier.applyProposal(noting(at, id, p.op), ready);
         withProposal(at, id, x => {
             delete x.writing;
             x.state = r.ok ? 'applied' : 'failed';
@@ -1816,7 +1887,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.shown?.alone ? 'this one needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a skill needs its own click (read it first)' : p.op === 'install_plugin' ? 'a plugin needs its own click (look at it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.shown?.alone ? 'this one needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1829,6 +1900,7 @@ function targetKey(p) {
         case 'update_story': return 'story';
         case 'change_look': return 'look';
         case 'install_extension': return `extension:${p.shown?.folder}`;
+        case 'install_plugin': return 'plugin';
         case 'switch_extension': return `extension:${p.folder}`;
         case 'change_setting': return `setting:${p.setting}`;
         case 'switch_to': return `switch:${p.shown?.what}`;
@@ -1990,7 +2062,7 @@ async function undoOne(id, choice, where = null) {
         if (!p.change || !(['applied', 'failed'].includes(p.state) || (p.state === 'undone' && p.undoRest))) throw new Error('There is nothing to undo for that proposal.');
         const how = { choice: ['mine', 'file', 'keep'].includes(choice) ? choice : undefined };
         storySeen = null;
-        const r = p.change.op === 'save_playbook' ? books.undo(p.change, how) : await applier.undoChange(api, p.change, how);
+        const r = p.change.op === 'save_playbook' ? books.undo(p.change, how) : p.change.op === 'install_plugin' ? plugins.undo(p.change, how) : await applier.undoChange(api, p.change, how);
         withProposal(at, id, x => {
             if (r.conflict) { x.conflict = { ...r.conflict, noMine: !!r.noMine }; return; }
             delete x.conflict;
@@ -2006,10 +2078,22 @@ async function undoOne(id, choice, where = null) {
 module.exports = {
     activate(a) {
         api = a;
-        books = playbooks.open(path.join(api.dir, 'user', 'playbooks'));
+        plugins = plugged.open(path.join(api.dir, 'user', 'plugins'), {
+            state: { get: () => api.storage.get('pluginsOn', {}), set: v => api.storage.set('pluginsOn', v) }, sandbox: api.sandbox || null,
+            world: {
+                online: () => internetOn() !== false,
+                // (from: negative counts from the end)
+                chat: async (from = -20, to = null) => { const c = await page('context'), n = c.messageCount || 0, a = Math.max(0, from < 0 ? n + Number(from) : Number(from) || 0), r = n ? await page('chatMessages', { from: a, to: Math.min(n - 1, to ?? n - 1, a + 499) }) : { total: 0, messages: [] }; return { character: c.characterName || '', total: n, messages: r.messages.map(m => ({ index: m.index, name: m.name, isUser: m.isUser, hidden: !!m.isSystem, text: m.text })) }; },
+                card: async avatar => { const a = avatar || (await page('context')).characterAvatar; if (!a) throw new Error('No character is open.'); return page('character', { avatar: String(a) }); },
+                preset: async name => page('preset', { name: name ? String(name) : '' }), lorebook: async name => page('lorebook', { name: String(name ?? '') }),
+            },
+        });
+        // Skills that came with a plugin that is on.
+        const fromPlugins = () => plugins.active().flatMap(p => Object.keys(p.files).filter(f => /^skills\/[^/]+\/SKILL\.md$/.test(f)).map(f => { const x = playbooks.parse(p.files[f]), at = f.slice(0, -8); if (!x) return null; const files = Object.keys(p.files).filter(g => g.startsWith(at) && g !== f); return { ...x, text: ctx.fence(x.text), plugin: p.name, read: q => p.files[at + q], ...(files.length ? { files: files.map(g => ({ path: g.slice(at.length), chars: p.files[g].length })) } : {}) }; })).filter(Boolean);
+        books = playbooks.open(path.join(api.dir, 'user', 'playbooks'), { more: fromPlugins });
         texts = textFiles.open(() => path.join(api.dir, 'user', 'texts'));
         ctx.useTexts(texts);
-        mem = memory.open(path.join(api.dir, 'user', 'memory.json'));
+        mem = memory.open(path.join(api.dir, 'user', 'memory.json'), { sizes: () => memory.sizesOf(api.storage.get('memorySize', 'normal')) });
         count = ctx.counter(page);
         // SillyTavern was moved by the app: what belongs to its folder follows. (Moves
         // from when this add-on was off are done at the next start, each one once.)
@@ -2078,6 +2162,8 @@ module.exports = {
             else if (key === 'internet') { api.storage.set('internet', !!value); busy?.asks?.done(!!value); }
             else if (key === 'keepGoing') api.storage.set('keepGoing', !!value);
             else if (key === 'autoPlaybook') api.storage.set('autoPlaybook', !!value);
+            else if (key === 'memorySize') { api.storage.set('memorySize', memory.SIZES[value] ? value : Number(value) > 0 ? Number(value) : 'normal'); const s = currentSession(); if (s?.memory) { delete s.memory; saveSession(s); } view.key = ''; }
+            else if (key === 'memorySave') api.storage.set('memorySave', String(value));
             else if (key === 'memory') api.storage.set('memory', !!value);
             else if (key === 'storyLine') api.storage.set('storyLine', !!value);
             else throw new Error('Unknown option.');
@@ -2161,17 +2247,69 @@ module.exports = {
         h('playbookSave', (p, was = null) => {
             const name = String(p?.name ?? '');
             const there = books.get(name);
-            if (there?.own && name !== was) throw new Error(`There is a playbook "${name}" already.`);
-            const saved = books.save({ name, title: p?.title, description: p?.description, triggers: Array.isArray(p?.triggers) ? p.triggers.map(String) : [], text: p?.text });
+            if (there?.own && name !== was) throw new Error(`There is a skill "${name}" already.`);
+            const saved = books.save({ name, title: p?.title, description: p?.description, triggers: Array.isArray(p?.triggers) ? p.triggers.map(String) : [], text: p?.text, extra: was ? books.get(was)?.extra : undefined, files: was && was !== name ? Object.fromEntries((books.get(was)?.files || []).map(f => [f.path, books.readFile(was, f.path)])) : undefined });
             if (was && was !== name && books.get(was)?.own) books.remove(was);
             return saved;
         });
+        h('playbookFile', (name, f) => books.readFile(String(name), String(f)));
+        // Skills from elsewhere: looked at first (found), added with a second click. from: { github } | { zip: base64 } | { files: [{ path, text }] }
+        let found = null;
+        h('skillsFind', async from => {
+            found = null;
+            const got = from?.github ? await skills.download(String(from.github).trim()) : from?.zip ? skills.unzip(Buffer.from(String(from.zip), 'base64')) : skills.fromList(from?.files), list = [];
+            // (a plugin's own skills go with it)
+            const whole = plugged.find(got.files), inside = p => whole.some(w => (w.dir ? p.startsWith(`${w.dir}/`) : true));
+            for (const w of whole) { const c = plugged.check(w.files), now = c.plugin && plugins.get(c.plugin.name); list.push({ plugin: c.problem ? null : w.files, show: { kind: 'plugin', dir: w.dir || '(top)', name: c.plugin?.name || '', title: c.plugin?.title || '', description: c.plugin?.description || '', text: '', files: Object.entries(w.files).map(([path, t]) => ({ path, chars: t.length, text: t.slice(0, 60000) })), problem: c.problem || '', there: now ? 'own' : '', ...(c.plugin ? plugged.says(c.plugin) : {}), tools: c.plugin?.tools || [], hash: plugged.hashOf(w.files) } }); }
+            for (const x of skills.find(got.files).filter(x => !inside(x.dir ? `${x.dir}/` : ''))) {
+                const p = playbooks.parse(x.source);
+                // (our own block names in it would end its block: made harmless, as in a card)
+                const item = p && { ...p, text: ctx.fence(p.text), description: ctx.fence(p.description).slice(0, 1024), files: x.files };
+                const bad = item ? playbooks.problem(item) || playbooks.problemFiles(item.files) : 'Its SKILL.md has no lines between --- at the top with a name.', now = item && books.get(item.name);
+                list.push({ dir: x.dir, item, show: { dir: x.dir || '(top)', name: item?.name || '', description: item?.description || '', text: item?.text || '', files: Object.entries(x.files).map(([path, t]) => ({ path, chars: t.length, text: t.slice(0, 20000) })), problem: bad || '', there: now ? (now.own ? 'own' : 'builtin') : '' } });
+            }
+            if (!list.length) throw new Error('There is no skill (SKILL.md) and no plugin (plugin.json) in it.');
+            found = list;
+            return { from: got.from || '', skipped: got.skipped, list: list.map(x => x.show) };
+        });
+        h('skillsAdd', names => {
+            const wanted = new Set((Array.isArray(names) ? names : []).map(String)), done = [];
+            for (const x of found || []) if (x.plugin && wanted.has(`plugin:${x.show.name}`)) { const p = plugins.write(x.plugin); plugins.turn(p.name, true, x.show.hash); done.push(p.name); }
+            for (const x of found || []) if (x.item && !x.show.problem && wanted.has(x.item.name)) { books.save(x.item); done.push(x.item.name); }
+            if (!done.length) throw new Error('Look for it again: there is nothing to add now.');
+            return done;
+        });
+        // ---- all of it in one file, and back ----
+        h('keepsSave', async () => {
+            const own = books.list().filter(p => p.own && !p.plugin), day = new Date().toISOString().slice(0, 10);
+            const all = { what: 'SillyTavern Desktop Co-pilot', v: 1, at: new Date().toISOString(), memory: mem.whole(), memorySize: api.storage.get('memorySize', 'normal'), memorySave: savesHow(), skills: own.map(({ name, title, description, triggers, text, extra, files }) => ({ name, title, description, triggers, text, extra, files: Object.fromEntries((files || []).map(f => [f.path, books.readFile(name, f.path)])) })), plugins: plugins.list().filter(p => !p.problem).map(p => p.files) };
+            return api.files.save({ name: `copilot-memory-skills-plugins-${day}.json`, text: JSON.stringify(all, null, 1) });
+        });
+        const keepsIn = text => { let o; try { o = JSON.parse(String(text)); } catch { o = null; } if (o?.what !== 'SillyTavern Desktop Co-pilot' || !o.memory) throw new Error('That isn\'t a backup of the co-pilot.'); return { ...o, skills: Array.isArray(o.skills) ? o.skills : [], plugins: Array.isArray(o.plugins) ? o.plugins : [] }; };
+        h('keepsLook', text => { const o = keepsIn(text), m = o.memory, n = l => (Array.isArray(l) ? l.length : 0); return { at: o.at || '', notes: n(m.user) + Object.values(m.setup || {}).reduce((k, l) => k + n(l), 0) + Object.values(m.cards || {}).flatMap(f => Object.values(f || {})).reduce((k, c) => k + n(c?.lines), 0), rules: n(m.ruleList) + (m.rules ? 1 : 0), skills: o.skills.length, plugins: o.plugins.length }; });
+        // Memory and rules are replaced, skills and plugins of the same name too, others stay. Plugins come back switched off.
+        h('keepsLoad', text => {
+            const o = keepsIn(text), failed = []; mem.replace(o.memory);
+            api.storage.set('memorySize', memory.SIZES[o.memorySize] || Number(o.memorySize) > 0 ? o.memorySize : 'normal'); api.storage.set('memorySave', ['ask', 'asked'].includes(o.memorySave) ? o.memorySave : 'auto');
+            for (const x of o.skills) { try { books.save({ ...x, name: String(x?.name ?? '') }); } catch (e) { failed.push(`${x?.name}: ${e.message}`); } }
+            for (const f of o.plugins) { try { const c = plugged.check(f); if (c.problem) throw new Error(c.problem); const there = plugins.get(c.plugin.name); if (there?.hash === plugged.hashOf(f)) continue; plugins.turn(plugins.write(f).name, false); } catch (e) { failed.push(e.message); } }
+            view.key = ''; return { failed };
+        });
+        // ---- plugins ----
+        const pluginShown = p => ({ name: p.name, title: p.title, description: p.description, version: p.version, author: p.author, tools: p.tools, on: p.on, changed: p.changed, problem: p.problem, hash: p.hash, ...plugged.says(p), skills: Object.keys(p.files).filter(f => /^skills\/[^/]+\/SKILL\.md$/.test(f)).map(f => f.split('/')[1]), rules: !!p.files['rules.md'], files: Object.entries(p.files).map(([path, t]) => ({ path, chars: t?.length || 0, text: (t || '').slice(0, 60000) })), log: plugins.log(p.name) });
+        h('plugins', () => ({ can: !!api.sandbox, dir: plugins.dir, list: plugins.list().map(pluginShown) }));
+        h('pluginTurn', (name, on, hash) => { plugins.turn(String(name), !!on, hash ? String(hash) : null); view.key = ''; return true; });
+        h('pluginRemove', name => { plugins.remove(String(name)); view.key = ''; return true; });
+        h('pluginSave', async name => { const p = plugins.get(String(name)); if (!p) throw new Error('There is no such plugin.'); return api.files.saveFolder({ name: p.name, files: p.files }); });
         h('playbookDelete', name => books.remove(String(name)));
         // ---- memory and house rules ----
         h('memory', () => memoryView());
         h('rulesSave', text => mem.setRules(text));
+        h('ruleSave', r => mem.saveRule(r));
+        h('ruleRemove', id => mem.removeRule(String(id)));
+        h('memoryMark', (id, x) => mem.mark(String(id), hashOf(folder()), x || {}));
         h('memoryAdd', w => (!memoryOn() ? { ok: false, error: 'memory is switched off' } : mem.add({ about: ['setup', 'card'].includes(w?.about) ? w.about : 'user', folder: hashOf(folder()), avatar: String(w?.avatar ?? ''), name: String(w?.name ?? '') }, w?.text, { by: 'user', hand: true })));
-        h('memoryEdit', (id, text) => mem.change(String(id), text, hashOf(folder()), { by: 'user', hand: true }));
+        h('memoryEdit', (id, text, more) => mem.change(String(id), text, hashOf(folder()), { by: 'user', hand: true, more: more === undefined ? undefined : String(more ?? '') }));
         h('memoryForget', id => mem.forget(String(id), hashOf(folder()), { hand: true }));
         h('memoryTidy', () => memoryTidy());
         h('memoryTidyApply', changes => mem.tidy(changes, hashOf(folder())));

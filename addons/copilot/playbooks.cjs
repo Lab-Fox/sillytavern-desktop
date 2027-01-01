@@ -4,15 +4,18 @@
 // replaces it). Unlike cards and chats a playbook is an instruction: it tells
 // the model how to do a job. So one the model proposes is only saved with the
 // user's click on its card, where the whole text can be read.
+// The user sees them as "skills": the format is the open one (agentskills.io). One with files of
+// its own is a folder, user/playbooks/<name>/SKILL.md, and its files are read when needed.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const guard = require('./guard.cjs');
 const { RESERVED, CHANGED, fail, same } = require('./apply-util.cjs');
+const { safe, TEXT, MAX_FILE, MAX_FILES } = require('./skills.cjs');
 
-const MAX_BUILTIN = 9000; // (ours may be longer, and the user's own version of one: make-extension)
-const MAX_TEXT = 6000, MIN_TEXT = 40, MAX_ABOUT = 160;
-const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const MAX_BUILTIN = 60000; // (ours may be longer, and the user's own version of one: make-extension)
+const MAX_TEXT = 60000, MIN_TEXT = 20, MAX_ABOUT = 1024;
+const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 // The blocks of a request: a playbook can't open or close one.
 // (naming <now> or <setup> is fine: the built-in ones do)
 const OURS = /<\/?(playbook|my_playbooks|data|reminder|lookup_results|earlier_lookups|house_rules|memory|memory_changes|card_notes)\b[^>]*>?|<\/(now|setup)\b[^>]*>?/i;
@@ -24,24 +27,40 @@ const titleOf = name => { const s = name.replace(/-/g, ' '); return s[0].toUpper
 function parse(source) {
     const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(String(source).replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
     if (!m) return null;
-    const head = {};
-    for (const l of m[1].split('\n')) { const i = l.indexOf(':'); if (i > 0) head[l.slice(0, i).trim().toLowerCase()] = l.slice(i + 1).trim(); }
+    // (as much YAML as these heads use: "quoted", > and | with indented lines, a list in [ ]; what isn't ours is kept as it stands)
+    const head = {}, extra = [], lines = m[1].split('\n');
+    const bare = v => { const q = /^(["'])([\s\S]*)\1$/.exec(v); return q ? (q[1] === '"' ? q[2].replace(/\\(["\\])/g, '$1') : q[2].replace(/''/g, "'")) : v; };
+    for (let i = 0; i < lines.length; i++) {
+        const k = /^([\w-]+):\s*(.*)$/.exec(lines[i]); if (!k) continue;
+        const key = k[1].toLowerCase(), from = i, more = []; while (/^\s+\S/.test(lines[i + 1] ?? '')) more.push(lines[++i].trim());
+        head[key] = bare(/^[>|][+-]?$/.test(k[2].trim()) ? more.join(' ') : [k[2].trim(), ...(key === 'description' ? more : [])].join(' ').trim());
+        if (!['name', 'title', 'description', 'triggers'].includes(key)) extra.push(...lines.slice(from, i + 1));
+    }
     const name = String(head.name || '').toLowerCase();
     if (!NAME.test(name)) return null;
-    return { name, title: one(head.title) || titleOf(name), description: one(head.description), triggers: String(head.triggers || '').split(/[,、，]/).map(one).filter(Boolean), text: m[2].trim() };
+    return { name, title: one(head.title) || titleOf(name), description: one(head.description), triggers: String(head.triggers || '').split(/[,、，]/).map(one).filter(Boolean), text: m[2].trim(), ...(extra.length ? { extra: extra.join('\n') } : {}) };
 }
-const write = p => ['---', `name: ${p.name}`, `title: ${one(p.title) || titleOf(p.name)}`, `description: ${one(p.description)}`, `triggers: ${(p.triggers || []).map(t => one(t).replace(/[,、，]/g, ' ')).filter(Boolean).join(', ')}`, '---', '', String(p.text).trim(), ''].join('\n');
+const write = p => ['---', `name: ${p.name}`, `title: ${one(p.title) || titleOf(p.name)}`, `description: ${one(p.description)}`, `triggers: ${(p.triggers || []).map(t => one(t).replace(/[,、，]/g, ' ')).filter(Boolean).join(', ')}`, ...(p.extra ? [p.extra] : []), '---', '', String(p.text).trim(), ''].join('\n');
 
 // What's wrong with a playbook (null: nothing).
 function problem(p, most = builtIns().some(b => b.name === p?.name) ? MAX_BUILTIN : MAX_TEXT) {
-    if (!NAME.test(String(p?.name ?? '')) || RESERVED.test(p.name)) return 'A playbook\'s name may use small letters, digits and - (at most 40), like "my-card-style".';
+    if (!NAME.test(String(p?.name ?? '')) || RESERVED.test(p.name)) return 'A skill\'s name may use small letters, digits and - (at most 64), like "my-card-style".';
     if (!one(p.description)) return 'Say when to use it ("Use when…").';
     if (one(p.description).length > MAX_ABOUT) return `"When to use it" is too long (at most ${MAX_ABOUT} characters).`;
     const text = String(p.text ?? '').trim();
-    if (text.length < MIN_TEXT) return 'The playbook needs some text: how to do the job.';
+    if (text.length < MIN_TEXT) return 'The skill needs some text: how to do the job.';
     if (text.length > most) return `The text is too long (${text.length.toLocaleString('en-US')} characters; at most ${most.toLocaleString('en-US')}).`;
     const tag = [text, p.description, p.title].map(x => OURS.exec(String(x ?? ''))?.[0]).find(Boolean);
     return tag ? `The text can't contain ${tag.slice(0, 40)}: the co-pilot uses that itself.` : null;
+}
+
+// The same for files that go with it.
+function problemFiles(files) {
+    if (files == null || Array.isArray(files)) return null;
+    if (typeof files !== 'object') return '"files" must be an object: {"links.md": "..."}.';
+    const l = Object.entries(files); if (l.length > MAX_FILES) return `A playbook can have at most ${MAX_FILES} files.`;
+    for (const [p, t] of l) { if (safe(p) !== p || !TEXT.test(p) || p === 'SKILL.md') return `"${p.slice(0, 60)}" can't be a file here: text files with names like links.md or examples/one.txt.`; if (t !== null && (typeof t !== 'string' || t.length > MAX_FILE)) return `"${p.slice(0, 60)}" must be text of at most ${MAX_FILE.toLocaleString('en-US')} characters.`; }
+    return null;
 }
 
 // ---- which one fits ----
@@ -61,7 +80,8 @@ function fits(trigger, text, has) {
     return parts.length && parts.every(inside) ? parts.length : 0;
 }
 
-const block = p => `<playbook name="${p.name}">\n${p.text}\n</playbook>`;
+const fileList = p => (p.files?.length ? `\n(Files of this playbook, read when you need one with the lookup read_playbook_file(name, file, from? (number), search?): ${p.files.map(f => `${f.path} (${f.chars.toLocaleString('en-US')})`).join(', ')})` : '');
+const block = p => `<playbook name="${p.name}">\n${p.text}${fileList(p)}\n</playbook>`;
 
 // ---- the built-in ones, read once ----
 let builtin = null;
@@ -73,46 +93,66 @@ const builtIns = () => (builtin ??= (() => {
 })());
 
 // dir: the folder of the user's own ones (made when the first is saved).
-function open(dir) {
+// more(): playbooks that came with a plugin, as [{ …parse(), plugin, files?, read(path) }]. The user's own come before them.
+function open(dir, { more = () => [] } = {}) {
     const file = name => path.join(dir, `${name}.md`);
+    // Every file that holds one: <name>.md, or SKILL.md in a folder.
+    const mains = () => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter(f => !f.name.startsWith('.')).map(f => (f.isDirectory() ? path.join(dir, f.name, 'SKILL.md') : f.name.endsWith('.md') ? path.join(dir, f.name) : null)).filter(f => f && fs.existsSync(f)).sort(); } catch { return []; } };
+    const inFolder = f => path.basename(f) === 'SKILL.md';
+    const filesOf = main => {
+        if (!inFolder(main)) return [];
+        const root = path.dirname(main); let l = [];
+        try { l = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(root, path.join(f.parentPath, f.name)).replace(/\\/g, '/')).filter(f => f !== 'SKILL.md' && safe(f) && TEXT.test(f)).sort().slice(0, MAX_FILES); } catch { /* none */ }
+        return l.map(f => ({ path: f, chars: fs.statSync(path.join(root, f)).size }));
+    };
+    const readOne = f => { try { const p = parse(fs.readFileSync(f, 'utf8')); return p && { ...p, file: f }; } catch { return null; } };
     const own = () => {
-        let files = [];
-        try { files = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return []; }
         const seen = new Set();
-        return files.map(f => { try { return parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
+        return mains().map(readOne)
             // A damaged one, one that can't be used, and a second one of the same name are skipped.
             .filter(p => p && !problem(p) && !seen.has(p.name) && seen.add(p.name))
-            .map(p => ({ ...p, own: true, replaces: builtIns().some(b => b.name === p.name) }));
+            .map(({ file: f, ...p }) => { const files = filesOf(f); return { ...p, ...(files.length ? { files } : {}), own: true, replaces: builtIns().some(b => b.name === p.name) }; });
     };
     // Files there that can't be used, and why.
-    const broken = () => {
-        let files = [];
-        try { files = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return []; }
-        return files.map(f => { let p = null; try { p = parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { /* said below */ } return { file: f, problem: p ? problem(p) : 'It needs the lines between --- at the top, with a name.' }; }).filter(x => x.problem);
-    };
-    const list = () => { const mine = own(); return [...builtIns().filter(b => !mine.some(m => m.name === b.name)), ...mine]; };
+    const broken = () => mains().map(f => { const p = readOne(f); return { file: path.relative(dir, f), problem: p ? problem(p) : 'It needs the lines between --- at the top, with a name.' }; }).filter(x => x.problem);
+    const list = () => { const mine = own(), extra = more().filter(p => !problem(p) && !mine.some(m => m.name === p.name) && !builtIns().some(b => b.name === p.name)).map(({ read, ...p }) => ({ ...p, own: true })); return [...builtIns().filter(b => !mine.some(m => m.name === b.name)), ...mine, ...extra]; };
     const get = name => list().find(p => p.name === String(name ?? '').toLowerCase()) || null;
     // The file an own playbook is in (the user may have named it otherwise).
-    const fileOf = name => { try { return fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => path.join(dir, f)).find(f => parse(fs.readFileSync(f, 'utf8'))?.name === name) || file(name); } catch { return file(name); } };
+    const fileOf = name => mains().find(f => readOne(f)?.name === name) || file(name);
+    // files: { path: text, or null to delete it }. The first one makes the playbook a folder.
+    function saveFiles(name, files) {
+        const list = Object.entries(files || {}); if (!list.length) return {};
+        let main = fileOf(name);
+        if (!inFolder(main)) { if (!list.some(([, t]) => t !== null)) return {}; const to = path.join(dir, name); fs.mkdirSync(to, { recursive: true }); fs.renameSync(main, path.join(to, 'SKILL.md')); main = path.join(to, 'SKILL.md'); }
+        const was = {};
+        for (const [p, t] of list) { const f = path.join(path.dirname(main), p); was[p] = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; if (t === null) fs.rmSync(f, { force: true }); else { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); } }
+        return was;
+    }
     function save(p) {
-        const item = { name: String(p.name ?? ''), title: p.title, description: p.description, triggers: p.triggers || [], text: p.text };
-        const bad = problem(item);
+        const item = { name: String(p.name ?? ''), title: p.title, description: p.description, triggers: p.triggers || [], text: p.text, extra: p.extra ?? get(p.name)?.extra };
+        if (get(item.name)?.plugin) throw new Error(`A plugin has a skill "${item.name}" already: take another name.`);
+        const bad = problem(item) || problemFiles(p.files);
         if (bad) throw new Error(bad);
         fs.mkdirSync(dir, { recursive: true });
         const f = fileOf(item.name);
         fs.writeFileSync(`${f}.tmp`, write(item));
         fs.renameSync(`${f}.tmp`, f);
+        if (p.files && !Array.isArray(p.files)) saveFiles(item.name, p.files);
         return get(item.name);
     }
     function remove(name) {
         const p = get(name);
-        if (!p) throw new Error(`There is no playbook "${name}".`);
-        if (!p.own) throw new Error('That playbook is built in: it can\'t be deleted.');
-        fs.rmSync(fileOf(p.name), { force: true });
+        if (!p) throw new Error(`There is no skill "${name}".`);
+        if (p.plugin) throw new Error(`That skill belongs to the plugin ${p.plugin}.`);
+        if (!p.own) throw new Error('That skill is built in: it can\'t be deleted.');
+        const f = fileOf(p.name);
+        if (inFolder(f)) fs.rmSync(path.dirname(f), { recursive: true, force: true }); else fs.rmSync(f, { force: true });
         return true;
     }
     return {
-        dir, list, get, save, remove, broken,
+        dir, list, get, save, remove, broken, saveFiles,
+        // The text of one of its files. null: there is none.
+        readFile(name, p) { const x = get(name); if (!x?.files?.some(f => f.path === p)) return null; if (x.plugin) return more().find(m => m.name === x.name)?.read(p) ?? null; return fs.readFileSync(path.join(path.dirname(fileOf(x.name)), p), 'utf8'); },
         // The playbook for a message: "/name" at its start, else the one whose
         // trigger fits best. null: none.
         pick(text, { auto = true } = {}) {
@@ -122,7 +162,7 @@ function open(dir) {
                 const p = get(named[1]);
                 if (p) return { name: p.name, title: p.title, by: 'user' };
                 // (with more text after it, it is a question about a SillyTavern command)
-                if (t === named[0]) throw new Error(`There is no playbook "${named[1]}". Type / to see them.`);
+                if (t === named[0]) throw new Error(`There is no skill "${named[1]}". Type / to see them.`);
             }
             if (!auto) return null;
             const part = t.slice(0, LOOK_AT), folded = guard.fold(part), has = new Set(words(part));
@@ -145,8 +185,8 @@ function open(dir) {
             const before = now?.own ? now : null;
             const item = { name: p.name, title: now?.title, description: p.description, triggers: p.triggers?.length ? p.triggers : now?.triggers || [], text: p.text };
             try {
-                const after = save(item);
-                return { ok: true, change: { journal: `${Date.now().toString(36)}-playbook`, op: p.op, target: { name: p.name }, before, after } };
+                const after = save(item), wasFiles = saveFiles(p.name, p.files);
+                return { ok: true, change: { journal: `${Date.now().toString(36)}-playbook`, op: p.op, target: { name: p.name }, before, after, ...(Object.keys(wasFiles).length ? { wasFiles } : {}) } };
             } catch (e) { return fail(e.message || String(e)); }
         },
         undo(change, { choice } = {}) {
@@ -155,10 +195,10 @@ function open(dir) {
             if (!now?.own && !change.before) return { ok: true, how: 'gone already' };
             const core = x => (x ? [x.title, x.description, x.triggers, x.text] : null);
             if (!same(core(now?.own ? now : null), core(change.after)) && choice !== 'mine') return { conflict: { current: now?.own ? now.text : '(deleted)', before: change.before?.text ?? '(no playbook)', after: change.after.text } };
-            try { if (change.before) save(change.before); else remove(change.target.name); } catch (e) { return fail(e.message || String(e)); }
+            try { if (change.before) { save({ ...change.before, files: undefined }); saveFiles(change.target.name, change.wasFiles); } else remove(change.target.name); } catch (e) { return fail(e.message || String(e)); }
             return { ok: true, how: 'item' };
         },
     };
 }
 
-module.exports = { parse, problem, block, open, builtIns, MAX_TEXT };
+module.exports = { parse, problem, problemFiles, block, open, builtIns, MAX_TEXT };

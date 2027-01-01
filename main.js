@@ -22,6 +22,7 @@ import { initThemeRoute, guardFileRequests } from './themeroute.js';
 import * as instances from './instances.js';
 import { createBench } from './bench.js';
 import { createWeb } from './web.js';
+import { createSandbox } from './sandbox.js';
 import { start as startBenchAi } from './bench-ai.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
@@ -3964,7 +3965,7 @@ if (gotLock) {
         web = createWeb({ BrowserWindow, session, log: logLine, local: process.env.ST_DESKTOP_WEB_URL || '' }); // (the address: tests only)
         ext.initExtensions({
             userData: USER_DATA,
-            bench, web,
+            bench, web, sandbox: createSandbox({ BrowserWindow, session, ipcMain, preload: path.join(__dirname, 'sandbox-preload.cjs'), log: logLine }),
             // (an add-on's file or folder, where the user wants it)
             saveFile: async ({ name, text }) => {
                 const r = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow() || launcherWin || undefined, { defaultPath: path.join(app.getPath('documents'), path.basename(name)) });

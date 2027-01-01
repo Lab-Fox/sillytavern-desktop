@@ -8,7 +8,7 @@ const R = require('./replace.cjs');
 
 const MAX_LOOKUPS = 8;
 const MAX_PROPOSALS = 20;
-const MAX_REMEMBER = 4;
+const MAX_REMEMBER = 10;
 const MAX_PLAN = 12;         // steps of a big job
 const MAX_TEXT = 200000;
 const MAX_RAW = 64 * 1024;   // a reply longer than this isn't read (the main process would stall)
@@ -55,6 +55,16 @@ const TOOLS = {
     // (told in <internet>: web.cjs)
     web_search: { args: { query: 'string' }, about: 'searches the internet', quiet: true },
     read_page: { args: { url: 'string', from: 'int?', search: 'string?' }, about: 'the text of a web page', quiet: true },
+    // (told in <memory>, when a line has details)
+    read_memory: { args: { id: 'string?', from: 'int?', search: 'string?' }, about: 'the details of a line in your memory, or (search, no id) the lines with these words', quiet: true },
+    search_sessions: { args: { search: 'string' }, about: 'earlier sessions of you and the user in which these words were said' },
+    read_session: { args: { id: 'string', from: 'int?' }, about: 'what was said and changed in an earlier session' },
+    // (told in <plugins>, and in make-plugin: plugins.cjs)
+    use_plugin: { args: { plugin: 'string', tool: 'string', args: 'object?' }, about: 'runs a tool of a plugin', quiet: true },
+    try_plugin: { args: { files: 'object?', edits: 'object[]?', tests: 'object[]?', data: 'object?', web: 'object?' }, about: 'tries a plugin for you in a closed page, with made-up data', quiet: true },
+    read_plugin: { args: { name: 'string?' }, about: 'the files of a plugin', quiet: true },
+    // (told in the block of a playbook that has files)
+    read_playbook_file: { args: { name: 'string', file: 'string', from: 'int?', search: 'string?' }, about: 'a file of a playbook', quiet: true },
     read_playbook: { args: { name: 'string' }, about: 'attaches a playbook to the user\'s message (see Playbooks)' },
 };
 
@@ -96,10 +106,12 @@ const OPS = {
     reorder_preset_prompts: { args: { name: 'string', order: 'string[]' } },
     add_preset_regex: { args: { name: 'string', title: 'string', pattern: 'string', replacement: 'string?', where: 'string', last: 'int?', identifier: 'string?', example: 'string?' } },
     edit_preset_regex: { args: { name: 'string', regex: 'string', title: 'string?', pattern: 'string?', replacement: 'string?', where: 'string?', last: 'int?', enabled: 'bool?', example: 'string?' } },
-    save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?' } },
+    save_playbook: { args: { name: 'string', description: 'string', text: 'string', triggers: 'string[]?', files: 'object?' } },
     // (quiet: told only in its playbook, make-look)
     change_look: { args: { name: 'string?', values: 'object', css: 'string?' }, quiet: true },
     install_extension: { args: {}, quiet: true },
+    // (told in make-plugin: puts what try_plugin tried last among the user's plugins)
+    install_plugin: { args: {}, quiet: true },
     change_setting: { args: { setting: 'string', value: 'any' } },
     switch_extension: { args: { folder: 'string', on: 'bool' } },
     switch_to: { args: { what: 'string', name: 'string' } },
@@ -264,7 +276,7 @@ function checkFields(where, op, given, table) {
 }
 function checkContents(x, where) {
     if (/^create_/.test(x.op) && !x.name.trim()) return `${where}: "name" is empty.`;
-    if (x.op === 'save_playbook') { const bad = require('./playbooks.cjs').problem(x); return bad ? `${where}: ${bad}` : null; }
+    if (x.op === 'save_playbook') { const P = require('./playbooks.cjs'), bad = P.problem(x) || P.problemFiles(x.files); return bad ? `${where}: ${bad}` : null; }
     if (x.op === 'replace_in_chat') {
         const bad = R.problem(x);
         if (bad) return `${where}: ${bad}.`;
@@ -511,7 +523,9 @@ const isReply = o => o && typeof o === 'object' && !Array.isArray(o) && ['say', 
 // "remember": lines for the co-pilot's memory, new ones ({about, text}),
 // changed ones ({id, text}) and forgotten ones ({id, forget}). Whether a line
 // may be kept is memory.cjs's business.
-const ABOUT = { user: 'user', me: 'user', you: 'user', setup: 'setup', sillytavern: 'setup', notes: 'setup', card: 'card', character: 'card' };
+const ABOUT = { user: 'user', me: 'user', you: 'user', setup: 'setup', sillytavern: 'setup', notes: 'setup', card: 'card', character: 'card', preset: 'preset' };
+// (details as a list, like one link each: a line each)
+const detailsOf = v => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(x => (isObject(x) ? Object.values(x).filter(y => y != null && typeof y !== 'object').join(' | ') : String(x ?? ''))).filter(Boolean).map(x => `- ${x.replace(/^- /, '')}`).join('\n') : '');
 function readRemember(v, max = MAX_REMEMBER) {
     const list = v == null ? [] : Array.isArray(v) ? v : [v];
     const items = [], notes = [];
@@ -521,6 +535,7 @@ function readRemember(v, max = MAX_REMEMBER) {
         if (!isObject(x)) { bad('must be an object'); continue; }
         if ('outcome' in x) continue; // (copied from the replay of an earlier reply)
         const text = [x.text, x.content, x.note].find(t => typeof t === 'string' && t.trim())?.trim();
+        const more = detailsOf(x.details ?? x.more), long = { ...(more ? { more } : {}), ...(/^\d{4}-\d\d-\d\d$/.test(x.until) ? { until: x.until } : {}) };
         const key = String(x.about ?? 'user').trim().toLowerCase();
         const about = own(ABOUT, key) ? ABOUT[key] : null;
         const id = x.id == null ? '' : String(x.id).replace(/[[\]\s]/g, '');
@@ -528,13 +543,13 @@ function readRemember(v, max = MAX_REMEMBER) {
         if (id && !(x.about != null && about && text && !/^m\d{1,9}$/.test(id))) {
             if (!/^m\d{1,9}$/.test(id)) bad('has an id that isn\'t one of your memory lines (like m3)');
             else if (coerce(x.forget, 'bool') === true) items.push({ id, forget: true });
-            else if (text) items.push({ id, text, ...(x.about != null && about ? { about } : {}) });
+            else if (text || more) items.push({ id, ...(text ? { text } : {}), ...long, ...(x.about != null && about ? { about } : {}) });
             else bad('needs the new "text", or "forget": true');
             continue;
         }
         if (!text) { bad('needs a "text"'); continue; }
-        if (!about) { bad('"about" must be user, setup or card'); continue; }
-        items.push({ about, text, ...(about === 'card' && typeof x.avatar === 'string' && x.avatar ? { avatar: x.avatar } : {}) });
+        if (!about) { bad('"about" must be user, setup, card or preset'); continue; }
+        items.push({ about, text, ...long, ...(about === 'card' && typeof x.avatar === 'string' && x.avatar ? { avatar: x.avatar } : {}), ...(about === 'preset' && typeof x.name === 'string' && x.name ? { name: x.name } : {}) });
     }
     if (items.length > max) { items.length = max; notes.push(`(Only the first ${max} lines to remember were taken.)`); }
     return { items, notes };
@@ -718,6 +733,7 @@ function targetText(x) {
         case 'add_preset_regex': return `new regex${called(x.title)} in preset "${x.name}"`;
         case 'edit_preset_regex': return `regex ${x.regex} in preset "${x.name}"`;
         case 'save_playbook': return `playbook ${x.name}`;
+        case 'install_plugin': return `plugin ${x.shown?.plugin?.name || ''}`.trim();
         case 'change_setting': return `the setting ${x.setting}`;
         case 'switch_extension': return `the extension ${x.folder}`;
         case 'switch_to': return `the ${x.what} in use`;
@@ -735,8 +751,8 @@ const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.l
 // A reply as the model should see it again: the format, without prose, fences
 // or thinking; a decided proposal only as what it changed and what happened.
 // (code: of an extension it sent. Later on only that it did: read_extension gives the files as they are)
-const CODE_ARGS = new Set(['files', 'edits', 'test']);
-const noCode = l => (!['try_extension', 'try_together'].includes(l.tool) ? l : { ...l, args: Object.fromEntries(Object.entries(l.args || {}).map(([k, v]) => [k, CODE_ARGS.has(k) ? '(sent then; read_extension gives the files)' : v])) });
+const CODE_ARGS = new Set(['files', 'edits', 'test', 'tests', 'data', 'web']);
+const noCode = l => (!['try_extension', 'try_together', 'try_plugin'].includes(l.tool) ? l : { ...l, args: Object.fromEntries(Object.entries(l.args || {}).map(([k, v]) => [k, CODE_ARGS.has(k) ? `(sent then; ${l.tool === 'try_plugin' ? 'read_plugin' : 'read_extension'} gives the files)` : v])) });
 function normalized(m, { code = true } = {}) {
     const o = { say: m.content || '' };
     if (m.lookups?.length) o.lookups = code ? m.lookups : m.lookups.map(noCode);
@@ -880,7 +896,7 @@ const SCHEMA = obj({
     think: text, say: text, lookups: list(obj({ tool: { type: 'string', enum: Object.keys(TOOLS) }, args: { type: 'object' } }, ['tool'])),
     proposals: list({ ...obj({ op: { type: 'string', enum: Object.keys(OPS) }, why: text }, ['op']), additionalProperties: true }),
     ask: obj({ question: text, choices: list(text) }, ['question']),
-    remember: list(obj({ about: text, text, id: text, forget: { type: 'boolean' }, avatar: text })), steps: list(obj({ text, state: text }, ['text'])),
+    remember: list(obj({ about: text, text, details: text, until: text, id: text, forget: { type: 'boolean' }, avatar: text, name: text })), steps: list(obj({ text, state: text }, ['text'])),
 }, ['say']);
 
 module.exports = { systemNote, noteText, object, restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };

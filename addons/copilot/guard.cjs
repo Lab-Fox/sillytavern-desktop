@@ -29,11 +29,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const { KIND_WORDS, FIELDS, MAKE_KIND, MOVE_WORDS, ADD_WORDS } = W;
 const SENSITIVE = ['system_prompt', 'post_history_instructions'];
 const FIELD_LABEL = { first_mes: 'first message', mes_example: 'example dialogue', creator_notes: 'creator notes', alternate_greetings: 'alternate greetings', system_prompt: 'system prompt', post_history_instructions: 'post-history instructions', character_note: 'Character\'s Note', character_note_depth: 'Character\'s Note', character_note_role: 'Character\'s Note', lorebook: 'linked lorebook' };
-const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset', playbook: 'playbook' };
+const LABEL = { card: 'card', lorebook: 'lorebook', chat: 'chat', persona: 'persona', preset: 'preset', playbook: 'skill' };
 
 // Ranges ("3-10") are kept as "3 to 10" before hyphens become spaces. Full-width
 // letters and digits become plain ones, accents go.
-const fold = s => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
+// "Make a skill for my cards" means a playbook (the user's name for one); "make her skills stronger" is about a character.
+const SKILL = /\b((?:make|write|create|save|keep|update|change|improve|turn)\b(?:(?!\b(?:her|his|their|its|the character|character|card's)\b)[^.?!\n]){0,60}?)\bskill(s?)\b(?! (?:tree|level|check|points))/giu;
+const fold = s => String(s ?? '').replace(SKILL, '$1playbook$2').normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().replace(/(\d)\s*-\s*(?=\d)/g, '$1 to ').replace(/[-_]+/g, ' ');
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
 const OTHER = '[^\\p{L}\\p{N}]|[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]'; // what may stand next to a word ("Elaraを")
@@ -261,7 +263,7 @@ function outside(p, c) {
         const raw = fold(c.text), mine = fold(`${p.shown?.name || ''} ${p.shown?.words || ''} ${p.setting || ''}`).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 || CJK.test(w));
         return anyOf(raw, W.SETTING_WORDS) || mine.some(w => has(raw, w)) ? null : `The setting "${p.shown?.name || p.setting}" wasn't named in what you asked.`;
     }
-    if (p.op === 'install_extension') return null; // (its card shows all of it, and it never goes with "Apply all")
+    if (p.op === 'install_extension' || p.op === 'install_plugin') return null; // (its card shows all of it, and it never goes with "Apply all")
     if (p.op === 'change_look') return null; // (it is only seen until the user keeps it, and its CSS can't reach outside)
     const raw = plain(fold(c.text), c.current?.messageCount);
     const t = targetOf(p, c);

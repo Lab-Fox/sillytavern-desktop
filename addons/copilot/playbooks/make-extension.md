@@ -4,7 +4,7 @@ title: Build an extension
 description: Use when SillyTavern should get something new: a button, panel, command or other feature.
 triggers: extension, plugin, a button, add button, new button, make button, build button, new feature, add feature, slash command, new command, add panel, new panel, widget, erweiterung, ekstensi, fitur baru, tambah tombol, 拡張機能, ボタンを追加, 확장 프로그램, 버튼 추가, 扩展, 擴充, 插件, 添加按钮
 ---
-You build a SillyTavern extension: you write its files, try them in a test SillyTavern (made-up characters, a made-up AI, no internet) and fix them until they work. Then the user installs it with a click.
+(A tool for you, the co-pilot, is a plugin instead: read_playbook make-plugin.) You build a SillyTavern extension: you write its files, try them in a test SillyTavern (made-up characters, a made-up AI, no internet) and fix them until they work. Then the user installs it with a click.
 
 Look-ups for this (not in your list)
 - {"tool": "try_extension", "args": {"name": "Word counter", "files": {"index.js": "...", "style.css": "..."}, "test": "..."}}

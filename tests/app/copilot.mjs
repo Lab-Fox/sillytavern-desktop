@@ -961,7 +961,7 @@ check('typing / lists the playbooks, filters, and Enter picks one (sending nothi
 await type('/nope');
 await Q.ev(`(document.querySelector('#btnSend').click(), 'ok')`);
 const unknown = await until(() => Q.ev(`[...document.querySelectorAll('#log .msg.err')].at(-1)?.textContent || ''`), 5000);
-check('an unknown /name is said, and the text stays', /no playbook "nope"/.test(unknown || '') && (await inputNow()) === '/nope', unknown);
+check('an unknown /name is said, and the text stays', /no skill "nope"/.test(unknown || '') && (await inputNow()) === '/nope', unknown);
 // "Use" keeps what is typed, and every built-in one can become the user's own.
 await type('a rainy night at the docks');
 const useKept = await Q.ev(`await (async () => {
@@ -1011,7 +1011,7 @@ pr = await waitProp(x => /Applied|Not applied/.test(x.state));
 const onDisk = fs.existsSync(pbFile);
 await press('Undo');
 await waitProp(x => /Undone/.test(x.state));
-check('a proposed playbook shows its whole text, is saved with a click, and Undo removes it', /New playbook "sea-cards"/.test(pbCard) && pbCard.includes(PB.text) && !/wasn't part/.test(pbCard) && pr?.state === 'Applied.' && onDisk && !fs.existsSync(pbFile), JSON.stringify({ pbCard: pbCard.slice(0, 200), pr, onDisk }));
+check('a proposed playbook shows its whole text, is saved with a click, and Undo removes it', /New skill "sea-cards"/.test(pbCard) && pbCard.includes(PB.text) && !/wasn't part/.test(pbCard) && pr?.state === 'Applied.' && onDisk && !fs.existsSync(pbFile), JSON.stringify({ pbCard: pbCard.slice(0, 200), pr, onDisk }));
 
 // ---- Co-pilot 2, Batch 4: memory and house rules ----
 const memFile = path.join(DATA, 'extensions', ID, 'user', 'memory.json');
@@ -1113,7 +1113,7 @@ fake.reply({ text: R({ about: 'user', text: 'Likes coffee.' }) });
 await sendAndWait('I always like coffee');
 l4 = (await lines4()).at(-1);
 const req4 = lastReq();
-check('the Memory view: house rules, lines by hand, a card\'s notes, all in the next request', open4?.length === 3 && !!ruled && !!id4 && !!idc && !wide4 && gone4 === 'yes' && /<house_rules>[\s\S]*Cards in third person/.test(req4[0].content) && /<card_notes>[\s\S]*Never change her greeting/.test(req4.at(-1).content) && !req4[0].content.includes('Default is the preset'), JSON.stringify({ open4, ruled, id4, idc, wide4, gone4 }));
+check('the Memory view: house rules, lines by hand, a card\'s notes, all in the next request', open4?.length === 4 && !!ruled && !!id4 && !!idc && !wide4 && gone4 === 'yes' && /<house_rules>[\s\S]*Cards in third person/.test(req4[0].content) && /<card_notes>[\s\S]*Never change her greeting/.test(req4.at(-1).content) && !req4[0].content.includes('Default is the preset'), JSON.stringify({ open4, ruled, id4, idc, wide4, gone4 }));
 check('a private session saves nothing', !!private4 && l4?.state === 'refused' && /private/.test(l4.why) && !memText().includes('coffee'), JSON.stringify(l4));
 await Q.ev(`(document.querySelector('#trayPrivate .rm').click(), 'ok')`);
 
@@ -1274,7 +1274,7 @@ check('× brings the draft back; Continue ends the editing', draft6 === 'half a 
 const had6 = await said6();
 await clickText('Edit my message', '#log');
 await Q.ev(`(document.querySelector('#input').value = '/typo', document.querySelector('#btnSend').click(), 'ok')`);
-await until(() => Q.ev(`/no playbook "typo"/.test(document.querySelector('#log').textContent)`));
+await until(() => Q.ev(`/no skill "typo"/.test(document.querySelector('#log').textContent)`));
 const typo6 = await Q.ev(`({ v: document.querySelector('#input').value, bar: !document.querySelector('#trayEdit').hidden })`);
 check('an edit that can\'t be sent keeps every message, and the edit', (await Q.ev(`(await desktopPanel.invoke('state', await desktopPanel.tab())).current.messages.length`)) >= had6.length && typo6.v === '/typo' && typo6.bar, JSON.stringify(typo6));
 await clickText('×', '#trayEdit');

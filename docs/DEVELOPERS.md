@@ -82,6 +82,7 @@ Like the exe, `npm start` finds your SillyTavern install by itself or shows the 
 | `tunnel.js` | Remote link (downloads and runs `cloudflared`, reads its address) and Tailscale (status, addresses) |
 | `aiapps.js` | AI apps: the text apps (KoboldCpp, llama.cpp, Text generation web UI, TabbyAPI), install/update from GitHub releases (SHA256-checked) or git + uv, start/stop/logs, options, models (Hugging Face search, files, resumable checked downloads), picture models (shared folder, suggestions, Hugging Face and Civitai links) |
 | `aiapps-media.js` | The picture and voice apps (ComfyUI, Forge Neo, Forge, AUTOMATIC1111, Fooocus, InvokeAI, SwarmUI, AllTalk v2, XTTS) and the helper tools installed with winget |
+| `sandbox.js`, `sandbox-preload.cjs` | The closed page for plugins of the Co-pilot (`api.sandbox`): a hidden sandboxed window per run, every request refused, the code in a Worker |
 | `pccheck.js` | Graphics cards and memory, model-size advice, which program holds a port, VPN adapters, the system report |
 | `tools/i18n-check.mjs`, `tools/i18n-keys.mjs` | `npm run i18n`: finds every translatable string of the launcher, SillyTavern+ and Ask mode and checks each language file (missing, broken placeholders or markup, plural forms); `--new` and `--fill` for translators |
 | `setup.js` | Finding SillyTavern, installing Node.js and Git, moving an install |

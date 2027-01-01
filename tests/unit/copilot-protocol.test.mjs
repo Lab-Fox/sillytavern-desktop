@@ -578,9 +578,9 @@ test('remember: what can\'t be used is left out with a note; the reply stays goo
     assert.equal(r.reply.remember.length, 1);
     assert.equal(r.notes.length, 3);
     assert.match(r.notes[0], /remember\[0\]/);
-    const many = rem(Array.from({ length: 9 }, (_, i) => ({ about: 'user', text: `Likes number ${i}.` })));
-    assert.equal(many.reply.remember.length, 4);
-    assert.match(many.notes.at(-1), /first 4/);
+    const many = rem(Array.from({ length: 12 }, (_, i) => ({ about: 'user', text: `Likes number ${i}.` })));
+    assert.equal(many.reply.remember.length, 10);
+    assert.match(many.notes.at(-1), /first 10/);
 });
 
 test('remember goes with lookups and proposals, and alone', () => {

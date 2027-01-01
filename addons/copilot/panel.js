@@ -149,11 +149,14 @@ function renderSteps(busy, asking) {
     // (a question is answered first, open changes are decided first)
     $('#btnGoOn').hidden = busy || !!st.busy || asking || !left.length || left.some(x => x.state === 'waiting') || !st.available;
     $('#btnStepsClose').hidden = stepsShut;
+    $('#btnStepsKeep').hidden = !!left.length || list.filter(x => x.state === 'done').length < 3;
 }
 const sid = () => st?.current?.id ?? null; // (a second window may open another session: the main part refuses then)
 const goOn = () => { stopReplacing({ back: true }); return P.invoke('goOn', sid()).then(refresh, showError); };
 $('#stepsHead').addEventListener('click', () => { stepsShut = !stepsShut; render(); });
 $('#btnGoOn').addEventListener('click', goOn);
+// (only written into the message box: the user sends it)
+$('#btnStepsKeep').addEventListener('click', () => { const i = $('#input'); i.value = 'Save how we did this job as a skill, with what I corrected, so that you can do the next one the same way.'; i.dispatchEvent(new Event('input')); i.focus(); });
 $('#btnStepsClose').addEventListener('click', () => P.invoke('stepsDismiss').then(refresh, showError));
 
 // ---- the last turn once more ----
@@ -388,7 +391,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
     }
     for (const t of m.told || []) d.append(toldLine(t.show, t.text));
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
-    if (m.playbooks?.length) d.append(el('span', 'guide', `Playbook: ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
+    if (m.playbooks?.length) d.append(el('span', 'guide', `Skill: ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
     if (m.limit && !st.busy && st.current?.messages.at(-1) === m) { const b = el('button', 'goon', 'Continue'); b.addEventListener('click', goOn); d.append(b); }
     if (m.plain) d.append(el('span', 'note plain', 'This model answered in plain text instead of the co-pilot\'s format: it can talk here, but not look things up or suggest changes. Another model can.'));
@@ -405,7 +408,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
 
 // A line the co-pilot keeps (or wants to keep) in its memory.
 let lineEditing = null; // { key, text, focus }: kept while a reply comes in and the list is drawn again
-const FOR = r => (r.about === 'card' ? ` (about ${r.name || r.avatar})` : r.about === 'setup' ? ' (about this SillyTavern)' : '');
+const FOR = r => (String(r.avatar || '').startsWith('preset:') ? ` (about the preset ${r.name})` : r.about === 'card' ? ` (about ${r.name || r.avatar})` : r.about === 'setup' ? ' (about this SillyTavern)' : '');
 function remembered(r) {
     const d = el('div', `remembered ${r.state}`);
     d.dataset.key = r.key;
@@ -433,8 +436,9 @@ function remembered(r) {
         return d;
     }
     d.append(el('div', 'line', r.forget ? r.was || '' : r.now ?? (r.text || r.was || '')));
+    if (r.more && !r.forget) d.append(detailsBox(r.more, held));
     if (r.gone) d.append(el('div', 'why', 'Deleted from memory since.'));
-    if (held) d.append(el('div', 'why', r.from === 'read' ? 'Asked because it looks like something the co-pilot read, not like your own words.' : r.was ? 'Asked because it changes what is remembered.' : 'Asked because these aren\'t quite your own words.'));
+    if (held) d.append(el('div', 'why', r.from === 'ask' ? 'Asked because you chose to confirm every note.' : r.from === 'link' ? 'Asked because there is an address in it that you didn\'t write. What is kept can be opened later.' : r.from === 'read' ? 'Asked because it looks like something the co-pilot read, not like your own words.' : r.was ? 'Asked because it changes what is remembered.' : 'Asked because these aren\'t quite your own words.'));
     if (r.state === 'refused') d.append(el('div', 'why', `Why: ${r.error}.`));
     if (saved && r.like) d.append(el('div', 'why', `It also remembers: ${r.like.text}`));
     const row = el('div', 'actions');
@@ -449,6 +453,15 @@ function remembered(r) {
     if (r.gone) return d;
     if (saved) { if (r.change) button('Undo', () => lineAct(r.key, 'rememberUndo')); if (!r.forget) button('Edit', edit); }
     if (row.childNodes.length) d.append(row);
+    return d;
+}
+// The long part of a line: folded, but open when it waits for a click.
+const detailsOpen = new Map();
+function detailsBox(text, open) {
+    const d = el('details', 'more'), id = text.slice(0, 200);
+    d.append(el('summary', null, `Details (${fmt(text.length)} characters, only read when needed)`), el('div', 'text', text));
+    d.open = detailsOpen.get(id) ?? open;
+    d.addEventListener('toggle', () => detailsOpen.set(id, d.open));
     return d;
 }
 async function lineAct(key, what, text) {
@@ -468,7 +481,7 @@ const foundText = p => (p.shown?.hits ? `${num(onCard(p).reduce((n, h) => n + (h
 // A proposed change.
 const OPTION = { enabled: 'on or off', role: 'role', injection_position: 'place', injection_depth: 'depth' };
 const TARGET = {
-    save_playbook: p => (p.shown?.current !== undefined ? `Playbook "${p.name}"` : `New playbook "${p.name}"`),
+    save_playbook: p => (p.shown?.current !== undefined ? `Skill "${p.name}"` : `New skill "${p.name}"`),
     edit_card: p => `Card ${p.avatar}: ${p.field}`, create_card: p => `New card "${p.name}"`,
     create_lorebook: p => `New lorebook "${p.name}"`, add_lorebook_entry: p => `Lorebook ${p.book}: new entry`,
     edit_lorebook_entry: p => `Lorebook ${p.book}, entry ${p.uid}: ${p.field}`, delete_lorebook_entry: p => `Lorebook ${p.book}: delete entry ${p.uid}`,
@@ -479,6 +492,7 @@ const TARGET = {
     change_setting: p => `${p.shown?.place ? `${p.shown.place}: ` : ''}${p.shown?.name || p.setting}`,
     switch_to: p => `Switch the ${{ preset: 'preset', persona: 'persona', connection_profile: 'Connection Profile' }[p.shown?.what] || p.what}`, save_connection_profile: p => `Save the Connection Profile "${p.shown?.name || ''}"`, edit_authors_note: () => 'Author\'s Note of this chat',
     switch_extension: p => `Switch ${p.on ? 'on' : 'off'} "${p.shown?.name || p.folder}"`,
+    install_plugin: p => `Plugin "${p.shown?.plugin?.title || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     install_extension: p => `Extension "${p.shown?.name || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
     create_persona: p => `New persona "${p.name}"`, edit_persona: p => `Persona ${p.avatar ?? (p.shown?.avatar ? p.shown.avatar + ' (in use)' : 'in use')}`,
@@ -515,7 +529,7 @@ function applyAllRow(d, proposals) {
     for (const p of open) {
         const k = keyOf(p);
         if (DELETES.has(p.op)) why.set(p, 'a delete');
-        else if (p.op === 'save_playbook') why.set(p, 'a playbook (read it first)');
+        else if (p.op === 'save_playbook') why.set(p, 'a skill (read it first)');
         else if (p.outside) why.set(p, 'not part of what you asked');
         else if (p.shown?.lasting) why.set(p, 'changes messages for good');
         else if (k && seen.has(k)) why.set(p, 'changes the same thing as an earlier one');
@@ -653,7 +667,7 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension', 'change_setting', 'switch_to', 'save_connection_profile', 'edit_authors_note']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'install_plugin', 'switch_extension', 'change_setting', 'switch_to', 'save_connection_profile', 'edit_authors_note']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
@@ -770,6 +784,16 @@ function extBody(c, p) {
     }
     for (const f of Object.keys(old)) if (!(f in (s.files || {}))) c.append(el('div', 'msgline', `${f}: taken out`));
 }
+// A plugin, for its card and in the list: what it is for, its tools, what it may do, and every file.
+function pluginBody(c, p, { before = null, tried = null } = {}) {
+    c.append(el('div', 'msgline', p.description));
+    if (p.tools?.length) { c.append(el('div', 'label', 'Tools')); const ul = el('ul', 'may'); for (const t of p.tools) ul.append(el('li', null, `${t.name}: ${t.about}`)); c.append(ul); }
+    c.append(el('div', 'label', 'It may'));
+    const ul = el('ul', 'may'); for (const m of p.may?.length ? p.may : ['only compute: it reads nothing of yours and has no internet']) ul.append(el('li', null, m)); c.append(ul);
+    if (p.warning) c.append(el('div', 'maywarn', p.warning));
+    if (tried?.length) { const d = el('details', 'more'); d.append(el('summary', null, `Tried with made-up data: ${num(tried.length, 'test')} passed`), el('div', 'text', tried.map(t => `${t.tool}: ${t.got}`).join('\n\n'))); c.append(d); }
+    for (const f of p.files || []) { const was = before?.[f.path], d = el('details', 'more'), box = el('div', 'text code'); if (was !== undefined && was !== f.text) for (const [k, l] of lineDiff(was, f.text)) box.append(el('span', k, `${l}\n`)); else box.textContent = f.text; d.append(el('summary', null, `${f.path} (${fmt(f.chars)}${before ? was === undefined ? ', new' : was === f.text ? ', as before' : ', changed' : ''})`), box); c.append(d); }
+}
 // Lines that stayed ('') came ('plus') or went ('minus'); long same parts are cut to a few lines around.
 function lineDiff(a, b) {
     const x = a.split('\n'), y = b.split('\n'); let i = 0, j = x.length, k = y.length; while (i < j && i < k && x[i] === y[i]) i++; while (j > i && k > i && x[j - 1] === y[k - 1]) { j--; k--; }
@@ -809,6 +833,7 @@ function proposal(p) {
     if (/_preset_regex$/.test(p.op)) regexBody(c, p);
     else if (p.op === 'change_look') lookBody(c, p);
     else if (p.op === 'install_extension') extBody(c, p);
+    else if (p.op === 'install_plugin') { const s = p.shown || {}; if (s.plugin) pluginBody(c, { ...s.plugin, may: s.may, warning: s.warning, files: Object.entries(s.files).map(([path, text]) => ({ path, text, chars: text.length })) }, { before: s.before, tried: s.tried }); }
     else if ('find' in p) {
         c.append(el('div', 'del', show(p.find)), el('div', 'add', p.replace === '' ? '(nothing)' : show(p.replace)));
         if (p.every) c.append(el('div', 'msgline', `Every place in this text${p.shown?.places ? ` (${p.shown.places})` : ''}.`));
@@ -857,6 +882,7 @@ function proposal(p) {
         if (p.shown?.builtin) c.append(el('div', 'msgline', 'It will be used instead of the built-in one.'));
         if (now !== undefined) c.append(el('div', 'del', show(now)));
         c.append(el('div', 'add', p.text));
+        for (const [f, t] of Object.entries(p.files || {})) { const d = el('details', 'more'); d.append(el('summary', null, t === null ? `${f}: deleted` : `${f} (${fmt(t.length)} characters)`), el('div', 'text', t ?? '')); c.append(d); }
     }
     else if (p.text != null) c.append(el('div', 'add', `${p.isUser ? 'You' : (p.name || 'Character')}: ${p.text}`));
     else if (p.entry || p.fields || p.prompt) c.append(el('div', 'add', fieldsText(p.entry || p.fields || p.prompt)));
@@ -891,7 +917,7 @@ function proposal(p) {
     if (p.state === 'pending' || (p.state === 'failed' && !p.change)) {
         const on = p.op === 'change_look' && st.trying === p.id;
         if (p.op === 'change_look' && !on) row.append(act('Show it', 'primary', () => P.invoke('lookTry', p.id, true)));
-        row.append(act(p.op === 'install_extension' ? 'Install' : p.op === 'change_look' ? 'Keep' : DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : p.op === 'change_look' && !on ? '' : 'primary', () => P.invoke('apply', p.id)));
+        row.append(act(p.op === 'install_plugin' ? 'Add and turn on' : p.op === 'install_extension' ? 'Install' : p.op === 'change_look' ? 'Keep' : DELETES.has(p.op) ? 'Delete' : 'Apply', DELETES.has(p.op) ? 'danger' : p.op === 'change_look' && !on ? '' : 'primary', () => P.invoke('apply', p.id)));
         if (p.op === 'install_extension') { const b = act('Try it yourself', '', () => P.invoke('buildOpen', p.id)); b.title = 'Opens the test SillyTavern with it, in a window of its own'; row.append(b); }
         if (on) row.append(act('Take back', '', () => P.invoke('lookTry', p.id, false)));
         if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
@@ -1302,7 +1328,7 @@ const loadBooks = () => P.invoke('playbooks').then(list => { bookList = list; re
 function showBook(b) {
     const row = $('#trayBook');
     row.hidden = !b;
-    if (b) row.querySelector('.label').textContent = `Playbook: ${b.title || b.name}${b.tokens ? ` · ${fmt(b.tokens)}` : ''}`;
+    if (b) row.querySelector('.label').textContent = `Skill: ${b.title || b.name}${b.tokens ? ` · ${fmt(b.tokens)}` : ''}`;
 }
 // Asked a moment after the last key; a late answer for an older text is dropped.
 function lookForBook() {
@@ -1384,18 +1410,46 @@ function bookForm(b, { was = null } = {}) {
     $('#bookText').value = b?.text || '';
     $('#bookErr').textContent = '';
     Object.assign($('#bookForm').dataset, { name: b?.name || '', title: b?.title || '' });
+    $('#skillGet').hidden = true;
     $('#bookName').focus();
 }
 function closeBookForm() { editing = null; $('#bookForm').hidden = true; $('#booksList').hidden = false; }
+async function renderPlugins() {
+    const v = await P.invoke('plugins').catch(() => null), open = new Set([...document.querySelectorAll('#pluginsList > .book[data-open]')].map(x => x.dataset.open));
+    $('#pluginsPart').hidden = !v?.can && !v?.list.length;
+    $('#pluginsList').replaceChildren(...(v?.list || []).map(p => {
+        const d = el('div', 'book'), t = el('div', 'title'), on = el('input'), l = el('label', 'check'), body = el('div'), r = el('div', 'actions');
+        d.dataset.name = p.name; on.type = 'checkbox'; on.checked = p.on; on.disabled = !!p.problem; l.append(on, ` ${p.title}`); t.append(l, el('span', 'tag', p.problem ? 'can\'t be used' : p.changed ? 'changed: look again' : p.on ? 'on' : 'off'));
+        d.append(t, el('div', 'about', p.problem || p.description));
+        const show = yes => { body.replaceChildren(); if (yes) { d.dataset.open = p.hash; pluginBody(body, { ...p, description: `Version ${p.version || '?'}${p.author ? `, by ${p.author}` : ''}${p.rules ? '. Brings house rules' : ''}${p.skills?.length ? `. Skills: ${p.skills.map(s => `/${s}`).join(', ')}` : ''}` }); if (p.log.length) { const x = el('details', 'more'); x.append(el('summary', null, 'What it did lately'), el('div', 'text', p.log.map(y => `${new Date(y.at).toLocaleTimeString()} ${y.tool}, ${y.ms} ms${y.did.length ? `: ${y.did.join('; ')}` : ''}${y.error ? `. Failed: ${y.error}` : ''}`).join('\n'))); body.append(x); } } else delete d.dataset.open; look.textContent = yes ? 'Close' : 'Look'; };
+        const button = (label, fn) => { const b = el('button', null, label); b.addEventListener('click', fn); r.append(b); return b; };
+        const look = button('Look', () => show(!d.dataset.open));
+        on.addEventListener('change', async () => {
+            // (one that was never on, or is another one now: seen first)
+            if (on.checked && !d.dataset.open) { on.checked = false; show(true); body.prepend(el('div', 'maywarn', 'Look at what it may do, then tick it again to turn it on.')); return; }
+            try { await P.invoke('pluginTurn', p.name, on.checked, p.hash); } catch (e) { showError(e); } renderBooks(); loadTray();
+        });
+        button('Save a copy…', () => P.invoke('pluginSave', p.name).catch(showError));
+        const del = button('Delete', async () => { if (del.textContent === 'Delete') { del.textContent = 'Delete it?'; setTimeout(() => { del.textContent = 'Delete'; }, 4000); return; } await P.invoke('pluginRemove', p.name).catch(showError); renderBooks(); loadTray(); });
+        d.append(body, r); if (open.has(p.hash)) show(true); // (not when it is another one now: it has to be looked at again)
+        return d;
+    }));
+}
 async function renderBooks() {
-    await loadBooks();
+    await loadBooks(); renderPlugins();
     const order = [...bookList.filter(b => b.own), ...bookList.filter(b => !b.own)];
     $('#booksList').replaceChildren(...order.map(b => {
         const d = el('div', 'book');
         d.dataset.name = b.name;
         const t = el('div', 'title', `${b.title} `);
-        if (b.own) t.append(el('span', 'tag', b.replaces ? 'yours, instead of the built-in one' : 'yours'));
+        if (b.own && !b.plugin) t.append(el('span', 'tag', b.replaces ? 'yours, instead of the built-in one' : 'yours'));
         d.append(t, el('div', 'about', b.description));
+        for (const f of b.files || []) {
+            const x = el('details', 'more'), body = el('div', 'text');
+            x.append(el('summary', null, `${f.path} (${fmt(f.chars)})`), body);
+            x.addEventListener('toggle', async () => { if (x.open && !body.textContent) body.textContent = await P.invoke('playbookFile', b.name, f.path).catch(e => String(e.message || e)) ?? ''; });
+            d.append(x);
+        }
         const r = el('div', 'actions');
         const button = (label, fn, cls = '') => { const x = el('button', cls, label); x.addEventListener('click', fn); r.append(x); return x; };
         button('Use', () => { $('#booksBox').hidden = true; takeSlash(b); });
@@ -1404,7 +1458,8 @@ async function renderBooks() {
             if (pre) pre.remove(); else d.insertBefore(el('pre', null, b.text), r);
             read.textContent = pre ? 'Read' : 'Close';
         });
-        if (b.own) {
+        if (b.plugin) t.append(el('span', 'tag', `from the plugin ${b.plugin}`));
+        else if (b.own) {
             button('Edit', () => bookForm(b, { was: b.name }));
             const del = button('Delete', async () => {
                 if (del.textContent === 'Delete') { del.textContent = 'Delete it?'; del.classList.add('danger'); setTimeout(() => { del.textContent = 'Delete'; del.classList.remove('danger'); }, 4000); return; }
@@ -1418,6 +1473,48 @@ async function renderBooks() {
     const broken = await P.invoke('playbooksBroken').catch(() => []);
     for (const x of broken) $('#booksList').append(el('div', 'book err', `${x.file} can't be used: ${x.problem}`));
 }
+// ---- skills from elsewhere: looked at first, added with a click each ----
+const skillNote = (t, bad = false) => { $('#skillNote').textContent = t; $('#skillNote').classList.toggle('warn', bad); };
+async function lookForSkills(from) {
+    skillNote('Looking…'); $('#skillFound').replaceChildren();
+    let r;
+    try { r = await P.invoke('skillsFind', from); } catch (e) { skillNote(String(e.message || e), true); return; }
+    skillNote(`${r.list.length === 1 ? `One ${r.list[0].kind === 'plugin' ? 'plugin' : 'skill'}` : `${r.list.length} skills and plugins`} found${r.from ? ` in ${r.from}` : ''}${r.skipped ? ` (${r.skipped} files that aren't text were left out)` : ''}. Both tell the co-pilot what to do: read before you add.`);
+    $('#skillFound').replaceChildren(...r.list.map(x => {
+        const d = el('div', 'book'), t = el('div', 'title', `${x.name || x.dir} `), act = el('div', 'actions'), add = el('button', 'primary', x.there === 'own' ? 'Replace mine' : 'Add');
+        if (x.kind === 'plugin') {
+            add.textContent = x.there ? 'Replace mine and turn on' : 'Add and turn on';
+            d.append(el('div', 'title', `Plugin: ${x.title || x.dir}`));
+            if (x.problem) { d.append(el('div', 'err', x.problem)); return d; }
+            pluginBody(d, x);
+            add.addEventListener('click', async () => { add.disabled = true; try { await P.invoke('skillsAdd', [`plugin:${x.name}`]); add.textContent = 'Added'; renderBooks(); loadTray(); } catch (e) { add.disabled = false; skillNote(String(e.message || e), true); } });
+            act.append(add); d.append(act);
+            return d;
+        }
+        if (x.there) t.append(el('span', 'tag', x.there === 'own' ? 'you have one with this name' : 'instead of the built-in one'));
+        d.append(t, el('div', 'about', x.description));
+        for (const [name, text, chars] of [...(x.text ? [['SKILL.md', x.text, x.text.length]] : []), ...x.files.map(f => [f.path, f.text, f.chars])]) { const m = el('details', 'more'); m.append(el('summary', null, `${name} (${fmt(chars)})`), el('div', 'text', text.length < chars ? `${text}\n…` : text)); d.append(m); }
+        if (x.problem) { d.append(el('div', 'err', x.problem)); return d; }
+        add.addEventListener('click', async () => { add.disabled = true; try { await P.invoke('skillsAdd', [x.name]); add.textContent = 'Added'; renderBooks(); } catch (e) { add.disabled = false; skillNote(String(e.message || e), true); } });
+        act.append(add); d.append(act);
+        return d;
+    }));
+}
+$('#btnSkillGet').addEventListener('click', () => { closeBookForm(); $('#skillGet').hidden = false; $('#skillFound').replaceChildren(); skillNote(''); $('#skillUrl').focus(); });
+$('#btnSkillClose').addEventListener('click', () => { $('#skillGet').hidden = true; });
+$('#skillForm').addEventListener('submit', e => { e.preventDefault(); if ($('#skillUrl').value.trim()) lookForSkills({ github: $('#skillUrl').value.trim() }); });
+$('#btnSkillFolder').addEventListener('click', () => $('#skillFolder').click());
+$('#btnSkillZip').addEventListener('click', () => $('#skillZip').click());
+$('#skillFolder').addEventListener('change', async e => {
+    const files = [...e.target.files].filter(f => f.size <= 1e6).slice(0, 2000), list = await Promise.all(files.map(async f => ({ path: f.webkitRelativePath || f.name, text: await f.text() })));
+    e.target.value = ''; lookForSkills({ files: list.filter(f => !f.text.includes('\0')) });
+});
+$('#skillZip').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 40e6) { skillNote('That zip is too big (at most 40 MB).', true); return; }
+    const b = new Uint8Array(await f.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768));
+    lookForSkills({ zip: btoa(t) });
+});
 $('#btnBooks').addEventListener('click', async () => {
     if (!editing) closeBookForm(); // (one being written is still there)
     $('#booksBox').hidden = false;
@@ -1580,24 +1677,69 @@ async function renderMemory({ rules = false } = {}) {
     $('#memoryOn').checked = v.on;
     $('#memoryPrivate').checked = v.private;
     $('#memoryPrivate').disabled = !v.on;
+    const own = !v.sizes[v.size];
+    $('#memorySize').value = own ? 'own' : v.size;
+    for (const o of $('#memorySize').options) if (v.sizes[o.value]) o.title = `Up to ${fmt(v.sizes[o.value])} characters`;
+    $('#memoryOwn').hidden = !own;
+    if (document.activeElement !== $('#memoryChars')) $('#memoryChars').value = own ? v.size : v.sizes[v.size];
+    $('#memorySave').value = v.save;
+    const always = v.rules.length + v.ruleList.filter(r => r.on && !r.where.length).reduce((n, r) => n + r.text.length + r.title.length, 0), notes = v.on ? v.user.used + v.setup.used : 0;
+    const big = v.maxContext && (always + notes) / 4 > v.maxContext * 0.15;
+    $('#memoryCost').textContent = `With every message go ${tokensOf(always + notes)}: rules ${fmt(Math.ceil(always / 4))}, notes ${fmt(Math.ceil(notes / 4))}. Details, and older notes there is no room for, go only when they are looked up.${big ? ' That is a big part of what your model can read at once.' : ''}`;
+    $('#memoryCost').classList.toggle('warn', !!big);
+    rulesView(v);
+    const o = v.others || { skills: 0, plugins: 0 };
+    $('#keepsCost').textContent = `With every message go ${tokensOf(always + notes + o.skills + o.plugins)} of yours: rules ${fmt(Math.ceil(always / 4))}, notes ${fmt(Math.ceil(notes / 4))}, lines about your skills ${fmt(Math.ceil(o.skills / 4))}, plugins ${fmt(Math.ceil(o.plugins / 4))}.`;
     // The open character's notes come first, also when there are none yet.
-    const cards = [...(v.open && !v.cards.some(c => c.avatar === v.open.avatar) ? [{ ...v.open, lines: [], used: 0, max: 600 }] : []), ...v.cards].sort((a, b) => (b.avatar === v.open?.avatar) - (a.avatar === v.open?.avatar));
+    const cards = [...(v.open && !v.cards.some(c => c.avatar === v.open.avatar) ? [{ ...v.open, lines: [], used: 0, max: 600 }] : []), ...(v.preset && !v.cards.some(c => c.avatar === `preset:${v.preset}`) ? [{ avatar: `preset:${v.preset}`, name: v.preset, lines: [], used: 0, max: 600 }] : []), ...v.cards].sort((a, b) => (b.avatar === v.open?.avatar) - (a.avatar === v.open?.avatar) || (b.avatar === `preset:${v.preset}`) - (a.avatar === `preset:${v.preset}`));
     const typing = document.activeElement?.dataset?.draft, at = document.activeElement?.selectionStart ?? 0;
     $('#memoryShelves').classList.toggle('off', !v.on);
     $('#memoryShelves').replaceChildren(
-        shelf('About you', { about: 'user' }, v.user, 'I like short greetings', v.lineMax),
-        shelf('About this SillyTavern', { about: 'setup' }, v.setup, 'House is the preset for the big model', v.lineMax),
-        ...cards.map(c => shelf(`About ${c.name || c.avatar}`, { about: 'card', avatar: c.avatar, name: c.name }, c, 'Never change the greeting', v.lineMax, `Goes along only while this card is in play (${c.avatar})`)));
+        shelf('About you', { about: 'user' }, v.user, 'I like short greetings', v),
+        shelf('About this SillyTavern', { about: 'setup' }, v.setup, 'House is the preset for the big model', v),
+        ...cards.map(c => shelf(c.avatar.startsWith('preset:') ? `About the preset ${c.name}` : `About ${c.name || c.avatar}`, { about: 'card', avatar: c.avatar, name: c.name }, c, c.avatar.startsWith('preset:') ? 'Keep its replies short' : 'Never change the greeting', v, c.avatar.startsWith('preset:') ? 'Goes along only while this preset is selected' : `Goes along only while this card is in play (${c.avatar})`)));
     // (the cursor stays in the line being written)
-    const back = typing && [...document.querySelectorAll('#memoryShelves input')].find(x => x.dataset.draft === typing);
+    const back = typing && [...document.querySelectorAll('#memoryShelves input, #memoryShelves textarea')].find(x => x.dataset.draft === typing);
     if (back) { back.focus(); back.setSelectionRange(at, at); }
     $('#btnTidy').disabled = !v.on || v.user.lines.length + v.setup.lines.length < 2;
 }
-function shelf(title, where, s, hint, max, about = '') {
+const v8today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// More rules: each with a title, a switch and what it is for.
+const RULE_KINDS = { preset: 'presets', card: 'cards', lorebook: 'lorebooks', chat: 'the chat', persona: 'personas', setting: 'settings', build: 'building extensions and themes' };
+let ruleEdit = null; // { id, title, text, where } while one is written
+function rulesView(v) {
+    const list = $('#ruleList'), act = async (name, ...a) => { try { await P.invoke(name, ...a); $('#rulesNote').textContent = ''; } catch (e) { $('#rulesNote').textContent = String(e.message || e); return false; } await renderMemory(); loadTray(); return true; };
+    if (ruleEdit && list.contains(document.activeElement)) return; // (being written)
+    const form = r => {
+        const d = el('div', 'rule'), t = el('input'), x = el('textarea'), f = el('div', 'for', 'Only for:'), ok = el('button', 'primary', 'Save'), no = el('button', null, 'Cancel'), size = el('span', 'badge');
+        t.type = 'text'; t.value = r.title || ''; t.placeholder = 'Title, like "Presets: my style"'; t.maxLength = 80;
+        x.rows = 6; x.value = r.text || ''; x.placeholder = 'The rule, as long as you like';
+        const count = () => { size.textContent = tokensOf(x.value.trim().length); };
+        t.addEventListener('input', () => { ruleEdit.title = t.value; }); x.addEventListener('input', () => { ruleEdit.text = x.value; count(); }); count();
+        for (const [k, name] of Object.entries(RULE_KINDS)) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = (r.where || []).includes(k); c.dataset.kind = k; c.addEventListener('change', () => { ruleEdit.where = [...f.querySelectorAll('input:checked')].map(y => y.dataset.kind); }); l.append(c, name); f.append(l); }
+        f.append(el('span', null, '(none ticked: always)'));
+        ok.addEventListener('click', async () => { const r1 = { ...ruleEdit }; if (!r1.text?.trim()) { $('#rulesNote').textContent = 'Write the rule first.'; return; } const was = ruleEdit; ruleEdit = null; ok.blur(); if (!await act('ruleSave', r1)) { ruleEdit = was; renderMemory(); } });
+        no.addEventListener('click', () => { ruleEdit = null; renderMemory(); });
+        d.append(t, x, f, ok, no, size);
+        return d;
+    };
+    list.replaceChildren(...v.ruleList.map(r => {
+        if (ruleEdit?.id === r.id) return form(ruleEdit);
+        const d = el('div', `rule${r.on ? '' : ' off'}`), on = el('input'), edit = el('button', null, 'Edit'), del = el('button', null, 'Delete');
+        d.dataset.id = r.id; on.type = 'checkbox'; on.checked = r.on; on.title = 'On or off'; on.setAttribute('aria-label', `${r.title}: on or off`);
+        on.addEventListener('change', () => act('ruleSave', { ...r, on: on.checked }));
+        edit.addEventListener('click', () => { ruleEdit = { ...r }; renderMemory(); });
+        del.addEventListener('click', () => { if (del.textContent === 'Delete') { del.textContent = 'Delete it?'; setTimeout(() => { del.textContent = 'Delete'; }, 4000); return; } act('ruleRemove', r.id); });
+        const line = el('span', 'line', r.title); line.title = r.text.slice(0, 600);
+        d.append(on, line, el('span', 'badge', `${r.where.length ? `for ${r.where.map(k => RULE_KINDS[k]).join(', ')}` : 'always'}, ${tokensOf(r.text.length)}`), edit, del);
+        return d;
+    }), ...(ruleEdit && !ruleEdit.id ? [form(ruleEdit)] : []));
+}
+function shelf(title, where, s, hint, { lineMax: max, moreMax }, about = '') {
     const d = el('div', 'shelf');
     Object.assign(d.dataset, { about: where.about, avatar: where.avatar || '' });
     const h = el('h4', null, `${title} `);
-    h.append(el('span', 'size', `${fmt(s.used)} of ${fmt(s.max)} characters`));
+    h.append(el('span', 'size', `${fmt(s.used)} of ${fmt(s.max)} characters${s.sent && s.sent.length < s.lines.length ? `, ${s.sent.length} of ${s.lines.length} lines sent` : ''}`));
     if (about) h.title = about;
     d.append(h);
     const addKey = `add:${where.about}:${where.avatar || ''}`;
@@ -1618,26 +1760,41 @@ function shelf(title, where, s, hint, max, about = '') {
             call(x.id, 'memoryForget', x.id);
         });
         const open = focus => {
-            const i = el('input'), ok = el('button', null, 'Save');
+            const i = el('input'), ok = el('button', null, 'Save'), t = el('textarea'), tKey = `${x.id}:more`, until = el('label', 'badge', 'Until '), day = el('input');
+            day.type = 'date'; day.value = x.until || ''; day.title = 'The last day it counts. Empty: for good'; until.append(day);
+            t.value = drafts.get(tKey) ?? x.more ?? '';
+            t.rows = x.more ? 8 : 2;
+            t.maxLength = moreMax;
+            t.placeholder = 'Details: anything long, like a list of links. Only read when needed.';
+            t.dataset.draft = tKey;
+            t.addEventListener('input', () => drafts.set(tKey, t.value));
+            t.addEventListener('keydown', e => { if (e.key === 'Escape') { drafts.delete(x.id); drafts.delete(tKey); renderMemory(); } });
             i.value = drafts.get(x.id) ?? x.text;
             i.maxLength = max;
             drafts.set(x.id, i.value);
             i.addEventListener('input', () => drafts.set(x.id, i.value));
-            const save = () => call(x.id, 'memoryEdit', x.id, i.value);
+            const save = async () => { if (await call(x.id, 'memoryEdit', x.id, i.value, t.value)) { drafts.delete(tKey); if (day.value !== (x.until || '')) await call(x.id, 'memoryMark', x.id, { until: day.value }); } };
             ok.addEventListener('click', save);
-            i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); } if (e.key === 'Escape') { drafts.delete(x.id); renderMemory(); } });
-            row.replaceChildren(i, ok);
+            i.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); } if (e.key === 'Escape') { drafts.delete(x.id); drafts.delete(tKey); renderMemory(); } });
+            row.replaceChildren(i, ok, t, until);
             i.dataset.draft = x.id;
             if (focus) i.focus();
         };
         edit.addEventListener('click', () => open(true));
-        row.append(line, edit, del);
+        const pin = el('button', null, x.pin ? 'Unpin' : 'Pin');
+        pin.title = 'A pinned note is always sent, also when there is no room for all';
+        pin.addEventListener('click', () => call(x.id, 'memoryMark', x.id, { pin: !x.pin }));
+        const out = s.sent && !s.sent.includes(x.id);
+        row.classList.toggle('unsent', !!out);
+        row.append(line);
+        if (x.pin || x.until || out) row.append(el('span', 'badge', [x.pin ? 'pinned' : '', x.until ? `until ${x.until}` : '', out ? (x.until && x.until < v8today() ? 'over' : 'looked up only') : ''].filter(Boolean).join(', ')));
+        row.append(pin, edit, del);
+        if (x.more) row.append(detailsBox(x.more, false));
         if (drafts.has(x.id)) open(false);
         d.append(row);
     }
     const add = el('form', 'row'), i = el('input'), b = el('button', null, 'Add');
-    i.placeholder = hint;
-    i.maxLength = max;
+    i.placeholder = hint; // (longer than a line: the app puts all of it into the details)
     i.value = drafts.get(addKey) ?? '';
     i.dataset.draft = addKey;
     i.addEventListener('input', () => drafts.set(addKey, i.value));
@@ -1646,7 +1803,9 @@ function shelf(title, where, s, hint, max, about = '') {
     d.append(add);
     return d;
 }
-const rulesSize = () => { const r = $('#rulesText'); $('#rulesSize').textContent = `${fmt(r.value.trim().length)} of ${fmt(r.dataset.max)} characters`; $('#btnRulesSave').disabled = r.value.trim() === r.dataset.saved; };
+// (about: the exact number stands under "What it sees")
+const tokensOf = chars => `about ${fmt(Math.ceil(chars / 4))} tokens`;
+const rulesSize = () => { const r = $('#rulesText'); $('#rulesSize').textContent = r.value.trim() ? tokensOf(r.value.trim().length) : ''; $('#btnRulesSave').disabled = r.value.trim() === r.dataset.saved; };
 $('#btnMemory').addEventListener('click', openMemory);
 $('#rulesText').addEventListener('input', () => { $('#rulesNote').textContent = ''; delete $('#rulesNote').dataset.asked; rulesSize(); });
 $('#btnRulesSave').addEventListener('click', async () => {
@@ -1660,6 +1819,23 @@ $('#btnMemoryClose').addEventListener('click', () => {
     $('#rulesText').value = $('#rulesText').dataset.saved ?? ''; $('#rulesNote').textContent = ''; rulesSize();
     $('#memoryBox').hidden = true;
 });
+$('#btnKeepsSkills').addEventListener('click', () => { $('#btnMemoryClose').click(); if ($('#memoryBox').hidden) $('#btnBooks').click(); });
+$('#btnKeepsSave').addEventListener('click', async () => { try { const f = await P.invoke('keepsSave'); $('#keepsNote').textContent = f ? `Saved: ${f}` : ''; } catch (e) { $('#keepsNote').textContent = String(e.message || e); } });
+$('#btnKeepsLoad').addEventListener('click', () => $('#keepsFile').click());
+$('#keepsFile').addEventListener('change', async e => {
+    const f = e.target.files[0], note = $('#keepsNote'); e.target.value = ''; if (!f) return;
+    try {
+        const text = await f.text(), x = await P.invoke('keepsLook', text), b = el('button', 'danger', 'Replace'), no = el('button', null, 'Cancel');
+        note.replaceChildren(`From ${x.at.slice(0, 10) || 'an unknown day'}: ${num(x.notes, 'note')}, ${num(x.rules, 'rule')}, ${num(x.skills, 'skill')}, ${num(x.plugins, 'plugin')}. Your notes and rules now are replaced by these (a copy of them is kept), skills and plugins with the same name too. Plugins come back switched off. `, b, ' ', no);
+        no.addEventListener('click', () => note.replaceChildren());
+        b.addEventListener('click', async () => { try { const r = await P.invoke('keepsLoad', text); await renderMemory({ rules: true }); loadBooks(); loadTray(); note.textContent = r.failed.length ? `Brought back, but for: ${r.failed.join('; ')}` : 'Brought back.'; } catch (err) { note.textContent = String(err.message || err); } });
+    } catch (err) { note.textContent = String(err.message || err); }
+});
+$('#btnRuleAdd').addEventListener('click', () => { ruleEdit = { title: '', text: '', where: [], on: true }; renderMemory().then(() => $('#ruleList .rule:last-child input[type="text"]')?.focus()); });
+const memoryOption = async (key, value) => { try { await P.invoke('setOption', key, value); } catch (err) { memoryNote(String(err.message || err), true); } await renderMemory(); loadTray(); };
+$('#memorySize').addEventListener('change', e => { if (e.target.value === 'own') { $('#memoryOwn').hidden = false; $('#memoryChars').focus(); $('#memoryChars').select(); } else memoryOption('memorySize', e.target.value); });
+$('#memoryChars').addEventListener('change', e => { const n = Math.min(100000, Math.max(300, Number(e.target.value) || 3500)); memoryOption('memorySize', n); });
+$('#memorySave').addEventListener('change', e => memoryOption('memorySave', e.target.value));
 $('#memoryOn').addEventListener('change', async e => { try { await P.invoke('setOption', 'memory', e.target.checked); } catch (err) { memoryNote(String(err.message || err), true); } renderMemory(); loadTray(); });
 const setPrivate = async on => { try { await P.invoke('setPrivate', on); } catch (e) { showError(e); } await refresh(); };
 $('#memoryPrivate').addEventListener('change', async e => { await setPrivate(e.target.checked); renderMemory(); });

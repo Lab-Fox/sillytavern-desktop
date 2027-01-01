@@ -249,6 +249,12 @@ function makeApi(id, entry) {
             search: (query, o = {}) => host.web.search(String(query), { signal: o.signal || null }), // → { source, results: [{ title, url, text }] }
             read: (url, o = {}) => host.web.read(String(url), { signal: o.signal || null }), // → { url, title, text, links: [{ text, url }] }
         }),
+        // Code nobody vouches for, in a closed page (sandbox.js): no Node, no files, no internet, no SillyTavern. What it may do is what
+        // `ask(name, args)` does for it, for the names in `can`. names(code) → the tools it has; run(code, tool, args, …) → its answer.
+        sandbox: Object.freeze({
+            names: (code, o = {}) => host.sandbox.names(String(code), { ms: Math.min(60000, Number(o.ms) || 10000), signal: o.signal || null }),
+            run: (code, tool, args, o = {}) => host.sandbox.run(String(code), String(tool), args, { can: Array.isArray(o.can) ? o.can.map(String) : [], ask: typeof o.ask === 'function' ? o.ask : null, ms: Math.min(120000, Number(o.ms) || 30000), signal: o.signal || null }),
+        }),
         // Before changing SillyTavern's files: record the change (copies of the
         // files it will touch, in <extension>/user/changes). See changes.js.
         changes: openJournal(path.join(dir, id)),

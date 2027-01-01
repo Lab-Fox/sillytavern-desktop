@@ -98,6 +98,7 @@ function missingTarget(p, shown, { names = null, making = [], others = [] } = {}
     if (op === 'switch_extension') return shown?.problem || null;
     if (['switch_to', 'save_connection_profile', 'edit_authors_note'].includes(op)) return shown ? shown.problem || null : 'it couldn\'t be read';
     if (op === 'change_setting') return shown ? shown.problem || null : 'SillyTavern\'s settings couldn\'t be read';
+    if (op === 'install_plugin') return shown ? shown.problem || null : 'what you tried last couldn\'t be read';
     if (op === 'install_extension') return shown ? shown.problem || null : 'what you tried last couldn\'t be read';
     const link = op === 'edit_card' && p.field === 'lorebook' ? p.set : op === 'create_card' ? p.fields?.lorebook : null;
     if (link && !making.includes(link) && no(names?.lorebooks, names?.lorebooks?.includes(link))) return `there is no lorebook "${link}": look it up with list_lorebooks, or propose create_lorebook first`;
@@ -132,7 +133,7 @@ function sameChange(a, b) {
     if (a.op !== b.op) return false;
     const eq = k => same(a[k], b[k]);
     switch (a.op) {
-        case 'change_look': case 'install_extension': return true; // (one look at a time, and what was tried last)
+        case 'change_look': case 'install_extension': case 'install_plugin': return true; // (one look at a time, and what was tried last)
         case 'switch_extension': return eq('folder');
         case 'change_setting': return eq('setting');
         case 'switch_to': return eq('what');

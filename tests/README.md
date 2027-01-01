@@ -179,3 +179,7 @@ Run `stale.mjs` before `suite.mjs` in a fresh test copy only if you restart in b
 - Always use a separate `--user-data-dir` and a throwaway SillyTavern clone. Keep both off the C: drive where you can.
 - Never run the installer on a PC where the app is installed for real: it replaces that copy.
 - Never press Enter in SillyTavern's chat box in a test: it calls the AI provider.
+
+## The closed page for plugins
+
+`node node_modules/electron/cli.js tests/sandbox/main.mjs` runs `sandbox.js` in a real Electron without the app, and tries to get out of it: a server on this PC stands for "outside" and must never be asked. In the app, `plugins92` covers a plugin from being made to being deleted, `skills91` skills in the open format, and `mem88` long notes, the size of memory and house rules.

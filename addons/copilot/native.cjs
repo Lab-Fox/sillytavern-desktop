@@ -49,7 +49,7 @@ function opTool(name, note) {
 }
 const EXTRA = [
     fn('ask_user', 'Asks the user one short question they must answer before you can go on. Their answer is their next message.', { type: 'object', properties: { question: TYPE.string, choices: say(TYPE['string[]'], '2 to 4 full answers, the best one first') }, required: ['question'] }),
-    fn('remember', 'Keeps one line in your memory (see Memory).', { type: 'object', properties: { about: { type: 'string', enum: ['user', 'setup', 'card'] }, text: TYPE.string, avatar: say(TYPE.string, 'about a card that isn\'t the open one'), id: say(TYPE.string, 'a line you have, to change or forget it'), forget: TYPE.bool } }),
+    fn('remember', 'Keeps one line in your memory (see Memory).', { type: 'object', properties: { about: { type: 'string', enum: ['user', 'setup', 'card', 'preset'] }, text: say(TYPE.string, 'one line, at most 300 characters'), details: say(TYPE.string, 'anything longer that belongs to it, like a list of links'), avatar: say(TYPE.string, 'about a card that isn\'t the open one'), name: say(TYPE.string, 'about a preset that isn\'t the selected one'), until: say(TYPE.string, 'the last day it counts, like 2027-01-31; only when it ends'), id: say(TYPE.string, 'a line you have, to change or forget it'), forget: TYPE.bool } }),
     fn('plan', 'For a big job only: the whole list of its steps, each time one changes.', { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { text: TYPE.string, state: { type: 'string', enum: ['todo', 'doing', 'done', 'dropped'] } }, required: ['text'] } } }, required: ['steps'] }),
 ];
 // Quiet ones only when the request tells of them (a playbook, <internet>, a long text). notes: what the instructions say about each change.
