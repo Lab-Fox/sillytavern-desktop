@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat</title>
+<link rel="stylesheet" href="_app/page.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM14 6l4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v15M5 12l7 7 7-7"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+</svg>
+<div id="side">
+  <button class="btn primary sm" id="btnNew"><svg class="i"><use href="#i-plus"/></svg>New chat</button>
+  <nav id="list" aria-label="Chats"></nav>
+</div>
+<main>
+  <div id="top">
+    <button class="btn sm" id="btnModel" aria-haspopup="dialog" aria-expanded="false"><span id="modelName"></span><svg class="i"><use href="#i-open"/></svg></button>
+    <span class="muted small" id="serviceName"></span>
+  </div>
+  <div id="pop" class="card" role="dialog" aria-label="Model" hidden>
+    <div class="row" id="connRow"><select id="conn" aria-label="Connection"></select><button class="btn sm ghost" id="btnConnEdit">Change</button></div>
+    <div class="row"><input id="find" type="search" placeholder="Search models" aria-label="Search models" spellcheck="false"><button class="btn sm ghost" id="btnAgain" title="Ask for the list again" aria-label="Ask for the list again"><svg class="i"><use href="#i-refresh"/></svg></button></div>
+    <label class="tick" id="subRow" hidden><input type="checkbox" id="sub"> Only what my subscription has</label>
+    <div id="models"></div>
+    <p class="small muted" id="modelsNote" role="status"></p>
+  </div>
+  <div id="scroll"><div id="log" aria-live="off"></div></div>
+  <button class="btn sm" id="btnDown" title="To the end" aria-label="To the end" hidden><svg class="i"><use href="#i-down"/></svg></button>
+  <div id="bottom">
+    <p class="err small" id="problem" role="alert" hidden></p>
+    <div class="card" id="box">
+      <textarea id="text" rows="1" placeholder="Write a message…" aria-label="Message"></textarea>
+      <div class="row end"><button class="btn sm primary" id="btnSend">Send</button></div>
+    </div>
+  </div>
+  <div id="formBack" hidden>
+    <form id="form" class="card" novalidate>
+      <h2 id="formTitle"></h2>
+      <div class="field"><label for="fService">Service</label><select id="fService"></select></div>
+      <div class="field" id="fRegionRow"><label for="fRegion">Which one</label><select id="fRegion"></select></div>
+      <div class="field" id="fUrlRow"><label for="fUrl">Address</label><input id="fUrl" type="text" placeholder="http://127.0.0.1:5001/v1" spellcheck="false"></div>
+      <div class="field" id="fKeyRow"><label for="fKey">Key</label><select id="fKey"></select></div>
+      <div class="field" id="fNewRow"><input id="fNew" type="password" placeholder="Paste the key" aria-label="New key" autocomplete="off" spellcheck="false"><p class="small muted">Windows encrypts it, and it only goes to this service.</p></div>
+      <div class="field" id="fNameRow"><label for="fName">Name</label><input id="fName" type="text" maxlength="60" placeholder="As the service"></div>
+      <p class="err small" id="fErr" role="alert"></p>
+      <div class="row"><button class="btn primary" id="btnSave">Save</button><button class="btn ghost" type="button" id="btnCancel">Cancel</button><span class="gap"></span><button class="btn ghost danger" type="button" id="btnRemove">Remove</button></div>
+    </form>
+  </div>
+  <div id="toast" class="card" role="status" hidden><span id="toastText"></span><button class="link" id="btnUndo">Undo</button></div>
+</main>
+<script src="_app/page.js"></script>
+<script type="module" src="page.js"></script>
+</body>
+</html>

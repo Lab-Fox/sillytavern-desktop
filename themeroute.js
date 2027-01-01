@@ -12,10 +12,11 @@ import fs from 'fs';
 
 // Before the app is ready, as Electron requires. corsEnabled is what lets a
 // file:// page use a web font from here.
-protocol.registerSchemesAsPrivileged([{
-    scheme: 'st-theme',
+// (st-addon: an add-on's page in the launcher, addonpages.js. This can be called once only.)
+protocol.registerSchemesAsPrivileged(['st-theme', 'st-addon'].map(scheme => ({
+    scheme,
     privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true },
-}]);
+})));
 
 // Pictures, video and fonts. A theme's CSS is checked first, and pages get the
 // checked text. The one place for HTML and scripts is a theme's scene/ folder:
@@ -32,7 +33,7 @@ const APP_ORIGIN = 'file://';
 const PACKAGE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const BAD_NAME = /[\\:*?"<>|\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
-const inside = (root, file) => {
+export const inside = (root, file) => {
     const rel = path.relative(root, file);
     return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 };

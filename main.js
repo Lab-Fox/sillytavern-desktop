@@ -19,6 +19,7 @@ import { check as checkTheme } from './themecheck.js';
 import { StWindow, windowOf, isKeptReadyHidden } from './shell.js';
 import { MODES as LAYERS, shiftDown } from './winlayer.js';
 import { initThemeRoute, guardFileRequests } from './themeroute.js';
+import { initAddonPages } from './addonpages.js';
 import * as instances from './instances.js';
 import { createBench } from './bench.js';
 import { createWeb } from './web.js';
@@ -1843,7 +1844,11 @@ function syncOneWindow() {
     launcherTaskbar();
 }
 
+// Pages of add-ons in the launcher: what its sidebar needs.
+const extPages = () => ext.launcherPages().map(({ id, name, icon, file }) => ({ id, name, icon, url: `st-addon://${id.toLowerCase()}/${file}` }));
+const toLauncher = (channel, ...args) => { if (launcherWin && !launcherWin.isDestroyed()) launcherWin.webContents.send(channel, ...args); };
 function notifyAddonsChanged() {
+    toLauncher('ext-pages', extPages());
     for (const w of stWins) {
         if (w.isDestroyed()) continue;
         w.push();
@@ -2883,6 +2888,10 @@ ipcMain.handle('chrome-ext-update', async () => {
     return crx.list();
 });
 ipcMain.handle('ext:page-invoke', (e, id, channel, args) => ext.pageInvoke(e.sender, id, channel, Array.isArray(args) ? args : []));
+ipcMain.handle('ext:pages', () => extPages());
+ipcMain.handle('ext:page-call', async (_e, id, channel, args) => {
+    try { return { value: await ext.launcherInvoke(id, channel, Array.isArray(args) ? args : []) }; } catch (err) { return { error: err?.message || String(err) }; } // (only the message crosses)
+});
 ipcMain.handle('ext:panel', (_e, id) => (ext.isValidId(id) && settings.desktopExtensions[id] ? ext.panelCode(id) : null));
 ipcMain.handle('ext:invoke', (_e, id, channel, args) => ext.invoke(id, channel, Array.isArray(args) ? args : []));
 ipcMain.handle('ext:add-example', () => ext.addExample(EXAMPLE_EXTENSION));
@@ -3990,6 +3999,7 @@ if (gotLock) {
                 notifyAddonsChanged();
             },
             sidepanelSend: (id, message) => side.send(id, message),
+            launcherPageSend: (id, message) => toLauncher('ext-page-message', id, JSON.parse(JSON.stringify(message ?? null))),
             sidepanelOpen: id => {
                 const w = [...stWins].filter(x => !x.isDestroyed() && !x.hidden).sort((a, b) => b.win.isFocused() - a.win.isFocused())[0];
                 if (!w || !ext.sidepanels().some(p => p.id === id)) return false;
@@ -4046,6 +4056,7 @@ if (gotLock) {
         initChrome();
         themes.initThemes(USER_DATA);
         initThemeRoute(themes.packagesDir());
+        initAddonPages({ page: id => ext.launcherPages().find(p => p.id.toLowerCase() === id), appDir: __dirname });
         guardFileRequests(session.defaultSession, __dirname, url => logLine(`Blocked a page from loading ${url}`));
         attachNoZip(session.defaultSession, nozipCheck);
         // Performance info (cores, memory, graphics card) in the background:

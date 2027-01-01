@@ -48,7 +48,7 @@ export const drop = (list, x) => { const i = list.indexOf(x); if (i >= 0) list.s
 function readManifest(id) {
     const m = JSON.parse(fs.readFileSync(path.join(dir, id, MANIFEST), 'utf8'));
     if (!m || typeof m !== 'object') throw new Error('manifest.json is not an object.');
-    for (const k of ['main', 'panel', 'sidepanel']) {
+    for (const k of ['main', 'panel', 'sidepanel', 'page']) {
         if (m[k] == null) continue;
         const file = path.resolve(dir, id, String(m[k]));
         if (!file.startsWith(path.resolve(dir, id) + path.sep)) throw new Error(`"${k}" must point inside the extension folder.`);
@@ -90,7 +90,7 @@ export async function activateEnabled() {
 
 export async function activate(id) {
     if (loaded.has(id)) await deactivate(id);
-    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), charButtons: new Map(), events: [] };
+    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), launcherHandlers: new Map(), charButtons: new Map(), events: [] };
     const entry = { manifest: null, module: null, reg, error: '', icon: 'fa-solid fa-puzzle-piece', badge: 0 };
     loaded.set(id, entry);
     try {
@@ -139,6 +139,7 @@ function undo(entry) {
     reg.pageHandlers.clear();
     reg.panelHandlers.clear();
     reg.panelOpen.clear();
+    reg.launcherHandlers.clear();
     reg.charButtons.clear();
     for (const s of reg.styles) removeStyle(s);
     reg.styles.length = 0;
@@ -312,6 +313,13 @@ function makeApi(id, entry) {
                 host.changed?.();
                 return next;
             },
+        }),
+        // The add-on's own page in the launcher (manifest "page", addonpages.js).
+        launcherPage: Object.freeze({
+            // The page calls it with desktopPage.invoke(channel, ...args).
+            handle(channel, fn) { reg.launcherHandlers.set(String(channel), fn); },
+            // To the page, if it is open (JSON-serialisable).
+            send: message => host.launcherPageSend?.(id, message),
         }),
         // Buttons and notices in SillyTavern's character edit form.
         character: Object.freeze({
@@ -578,6 +586,22 @@ export async function clickCharacterButton(extId, btnId, avatar, wc) {
         say(id, `ERROR in character.button "${bId}" click: ${err.message}`);
         return { ok: false, error: err.message };
     }
+}
+// Pages in the launcher: of every add-on that is on. icon: a name from the launcher's own icons.
+export function launcherPages() {
+    const out = [];
+    for (const [id, entry] of loaded) {
+        const m = entry.manifest;
+        if (entry.error || !m?.page) continue;
+        const file = path.join(dir, id, String(m.page));
+        out.push({ id, name: String(m.name || id).slice(0, 24), icon: /^[a-z]{1,20}$/.test(m.pageIcon) ? m.pageIcon : 'puzzle', root: path.dirname(file), file: path.basename(file) });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+export async function launcherInvoke(id, channel, args) {
+    const fn = loaded.get(String(id))?.reg.launcherHandlers.get(String(channel));
+    if (!fn) throw new Error(`No handler for ${channel}`);
+    return fn(...args);
 }
 export async function panelInvoke(id, channel, args) {
     const fn = loaded.get(id)?.reg.panelHandlers.get(String(channel));

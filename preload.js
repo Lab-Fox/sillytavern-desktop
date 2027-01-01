@@ -234,6 +234,11 @@ contextBridge.exposeInMainWorld('desktop', {
     extInvoke: (id, channel, ...args) => invoke('ext:invoke', id, channel, args),
     extAddExample: () => invoke('ext:add-example'),
     extRemove: id => invoke('ext:remove', id),
+    // an add-on's own page in the launcher (addonpages.js)
+    extPages: () => invoke('ext:pages'),
+    extPageCall: (id, channel, args) => invoke('ext:page-call', id, channel, args),
+    onExtPages: on('ext-pages'),
+    onExtPageMessage: on('ext-page-message'),
     addons: fresh => invoke('addons', fresh),
     addonInstall: id => invoke('addon-install', id),
     chromeExtList: () => invoke('chrome-ext-list'),

@@ -1,0 +1,36 @@
+/* The launcher's look for an add-on's page (addonpages.js). The variables come from the launcher, with its theme. */
+@font-face { font-family: "Pixelify Sans"; src: url("fonts/pixelify-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+@font-face { font-family: "Pixelify Sans"; src: url("fonts/pixelify-sans-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "VT323"; src: url("fonts/vt323-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Departure Mono"; src: url("fonts/departure-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "DotGothic16"; src: url("fonts/dotgothic16-latin-400-normal.woff2") format("woff2"); }
+[hidden] { display: none !important; }
+* { margin: 0; padding: 0; box-sizing: border-box; border-radius: 0; }
+html, body { height: 100%; }
+html:not([data-ready]) body { visibility: hidden; }
+body { color: var(--text); font: 15px/1.5 var(--body-font); letter-spacing: .2px; overflow: hidden; user-select: none; -webkit-font-smoothing: none; }
+button { font: inherit; color: inherit; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: square; stroke-linejoin: miter; flex-shrink: 0; shape-rendering: crispEdges; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: var(--border-w) solid var(--border); border-radius: var(--btn-radius); background: var(--btn-bg); color: var(--text); padding: 6px 13px; cursor: pointer; font-size: 15px; white-space: nowrap; box-shadow: var(--shadow-btn); transition: var(--transition); }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--title); }
+.btn:active:not(:disabled) { transform: var(--btn-press); box-shadow: none; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--btn-primary-bg); border-color: var(--accent2); color: var(--on-accent); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent2); color: var(--on-accent); }
+.btn.ghost { background: transparent; box-shadow: none; }
+.btn.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+.btn.sm { padding: 3px 10px; font-size: 14px; }
+.link { background: none; border: 0; color: var(--accent2); cursor: pointer; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.link:hover { color: var(--title); }
+.muted { color: var(--muted); } .small { font-size: 13.5px; } .err { color: var(--bad); }
+.card { background: var(--card-bg); border: var(--border-w) solid var(--border); border-radius: var(--card-radius); box-shadow: var(--shadow-card); }
+.field label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+input:not([type=checkbox], [type=radio]), select, textarea { width: 100%; background: var(--input-bg); color: var(--title); border: var(--border-w) solid var(--border); border-radius: var(--input-radius); padding: 6px 10px; font: inherit; outline: none; user-select: text; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+::placeholder { color: var(--muted); opacity: .8; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); cursor: pointer; }
+select { cursor: pointer; } select option, select optgroup { background: var(--panel); color: var(--text); }
+:is(button, a, [tabindex]):focus-visible { outline: var(--px) solid var(--accent2); outline-offset: 1px; }
+::-webkit-scrollbar { width: var(--scrollbar-w); height: var(--scrollbar-w); }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 3px solid var(--scrollbar-track); }

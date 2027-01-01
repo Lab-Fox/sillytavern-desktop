@@ -61,7 +61,8 @@ An extension's main module runs inside the app with **full access to your PC**, 
 | `main` | no | Main module, a path inside the extension folder |
 | `panel` | no | Launcher panel script, a path inside the extension folder |
 | `sidepanel` | no | An HTML page docked on the right of the SillyTavern window, a path inside the extension folder (needs app 1.9.0; see below) |
-| `uses` | no | What it does, shown to users before they install it: `pages`, `contextMenu`, `menu`, `panel`, `download`, `spellcheck`, `files` (reads SillyTavern's files). Only a description: the main module can do anything either way |
+| `page`, `pageIcon` | no | An HTML page of its own in the launcher, with a button in its sidebar, and the name of one of the launcher's icons for it, such as `chat` (needs app 1.9.3; see below) |
+| `uses` | no | What it does, shown to users before they install it: `pages`, `contextMenu`, `menu`, `panel`, `page`, `download`, `spellcheck`, `files` (reads SillyTavern's files). Only a description: the main module can do anything either way |
 
 ## The main module
 
@@ -126,6 +127,7 @@ export function deactivate() {}
 | `api.sidepanel.send(message)` | Sends plain data to every open side panel of your extension, in order |
 | `api.sidepanel.open()` | Shows your side panel in the SillyTavern window in front, in place of another add-on's. For your own right-click and menu entries: call it only when the user asked for it. Returns `false` when there is no window to show it in (needs app 1.9.2: `api.sidepanel.open?.()`) |
 | `api.sidepanel.onOpen(fn)` | `fn()` runs when a side panel of yours has loaded (opened, or its page reloaded): send it what it should show. Returns an unsubscribe function |
+| `api.launcherPage.handle(channel, fn)` / `.send(message)` | For your own page in the launcher: answers its `desktopPage.invoke(channel, ...args)`, and sends it plain data (needs app 1.9.3) |
 | `api.handle(channel, fn)` | Lets your launcher panel call `fn` with `ext.invoke(channel, ...args)`. Return a value (or a promise) to answer |
 
 ### Right-click menu entries
@@ -234,6 +236,23 @@ panel.querySelector('button').onclick = () => ext.invoke('hello');
 The launcher's classes make a panel look native: `btn` (`sm`, `primary`, `ghost`), `row`, `stack`, `field` with a `label` and `input`, `muted`, `small`. Colors come from the launcher theme through CSS variables like `var(--accent)` and `var(--text)`.
 
 The panel only appears while the extension is on.
+
+## A page in the launcher
+
+If the manifest has `page`, the launcher's sidebar gets a button with your add-on's name while it is on. The page is loaded at the first click and stays loaded while other pages are shown.
+
+Put it in a folder of its own, such as `page/index.html`: it can only load files from the folder it is in (and folders below), and nothing from the internet. It runs in a sealed frame, without Node and without the rest of the launcher. Scripts must be files; `style` attributes work. Start with the app's two files:
+
+```html
+<link rel="stylesheet" href="_app/page.css">   <!-- the launcher's look: btn, card, field, inputs -->
+<script src="_app/page.js"></script>           <!-- window.desktopPage -->
+<script src="page.js"></script>
+```
+
+- `desktopPage.invoke(channel, ...args)`: calls a handler registered with `api.launcherPage.handle`, returns a promise of its answer.
+- `desktopPage.onMessage(fn)`: `fn(message)` for every `api.launcherPage.send`.
+
+The launcher's theme is there as the same CSS variables it uses itself (`var(--bg)`, `var(--accent)`, …), also when the theme changes. Nothing is kept in the page (no `localStorage`): save through your main module. Links don't open by themselves; let your main module open them. [`addons/chat`](addons/chat) is a complete example.
 
 ## The side panel
 

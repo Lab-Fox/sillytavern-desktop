@@ -1,0 +1,11 @@
+{
+    "name": "Chat",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "A plain chat with an AI, in the launcher: pick a service and a model, and write. Works while SillyTavern is stopped. Chats stay on this PC, apart from SillyTavern's.",
+    "minAppVersion": "1.9.2",
+    "main": "main.cjs",
+    "page": "page/index.html",
+    "pageIcon": "chat",
+    "uses": ["page"]
+}
