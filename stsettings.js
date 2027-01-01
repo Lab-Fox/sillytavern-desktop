@@ -97,3 +97,71 @@ export async function extensionsPage() {
     const off = E.extension_settings.disabledExtensions || [];
     return { list: E.extensionNames.map(id => { const m = E.getExtensionManifest?.(id) || {}; return { id: String(id), name: String(m.display_name || id).slice(0, 80), version: String(m.version || '').slice(0, 20), on: !off.includes(id) }; }) };
 }
+
+// What is chosen in SillyTavern (the preset, the persona, the Connection Profile), another one chosen as by hand, the Connection
+// Profile saved with what is set now, and the Author's Note of the open chat.
+export async function switchesPage({ op = 'get', what = '', value = null, expect = null, chatId = null } = {}) {
+    const S = await import('/script.js'), c = SillyTavern.getContext(), cm = c.extensionSettings?.connectionManager;
+    if (!S.settingsReady) return { refused: 'SillyTavern is still starting.' };
+    const wait = async (ok, ms = 12000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (await ok()) return true; return false; };
+    const pm = () => c.getPresetManager('openai'), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), $ = i => document.getElementById(i);
+    const lists = {
+        preset: async () => {
+            if (c.mainApi !== 'openai') return { none: 'SillyTavern is set to Text Completion: chat completion presets don\'t count there.' };
+            const m = pm(), name = m.getSelectedPresetName(), file = m.getCompletionPresetByName(name), O = await import('/scripts/openai.js'), oai = c.chatCompletionSettings;
+            // (what is different from the saved preset would be lost)
+            const text = l => (l || []).map(p => [p.identifier, p.content ?? '', p.role ?? '']), order = l => (l || []).find(x => String(x.character_id) === '100001')?.order?.map(x => [x.identifier, !!x.enabled]);
+            const unsaved = !!file && (Object.entries(O.settingsToUpdate || {}).some(([k, [, s, , connection]]) => !connection && file[k] !== undefined && typeof file[k] !== 'object' && String(file[k]) !== String(oai[s])) || !same(text(file.prompts), text(oai.prompts)) || !same(order(file.prompt_order), order(oai.prompt_order)));
+            return { now: name, names: m.getAllPresets().map(n => ({ v: n, t: n })), ...(unsaved ? { unsaved } : {}) };
+        },
+        persona: async () => ({ now: (await import('/scripts/personas.js')).user_avatar || null, names: Object.entries(c.powerUserSettings.personas || {}).map(([v, t]) => ({ v, t: String(t || v) })) }),
+        connection_profile: async () => ((c.extensionSettings.disabledExtensions || []).includes('connection-manager') || !cm || !$('connection_profiles') ? { none: 'SillyTavern\'s Connection Profiles are switched off.' }
+            : { now: cm.selectedProfile || null, names: (cm.profiles || []).map(p => ({ v: p.id, t: p.name, about: [p.api, p.model, p.preset && `preset ${p.preset}`].filter(Boolean).join(', ') })) }),
+    };
+    if (op === 'get' || op === 'set') {
+        if (!Object.hasOwn(lists, what)) return { refused: 'That can\'t be switched.' };
+        const at = await lists[what]();
+        if (op === 'get' || at.none) return at;
+        if (!same(at.now, expect)) return { changed: true, now: at.now };
+        if (S.isGenerating?.() || document.body.dataset.generating) return { refused: 'The AI is still answering. Try again when it has finished.' };
+        if (what === 'preset') await pm().selectPreset(pm().findPreset(value));
+        else if (what === 'persona') await (await import('/scripts/personas.js')).setUserAvatar(value, { toastPersonaNameChange: false });
+        else { const s = $('connection_profiles'); s.value = value || ''; s.dispatchEvent(new Event('change')); }
+        const ok = await wait(async () => same((await lists[what]()).now, value));
+        await S.saveSettings();
+        return { ok, now: (await lists[what]()).now };
+    }
+    const profile = () => (cm?.profiles || []).find(p => p.id === cm.selectedProfile) || null;
+    if (op === 'profile') return profile() ? { profile: profile() } : { missing: true };
+    if (op === 'profileSave') {
+        const before = profile(); if (!before) return { missing: true };
+        const was = structuredClone(before), heard = new Promise(r => { c.eventSource.once(c.eventTypes.CONNECTION_PROFILE_UPDATED, () => r(true)); setTimeout(() => r(false), 12000); });
+        $('update_connection_profile').click();
+        const ok = await heard; await S.saveSettings();
+        return { ok, before: was, after: structuredClone(profile()) };
+    }
+    if (op === 'profilePut') {
+        const p = (cm?.profiles || []).find(x => x.id === value?.id); if (!p) return { missing: true };
+        if (!same(p, expect)) return { changed: true };
+        for (const k of Object.keys(p)) delete p[k]; Object.assign(p, value); await S.saveSettings(); return { ok: true };
+    }
+    // ---- the Author's Note: { text, position: 'after' | 'chat' | 'before', depth, every, role } ----
+    const PLACE = ['after', 'chat', 'before'], ROLE = ['system', 'user', 'assistant'], md = c.chatMetadata || {}, id = c.getCurrentChatId?.() || null;
+    const note = () => ({ text: String(md.note_prompt || ''), position: PLACE[Number(md.note_position ?? 1)] || 'chat', depth: Number(md.note_depth ?? 4), every: Number(md.note_interval ?? 1), role: ROLE[Number(md.note_role ?? 0)] || 'system' });
+    if (!id) return { none: 'No chat is open.' };
+    if (op === 'note') return { chatId: id, note: note() };
+    if (op === 'noteSet') {
+        if (id !== chatId) return { refused: 'That note belongs to another chat: open that one first.' };
+        if (!same(note(), expect)) return { changed: true, note: note() };
+        const put = (el, v) => { el.value = String(v); for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); };
+        if ('text' in value) put($('extension_floating_prompt'), value.text);
+        if ('every' in value) put($('extension_floating_interval'), value.every);
+        if ('depth' in value) put($('extension_floating_depth'), value.depth);
+        if ('role' in value) put($('extension_floating_role'), ROLE.indexOf(value.role));
+        if ('position' in value) document.querySelector(`input[name="extension_floating_position"][value="${PLACE.indexOf(value.position)}"]`)?.click();
+        await wait(() => Object.entries(value).every(([k, v]) => same(note()[k], v)), 3000);
+        await c.saveMetadata();
+        return { ok: true, note: note() };
+    }
+    return { refused: 'Unknown.' };
+}

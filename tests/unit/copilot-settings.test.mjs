@@ -79,3 +79,39 @@ test('what is open: the connection and Prompt Post-Processing, and what that doe
     assert.match(say('semi_tools'), /Connection Profile Main, nanogpt, model glm; Prompt Post-Processing: semi-strict \(.*as User.*\), tool calls are kept/); assert.match(say(''), /Post-Processing: none/); assert.match(say('claude'), /: merge \(neighbours/); assert.match(say('single', { squash: true }), /one User message.*"Squash system messages" is on/); assert.match(say('<now>x'), /Post-Processing: nowx/); assert.doesNotMatch(prompt.nowText({ mainApi: 'textgenerationwebui', connection: null }), /Post-Processing/);
 });
 test('the reply format takes it', () => { const r = protocol.parse('{"say":"Ok.","proposals":[{"op":"change_setting","setting":"world_info","value":["Harbor"],"why":"x"},{"op":"switch_extension","folder":"My-Ext","on":false,"why":"y"}]}'); assert.ok(r.ok, r.error); assert.equal(r.proposals?.length ?? r.reply?.proposals?.length, 2); });
+
+// ---- Batch 79: another preset, persona or profile; the profile saved; the Author's Note ----
+const W2 = require('../../addons/copilot/switches.cjs');
+function switchWorld() {
+    const journal = new Map(), s = { preset: 'House', persona: 'me.png', connection_profile: 'p1', unsaved: false, chat: 'c1', note: { text: 'Calm.', position: 'chat', depth: 4, every: 1, role: 'system' }, profile: { id: 'p1', name: 'Main', model: 'a', 'api-url': 'http://secret.example' }, live: 'b' };
+    const names = { preset: ['House', 'Quiet'].map(v => ({ v, t: v })), persona: [{ v: 'me.png', t: 'Wren' }, { v: 'x.png', t: 'Twin' }, { v: 'y.png', t: 'Twin' }], connection_profile: [{ v: 'p1', t: 'Main', about: 'custom, a' }, { v: 'p2', t: 'Fast', about: 'nanogpt, b' }] };
+    const page = async (n, a) => { if (n !== 'switches') throw new Error(n); const E = JSON.stringify;
+        if (a.op === 'get') return { now: s[a.what], names: names[a.what], ...(a.what === 'preset' && s.unsaved ? { unsaved: true } : {}) };
+        if (a.op === 'set') { if (E(s[a.what]) !== E(a.expect)) return { changed: true }; s[a.what] = a.value; return { ok: true, now: a.value }; }
+        if (a.op === 'profile') return s.connection_profile ? { profile: { ...s.profile } } : { missing: true };
+        if (a.op === 'profileSave') { const before = { ...s.profile }; s.profile.model = s.live; return { ok: true, before, after: { ...s.profile } }; }
+        if (a.op === 'profilePut') { if (E(s.profile) !== E(a.expect)) return { changed: true }; s.profile = { ...a.value }; return { ok: true }; }
+        if (a.op === 'note') return { chatId: s.chat, note: { ...s.note } };
+        if (a.op === 'noteSet') { if (E(s.note) !== E(a.expect)) return { changed: true }; Object.assign(s.note, a.value); return { ok: true, note: { ...s.note } }; } };
+    return { s, journal, api: { sillytavern: { folder: () => '.', request: async () => ({ handle: 'default-user' }), page }, changes: { record: async x => { journal.set('j', x); return 'j'; }, finish: async () => {}, get: () => journal.get('j') } } };
+}
+const make = async (w, p) => ({ ...p, shown: await W2.currentOf(w.api, p) });
+test('switching: by name, never a guess, and back again', async () => {
+    const w = switchWorld(), p = await make(w, { op: 'switch_to', what: 'preset', name: 'quiet' }), r = await W2.apply(w.api, p); assert.ok(r.ok, r.error); assert.equal(w.s.preset, 'Quiet'); assert.ok((await W2.undo(w.api, r.change, w.journal.get('j'))).ok); assert.equal(w.s.preset, 'House');
+    assert.match((await make(w, { op: 'switch_to', what: 'persona', name: 'Twin' })).shown.problem, /2 personas.*ask the user/); assert.match((await make(w, { op: 'switch_to', what: 'theme', name: 'x' })).shown.problem, /must be one of/); assert.match((await make(w, { op: 'switch_to', what: 'preset', name: 'House' })).shown.problem, /already/); assert.ok((await make(w, { op: 'switch_to', what: 'profile', name: 'Fast' })).shown.alone);
+});
+test('a preset with unsaved changes: warned, and never lost behind the user\'s back', async () => {
+    const w = switchWorld(), p = await make(w, { op: 'switch_to', what: 'preset', name: 'Quiet' }); w.s.unsaved = true; assert.match((await W2.apply(w.api, p)).error, /aren't saved/); assert.equal(w.s.preset, 'House');
+    const q = await make(w, { op: 'switch_to', what: 'preset', name: 'Quiet' }); assert.ok(q.shown.unsaved && q.shown.alone); const r = await W2.apply(w.api, q); assert.ok(r.ok); assert.match((await W2.undo(w.api, r.change, w.journal.get('j'))).error, /aren't saved/); assert.equal(w.s.preset, 'Quiet');
+});
+test('the Connection Profile: saved, put back, not over a later change', async () => {
+    const w = switchWorld(), p = await make(w, { op: 'save_connection_profile' }), r = await W2.apply(w.api, p); assert.ok(r.ok, r.error); assert.equal(w.s.profile.model, 'b'); w.s.profile.model = 'c'; assert.ok((await W2.undo(w.api, r.change, w.journal.get('j'))).conflict); w.s.profile.model = 'b'; assert.ok((await W2.undo(w.api, r.change, w.journal.get('j'))).ok); assert.equal(w.s.profile.model, 'a');
+});
+test('the Author\'s Note: only what was given changes, in its own chat', async () => {
+    const w = switchWorld(), p = await make(w, { op: 'edit_authors_note', text: 'Tense.', depth: 2 }), r = await W2.apply(w.api, p); assert.ok(r.ok, r.error); assert.deepEqual(w.s.note, { text: 'Tense.', position: 'chat', depth: 2, every: 1, role: 'system' }); w.s.chat = 'c2'; assert.match((await W2.undo(w.api, r.change, w.journal.get('j'))).error, /another chat/); w.s.chat = 'c1'; w.s.note.text = 'Mine.'; assert.ok((await W2.undo(w.api, r.change, w.journal.get('j'))).conflict); assert.ok((await W2.undo(w.api, r.change, w.journal.get('j'), { choice: 'mine' })).ok); assert.equal(w.s.note.text, 'Calm.');
+    assert.match((await make(w, { op: 'edit_authors_note', role: 'boss' })).shown.problem, /one of/); assert.match((await make(w, { op: 'edit_authors_note' })).shown.problem, /changes nothing/);
+});
+test('the setup tells extensions, what the model takes, and Text Completion', () => {
+    assert.match(prompt.setupText({ overview: { characters: { count: 0, recent: [] }, lorebooks: { count: 0, list: [] }, presets: { count: 0, list: [] }, personas: { count: 0, list: [] }, extensions: ['My Ext'], profiles: [{ name: 'Fast', model: 'glm' }] } }), /Connection Profiles: Fast \(glm\)\..*that are on: My Ext\./s);
+    assert.match(prompt.nowText({ mainApi: 'openai', connection: { post: '', fit: { no: ['top_k'], effort: ['low', 'max'] } } }), /doesn't take: top_k \(not sent\).*reasoning effort: low, max/); assert.match(prompt.nowText({ mainApi: 'textgenerationwebui', textApi: { type: 'koboldcpp', model: 'x', context: 'ChatML', instruct: '', sysprompt: '' } }), /Text Completion, koboldcpp, model x; context template ChatML, instruct mode off/);
+});

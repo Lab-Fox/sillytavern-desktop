@@ -102,6 +102,9 @@ const OPS = {
     install_extension: { args: {}, quiet: true },
     change_setting: { args: { setting: 'string', value: 'any' } },
     switch_extension: { args: { folder: 'string', on: 'bool' } },
+    switch_to: { args: { what: 'string', name: 'string' } },
+    save_connection_profile: { args: {} },
+    edit_authors_note: { args: { text: 'string?', position: 'string?', depth: 'int?', every: 'int?', role: 'string?' } },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but
@@ -715,6 +718,9 @@ function targetText(x) {
         case 'save_playbook': return `playbook ${x.name}`;
         case 'change_setting': return `the setting ${x.setting}`;
         case 'switch_extension': return `the extension ${x.folder}`;
+        case 'switch_to': return `the ${x.what} in use`;
+        case 'save_connection_profile': return 'the Connection Profile in use';
+        case 'edit_authors_note': return 'the Author\'s Note';
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }
 }

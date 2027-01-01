@@ -10,6 +10,8 @@ const flat = o => Object.values(o).flat();
 
 // A setting of SillyTavern or an extension, whichever one it is
 const SETTING_WORDS = flat({ en: ['setting', 'settings', 'option', 'options', 'configure', 'configuration', 'config', 'setup', 'set up', 'parameter', 'parameters'], id: ['pengaturan~', 'setelan~', 'opsi~', 'konfigurasi~', 'atur~', 'parameter~'], ja: ['設定', 'オプション', 'パラメータ'], ko: ['설정', '옵션', '매개변수', '파라미터'], zh: ['设置', '設置', '设定', '設定', '选项', '選項', '参数', '參數', '配置'] });
+const PROFILE_WORDS = flat({ en: ['profile', 'profiles', 'connection', 'connections', 'model', 'provider', 'api'], id: ['profil~', 'koneksi~', 'model~', 'penyedia~'], ja: ['プロファイル', '接続', 'モデル'], ko: ['프로필', '연결', '모델'], zh: ['配置文件', '设定档', '設定檔', '连接', '連接', '連線', '模型'] });
+const NOTE_WORDS = flat({ en: ['author\'s note', 'authors note', 'author note', 'an', 'note'], id: ['catatan~'], ja: ['作者ノート', '作者メモ', 'ノート'], ko: ['작가 노트', '작가노트', '노트'], zh: ['作者注', '作者備註', '作者备注', '注释', '備註'] });
 const KIND_WORDS = {
     card: flat({
         en: ['card', 'cards', 'character', 'characters', 'char', 'bot', 'description', 'bio', 'backstory', 'personality', 'scenario', 'first message', 'greeting', 'greetings', 'first greeting', 'intro', 'opening message', 'opening line',
@@ -163,4 +165,4 @@ const STORY_KEEP = ['remember', 'remembers', 'memory', 'keep in mind', 'forget',
 const STORY_WHAT = ['chat', 'conversation', 'messages', 'what happened', 'everything', 'obrolan', 'percakapan', 'pesan', 'semuanya', 'チャット', '会話', '会话', 'これまで', '채팅', '대화', '지금까지', '聊天', '对话', '對話', '之前', '发生', '發生', '剧情', '劇情'];
 const NOT_ONLY = ['말고도', 'not only', 'not just', 'bukan hanya', 'だけでなく', '뿐만 아니라', '不只', '不仅', '不僅'];
 
-module.exports = { SETTING_WORDS, REGEX_WORDS, STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
+module.exports = { PROFILE_WORDS, NOTE_WORDS, SETTING_WORDS, REGEX_WORDS, STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };

@@ -14,6 +14,7 @@ const applier = require('./apply.cjs');
 const looks = require('./looks.cjs');
 const build = require('./build.cjs');
 const repair = require('./repair.cjs');
+const conversation = require('./talk.cjs');
 const pack = require('./pack.cjs');
 const web = require('./web.cjs');
 const applyChat = require('./apply-chat.cjs');
@@ -1626,7 +1627,7 @@ async function editProposal(id, parts, { by = 'user', at: where = null } = {}) {
     const { at, p } = locate(id, where);
     if (!open(p)) throw new Error('That proposal was already decided.');
     if (applying) throw new Error('A change is being applied: wait a moment.');
-    if (p.op === 'change_setting') throw new Error('That can\'t be changed here.');
+    if (['change_setting', 'switch_to', 'save_connection_profile', 'edit_authors_note'].includes(p.op)) throw new Error('That can\'t be changed here.');
     const fields = structuredClone(proposalFields(p));
     for (const [part, value] of Object.entries(parts)) {
         const keys = PART.test(part) ? part.split('.') : [];
@@ -1659,7 +1660,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.op === 'change_setting' && p.shown?.alone ? 'this setting needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.shown?.alone ? 'this one needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1674,6 +1675,9 @@ function targetKey(p) {
         case 'install_extension': return `extension:${p.shown?.folder}`;
         case 'switch_extension': return `extension:${p.folder}`;
         case 'change_setting': return `setting:${p.setting}`;
+        case 'switch_to': return `switch:${p.shown?.what}`;
+        case 'save_connection_profile': return 'profile';
+        case 'edit_authors_note': return 'note';
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1730,6 +1734,71 @@ async function undoAll() {
         if (r?.ok) done.push(id); else failed.push({ id, error: r?.error || 'Undo failed.' });
     }
     return { undone: done.length, stopped: null, failed, waiting };
+}
+// ---- one message out, a branch from it, back to it (talk.cjs) ----
+let taken = null; // what was taken out last, while the app runs: { sid, dir, before, left: the messages after it }
+const marks = s => JSON.stringify(s.messages.map(m => [m.role, m.at]));
+// The session and the message that are meant. i: its place in the list, sent: when it was written
+function pickMessage(i, sent, sid) {
+    const s = currentSession();
+    if (!s || (sid != null && s.id !== sid)) throw new Error('This panel showed another session than the one that is open now (a second window?). Look again.');
+    if (busy) throw new Error('The co-pilot is still answering.');
+    if (applying) throw new Error('A change is being applied: wait a moment.');
+    if (!Number.isInteger(i) || s.messages[i]?.at !== sent) throw new Error('That message isn\'t there any more.');
+    return { s, unit: conversation.unitOf(s.messages, i) };
+}
+function takeOut(s, next) {
+    const dir = sessionsDir();
+    saveSession(next, dir, true);
+    taken = { sid: s.id, dir, before: s, left: marks(next) };
+    push({ type: 'sessions' });
+}
+function messageDelete(i, sent, sid = null) {
+    const { s, unit: [a, b] } = pickMessage(i, sent, sid), kept = conversation.changesOf(s.messages.slice(a, b)).length;
+    takeOut(s, conversation.without(s, a, b));
+    return { ok: true, kept };
+}
+function messageBack(sid = null) {
+    const now = currentSession();
+    if (busy || applying) throw new Error('The co-pilot is busy: wait a moment.');
+    if (!taken || !now || now.id !== taken.sid || (sid != null && now.id !== sid) || sessionsDir() !== taken.dir || marks(now) !== taken.left) { taken = null; throw new Error('The conversation went on since: it can\'t be brought back any more.'); }
+    saveSession(conversation.bringBack(taken.before, now), taken.dir, true);
+    taken = null;
+    push({ type: 'sessions' });
+    return { ok: true };
+}
+function messageBranch(i, sent, sid = null) {
+    const { s, unit: [, b] } = pickMessage(i, sent, sid);
+    // (a text belongs to its session and goes with it: the new one gets its own)
+    const text = x => { if (x.kind !== 'text') return x; try { return { ...x, ref: { ...x.ref, text: texts.save(x.ref.name, texts.read(x.ref.text)).id } }; } catch { return x; } };
+    const n = conversation.branch(s, b, { id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, name: conversation.nameFor(s.name, listSessions().map(x => x.name)), text });
+    saveSession(n, sessionsDir(), true);
+    setOpen(n.id);
+    push({ type: 'sessions' });
+    return { ok: true, name: n.name };
+}
+const sinceThen = (s, b) => conversation.since(s, b, madeAt);
+function messageSince(i, sent, sid = null) {
+    const { s, unit: [, b] } = pickMessage(i, sent, sid), r = sinceThen(s, b);
+    return { messages: r.messages, changes: r.changes.map(p => p.id) };
+}
+// Changes since then are taken back, the newest first; then the messages go. One that the user changed since is never written
+// over: it stays, its card shows both versions, and the messages stay until it is decided. anyway: they go all the same, and
+// what stays keeps its Undo.
+async function goBack(i, sent, { sid = null, anyway = false } = {}) {
+    const { s, unit: [, b] } = pickMessage(i, sent, sid), where = here(), { changes } = sinceThen(s, b), stays = [];
+    if (changes.length && !api.sillytavern.info().running) throw new Error('SillyTavern isn\'t running, so nothing can be taken back.');
+    let undone = 0, reload = false;
+    for (const p of anyway ? [] : changes) {
+        let r = null;
+        if (!p.conflict) { try { r = await undoOne(p.id, undefined, where); } catch (e) { r = { ok: false, error: e.message || String(e) }; } }
+        if (r?.ok && !r.rest) { undone++; reload ||= !!r.reload; } else stays.push({ id: p.id, why: p.conflict || r?.conflict ? 'changed' : r?.error || (r?.rest ? 'Some of its messages were changed since.' : 'It couldn\'t be undone.') });
+    }
+    if (stays.length) return { ok: false, undone, reload, stays };
+    const now = readSession(where.sid, where.dir);
+    if (!now || marks(now) !== marks(s)) throw new Error('The conversation changed meanwhile: look again.');
+    takeOut(now, conversation.backTo(now, b));
+    return { ok: true, undone, reload, kept: anyway ? changes.length : 0 };
 }
 const RETENTION = { days: 30, keep: 200 };
 const retention = () => {
@@ -1969,6 +2038,11 @@ module.exports = {
         h('apply', (id, how) => applyOne(String(id), null, String(how || '')));
         h('applyAll', ids => applyAll(ids));
         h('undoAll', () => undoAll());
+        h('messageDelete', (i, at, sid) => messageDelete(i, at, sid ?? null));
+        h('messageBack', sid => messageBack(sid ?? null));
+        h('messageBranch', (i, at, sid) => messageBranch(i, at, sid ?? null));
+        h('messageSince', (i, at, sid) => messageSince(i, at, sid ?? null));
+        h('goBack', (i, at, o = {}) => goBack(i, at, { sid: o?.sid ?? null, anyway: o?.anyway === true }));
         h('backups', () => ({ ...retention(), size: api.changes.size() }));
         h('retentionSet', (days, keep) => {
             if (applying) throw new Error('A change is being applied: try again in a moment.');

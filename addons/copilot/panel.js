@@ -80,7 +80,7 @@ function render() {
     // The question of the latest reply can be answered with a click.
     const lastAsk = !st.busy && msgs.length && msgs.at(-1).role === 'assistant' && msgs.at(-1).ask ? msgs.length - 1 : -1;
     const busyHere = !!st.busy && st.busy.sessionId === st.current?.id;
-    const items = msgs.map((m, i) => message(m, false, i === lastAsk, leftOut(msgs, i, busyHere), (!msgs[i + 1] || msgs[i + 1].role === 'user') && !(busyHere && i === msgs.length - 1)));
+    const items = msgs.map((m, i) => withDots(m, i, msgs, message(m, false, i === lastAsk, leftOut(msgs, i, busyHere), (!msgs[i + 1] || msgs[i + 1].role === 'user') && !(busyHere && i === msgs.length - 1))));
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
@@ -92,6 +92,8 @@ function render() {
         const other = (st.sessions || []).find(x => x.id === st.busy.sessionId);
         items.push(el('div', 'note', `Answering in "${other?.name || 'another session'}"…`));
     }
+    if (talkNote && talkNote.sid !== st.current?.id) talkNote = null;
+    if (talkNote) items.push(talkNote.draw());
     if (!items.length) items.push(welcome());
     log.replaceChildren(...items);
     if (sticky && (sticky.sid !== st.current?.id || sticky.n !== msgs.length)) sticky = null;
@@ -189,6 +191,55 @@ function turnActions(msgs) {
     }
     return row;
 }
+// ---- the menu of a message ----
+let talkNote = null; // what is asked or said about it, under the conversation: { sid, draw() }
+let menuOf = null;   // the message it was opened for: { i, at, end: is it the newest }
+function withDots(m, i, msgs, d) {
+    // (the user's messages, and the last part of an answer: it stands for all of it)
+    if (m.role === 'lookup' || m.gone || st.busy || (m.role !== 'user' && (m.lookups || m.again) && msgs[i + 1] && msgs[i + 1].role !== 'user')) return d;
+    const b = el('button', 'dots'); b.title = 'More'; b.setAttribute('aria-label', 'More for this message'); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', () => {
+        menuOf = { i, at: m.at, b }; const x = $('#msgMenu'), r = b.getBoundingClientRect();
+        $('#btnMsgGoBack').hidden = i === msgs.length - 1;
+        x.hidden = false; b.setAttribute('aria-expanded', 'true');
+        x.style.left = `${Math.max(6, Math.min(r.right - x.offsetWidth, innerWidth - x.offsetWidth - 6))}px`; x.style.top = `${r.bottom + x.offsetHeight > innerHeight - 6 ? Math.max(6, r.top - x.offsetHeight) : r.bottom}px`;
+        x.querySelector('button').focus();
+    });
+    d.prepend(b); return d;
+}
+const closeMsgMenu = focus => { if ($('#msgMenu').hidden) return; $('#msgMenu').hidden = true; menuOf?.b.setAttribute('aria-expanded', 'false'); if (focus) menuOf?.b.focus(); };
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#msgMenu, .dots')) closeMsgMenu(); });
+$('#log').addEventListener('scroll', () => closeMsgMenu());
+$('#msgMenu').addEventListener('keydown', e => { const l = [...$('#msgMenu').children].filter(x => !x.hidden), i = l.indexOf(document.activeElement); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMsgMenu(true); } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].focus(); } });
+const noteWith = (draw) => { talkNote = { sid: sid(), draw }; render(); $('#log').scrollTop = $('#log').scrollHeight; };
+const textButton = (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (e) { b.disabled = false; showError(e); } }); return b; };
+// What was done, with the way back (as long as nothing new was said)
+const doneNote = (text, { reload = false } = {}) => noteWith(() => { const n = st.current?.messages.length, d = el('div', 'msg goback'), row = el('div', 'row'); d.append(el('span', 'note', text));
+    row.append(textButton('Bring back', '', async () => { await P.invoke('messageBack', sid()); talkNote = null; await refresh(); })); if (reload) row.append(textButton('Reload SillyTavern', 'primary', async () => { const r = await P.invoke('repairReload'); if (!r.ok) throw new Error(r.error); talkNote = null; render(); }));
+    d.append(row); talkNote.n ??= n; if (talkNote.n !== n) { talkNote = null; d.hidden = true; } return d; });
+$('#btnMsgDelete').addEventListener('click', async () => { const { i, at } = menuOf; closeMsgMenu(); stopReplacing({ back: true }); try { await P.invoke('messageDelete', i, at, sid()); await refresh(); doneNote('Deleted from this conversation.'); } catch (e) { showError(e); } });
+$('#btnMsgBranch').addEventListener('click', async () => { const { i, at } = menuOf; closeMsgMenu(); stopReplacing({ back: true }); try { await P.invoke('messageBranch', i, at, sid()); talkNote = null; await refresh(); loadTray(); } catch (e) { showError(e); } });
+const cardOf = id => (st.current?.messages || []).flatMap(m => m.proposals || []).find(p => p.id === id);
+$('#btnMsgGoBack').addEventListener('click', async () => {
+    const { i, at } = menuOf; closeMsgMenu(); stopReplacing({ back: true });
+    let r; try { r = await P.invoke('messageSince', i, at, sid()); } catch (e) { showError(e); return; }
+    const gone = async (x, words) => { await refresh(); doneNote(words + (x.reload ? ' It counts when SillyTavern\'s page is loaded anew.' : ''), x); };
+    const list = ids => { const u = el('ul'); for (const id of ids) u.append(el('li', null, cardOf(id) ? targetOf(cardOf(id)) : id)); return u; };
+    const go = anyway => async () => {
+        const x = await P.invoke('goBack', i, at, { sid: sid(), anyway });
+        if (x.ok) { await gone(x, `Back to that message. ${x.undone ? `${num(x.undone, 'change')} taken back.` : x.kept ? `${num(x.kept, 'change')} left as ${x.kept === 1 ? 'it is' : 'they are'}.` : ''}`.trim()); return; }
+        await refresh();
+        const mine = x.stays.filter(y => y.why === 'changed'), other = x.stays.filter(y => y.why !== 'changed');
+        noteWith(() => { const d = el('div', 'msg goback'), row = el('div', 'row');
+            if (x.undone) d.append(el('span', 'note', `${num(x.undone, 'change')} taken back.`));
+            if (mine.length) d.append(el('span', 'note', `You changed ${mine.length === 1 ? 'this' : 'these'} yourself since, so ${mine.length === 1 ? 'it was' : 'they were'} left alone. The card shows both versions: choose there, then go back again.`), list(mine.map(y => y.id)));
+            for (const y of other) d.append(el('span', 'note', `${cardOf(y.id) ? targetOf(cardOf(y.id)) : 'A change'}: ${y.why}`));
+            if (mine.length) row.append(textButton('Show it', 'primary', async () => { document.querySelector(`#log .proposal[data-id="${mine[0].id}"]`)?.scrollIntoView({ block: 'center' }); }));
+            row.append(textButton(`Leave ${x.stays.length === 1 ? 'it' : 'them'} and go back`, '', go(true)), textButton('Cancel', '', async () => { talkNote = null; render(); })); d.append(row); return d; });
+    };
+    noteWith(() => { const d = el('div', 'msg goback'), row = el('div', 'row'); d.append(el('span', null, `Go back to that message? ${num(r.messages, 'message')} after it ${r.messages === 1 ? 'goes' : 'go'}${r.changes.length ? `, and ${num(r.changes.length, 'change')} made since then ${r.changes.length === 1 ? 'is' : 'are'} taken back:` : '. Nothing was changed since then.'}`));
+        if (r.changes.length) d.append(list(r.changes)); row.append(textButton('Go back', 'primary', go(false)), textButton('Cancel', '', async () => { talkNote = null; render(); })); d.append(row); return d; });
+});
 // back: what was being written before comes back.
 function stopReplacing({ back = false } = {}) {
     if (back && replacing) { $('#input').value = replacing.draft; lookForBook(); }
@@ -297,6 +348,8 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
         if (m.content) { const r = el('details', 'read'); r.append(el('summary', null, 'Show what it read'), el('pre', null, m.content)); d.append(r); }
         return d;
     }
+    // (deleted, with changes that are still in SillyTavern: their Undo is under Changes)
+    if (m.gone) { const d = el('div', 'msg gone'), n = (m.proposals || []).filter(p => ['applied', 'failed'].includes(p.state)); d.dataset.role = 'assistant'; if (n.length) d.append(el('span', 'note', `Deleted here. ${n.length === 1 ? 'A change' : `${n.length} changes`} from it ${n.length === 1 ? 'stays' : 'stay'} in SillyTavern: Undo is under Changes.`)); for (const p of n.filter(x => x.conflict)) d.append(proposal(p)); if (!n.length) d.hidden = true; return d; }
     const d = el('div', `msg${pending ? ' pending' : ''}${m.stopped ? ' stopped' : ''}${m.invalid ? ' invalid' : ''}`);
     d.dataset.role = m.role;
     if (m.think) { const t = el('details', 'think'); t.append(el('summary', null, 'Thinking'), el('div', null, m.think)); d.append(t); }
@@ -409,6 +462,7 @@ const TARGET = {
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     update_story: p => `Story so far, up to message #${p.to}`,
     change_setting: p => `${p.shown?.place ? `${p.shown.place}: ` : ''}${p.shown?.name || p.setting}`,
+    switch_to: p => `Switch the ${{ preset: 'preset', persona: 'persona', connection_profile: 'Connection Profile' }[p.shown?.what] || p.what}`, save_connection_profile: p => `Save the Connection Profile "${p.shown?.name || ''}"`, edit_authors_note: () => 'Author\'s Note of this chat',
     switch_extension: p => `Switch ${p.on ? 'on' : 'off'} "${p.shown?.name || p.folder}"`,
     install_extension: p => `Extension "${p.shown?.name || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
@@ -583,13 +637,13 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension', 'change_setting']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension', 'change_setting', 'switch_to', 'save_connection_profile', 'edit_authors_note']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
 const PART_NAME = { set: '', text: 'text', add: 'text', replace: 'new text', value: 'value', description: 'description' };
 function againParts(p) {
-    if (p.op === 'save_playbook' || p.op === 'change_setting') return [];
+    if (['save_playbook', 'change_setting', 'switch_to', 'edit_authors_note'].includes(p.op)) return [];
     const out = [], nice = k => k.replace('first_mes', 'greeting').replace('mes_example', 'example dialogue').replace(/_/g, ' ');
     const add = (part, v, label) => { if (typeof v === 'string' && v.trim()) out.push({ part, n: null, label, size: v.length }); else if (Array.isArray(v) && /greeting/.test(part + (p.field || ''))) v.forEach((x, n) => { if (String(x).trim()) out.push({ part, n, label: `other greeting ${n + 1}`, size: x.length }); }); };
     for (const k of Object.keys(PART_NAME)) if (k in p && !(k === 'replace' && (p.every || p.op === 'replace_in_chat'))) add(k, p[k], PART_NAME[k] || nice(p.field || 'text'));
@@ -749,6 +803,12 @@ function proposal(p) {
     }
     else if ('set' in p) { if (now !== undefined && now !== '' && !(Array.isArray(now) && !now.length)) c.append(el('div', 'del', inWords(p.field, now))); c.append(el('div', 'add', inWords(p.field, p.set))); }
     else if (p.op === 'delete_lorebook_entry' && now) c.append(el('div', 'del', [now.comment, now.content].filter(Boolean).join('\n')));
+    else if (p.op === 'save_connection_profile') c.append(el('div', 'msgline', 'It keeps the service, model, preset and post-processing that are set now.'));
+    else if (['switch_to', 'edit_authors_note'].includes(p.op)) {
+        c.append(el('div', 'del', cut(p.shown?.current ?? '', 2000)), el('div', 'add', cut(p.shown?.will ?? p.name ?? '', 2000)));
+        if (p.shown?.about) c.append(el('div', 'msgline', p.shown.about));
+        if (p.shown?.unsaved && isOpen(p)) c.append(el('div', 'outside', 'The preset in use has changes that aren\'t saved. Switching loses them: save it first if you want to keep them.'));
+    }
     else if (p.op === 'change_setting') {
         c.append(el('div', 'del', cut(p.shown?.current ?? '', 2000)), el('div', 'add', cut(p.shown?.will || show(p.value), 2000) || '(empty)'));
         if (p.shown?.off && isOpen(p)) c.append(el('div', 'outside', 'SillyTavern hides this setting for the connection in use, so it may do nothing.'));
@@ -819,7 +879,7 @@ function proposal(p) {
         if (on) row.append(act('Take back', '', () => P.invoke('lookTry', p.id, false)));
         if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
         if (!on) row.append(act('Reject', '', () => P.invoke('reject', p.id)));
-        if (partsOf(p).length && p.op !== 'change_setting') { // (its value was checked against the setting: another one is set in SillyTavern)
+        if (partsOf(p).length && !['change_setting', 'switch_to', 'save_connection_profile', 'edit_authors_note'].includes(p.op)) { // (its value was checked against the setting: another one is set in SillyTavern)
             const e = el('button', 'edits', 'Edit');
             e.title = 'Change the text before it is applied';
             e.addEventListener('click', () => { cardEditing = { id: p.id, drafts: Object.fromEntries(partsOf(p).map(x => [x.part, draftOf(x)])), from: Object.fromEntries(partsOf(p).map(x => [x.part, JSON.stringify(draftOf(x))])) }; render(); $(`.proposal[data-id="${p.id}"] .edit textarea, .proposal[data-id="${p.id}"] .edit input`)?.focus(); });

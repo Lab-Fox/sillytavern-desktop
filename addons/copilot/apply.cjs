@@ -26,6 +26,7 @@ const looks = require('./looks.cjs');
 const build = require('./build.cjs');
 const repair = require('./repair.cjs');
 const settings = require('./settings.cjs');
+const switches = require('./switches.cjs');
 const MAX_NAME = 100;
 
 const cardRel = (h, avatar) => `data/${h}/characters/${avatar}`;
@@ -118,6 +119,7 @@ async function currentOf(api, p, turn = {}) {
         if (persona.OPS.has(p.op)) return await persona.currentOf(api, p, turn);
         if (repair.OPS.has(p.op)) return await repair.currentOf(api, p);
         if (settings.OPS.has(p.op)) return await settings.currentOf(api, p);
+        if (switches.OPS.has(p.op)) return await switches.currentOf(api, p);
         if (preset.OPS.has(p.op)) return await preset.currentOf(api, p);
         if (p.op === 'edit_card' && Object.hasOwn(CARD, p.field)) {
             const c = await api.sillytavern.request('POST', '/api/characters/get', { avatar_url: p.avatar });
@@ -145,6 +147,7 @@ async function applyProposal(api, p) {
         if (build.OPS.has(p.op)) return await build.apply(api, p);
         if (repair.OPS.has(p.op)) return await repair.apply(api, p);
         if (settings.OPS.has(p.op)) return await settings.apply(api, p);
+        if (switches.OPS.has(p.op)) return await switches.apply(api, p);
         if (persona.OPS.has(p.op)) return await persona.applyPersona(api, p);
         if (preset.OPS.has(p.op)) return await preset.applyPreset(api, p);
         switch (p.op) {
@@ -309,6 +312,7 @@ async function undoChange(api, change, { choice } = {}) {
         return chat.undoChat(api, change, e, { choice });
     }
     if (repair.OPS.has(change.op)) { try { return await repair.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
+    if (switches.OPS.has(change.op)) { try { return await switches.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (settings.OPS.has(change.op)) { try { return await settings.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (build.OPS.has(change.op)) { try { return await build.undo(api, change, e, { choice }); } catch (err) { return fail(err.message || String(err)); } }
     if (looks.OPS.has(change.op)) return choice === 'file' ? fail('Put back just the look: settings.json holds every other setting too.') : looks.undoLook(api, change, e, { choice });

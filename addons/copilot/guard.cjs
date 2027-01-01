@@ -252,6 +252,10 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
 // null when the proposal is part of what the user asked, else a short reason.
 function outside(p, c) {
     if (p.op === 'switch_extension') return null; // (SillyTavern's own switch, and it never goes with "Apply all")
+    if (['switch_to', 'save_connection_profile', 'edit_authors_note'].includes(p.op)) {
+        const raw = fold(c.text), name = fold(p.shown?.will || '').slice(0, 80), about = p.op === 'edit_authors_note' ? W.NOTE_WORDS : p.op === 'switch_to' && p.shown?.what !== 'connection_profile' ? KIND_WORDS[p.shown?.what] || [] : W.PROFILE_WORDS;
+        return anyOf(raw, about) || (p.op === 'switch_to' && name && has(raw, name)) ? null : 'That wasn\'t part of what you asked.';
+    }
     // (a setting: one the message names, by a word of its name, or "settings" in general)
     if (p.op === 'change_setting') {
         const raw = fold(c.text), mine = fold(`${p.shown?.name || ''} ${p.shown?.words || ''} ${p.setting || ''}`).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 || CJK.test(w));

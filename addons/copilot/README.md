@@ -56,8 +56,12 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 **Settings.** "Make SillyTavern scroll along with the reply", "Is prompt post-processing on?", "Set the seed to 5", "Turn off Quick Reply": the co-pilot finds the setting in SillyTavern's panels or in those of your extensions, and proposes the change on a card with the old and the new value. **Undo** puts the old one back.
 - It knows how your chat reaches its AI (Connection Profile, service, model), which **Prompt Post-Processing** is used and what that does to the roles in your prompt, and whether SillyTavern+ is on.
 - It lists your extensions, reads their guides to tell you how they are used, and switches them on or off.
-- It can't see or change API keys, passwords and addresses. Switching the service, the Connection Profile, the preset or the theme stays with you.
+- It switches the preset, your persona or the Connection Profile, saves the Connection Profile with what is set now, and changes the Author's Note of the open chat. A preset with changes that aren't saved: the card warns before you lose them.
+- "Check my setup" looks at your connection, post-processing, preset, lorebooks and extensions, and names what matters most.
+- It can't see or change API keys, passwords and addresses. Switching the service or the theme stays with you.
 - Settings of the connection, and the one that blocks media from outside, always need their own click.
+
+**The ⋯ of a message.** **Delete** takes one message or answer out of the conversation, and the AI doesn't hear of it any more. **Branch from here** makes a new session with everything up to that message. **Go back to here** removes what came after it and takes back the changes made since then, the newest first. Something you changed yourself since is never written over: it stays, and its card shows both versions. **Bring back** returns deleted messages until you write the next one; changes that were taken back stay so.
 
 **When an answer fails.** **Continue** goes on from the step that failed: what was looked up, the plan and the cards stay, and only the failed step is asked again. If the request was too big, it is made smaller first; if the model used all its room for thinking, it gets more and is told to answer. **Try again** starts over from your message.
 

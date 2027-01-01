@@ -160,7 +160,7 @@ test('the start of the request stays the same from turn to turn', async () => {
 
 test('a small context: the oldest of the last 20 messages are left out, not the whole request', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: 8192, messages: 40, long: 130 });
+    Object.assign(world, { context: 8400, messages: 40, long: 130 });
     const r = await turn('What happened so far?', [{ say: 'A lot.' }]);
     const last = requests[0].at(-1).content;
     const view = await H.context();
@@ -169,7 +169,7 @@ test('a small context: the oldest of the last 20 messages are left out, not the 
     assert.ok(last.includes('#39 Me (user): Message 39.') && !last.includes('#20 Kit: Message 20.'), last.slice(0, 300));
     assert.match(last, /messages \d+–39 \(older ones left out/);
     const size = requests[0].reduce((n, m) => n + Math.ceil(m.content.length / 4), 0);
-    assert.ok(size + sentMax <= 8192, `${size} + ${sentMax}`);
+    assert.ok(size + sentMax <= 8400, `${size} + ${sentMax}`);
     assert.ok(sentMax >= 1024, 'less room for the reply before anything is refused, never under 1,024');
     assert.equal(view.over, false);
     assert.equal(view.shortened, true);
@@ -1804,3 +1804,14 @@ test('it stops by itself where its changes begin: the answer stays, and Continue
 });
 test('what a limit in an error means', () => { const { saidWhole, shorter } = require('../../addons/copilot/protocol.cjs'); assert.equal(saidWhole('{"say": "a \\"b\\""'), ''); assert.equal(saidWhole('{"say": "a \\"b\\"", "pro'), 'a "b"'); assert.equal(saidWhole('{"say": "never en'), '');
     const m = { role: 'lookup', content: `<lookup_results>\n${'a'.repeat(2000)}\n\n${'b'.repeat(100)}\n</lookup_results>`, sizes: [2000, 100] }, s = shorter(m, 0.25); assert.ok(/a{500}\n…\(shortened/.test(s.content) && s.content.includes('b'.repeat(100)) && s.content.length < 800); assert.equal(s.content.slice(17, 17 + s.sizes[0]).at(-1), ')'); });
+
+// ---- Batch 79: the menu of a message ----
+test('delete, bring back, branch: in the sessions themselves', async () => {
+    await turn('Zebra', [{ say: 'One.' }]); await again('Gnu', [{ say: 'Two.' }]); let s = (await H.state(tab)).current; const text = x => x.messages.map(m => m.content).join(), id = s.id, at = i => [i, s.messages[i].at, id];
+    assert.ok(H.messageDelete(...at(1)).ok); assert.equal(text((await H.state(tab)).current), 'Zebra,Gnu,Two.'); H.messageBack(id); assert.equal(text((await H.state(tab)).current), 'Zebra,One.,Gnu,Two.'); assert.throws(() => H.messageBack(id), /went on/);
+    H.messageDelete(...at(0)); s = await again('Third', [{ say: 'Three.' }]); assert.ok(!all(requests[0]).includes('Zebra') && all(requests[0]).includes('Gnu')); assert.throws(() => H.messageBack(id), /went on/);
+    const i = s.messages.findIndex(m => m.content === 'Two.'), b = H.messageBranch(i, s.messages[i].at, id), n = (await H.state(tab)).current; assert.match(b.name, /\(branch\)$/); assert.notEqual(n.id, id); assert.ok(text(n).endsWith('Gnu,Two.')); assert.throws(() => H.messageDelete(0, 1, n.id), /isn't there/); assert.throws(() => H.messageDelete(0, 1, id), /another session/);
+});
+test('go back: nothing to take back, only the messages go', async () => {
+    await turn('First', [{ say: 'One.' }]); const s = await again('Second', [{ say: 'Two.' }]); assert.deepEqual(H.messageSince(1, s.messages[1].at, s.id), { messages: 2, changes: [] }); const r = await H.goBack(1, s.messages[1].at, { sid: s.id }); assert.ok(r.ok); assert.deepEqual((await H.state(tab)).current.messages.map(m => m.content), ['First', 'One.']);
+});

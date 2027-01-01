@@ -4,7 +4,7 @@
 // getContext() lives, and report back through a small call table the main
 // process reads from (so the page gets no new bridge to the app).
 import crypto from 'crypto';
-import { settingsPage, extensionsPage } from './stsettings.js';
+import { settingsPage, extensionsPage, switchesPage } from './stsettings.js';
 
 // The book shown in the World Info editor, before another save goes out. What the
 // user typed there is saved by SillyTavern itself within a second: waited for.
@@ -135,6 +135,7 @@ export const FUNCTIONS = {
     // Every setting in SillyTavern's panels, one of them, or one set as by hand; and its extensions (stsettings.js).
     settings: String(settingsPage),
     extensions: String(extensionsPage),
+    switches: String(switchesPage),
     // SillyTavern's own switch for an extension; the page is loaded anew by the user. A page that isn't ready says nothing.
     extensionSwitch: `async ({ name, on }) => {
         const s = await import('/script.js'), e = await import('/scripts/extensions.js');
@@ -201,7 +202,10 @@ export const FUNCTIONS = {
             preset: c.getPresetManager('openai')?.getSelectedPresetName?.() || null, mainApi: String(c.mainApi || ''),
             // How the chat reaches its AI (names only), and what happens to the prompt on the way
             connection: c.mainApi === 'openai' ? { source: String(c.chatCompletionSettings?.chat_completion_source || ''), model: String(c.getChatCompletionModel?.() || ''), post: String(c.chatCompletionSettings?.custom_prompt_post_processing ?? ''), squash: !!c.chatCompletionSettings?.squash_system_messages,
-                profile: String((c.extensionSettings?.disabledExtensions || []).includes('connection-manager') ? '' : (c.extensionSettings?.connectionManager?.profiles || []).find(p => p.id === c.extensionSettings.connectionManager.selectedProfile)?.name || '') } : null,
+                profile: String((c.extensionSettings?.disabledExtensions || []).includes('connection-manager') ? '' : (c.extensionSettings?.connectionManager?.profiles || []).find(p => p.id === c.extensionSettings.connectionManager.selectedProfile)?.name || ''),
+                // (what this model takes, as far as SillyTavern+ knows it: page/modelfit.js)
+                fit: (() => { const f = window.__stDesktopPageKit?.parts?.modelfit?.state?.(), n = f?.on ? f.now : null; return n?.model ? { no: Object.entries(n.fields || {}).filter(([, x]) => x.use === false).map(([k]) => k), effort: Array.isArray(n.effort) ? n.effort : null } : null; })() } : null,
+            textApi: c.mainApi === 'openai' ? null : { type: String(c.mainApi === 'textgenerationwebui' ? c.textCompletionSettings?.type || '' : c.mainApi || ''), model: String(c.onlineStatus && c.onlineStatus !== 'no_connection' ? c.onlineStatus : ''), context: String(c.powerUserSettings?.context?.preset || ''), instruct: c.powerUserSettings?.instruct?.enabled ? String(c.powerUserSettings.instruct.preset || '') : '', sysprompt: c.powerUserSettings?.sysprompt?.enabled ? String(c.powerUserSettings.sysprompt.name || '') : '' },
             lorebooks: [...new Set(books)],
             generating: !!(s.isGenerating?.() || (g && g.on && Date.now() - g.at < 30000)),
         };
@@ -216,6 +220,7 @@ export const FUNCTIONS = {
         const pm = c.getPresetManager('openai');
         const names = pm?.getAllPresets?.() || [], selected = pm?.getSelectedPresetName?.() || null;
         // The selected preset, the ones the Connection Profiles use, then the rest.
+        const E = await import('/scripts/extensions.js').catch(() => null), offExt = new Set(c.extensionSettings.disabledExtensions || []);
         const inUse = new Set((c.extensionSettings.connectionManager?.profiles || []).filter(p => p.mode !== 'tc').map(p => p.preset));
         const rank = n => (n === selected ? 0 : inUse.has(n) ? 1 : 2);
         const all = Object.entries(pu.personas || {});
@@ -223,6 +228,8 @@ export const FUNCTIONS = {
             characters: { count: c.characters.length, recent }, groups: (c.groups || []).length,
             lorebooks: { count: books.length, list: books.slice().sort((a, b) => on.has(b) - on.has(a)).slice(0, lorebooks).map(name => ({ name: String(name), active: on.has(name) })) },
             presets: { count: names.length, list: names.slice().sort((a, b) => rank(a) - rank(b)).slice(0, presets).map(name => ({ name: String(name), selected: name === selected })) },
+            extensions: (E?.extensionNames || []).filter(x => x.startsWith('third-party/') && !offExt.has(x)).map(x => String(E.getExtensionManifest?.(x)?.display_name || x.slice(12)).slice(0, 60)),
+            profiles: offExt.has('connection-manager') ? [] : (c.extensionSettings.connectionManager?.profiles || []).map(p => ({ name: String(p.name || ''), model: String(p.model || '') })),
             personas: { count: all.length, list: all.slice(0, personas).map(([avatar, name]) => ({ avatar, name: String(name || '') })) },
         };
     }`,
