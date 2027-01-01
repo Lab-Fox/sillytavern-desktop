@@ -40,8 +40,9 @@ function merge(old, a) {
     for (const [i, e] of (a.edits || []).entries()) {
         const f = String(e?.file || 'index.js'), was = files[f];
         if (was === undefined) return { problem: `edits[${i}]: there is no file "${f.slice(0, 60)}" yet. It has: ${Object.keys(files).join(', ') || 'none'}. Send new files in "files"` };
-        const find = String(e.find ?? '').replace(/\r\n/g, '\n'), n = find ? was.split(find).length - 1 : 0;
-        if (n !== 1) return { problem: `edits[${i}]: "find" is ${n ? `${n} times` : 'not'} in ${f}. ${n ? 'Take more of the lines around it' : 'Copy it exactly from the file as it is now, or send the whole file again'}` };
+        let find = String(e.find ?? '').replace(/\r\n/g, '\n'), n = find ? was.split(find).length - 1 : 0;
+        if (!n) { const same = sameBut(was, find); if (same) { find = same; n = was.split(find).length - 1; } } // (only its spaces and line breaks are others)
+        if (n !== 1) return { problem: `edits[${i}]: "find" is ${n ? `${n} times` : 'not'} in ${f}. ${n ? 'Take more of the lines around it' : `Copy it exactly from the file as it is now, or send the whole file again${near(was, find)}`}` };
         files[f] = was.replace(find, () => String(e.replace ?? '').replace(/\r\n/g, '\n'));
     }
     if (!files['index.js']?.trim()) return { problem: 'an extension needs an "index.js"' };
@@ -50,6 +51,17 @@ function merge(old, a) {
     if (size > MAX_SIZE) return { problem: `it is too long (${size} characters, at most ${MAX_SIZE}): do less, or simpler` };
     const js = files['index.js'], intercept = /globalThis(?:\.|\[['"])([A-Za-z_$][\w$]*_interceptor)\b/.exec(js)?.[1] || '';
     return { draft: { name, folder, files, intercept, version: base?.version || 1 } };
+}
+
+// The one place in a file that is this text but for its spaces. null: none, or more than one
+function sameBut(text, find) {
+    const words = find.trim().split(/\s+/).filter(Boolean); if (words.join('').length < 12) return null;
+    const hits = [...text.matchAll(new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'g'))]; return hits.length === 1 ? hits[0][0] : null;
+}
+// The lines of the file that are most like what was looked for
+function near(text, find) {
+    const lines = text.split('\n'), want = find.split('\n').map(l => l.trim()).filter(l => l.length > 5), at = want.map(w => lines.findIndex(l => l.trim() === w)).find(i => i >= 0);
+    return at === undefined ? '' : `. The file has there:\n${lines.slice(Math.max(0, at - 3), at + want.length + 3).join('\n').slice(0, 1500)}`;
 }
 
 // ---- what it can do: read from its code, for the user ----
@@ -92,8 +104,10 @@ const HARNESS = `async (code, limit) => {
         click: async x => { one(x).click(); await sleep(150); }, text: x => one(x).innerText.trim(), seen: x => { const e = typeof x === 'string' ? document.querySelector(x) : x; return !!e && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }); },
         type: async (x, v) => { const e = one(x); if (e.type === 'checkbox') { if (e.checked !== !!v) e.click(); } else { e.focus(); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } await sleep(150); },
         slash: async s => { const r = await c().executeSlashCommandsWithOptions(s, { handleParserErrors: false, handleExecutionErrors: false }); return r?.pipe; },
-        send: async s => { const n = c().chat.length; await t.type('#send_textarea', s); one('#send_but').click(); await t.until(() => c().chat.length >= n + 2 && !c().isGenerating() && !document.body.dataset.generating, 15000); await sleep(400); return c().chat.at(-1).mes; },
-        answer: async s => { console.debug('[bench answer]' + s); await sleep(120); },
+        like: async ({ model, postProcessing, streaming } = {}) => { const o = (await import('/scripts/openai.js')).oai_settings; if (model !== undefined) o.custom_model = String(model); if (postProcessing !== undefined) o.custom_prompt_post_processing = String(postProcessing); if (streaming !== undefined) o.stream_openai = !!streaming; },
+        sent: () => (window.__benchSent || []).at(-1) || null,
+        send: async s => { if (c().mainApi !== 'openai' || (await import('/scripts/openai.js')).oai_settings.chat_completion_source !== 'custom') throw new Error('Your test switched the connection away from the made-up AI: only that one can be reached here. Leave the source as it is; t.like({ model, postProcessing }) makes it look like the setup of the user.'); const n = c().chat.length; await t.type('#send_textarea', s); one('#send_but').click(); await t.until(() => c().chat.length >= n + 2 && !c().isGenerating() && !document.body.dataset.generating, 15000); await sleep(400); return c().chat.at(-1).mes; },
+        answer: async s => { console.debug(typeof s === 'string' ? '[bench answer]' + s : '[bench reply]' + JSON.stringify(s)); await sleep(120); },
         openChat: async name => { const i = c().characters.findIndex(x => x.name === name); if (i < 0) throw new Error('No character ' + name); const there = () => c().name2 === name && c().chat.length; for (let k = 0; k < 4 && !there(); k++) { await c().selectCharacterById(i); await t.until(there, 2500).catch(() => {}); } if (!there()) throw new Error('The chat with ' + name + ' did not open.'); await sleep(400); } };
     let timer; const past = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test took longer than ' + limit / 1000 + ' seconds.')), limit); });
     try { const f = new (Object.getPrototypeOf(async () => {}).constructor)('t', code), v = await Promise.race([f(t), past]); return { ok: true, value: v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v), log }; }
@@ -102,15 +116,34 @@ const HARNESS = `async (code, limit) => {
 const LOADED = folder => `(async () => { const m = await import('/scripts/extensions.js'), n = 'third-party/${folder}'; return { known: m.extensionNames.includes(n), drawer: [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || e.id || '').trim()).filter(Boolean) }; })()`;
 // What the test SillyTavern says about it, as the model reads it
 // more: { also: [{ folder, files }] with their manifests, look } (pack.cjs). draft null: only a look
+// The test SillyTavern itself may end under it: then it is started again and the same is done once more. Only when that doesn't help
+// either, somebody has to know (benchDown: no fault of what was tried).
 async function trial(api, draft, test, more = {}) {
+    for (let k = 0; ; k++) {
+        try { return await once(api, draft, test, more); }
+        catch (e) {
+            const b = api.bench.info(); if (b.state === 'running') throw e;
+            if (k) throw Object.assign(new Error(`The test SillyTavern ${e.starting ? 'doesn\'t start' : 'ended twice while this was tried'}: ${b.problem || e.message}`), { benchDown: true, starting: !!e.starting });
+        }
+    }
+}
+async function once(api, draft, test, more) {
     const { errorLines, OUTLINE } = require('./bench.cjs'), b = api.bench, out = [];
-    await b.start();
+    try { await b.start(); } catch (e) { e.starting = true; throw e; }
     const several = !!(more.also || more.look);
-    if (several) await b.trial(draft?.folder || '', draft?.files || null, more); else await b.trial(draft.folder, whole(draft));
+    try { if (several) await b.trial(draft?.folder || '', draft?.files || null, more); else await b.trial(draft.folder, whole(draft)); }
+    catch (e) {
+        if (b.info().state !== 'running' || /name that can't be used/.test(e.message)) throw e;
+        // (what was tried keeps the page from starting: a result, not a fault of the test SillyTavern)
+        const errors = b.errors().filter(x => x.level !== 'warning'); return { ok: false, tested: false, errors: errors.length || 1, result: String(e.message).slice(0, 600), text: [`SillyTavern's page didn't start with it: ${e.message}`, ...(errors.length ? ['What went wrong:', ...errorLines(errors.slice(0, 12))] : [])].join('\n') };
+    }
     const names = [draft, ...(more.also || [])].filter(Boolean), at = { known: true }, missing = []; for (const x of names) if (!(await b.run(LOADED(x.folder))).known) { at.known = false; missing.push(x.name || x.folder); }
     const startErrors = b.errors();
     let ran = null;
-    if (test) { ran = await b.run(`(${HARNESS})(${JSON.stringify(String(test).slice(0, MAX_TEST))}, 25000)`); await new Promise(r => setTimeout(r, 300)); }
+    if (test) {
+        ran = await b.run(`(${HARNESS})(${JSON.stringify(String(test).slice(0, MAX_TEST))}, 25000)`, 32000).catch(e => { if (b.info().state !== 'running') throw e; return { ok: false, error: String(e.message || e), log: [] }; });
+        if (b.info().state !== 'running') throw new Error('It ended during the test.'); await new Promise(r => setTimeout(r, 300));
+    }
     // (of a stack only the lines in its own files)
     const own = several ? '/scripts/extensions/third-party/' : `/scripts/extensions/third-party/${draft.folder}/`, short = e => ({ ...e, where: e.where.replace(own, ''), text: e.text.replace(/http:\/\/127\.0\.0\.1:\d+/g, '').split('\n').filter(l => !/^\s+at /.test(l) || l.includes(own)).slice(0, 8).join('\n').replaceAll(own, '') });
     const errors = b.errors().map(short), bad = errors.filter(e => e.level !== 'warning'), ok = at.known && !bad.length && (!ran || ran.ok);
@@ -131,7 +164,9 @@ async function tryIt(api, a, store) {
     const old = store.get(), m = merge(old, a);
     if (m.problem) throw new Error(m.problem);
     looks.delete(store.of || store);
-    const d = m.draft, r = await trial(api, d, a.test);
+    const d = m.draft; let r;
+    try { r = await trial(api, d, a.test); }
+    catch (e) { store.set({ ...d, tried: null }); if (!e.benchDown) throw e; throw new Error(`${e.message}\nIt was already started again by itself, without luck. Your files are kept: to try the same again, send try_extension with the name and the test only. ${e.starting ? 'If that fails too, tell the user this reason, and that ⋯ → Test SillyTavern → Start anew may help.' : 'Something in the files or the test may end its server: try with less.'}`); }
     let picture = null; try { picture = await api.bench.picture({ width: 900 }); } catch { /* none */ }
     store.set({ ...d, tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
     told.set(a, r.text);

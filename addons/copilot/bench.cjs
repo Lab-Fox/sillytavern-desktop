@@ -15,9 +15,14 @@ const OUTLINE = `(() => {
 const errorLines = list => list.map(e => `- [${e.from}, ${e.level}${e.count > 1 ? `, ${e.count} times` : ''}] ${e.where ? `${e.where}: ` : ''}${e.text}`);
 async function shown(api) {
     if (!api.bench) return 'This app has no test SillyTavern: it needs a newer SillyTavern Desktop.';
-    const b = api.bench.info();
-    if (b.state !== 'running') return `The test SillyTavern isn't running (${b.state === 'broken' ? `it didn't work: ${b.problem}` : b.state}).`;
+    let b = api.bench.info(), before = '';
+    // (it stops by itself when nobody uses it: that is no fault, and nothing anybody has to do)
+    if (b.state !== 'running') {
+        before = b.state === 'broken' ? `It had ended (${b.problem}) and was started again just now: what was tried in it is gone, try_extension brings it back.` : 'It was resting and was started just now: nothing of yours is in it until the next try_extension.';
+        try { await api.bench.start(); } catch (e) { return `The test SillyTavern doesn't start: ${String(e.message || e).slice(0, 400)}\nTell the user this reason, and that ⋯ → Test SillyTavern → Start anew may help.`; }
+        b = api.bench.info();
+    }
     const errors = api.bench.errors(), page = await api.bench.run(OUTLINE).catch(e => `(its page didn't answer: ${String(e.message || e).slice(0, 200)})`);
-    return [`The test SillyTavern runs (SillyTavern ${b.version}), with made-up characters and a made-up AI.`, errors.length ? 'What went wrong in it:' : 'No errors in it.', ...errorLines(errors.slice(-30)), '', page].join('\n').slice(0, MAX);
+    return [`The test SillyTavern runs (SillyTavern ${b.version}), with made-up characters and a made-up AI.`, ...(before ? [before] : []), errors.length ? 'What went wrong in it:' : 'No errors in it.', ...errorLines(errors.slice(-30)), '', page].join('\n').slice(0, MAX);
 }
 module.exports = { shown, errorLines, OUTLINE };

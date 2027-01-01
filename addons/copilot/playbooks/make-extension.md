@@ -16,7 +16,7 @@ Look-ups for this (not in your list)
 Steps
 1. Is something important unclear (where it goes, what it does)? Ask once. Else decide yourself, small and simple.
 2. try_extension with the files and a test. Say in one sentence what you build.
-3. Something went wrong? Find the cause, correct it with "edits", try again. After three tries of the same thing take another way.
+3. The test SillyTavern starts, and starts again, by itself: never ask the user to. Something went wrong? Find the cause, correct it with "edits", try again. After three tries of the same thing take another way.
 4. When it works and your test proved it, propose: {"op": "install_extension", "why": "..."} It installs what you tried last; you don't send the files again. Say what it does, where the user finds it, and what you couldn't test.
 
 index.js is a module. This is its shape:
@@ -45,7 +45,7 @@ What you need most
 - jQuery ($) is there.
 
 Your test is the body of an async function with a helper t. It uses the extension like a user would and returns what it saw:
-t.click(selector), t.type(selector, value) (a tick: true or false), t.text(selector), t.seen(selector), t.until(() => condition), t.sleep(ms), t.send('Hello') (sends a message and waits for the made-up answer), t.slash('/my-dice 2d6') (gives its result), t.openChat('Ferry Captain'), t.log(...), t.ctx(). The made-up AI answers with a piece of a story, whatever it is asked. Need another answer? await t.answer('1. Go\n2. Stay') before what asks it. The settings are in a closed panel: t.click and t.type work there, t.seen says false. There are Lantern Keeper (open, 7 messages), Ferry Captain and Seraphina.
+t.click(selector), t.type(selector, value) (a tick: true or false), t.text(selector), t.seen(selector), t.until(() => condition), t.sleep(ms), t.send('Hello') (sends a message and waits for the made-up answer), t.slash('/my-dice 2d6') (gives its result), t.openChat('Ferry Captain'), t.log(...), t.ctx(). The made-up AI answers with a piece of a story, whatever it is asked. Need another answer? await t.answer('1. Go\n2. Stay') before what asks it; with thinking: t.answer({ text: '...', thinking: '...' }); a fault: t.answer({ error: 429, text: 'Too many requests' }). What the AI got: t.sent() (the whole request after t.send: model, messages with every field). To be like the user's setup: await t.like({ model: 'kimi-k3', postProcessing: 'semi' }) (also 'merge', 'strict', 'single', ''). Never switch the source or connection: only the made-up AI can be reached. The settings are in a closed panel: t.click and t.type work there, t.seen says false. There are Lantern Keeper (open, 7 messages), Ferry Captain and Seraphina.
 Example: "await t.type('#send_textarea', 'one two three'); if (t.text('#word_counter') !== '3 words') throw new Error('It shows ' + t.text('#word_counter')); return 'It counts';"
 Throw when something is wrong. Test what the user asked for, in more than one way.
 

@@ -10,7 +10,8 @@ const REPLIES = [
     { text: 'The note on the door has only this on it:\n\n```\nLAMP 2 OUT\nBACK BEFORE DARK\n```\n\n*Her handwriting is **very** neat.*' },
 ];
 
-export async function start(port) {
+// asked(body): told of each request before its answer
+export async function start(port, { asked = null } = {}) {
     let n = 0;
     const seen = [], next = []; // (next: answers a test asked for, used first)
     const server = http.createServer(async (req, res) => {
@@ -20,7 +21,11 @@ export async function start(port) {
         let raw = ''; for await (const c of req) { raw += c; if (raw.length > 20e6) return json(413, {}); }
         let body = {}; try { body = JSON.parse(raw); } catch { return json(400, { error: { message: 'That is no JSON.' } }); }
         seen.push({ at: Date.now(), messages: body.messages?.length || 0, text: (body.messages || []).map(m => `${m.role}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`).join('\n').slice(-20000) }); if (seen.length > 50) seen.shift();
-        const r = next.length ? { text: next.shift() } : REPLIES[n++ % REPLIES.length], base = { id: `made-up-${n}`, model: 'made-up', created: Math.floor(Date.now() / 1000) };
+        await asked?.(body);
+        // (an answer a test asked for: text, or { text, thinking, error: a status, after: ms })
+        const want = next.length ? next.shift() : null; if (want?.after) await new Promise(x => setTimeout(x, Math.min(20000, Number(want.after) || 0)));
+        if (want?.error) return json(Math.min(599, Math.max(400, Number(want.error) || 500)), { error: { message: String(want.text || 'The made-up AI was told to fail.') } });
+        const r = want !== null ? (typeof want === 'string' ? { text: want } : { text: String(want.text ?? ''), think: want.thinking ? String(want.thinking) : '' }) : REPLIES[n++ % REPLIES.length], base = { id: `made-up-${n}`, model: 'made-up', created: Math.floor(Date.now() / 1000) };
         if (!body.stream) return json(200, { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: r.text, ...(r.think ? { reasoning_content: r.think } : {}) }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 } });
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         let gone = false; res.on('close', () => { gone = true; });

@@ -27,7 +27,7 @@ test('every built-in playbook is complete, short, and uses only what the co-pilo
         assert.match(b.description, /^Use when /);
         assert.ok(b.description.length <= 130, `${b.name}: ${b.description.length}`);
         assert.ok(b.triggers.length >= 3, b.name);
-        assert.ok(b.text.length >= 600 && b.text.length <= ({ 'make-look': 3000, 'make-extension': 7000 }[b.name] || 2400), `${b.name}: ${b.text.length}`);
+        assert.ok(b.text.length >= 600 && b.text.length <= ({ 'make-look': 3000, 'make-extension': 7800 }[b.name] || 2400), `${b.name}: ${b.text.length}`);
         assert.equal(P.problem({ ...b, text: b.text }), null, b.name);
         // a name_like_this is one of our changes, lookups or fields
         const fields = [...ops, ...Object.keys(protocol.CARD_FIELDS), ...Object.keys(protocol.ENTRY_FIELDS), ...Object.keys(protocol.PROMPT_FIELDS), 'prompt_name', 'prompt_order', ...require('../../addons/copilot/looks.cjs').KEYS, 'is_user', 'mes_text', 'name_text', 'send_form', 'send_textarea', 'menu_button', 'text_pole', ...Object.keys(require('../../addons/copilot/apply-preset.cjs').SETTINGS)];

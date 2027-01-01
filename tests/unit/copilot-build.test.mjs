@@ -17,7 +17,7 @@ function made() {
     const journal = [], calls = [], w = { root, put, journal, calls, errors: [], result: { ok: true, value: 'It counts', log: [] } };
     w.api = { sillytavern: { folder: () => root, page: async n => (n === 'context' || n === 'handle' ? { handle: 'default-user' } : { handle: 'default-user' }), request: async () => ({ handle: 'default-user' }) },
         changes: { record: async x => { if (!x.files.length || !x.files.every(f => f.startsWith('data/default-user/extensions/'))) throw new Error('files'); journal.push(x); return `j${journal.length - 1}`; }, get: id => journal[Number(id.slice(1))] },
-        bench: { start: async () => {}, trial: async (f, files) => { calls.push({ f, files }); }, errors: () => w.errors, run: async c => (c.includes('extensionNames') ? { known: true, drawer: [] } : c.includes('new (Object') ? w.result : 'Open panels: none'), sent: () => [], picture: async () => 'data:image/png;base64,AA' } };
+        bench: { info: () => ({ state: w.state || 'running', problem: w.problem || '' }), start: async () => { w.starts = (w.starts || 0) + 1; if (w.broken) { w.state = 'broken'; throw new Error(w.broken); } w.state = 'running'; }, trial: async (f, files) => { calls.push({ f, files }); if (w.ends > 0) { w.ends--; w.state = 'broken'; w.problem = 'Its server ended.'; throw new Error('The test SillyTavern isn\'t running.'); } if (w.stuck) throw new Error(w.stuck); }, errors: () => w.errors, run: async c => (c.includes('extensionNames') ? { known: true, drawer: [] } : c.includes('new (Object') ? w.result : 'Open panels: none'), sent: () => [], picture: async () => 'data:image/png;base64,AA' } };
     w.dir = f => path.join(root, 'data/default-user/extensions', f); w.done = () => fs.rmSync(root, { recursive: true, force: true }); return w;
 }
 
@@ -46,6 +46,32 @@ test('trying: the model hears errors and its test; only what worked can be propo
         w.result = { ok: true, value: 'It counts', log: [] }; const args = { test: 'y' }, n = w.calls.length; await run(args); await run(args); assert.equal(w.calls.length, n + 1, 'the same look-up runs once');
         const c = await B.currentOf(w.api, {}, s); assert.equal(c.name, 'Word counter'); assert.match(c.files['index.js'], /"b"/); assert.equal(c.before, null); assert.equal(c.result, 'It counts');
         assert.match((await run({ name: '..' })).content, /ERROR: "name"/); assert.match((await B.currentOf(w.api, {}, store())).problem, /nothing to install/);
+    } finally { w.done(); }
+});
+
+test('the test SillyTavern ends under it: started again and tried once more; when that is no use, the files stay and the reason is told', async () => {
+    const w = made(), s = store(); try {
+        const run = args => L.run(w.api, [{ tool: 'try_extension', args }], null, { store: s });
+        w.result = { ok: true, value: 'It counts', log: [] }; w.ends = 1; let r = await run({ name: 'Word counter', files: { 'index.js': JS }, test: 'return 1' }); assert.match(r.content, /It returned: It counts/); assert.equal(w.starts, 2); assert.equal(w.calls.length, 2);
+        w.ends = 9; r = await run({ edits: [{ find: '"a"', replace: '"b"' }], test: 'return 2' }); assert.match(r.content, /ended twice[\s\S]*Its server ended[\s\S]*files are kept/); assert.match(s.get().files['index.js'], /"b"/, 'the change is kept'); assert.match((await B.currentOf(w.api, {}, s)).problem, /wasn't tried/);
+        w.ends = 0; w.broken = 'Its modules are missing.'; r = await run({ test: 'return 3' }); assert.match(r.content, /doesn't start: [\s\S]*Start anew/); w.broken = '';
+        w.stuck = 'The page stopped answering: a loop.'; r = await run({ test: 'return 4' }); assert.match(r.content, /didn't start with it: The page stopped answering/); assert.doesNotMatch(r.content, /ERROR/); assert.match((await B.currentOf(w.api, {}, s)).problem, /went wrong/);
+    } finally { w.done(); }
+});
+
+test('what is run in the page is code that can be read', async () => {
+    const w = made(), s = store(), ran = []; try {
+        const run = w.api.bench.run; w.api.bench.run = (c, ms) => { ran.push(c); return run(c, ms); };
+        await L.run(w.api, [{ tool: 'try_extension', args: { name: 'Word counter', files: { 'index.js': JS }, test: 'return "it\'s"' } }], null, { store: s }); assert.ok(ran.length >= 2); for (const c of ran) assert.doesNotThrow(() => new Function(`return ${c}`), c.slice(0, 80));
+    } finally { w.done(); }
+});
+
+test('an edit: other spaces don\'t matter, and what isn\'t there is shown as it is', async () => {
+    const w = made(), s = store(); try {
+        const run = args => L.run(w.api, [{ tool: 'try_extension', args }], null, { store: s }), file = 'const one = 1;\nfunction draw() {\n    const a = one + 1;\n    return a;\n}\nconst x = 5;\nconst y = 6;\nconst x2 = 5;';
+        await run({ name: 'Word counter', files: { 'index.js': file } });
+        await run({ edits: [{ find: 'function draw() {\n  const a = one + 1;', replace: 'function draw() {\n    const a = 2;' }] }); assert.match(s.get().files['index.js'], /\{\n    const a = 2;\n    return a;/);
+        const r = await run({ edits: [{ find: '    const a = 3;\n    return a;', replace: 'x' }] }); assert.match(r.content, /not in index\.js[\s\S]*The file has there:[\s\S]*const a = 2;/);
     } finally { w.done(); }
 });
 
