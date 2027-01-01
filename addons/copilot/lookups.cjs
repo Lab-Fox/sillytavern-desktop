@@ -214,7 +214,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'web_search': case 'read_page': {
             const messages = await online?.(tool, a); // (the user's yes)
             if (!messages) throw new Error('The user doesn\'t want you to use the internet. Go on with what you have, and say what you couldn\'t check.');
-            return tool === 'web_search' ? web.search(api, a, { signal }) : web.read(api, a, { signal, messages, room });
+            return tool === 'web_search' ? web.search(api, a, { signal }) : build.hereToo(api.sillytavern.folder(), a.url, await web.read(api, a, { signal, messages, room }));
         }
         case 'read_playbook': if (!playbook) throw new Error('There are no playbooks.'); return playbook(a.name);
         default: throw new Error(`Unknown tool ${tool}.`);

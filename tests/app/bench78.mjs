@@ -85,6 +85,10 @@ try {
     check('a test gives the made-up AI its thinking, model and format, and sees the whole request', /\["I see\.","A plan\.","kimi-test","user","Hello"\]/.test(r.text), r.text.slice(0, 900));
     r = await hears(TRY({ test: "(await import('/scripts/openai.js')).oai_settings.chat_completion_source = 'nanogpt'; await t.send('Hello'); return 'fine';" })); check('a test that switches the connection hears why that can\'t work', /switched the connection away/.test(r.text), r.text.slice(0, 600));
 
+    r = await hears(TRY({ test: "const a = 1;\nawait t.sleep(10);\nawait t.until(() => a === 2, 300);\nreturn 'fine';" })); check('a test that stops says at which line', /\(line 3 of your test: await t\.until/.test(r.text), r.text.slice(0, 500));
+    r = await hears(TRY({ test: "const a = 1;\nif (a) throw new Error('so it is');" })); check('also for an error of its own', /so it is \(line 2 of your test: if \(a\)/.test(r.text), r.text.slice(0, 500));
+    r = await hears({ tool: 'read_st_code', args: { search: 'postProcessPrompt | addOneMessage' } }); check('SillyTavern\'s server code: the whole function in one look-up', /src\/prompt-converters\.js, all of it:[\s\S]*PROMPT_PROCESSING_TYPE\.SINGLE[\s\S]*== addOneMessage/.test(r.text), r.text.slice(0, 500));
+
     if (process.argv.includes('--long')) {
         await Q.ev("await desktopPanel.invoke('benchDo', 'stop'); 'ok'"); const t0 = Date.now(); r = await hears(TRY({ test: TEST + ' // long' })); check('(long: it runs)', fine(r)); const pid = () => execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' }).split('\n').find(l => /:2043\d /.test(l.trim().split(/\s+/)[1] + ' ') && l.includes(':' + port + ' '))?.trim().split(/\s+/).at(-1), port = (await info()).port, was = pid();
         await sleep(11 * 60000 - (Date.now() - t0)); const now = await info(); check('eleven minutes later the same server still runs', now.state === 'running' && pid() === was, JSON.stringify(now)); check('SillyTavern made its backup then', fs.readdirSync(backups).some(f => /^settings_/.test(f)), fs.readdirSync(backups).join());

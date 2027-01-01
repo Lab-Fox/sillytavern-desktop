@@ -10,7 +10,7 @@ Look-ups for this (not in your list)
 - {"tool": "try_extension", "args": {"name": "Word counter", "files": {"index.js": "...", "style.css": "..."}, "test": "..."}}
   Puts the files into the test SillyTavern, loads its page anew with a chat open, runs your test, and tells you what went wrong. The app writes manifest.json itself. Files are flat: index.js (needed), style.css, more if you must.
   To correct something: "edits": [{"file": "index.js", "find": "exact lines", "replace": "..."}] instead of "files". Only send a whole file again when most of it changes.
-- {"tool": "read_st_code", "args": {"search": "addOneMessage"}} searches SillyTavern's code; {"file": "public/scripts/events.js", "from": 1} reads on; {"guide": "extensions"} reads SillyTavern's own guide (also: commands, macros, generation, lorebooks, texts). Use it when you aren't sure how something is called. Don't guess names. But look up only what you need, then try: errors tell you more.
+- {"tool": "read_st_code", "args": {"search": "addOneMessage | saveChat"}} searches SillyTavern's code, its page and its server (src/), for up to five at once, and gives the whole function when it is the name of one; {"file": "public/scripts/events.js", "from": 1} reads on; {"guide": "extensions"} reads SillyTavern's own guide (also: commands, macros, generation, lorebooks, texts). Use it when you aren't sure how something is called. Don't guess names. But look up only what you need, then try: errors tell you more.
 - {"tool": "read_extension", "args": {"name": "Word counter"}} gives the files of one you made, to change it.
 
 Steps
@@ -22,7 +22,7 @@ Steps
 index.js is a module. This is its shape:
 const NAME = 'word_counter';
 const ctx = () => SillyTavern.getContext();
-function settings() { const s = ctx().extensionSettings; s[NAME] = { enabled: true, ...s[NAME] }; return s[NAME]; }
+function settings() { const s = ctx().extensionSettings; s[NAME] ??= {}; for (const [k, v] of Object.entries({ enabled: true })) s[NAME][k] ??= v; return s[NAME]; } // always the same object: never put a new one in its place
 export function onActivate() { // called once, when SillyTavern has loaded it; the page is there
     const { eventSource, eventTypes } = ctx();
     eventSource.on(eventTypes.CHAT_CHANGED, draw);

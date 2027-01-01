@@ -102,3 +102,23 @@ test('in later messages its code isn\'t sent again', () => {
     const turn = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 's', lookups: [l] }, { role: 'lookup', content: 'r', summary: ['Tried'] }]; assert.match(h(turn), /CODE/); assert.doesNotMatch(h([...turn, { role: 'user', content: 'make it red' }]), /CODE|TEST/);
     const r = P.parse(JSON.stringify({ say: 'x', lookups: [{ tool: 'try_extension', args: { edits: [{ file: 'index.js', find: 'a', replace: 'b' }] } }] })); assert.ok(r.ok && r.reply.lookups.length === 1); assert.ok(P.parse('{"say":"x","proposals":[{"op":"install_extension","why":"y"}]}').ok);
 });
+
+test('its server\'s code too, several names at once, a whole function, and a hint on pages of GitHub; never the user\'s files', () => {
+    const w = made(); try {
+        fs.mkdirSync(path.join(w.root, 'src', 'endpoints'), { recursive: true }); fs.writeFileSync(path.join(w.root, 'src', 'endpoints', 'chats.js'), 'import x from "x";\nexport async function saveIt(a) {\n    if (a) {\n        return 1;\n    }\n    return 2;\n}\nconst after = 1;\nsaveIt(3);\n');
+        const read = a => B.readCode(w.root, a), one = read({ search: 'saveIt' }); assert.match(one, /src\/endpoints\/chats\.js:2: export async function saveIt/); assert.match(one, /all of it:\n2: [\s\S]*6:     return 2;\n7: }$/); assert.doesNotMatch(one, /const after/);
+        const two = read({ search: 'saveIt | addOneMessage | nothingLikeIt' }); assert.match(two, /== saveIt\n[\s\S]*== addOneMessage\npublic\/script\.js:1[\s\S]*== nothingLikeIt\n.*isn't in/); assert.match(read({ file: 'src/endpoints/chats.js', from: 8 }), /^8: const after/);
+        for (const file of ['src/../data/default-user/secrets.json', 'src/../config.yaml', 'src/x.json']) assert.throws(() => read({ file }), /can't be read/, file);
+        const at = u => B.hereToo(w.root, u, 'page'); assert.match(at('https://raw.githubusercontent.com/SillyTavern/SillyTavern/staging/src/endpoints/chats.js'), /on this PC too.*"src\/endpoints\/chats\.js"/); assert.match(at('https://github.com/SillyTavern/SillyTavern/blob/release/src/endpoints/chats.js#L3'), /on this PC too/);
+        for (const u of ['https://example.com/src/endpoints/chats.js', 'https://raw.githubusercontent.com/other/SillyTavern/main/src/endpoints/chats.js', 'https://raw.githubusercontent.com/SillyTavern/SillyTavern/staging/src/gone.js', undefined]) assert.equal(at(u), 'page');
+    } finally { w.done(); }
+});
+
+test('a test that is too long is refused, not cut', async () => {
+    const w = made(), s = store(); try { const r = await L.run(w.api, [{ tool: 'try_extension', args: { name: 'Word counter', files: { 'index.js': JS }, test: 'x'.repeat(12001) } }], null, { store: s }); assert.match(r.content, /test is too long \(12001/); assert.equal(w.calls.length, 0); } finally { w.done(); }
+});
+
+test('the example of the playbook keeps one settings object: a handler that holds it changes the real one (Fox\'s "partial" switch, 2027-01-01)', () => {
+    const text = fs.readFileSync(new URL('../../addons/copilot/playbooks/make-extension.md', import.meta.url), 'utf8'), line = /^function settings\(\).*$/m.exec(text)[0], store = {}, settings = new Function('ctx', 'NAME', line + '\nreturn settings;')(() => ({ extensionSettings: store }), 'x');
+    const held = settings(); held.enabled = false; assert.equal(settings(), held); assert.equal(settings().enabled, false); assert.equal(store.x, held);
+});

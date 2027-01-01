@@ -8,7 +8,7 @@ const path = require('path');
 const { fail, handleOf } = require('./apply-util.cjs');
 
 const OPS = new Set(['install_extension']);
-const MAX_FILES = 8, MAX_SIZE = 60000, MAX_TEST = 6000;
+const MAX_FILES = 8, MAX_SIZE = 60000, MAX_TEST = 12000;
 const FILE = /^[a-z0-9][a-z0-9_-]{0,40}\.(js|css|html|json|svg|txt|md)$/i;
 const FOLDER = /^[a-z0-9][a-z0-9_-]{0,48}$/;
 const MADE = 'SillyTavern Desktop Co-pilot';
@@ -111,7 +111,11 @@ const HARNESS = `async (code, limit) => {
         openChat: async name => { const i = c().characters.findIndex(x => x.name === name); if (i < 0) throw new Error('No character ' + name); const there = () => c().name2 === name && c().chat.length; for (let k = 0; k < 4 && !there(); k++) { await c().selectCharacterById(i); await t.until(there, 2500).catch(() => {}); } if (!there()) throw new Error('The chat with ' + name + ' did not open.'); await sleep(400); } };
     let timer; const past = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test took longer than ' + limit / 1000 + ' seconds.')), limit); });
     try { const f = new (Object.getPrototypeOf(async () => {}).constructor)('t', code), v = await Promise.race([f(t), past]); return { ok: true, value: v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v), log }; }
-    catch (e) { return { ok: false, error: String(e?.message || e), log }; } finally { clearTimeout(timer); }
+    catch (e) {
+        // (the line of the test it stopped at: two lines stand before its first)
+        const n = Number(/eval at[^\\n]*<anonymous>:(\\d+):\\d+\\)/.exec(String(e?.stack || ''))?.[1]) - 2, line = n > 0 ? code.split('\\n')[n - 1]?.trim().slice(0, 200) : '';
+        return { ok: false, error: String(e?.message || e) + (line ? ' (line ' + n + ' of your test: ' + line + ')' : ''), log };
+    } finally { clearTimeout(timer); }
 }`;
 const LOADED = folder => `(async () => { const m = await import('/scripts/extensions.js'), n = 'third-party/${folder}'; return { known: m.extensionNames.includes(n), drawer: [...document.querySelectorAll('#extensions_settings > *, #extensions_settings2 > *')].map(e => (e.querySelector('.inline-drawer-header')?.innerText || e.id || '').trim()).filter(Boolean) }; })()`;
 // What the test SillyTavern says about it, as the model reads it
@@ -161,6 +165,7 @@ const told = new WeakMap();
 async function tryIt(api, a, store) {
     if (told.has(a)) return told.get(a);
     if (!api.bench?.trial) throw new Error('this app is too old to build extensions: tell the user that they need a newer SillyTavern Desktop');
+    if (String(a.test || '').length > MAX_TEST) throw new Error(`the test is too long (${String(a.test).length} characters, at most ${MAX_TEST}): test one thing at a time`);
     const old = store.get(), m = merge(old, a);
     if (m.problem) throw new Error(m.problem);
     looks.delete(store.of || store);
@@ -175,7 +180,7 @@ async function tryIt(api, a, store) {
 
 // ---- SillyTavern's own code and guides, to look things up in ----
 const GUIDES = { extensions: 'st-writing-extensions', commands: 'st-stscript', macros: 'st-macros', generation: 'st-generation', lorebooks: 'st-world-info', texts: 'st-ui-text' };
-const CODE = /^(public\/(script\.js|style\.css|index\.html|scripts\/.+\.(js|html)|css\/.+\.css|global\.d\.ts)|\.agents\/skills\/[\w-]+\/SKILL\.md)$/;
+const CODE = /^(public\/(script\.js|style\.css|index\.html|scripts\/.+\.(js|html)|css\/.+\.css|global\.d\.ts)|src\/(?:[\w-]+\/)*[\w.-]+\.js|\.agents\/skills\/[\w-]+\/SKILL\.md)$/;
 const allowed = f => CODE.test(f) && !f.includes('..') && !/^public\/scripts\/extensions\/third-party\//.test(f);
 // (some models read on and on and never try anything)
 const looks = new WeakMap();
@@ -184,7 +189,7 @@ function readCode(root, { guide, search, file, from }, room = 9000) {
     if (guide) { const g = GUIDES[guide]; if (!g) throw new Error(`There is no guide "${String(guide).slice(0, 40)}": there are ${Object.keys(GUIDES).join(', ')}.`); file = `.agents/skills/${g}/SKILL.md`; if (!fs.existsSync(path.join(root, file))) throw new Error('This SillyTavern has no such guide.'); }
     const norm = file ? String(file).replace(/\\/g, '/').replace(/^\.?\/+/, '') : '', full = norm && !allowed(norm) && allowed(`public/${norm}`) ? `public/${norm}` : norm;
     if (full) {
-        if (!allowed(full) || !fs.existsSync(path.join(root, full))) throw new Error(`"${full.slice(0, 80)}" can't be read. Search first; files are like public/scripts/st-context.js.`);
+        if (!allowed(full) || !fs.existsSync(path.join(root, full))) throw new Error(`"${full.slice(0, 80)}" can't be read. Search first; files are like public/scripts/st-context.js, or src/endpoints/chats.js for its server.`);
         const all = fs.readFileSync(path.join(root, full), 'utf8').split(/\r?\n/), out = [];
         let i = Math.max(1, Number(from) || 1), size = 0;
         if (search) { const q = String(search).toLowerCase(), hits = all.map((l, n) => [n + 1, l]).filter(([, l]) => l.toLowerCase().includes(q)).slice(0, 40); return hits.length ? hits.map(([n, l]) => `${full}:${n}: ${l.trim().slice(0, 200)}`).join('\n') : `"${search}" isn't in ${full}.`; }
@@ -192,8 +197,33 @@ function readCode(root, { guide, search, file, from }, room = 9000) {
         return `${out.join('\n')}${i <= all.length ? `\n(${all.length - i + 1} more lines: go on with "from": ${i})` : ''}`;
     }
     const q = String(search || '').trim(); if (q.length < 3) throw new Error('Give "search" (at least 3 letters), "file" or "guide".');
-    const hits = [], walk = rel => { for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) { const f = `${rel}/${e.name}`; if (e.isDirectory()) { if (!/^(lib|third-party|locales|img|sounds|webfonts)$/.test(e.name)) walk(f); } else if (allowed(f)) { const text = fs.readFileSync(path.join(root, f), 'utf8'); if (!text.includes(q)) continue; let n = 0, k = 0; for (const l of text.split('\n')) { n++; if (l.includes(q) && l.length < 1000 && k++ < 6) hits.push(`${f}:${n}: ${l.trim().slice(0, 180)}`); } } } };
-    walk('public'); return hits.length ? hits.sort((a, b) => /export|function|=>/.test(b) - /export|function|=>/.test(a)).slice(0, 40).join('\n') : `"${q.slice(0, 60)}" isn't in SillyTavern's code.`;
+    // (several at once: "nameOne | nameTwo"; each gets its share of the room)
+    const list = [...new Set(q.split(' | ').map(x => x.trim()).filter(x => x.length >= 3))].slice(0, 5), each = list.length > 1 ? list : [q], files = codeFiles(root);
+    return each.map(x => { const r = find(files, x, Math.floor(room / each.length)); return each.length > 1 ? `== ${x}\n${r}` : r; }).join('\n\n');
+}
+function codeFiles(root) {
+    const out = [], walk = rel => { let l = []; try { l = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; } for (const e of l) { const f = `${rel}/${e.name}`; if (e.isDirectory()) { if (!/^(lib|third-party|locales|img|sounds|webfonts)$/.test(e.name)) walk(f); } else if (allowed(f)) out.push({ f, text: fs.readFileSync(path.join(root, f), 'utf8') }); } };
+    walk('public'); walk('src'); return out;
+}
+// The lines with it, where it is made first; and when it is a name that is made in one place, all of that function too
+function find(files, q, room) {
+    const hits = [], made = [], name = /^[A-Za-z_$][\w$]*$/.test(q) ? q.replace(/\$/g, '\\$') : '', def = name && new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:(?:async\\s+)?function\\s*\\*?\\s*${name}\\s*\\(|(?:const|let|var)\\s+${name}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|\\w+\\s*=>)|class\\s+${name}\\b)`);
+    for (const { f, text } of files) { if (!text.includes(q)) continue; const lines = text.split(/\r?\n/); let k = 0; lines.forEach((l, n) => { if (!l.includes(q) || l.length >= 1000) return; if (def && def.test(l)) made.push({ f, lines, n }); if (k++ < 6) hits.push(`${f}:${n + 1}: ${l.trim().slice(0, 180)}`); }); }
+    if (!hits.length) return `"${q.slice(0, 60)}" isn't in SillyTavern's code.`;
+    const body = made.length === 1 ? bodyOf(made[0], Math.min(4500, Math.floor(room * 0.6))) : '';
+    const out = []; let size = body.length; for (const h of hits.sort((a, b) => /export|function|=>/.test(b) - /export|function|=>/.test(a)).slice(0, 40)) { if (out.length && size + h.length > room) break; out.push(h); size += h.length + 1; }
+    return out.join('\n') + (body ? `\n\n${body}` : '');
+}
+function bodyOf({ f, lines, n }, room) {
+    const indent = /^\s*/.exec(lines[n])[0], out = []; let size = 0, i = n;
+    for (; i < lines.length; i++) { const l = `${i + 1}: ${lines[i].slice(0, 300)}`; if (size + l.length > room) return `${f}, all of it from here:\n${out.join('\n')}\n(goes on: "file": "${f}", "from": ${i + 1})`; out.push(l); size += l.length + 1; if ((i > n && lines[i].startsWith(`${indent}}`)) || (i === n && /[};]\s*$/.test(lines[i]) && !/\{\s*$/.test(lines[i]))) break; }
+    return `${f}, all of it:\n${out.join('\n')}`;
+}
+
+// A page of SillyTavern's code on GitHub: the same file is on this PC, in the user's version. Said with the page.
+function hereToo(root, url, text) {
+    const f = /^https?:\/\/(?:raw\.githubusercontent\.com\/SillyTavern\/SillyTavern\/(?:refs\/heads\/)?[^/]+\/|github\.com\/SillyTavern\/SillyTavern\/(?:blob|raw)\/[^/]+\/)([^?#]+)/i.exec(String(url || ''))?.[1];
+    return f && allowed(f) && fs.existsSync(path.join(root, f)) ? `${text}\n\n(This file is on this PC too, in the user's own version: read_st_code {"file": "${f}", "search": "..."} finds a place in it, and read_st_code {"search": "nameOfAFunction"} gives the whole function. Use that, not the internet, for SillyTavern's code.)` : text;
 }
 
 // ---- the user's own SillyTavern ----
@@ -256,4 +286,4 @@ async function undo(api, change, e, { choice } = {}) {
     return { ok: true, how: 'item', reload: true };
 }
 
-module.exports = { nowThere, nextVersion, HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, installed, readOwn, currentOf, apply, undo, slug, sameFiles };
+module.exports = { nowThere, nextVersion, HARNESS, nudge, OPS, FILE, GUIDES, merge, manifestOf, whole, powers, trial, tryIt, readCode, hereToo, installed, readOwn, currentOf, apply, undo, slug, sameFiles };
