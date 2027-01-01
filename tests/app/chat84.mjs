@@ -41,8 +41,8 @@ try {
     const shot = async name => { const r = await L.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.result.data, 'base64')); };
     check('the console makes room, and comes back', await L.ev(`document.querySelector('#dock').classList.contains('closed')`) && await L.ev(`(go('home'), !document.querySelector('#dock').classList.contains('closed'))`) && await L.ev(`(go('addon-chat'), document.querySelector('#dock').classList.contains('closed'))`));
     check('first time: one button to connect', await until(() => F.ev(`!!document.querySelector('#btnFirst')`), 'first'));
-    check('the page is sealed', await F.ev(`typeof require === 'undefined' && typeof window.desktop === 'undefined' && self.origin === 'null'`) && await F.ev(`fetch('https://example.com').then(() => false, () => true)`) && await F.ev(`(() => { try { return !parent.document; } catch { return true; } })()`));
-    check('it has the launcher\'s colours and font', await F.ev(`getComputedStyle(document.body).color`) === await L.ev(`getComputedStyle(document.body).color`) && await F.ev(`document.fonts.ready.then(() => document.fonts.check('15px "Departure Mono"') && [...document.fonts].some(f => f.family.includes('Departure') && f.status === 'loaded'))`));
+    check('the page is sealed', await F.ev(`typeof require === 'undefined' && typeof window.desktop === 'undefined' && self.origin === 'null'`) && await F.ev(`await fetch('https://example.com').then(() => false, () => true)`) && await F.ev(`(() => { try { return !parent.document; } catch { return true; } })()`));
+    check('it has the launcher\'s colours and font', await F.ev(`getComputedStyle(document.body).color`) === await L.ev(`getComputedStyle(document.body).color`) && await F.ev(`await document.fonts.ready.then(() => document.fonts.check('15px "Departure Mono"') && [...document.fonts].some(f => f.family.includes('Departure') && f.status === 'loaded'))`));
     await shot('1-first');
 
     await click('#btnFirst'); await until(() => F.ev(`!document.querySelector('#formBack').hidden`), 'form');
