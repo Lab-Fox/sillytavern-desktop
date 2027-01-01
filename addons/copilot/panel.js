@@ -85,7 +85,7 @@ function render() {
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
     if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || st.busy.hint || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
-    if (busyHere) showThinking(items.at(-1), st.busy.thinking);
+    if (busyHere) { showThinking(items.at(-1), st.busy.thinking); showAbout(items.at(-1), st.busy.note); }
     if (busyHere && st.busy.asks) items.push(askInternet(st.busy.asks));
     // Another session is answering: say which; Stop is only offered there.
     if (st.busy && !busyHere) {
@@ -95,7 +95,10 @@ function render() {
     if (talkNote && talkNote.sid !== st.current?.id) talkNote = null;
     if (talkNote) items.push(talkNote.draw());
     if (!items.length) items.push(welcome());
+    // (what was opened in a message stays open when the list is drawn again)
+    const opened = drawn.id === st.current?.id ? [...log.children].map(c => [...c.querySelectorAll('details:not(.live)')].map(d => d.open)) : [];
     log.replaceChildren(...items);
+    opened.forEach((l, i) => { const all = l.some(Boolean) ? [...(log.children[i]?.querySelectorAll('details:not(.live)') || [])] : []; if (all.length >= l.length) l.forEach((o, k) => { if (o) all[k].open = true; }); });
     if (sticky && (sticky.sid !== st.current?.id || sticky.n !== msgs.length)) sticky = null;
     if (sticky) log.append(el('div', 'msg err', sticky.text));
     // Down for something new, or when it was there already; else the place stays
@@ -109,7 +112,7 @@ function render() {
     if (writing) { const i = log.querySelector(`.edit [data-part="${writing.part}"][data-n="${writing.n}"]`); if (i) { i.focus(); i.setSelectionRange(writing.a, writing.b); } }
     renderSteps(busyHere, lastAsk >= 0);
     $('#askOnly').checked = !!st.current?.askOnly;
-    if (replacing && replacing.id !== st.current?.id) stopReplacing();
+    if (replacing && replacing.id !== st.current?.id) stopReplacing({ back: true });
     if (!$('#memoryBox').hidden) renderMemory(); // (a reply may have saved a line)
     // Send / Stop
     if (st.available && !optionsRead) { optionsRead = true; loadOptions(); }
@@ -168,6 +171,8 @@ function copyButton(name, text, words = '') {
 const allText = msgs => msgs.filter(m => m.role !== 'lookup' && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
 function turnActions(msgs) {
     const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
+    // (the message of the last answer was deleted: nothing to ask again)
+    { const l = msgs.slice(at + 1).filter(m => !m.gone); if (l.filter((m, i) => m.role === 'assistant' && ((!m.lookups && !m.again) || i === l.length - 1)).length > 1) return row; }
     // It broke off after finished steps: on from there. (The same rule as brokeOff in main.cjs)
     const rest = at < 0 ? [] : msgs.slice(at + 1), end = rest.at(-1), broke = end?.role === 'assistant' && (end.error || end.stopped) && !end.lookups && !end.proposals;
     if (broke) rest.pop();
@@ -186,7 +191,7 @@ function turnActions(msgs) {
     row.append(b);
     if (!msgs[at].answer) {
         const e = el('button', 'change', 'Edit my message');
-        e.addEventListener('click', () => { const i = $('#input'); replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
+        e.addEventListener('click', () => { const i = $('#input'); if (replacing?.at === msgs[at].at && replacing.id === st.current.id) { i.focus(); return; } replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
         b.after(e);
     }
     return row;
@@ -270,7 +275,7 @@ function welcome() {
     if (profiles?.available && profiles.profiles.length && !$('#profileSel').value) d.append(el('p', 'tip', 'Pick the connection that answers under "What it sees". Models that follow instructions well work best.'));
     d.append(el('h2', null, 'What should I do?'), el('p', null, 'I can work on cards, lorebooks, presets, personas and the open chat. Nothing changes until you apply it.'));
     const t = el('div', 'tries');
-    for (const x of TRIES) { const b = el('button', 'try', x); b.addEventListener('click', () => { const i = $('#input'); i.value = x; i.focus(); lookForBook(); }); t.append(b); }
+    for (const x of TRIES) { const b = el('button', 'try', x); b.addEventListener('click', () => putText(x)); t.append(b); }
     d.append(t);
     return d;
 }
@@ -316,10 +321,13 @@ function costLine(c) {
     d.append(el('div', null, `Sent: ${fmt(c.sent)}. Written by the AI: ${fmt(c.written)}. ${most}.`));
     if (what === 'material') d.append(el('div', null, 'Untick what it doesn\'t need to make it smaller.'));
     else if (what === 'conversation') d.append(el('div', null, 'A new session, or /compact, makes it smaller.'));
+    if (c.again) d.append(el('div', null, `${c.again === 1 ? 'One request was' : `${c.again} requests were`} sent because a reply broke off or came in a wrong format.`));
     if (c.requests > 1) d.append(el('div', null, 'Each lookup takes one more request, with everything sent again.'));
     return d;
 }
 
+// Why it is asked a second time, while it is
+function showAbout(msg, text) { let n = msg.querySelector('.about'); if (!text) { n?.remove(); return; } if (!n) { n = el('span', 'note about'); msg.append(n); } n.textContent = text; }
 // The model's thinking while it goes on: how much there is, and its last lines.
 let thinkOpen = true;
 function showThinking(msg, t) {
@@ -504,8 +512,9 @@ function applyAllRow(d, proposals) {
         else if (p.outside) why.set(p, 'not part of what you asked');
         else if (p.shown?.lasting) why.set(p, 'changes messages for good');
         else if (k && seen.has(k)) why.set(p, 'changes the same thing as an earlier one');
-        if (k) seen.add(k);
+        if (k && !why.has(p)) seen.add(k);
     }
+    { const p = open.find(x => x.id === cardEditing?.id); if (p && !why.has(p)) why.set(p, 'you are editing it'); } // (what is typed there would be lost)
     const take = open.filter(p => !why.has(p));
     if (take.length < 2) return;
     const row = el('div', 'applyall');
@@ -613,7 +622,7 @@ function editBox(p) {
     const row = el('div', 'actions'), ok = el('button', 'primary', 'Save'), no = el('button', null, 'Cancel');
     no.addEventListener('click', () => { cardEditing = null; render(); });
     ok.addEventListener('click', async () => {
-        ok.disabled = true;
+        ok.disabled = no.disabled = true;
         let bad = '';
         try {
             const parts = {};
@@ -662,6 +671,7 @@ function againBox(p) {
     wish.value = againOn.wish;
     wish.addEventListener('input', () => { againOn.wish = wish.value; });
     const run = async () => {
+        if (go.disabled) return; // (Enter twice)
         const x = parts[Number(sel.value)], text = wish.value;
         go.disabled = true;
         sticky = null;
@@ -991,10 +1001,10 @@ const rename = () => {
 $('#btnRenameOk').addEventListener('click', rename);
 $('#renameInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); rename(); }
-    if (e.key === 'Escape') $('#renameBox').hidden = true;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('#renameBox').hidden = true; }
 });
 $('#btnDelete').addEventListener('click', () => {
-    const n = (st.current?.messages || []).flatMap(m => m.proposals || []).filter(p => p.change && ['applied', 'failed'].includes(p.state)).length;
+    const n = (st.current?.messages || []).flatMap(m => m.proposals || []).filter(p => p.change && (['applied', 'failed'].includes(p.state) || p.undoRest)).length;
     $('#deleteQ').textContent = n ? `Delete this session? ${n === 1 ? 'The change' : `The ${n} changes`} made in it can't be undone any more then.` : 'Delete this session?';
     target = st.current?.id || null; $('#renameBox').hidden = true; $('#deleteBox').hidden = false; });
 $('#btnDeleteNo').addEventListener('click', () => { $('#deleteBox').hidden = true; });
@@ -1102,7 +1112,7 @@ const STEP = { start: () => 'Starting the test SillyTavern…', copy: x => `Copy
 const VERDICT = { stops: ['bad', 'SillyTavern doesn\'t come up with it'], breaks: ['bad', 'Writing or changing chats stops working with it'], together: ['bad', 'SillyTavern doesn\'t come up when these are on together'], errors: ['warn', 'Has errors'], slow: ['warn', 'Slow'], unknown: ['', 'Couldn\'t be checked'], cut: ['', 'Only errors that may come from the test: it has no internet and no server plugins'], fine: ['good', 'Fine'], off: ['', 'Switched off, not checked'] };
 const secs = ms => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 let repairNow = null, repairError = '', repairTurned = false;
-async function loadRepair() { try { repairNow = await P.invoke('repair'); } catch (e) { repairError = String(e.message || e); } drawRepair(); }
+async function loadRepair() { try { repairNow = await P.invoke('repair'); if (/^Stopped/.test(repairError) && !repairNow.running) repairError = ''; } catch (e) { repairError = String(e.message || e); } drawRepair(); }
 function drawRepair() {
     const v = repairNow; if (!v) return; const r = v.result, run = v.running, worst = r?.list.filter(x => ['stops', 'breaks', 'together', 'errors', 'slow'].includes(x.verdict)) || [];
     $('#btnRepairRun').hidden = !!run; $('#btnRepairRun').disabled = !!v.old || !v.count; $('#btnRepairRun').textContent = r ? 'Check again' : 'Check them'; $('#btnRepairStop').hidden = !run; $('#repairMine').disabled = !!run;
@@ -1123,7 +1133,7 @@ $('#btnRepairClose').addEventListener('click', () => { $('#repairBox').hidden = 
 $('#btnRepairRun').addEventListener('click', async () => { repairError = ''; const p = P.invoke('repairRun', { mine: $('#repairMine').checked }).catch(e => { repairError = String(e.message || e).replace(/^Stopped\.$/, 'Stopped.'); }); await loadRepair(); await p; await loadRepair(); });
 $('#btnRepairStop').addEventListener('click', () => { $('#btnRepairStop').disabled = true; P.invoke('repairStop').finally(() => { $('#btnRepairStop').disabled = false; }); });
 $('#btnRepairReload').addEventListener('click', async () => { const a = await P.invoke('repairReload').catch(e => ({ ok: false, error: String(e.message || e) })); if (a.ok) repairTurned = false; repairError = a.ok ? '' : a.error; drawRepair(); });
-$('#btnRepairAsk').addEventListener('click', () => { goJob(); const i = $('#input'); i.value = '/find-fault What did the check of my extensions find, and what should I do?'; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); });
+$('#btnRepairAsk').addEventListener('click', () => { goJob(); putText('/find-fault What did the check of my extensions find, and what should I do?'); });
 $('#btnBench').addEventListener('click', () => { $('#benchBox').hidden = false; loadBench({ picture: true }); });
 $('#btnBenchClose').addEventListener('click', () => { $('#benchBox').hidden = true; });
 for (const [s, what] of [['Start', 'start'], ['Stop', 'stop'], ['Show', 'show']]) $(`#btnBench${s}`).addEventListener('click', () => benchDo(what));
@@ -1169,6 +1179,7 @@ function renderOptions(o) {
     $('#inventoryBox').checked = !!o.inventory;
     $('#internetRow').hidden = !o.hasInternet; $('#internet').checked = o.internet === true;
     $('#storyBox').checked = !!o.storyLine;
+    $('#toolsWhy').textContent = o.toolsWhy || ''; $('#toolsWhy').hidden = !o.toolsWhy;
     $('#tierSel').value = o.tier;
     $('#tierSel').options[0].textContent = `Automatic (now: ${o.auto})`;
 }
@@ -1191,6 +1202,17 @@ $('#btnSetupRefresh').addEventListener('click', async () => {
     try { await P.invoke('setupRefresh'); loadTray(); $('#btnSetupRefresh').textContent = 'Done'; setTimeout(() => { $('#btnSetupRefresh').textContent = 'Refresh'; }, 1500); } catch (e) { showError(e); }
 });
 
+// What is typed and not sent outlives the panel (it is closed with its page) and a restart.
+const keepDraft = () => { P.invoke('draftSet', $('#input').value).catch(() => {}); };
+$('#input').addEventListener('input', keepDraft);
+P.invoke('draft').then(t => { if (t && !$('#input').value) { $('#input').value = t; lookForBook(); } }).catch(() => {});
+// A text put into the box for the user: what they typed there stays, behind it. (One put there before, and not changed, goes.)
+let lastPut = '';
+function putText(text) {
+    const i = $('#input'), old = i.value.trim();
+    i.value = old && old !== lastPut && old !== text ? `${text}\n\n${i.value}` : text;
+    lastPut = text; i.focus(); i.dispatchEvent(new Event('input', { bubbles: true })); lookForBook();
+}
 let sending = false; // a second Send while the first is on its way does nothing
 async function sendOrStop({ fromKey = false } = {}) {
     if (st?.busy) {
@@ -1205,6 +1227,7 @@ async function sendOrStop({ fromKey = false } = {}) {
     goJob();
     sending = true;
     input.value = ''; // taken now: what is typed from here on stays
+    keepDraft();
     const playbook = !noBook;
     noBook = false;
     hideSlash();
@@ -1213,9 +1236,11 @@ async function sendOrStop({ fromKey = false } = {}) {
     stopReplacing();
     try {
         await P.invoke(instead ? 'again' : 'send', text, { playbook, sid: sid(), ...(instead ? { at: instead.at } : {}) });
-        await refresh();
+        await refresh().catch(showError);
     } catch (e) {
-        if (!input.value) { input.value = text; lookForBook(); }
+        if (!playbook) noBook = true;
+        // (something else was typed meanwhile: both stay)
+        input.value = input.value.trim() && input.value.trim() !== text ? `${text}\n\n${input.value}` : text; keepDraft(); lookForBook();
         if (instead) { replacing = instead; $('#trayEdit').hidden = false; }
         showError(e);
     } finally { sending = false; }
@@ -1231,10 +1256,8 @@ P.onMessage(m => {
     if (m?.type === 'ask') {
         // Ask mode (Batch 16): a question from the guide, put in the box but
         // never sent until the user presses send.
-        const i = $('#input');
-        if (!i) return;
-        i.value = String(m.text ?? '');
-        i.focus();
+        if (!$('#input')) return;
+        putText(String(m.text ?? ''));
         lookForBook();
         return;
     }
@@ -1246,8 +1269,8 @@ P.onMessage(m => {
     if (m.done) { refresh().then(() => { if (m.saveError) showError(m.saveError); }); return; }
     if (m.sessionId !== st.current?.id) return;
     const last = [...document.querySelectorAll('#log .msg.pending .text')].at(-1);
-    if (last) { last.textContent = m.text || m.hint; st.busy = { ...st.busy, text: m.text, hint: m.hint, thinking: m.thinking }; showThinking(last.closest('.msg'), m.thinking); }
-    else { st.busy = { sessionId: m.sessionId, text: m.text, hint: m.hint, thinking: m.thinking }; render(); }
+    if (last) { last.textContent = m.text || m.hint; st.busy = { ...st.busy, text: m.text, hint: m.hint, note: m.note, thinking: m.thinking }; showThinking(last.closest('.msg'), m.thinking); showAbout(last.closest('.msg'), m.note); }
+    else { st.busy = { sessionId: m.sessionId, text: m.text, hint: m.hint, note: m.note, thinking: m.thinking }; render(); }
     const log = $('#log');
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // (not while the user reads further up)
 });
@@ -1269,6 +1292,7 @@ function showBook(b) {
 }
 // Asked a moment after the last key; a late answer for an older text is dropped.
 function lookForBook() {
+    keepDraft();
     clearTimeout(bookTimer);
     const job = ++bookJob;
     bookTimer = setTimeout(async () => {
@@ -1308,8 +1332,8 @@ function renderSlash() {
 // What is typed already stays, behind the name.
 function takeSlash(b) {
     const i = $('#input');
-    if (b.name === 'forget' && COMMANDS.includes(b)) { i.value = ''; hideSlash(); openMemory(); return; }
-    if (b.name === 'compact' && COMMANDS.includes(b)) { i.value = ''; hideSlash(); compact(); return; }
+    if (b.name === 'forget' && COMMANDS.includes(b)) { i.value = ''; keepDraft(); hideSlash(); openMemory(); return; }
+    if (b.name === 'compact' && COMMANDS.includes(b)) { i.value = ''; keepDraft(); hideSlash(); compact(); return; }
     i.value = `/${b.name} ${i.value.replace(/^\/\S*\s*/, '')}`;
     i.focus();
     i.setSelectionRange(i.value.length, i.value.length);
@@ -1408,29 +1432,29 @@ async function compact() {
     try { await job; } catch (e) { await refresh(); showError(e); }
 }
 async function command(text) {
-    if (/^\/compact\s*$/i.test(text)) { $('#input').value = ''; hideSlash(); compact(); return true; }
+    if (/^\/compact\s*$/i.test(text)) { $('#input').value = ''; keepDraft(); hideSlash(); compact(); return true; }
     return memoryCommand(text);
 }
 
 // ---- messages that fell out of the context, and stand in no story ----
 let storyNow = null, storyBusy = false;
 async function checkStory() {
-    if (storyBusy || document.hidden || !st?.available || st.busy) return;
+    if (storyBusy || document.hidden || !st?.available || st.busy) return false;
     storyBusy = true;
     // (not while a story waits for its click, nor where nothing can be changed)
     const waits = st.current?.askOnly || (st.current?.messages || []).some(m => (m.proposals || []).some(p => p.op === 'update_story' && isOpen(p)));
     try { storyNow = waits ? null : await P.invoke('storyCheck'); } catch { storyNow = null; } finally { storyBusy = false; }
     $('#storyLine').hidden = !storyNow;
-    if (!storyNow) return;
+    if (!storyNow) return true;
     $('#storyText').textContent = `The AI no longer gets messages ${storyNow.from} to ${storyNow.to} of this chat${storyNow.has ? ', and they aren\'t in its story so far' : ''}.`;
     $('#btnStoryAdd').textContent = storyNow.has ? 'Add them to the story…' : 'Write a story so far…';
+    return true;
 }
 $('#btnStoryAdd').addEventListener('click', async () => {
     const was = storyNow, i = $('#input');
     // (another chat may be open by now)
-    await checkStory();
-    const s = storyNow;
-    if (!s || s.chatId !== was?.chatId) return;
+    const fresh = await checkStory(), s = storyNow;
+    if (!s || s.chatId !== was?.chatId || !fresh) return;
     $('#storyLine').hidden = true;
     // (what is typed already stays: then the request waits in the box)
     const q = `${s.has ? 'Continue' : 'Write'} the story so far with messages ${s.from} to ${s.to}.`, old = i.value.trim();
@@ -1516,7 +1540,7 @@ async function memoryCommand(text) {
     const m = /^\/(remember|forget)(?:\s+([\s\S]*))?$/i.exec(text);
     if (!m) return false;
     const input = $('#input');
-    if (m[1].toLowerCase() === 'forget') { input.value = ''; hideSlash(); openMemory(); return true; }
+    if (m[1].toLowerCase() === 'forget') { input.value = ''; keepDraft(); hideSlash(); openMemory(); return true; }
     if (!m[2]?.trim()) { showError('Write what to remember after it: /remember I like short greetings'); return true; }
     let r;
     try { r = await P.invoke('memoryAdd', { about: 'user', text: m[2] }); } catch (e) { r = { ok: false, error: String(e.message || e) }; }

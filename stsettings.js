@@ -68,7 +68,7 @@ export async function settingsPage({ op = 'list', key = '', value = null, expect
         const options = el.type === 'radio' ? radios(el).map(x => ({ v: x.value, t: flat([...(x.labels || [])].map(words).join(' ')) || x.value })) : el.localName === 'select' ? [...el.options].map(o => ({ v: o.value, t: flat(o.textContent) })) : null;
         const num = a => (el.getAttribute(a) === null || el.getAttribute(a) === '' ? null : Number(el.getAttribute(a)));
         return { key: k, kind, label: label.slice(0, 160), ...(en && en !== label ? { en: en.slice(0, 160) } : {}), ...(help && help !== label ? { help: help.slice(0, 400) } : {}), place: placeOf(el, name), value: read(el), ...(options ? { options } : {}),
-            ...(kind === 'number' ? { min: num('min'), max: num('max'), step: num('step') } : {}), ...(off ? { off: true } : {}), ...(el.disabled ? { disabled: true } : {}), ...(presetOf.has(el.id) ? { preset: presetOf.get(el.id) } : {}) };
+            ...(kind === 'number' ? { min: num('min'), max: num('max'), step: num('step') } : {}), ...(off ? { off: true } : {}), ...(kind === 'text' && el.localName === 'input' ? { line: true } : {}), ...(el.disabled ? { disabled: true } : {}), ...(presetOf.has(el.id) ? { preset: presetOf.get(el.id) } : {}) };
     };
     const all = controls();
     if (op === 'list') return { rows: [...all].map(([k, x]) => { const r = row(k, x); if (r.kind === 'text' && r.value.length > 300) { r.length = r.value.length; r.value = r.value.slice(0, 300); } return r; }) };
@@ -81,6 +81,7 @@ export async function settingsPage({ op = 'list', key = '', value = null, expect
     if (JSON.stringify(before) !== JSON.stringify(expect)) return { changed: true, value: before };
     if (el.disabled) return { refused: 'SillyTavern has this setting locked at the moment.' };
     if (kind === 'switch') el.click();
+    else if (el.type === 'radio' && value === null) { for (const r of radios(el)) r.checked = false; fire('input', 'change'); }
     else if (el.type === 'radio') radios(el).find(r => r.value === value)?.click();
     else if (kind === 'choices') { for (const o of el.options) o.selected = value.includes(flat(o.textContent)); fire('input', 'change'); }
     else { el.value = value === null ? '' : String(value); fire('input', 'change'); if (el.type === 'range') fire('mouseup'); }
@@ -110,7 +111,7 @@ export async function switchesPage({ op = 'get', what = '', value = null, expect
             if (c.mainApi !== 'openai') return { none: 'SillyTavern is set to Text Completion: chat completion presets don\'t count there.' };
             const m = pm(), name = m.getSelectedPresetName(), file = m.getCompletionPresetByName(name), O = await import('/scripts/openai.js'), oai = c.chatCompletionSettings;
             // (what is different from the saved preset would be lost)
-            const text = l => (l || []).map(p => [p.identifier, p.content ?? '', p.role ?? '']), order = l => (l || []).find(x => String(x.character_id) === '100001')?.order?.map(x => [x.identifier, !!x.enabled]);
+            const text = l => (l || []).map(p => [p.identifier, p.name ?? '', p.content ?? '', p.role ?? '', Number(p.injection_position ?? 0), Number(p.injection_depth ?? 4)]), order = l => (l || []).find(x => String(x.character_id) === '100001')?.order?.map(x => [x.identifier, !!x.enabled]);
             const unsaved = !!file && (Object.entries(O.settingsToUpdate || {}).some(([k, [, s, , connection]]) => !connection && file[k] !== undefined && typeof file[k] !== 'object' && String(file[k]) !== String(oai[s])) || !same(text(file.prompts), text(oai.prompts)) || !same(order(file.prompt_order), order(oai.prompt_order)));
             return { now: name, names: m.getAllPresets().map(n => ({ v: n, t: n })), ...(unsaved ? { unsaved } : {}) };
         },

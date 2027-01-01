@@ -30,3 +30,8 @@ test('back to a message, and the messages brought back with their cards as they 
     const s = S(), b = T.backTo(s, 4); assert.equal(said(b), 'one,looks,found,A,', 'the applied one keeps a place'); assert.deepEqual(b.steps, [{ text: 'before two' }]); assert.ok(b.messages.at(-1).gone);
     s.messages[5].proposals[0].state = 'undone'; const c = T.backTo(s, 4); assert.equal(said(c), 'one,looks,found,A'); c.messages[3].proposals[0].state = 'undone'; const r = T.bringBack(s, c); assert.equal(said(r), said(s)); assert.equal(r.messages[3].proposals[0].state, 'undone'); assert.deepEqual(r.steps, [{ text: 'now' }]);
 });
+test('brought back with the record of the older part; counted right when an answer was stopped while it looked things up', () => {
+    const s = S({ summary: { upTo: 4, notes: 'x' } }), x = T.without(s, 1, 4); assert.equal(x.summary, undefined); assert.deepEqual(T.bringBack(s, x).summary, { upTo: 4, notes: 'x' });
+    const stopped = { messages: [...S().messages, { role: 'user', content: 'four', at: 40 }, { role: 'assistant', content: 'looks', at: 41, lookups: [{}] }, { role: 'lookup', content: 'f', at: 42 }] }; assert.equal(T.since(stopped, 8, () => 0).messages, 2); assert.equal(T.answersAfter(stopped.messages, 8), 0);
+    const same = S(); same.messages[5].proposals = [card('b', 'applied'), card('b2', 'applied')]; assert.deepEqual(T.since(same, 4, () => 50).changes.map(p => p.id), ['b2', 'b', 'a'], 'made in the same moment: the later card first');
+});

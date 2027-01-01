@@ -98,7 +98,7 @@ function valueFor(r, v) {
         const got = list.map(x => options.find(o => fold(o.t) === fold(x))), no = got.findIndex(o => !o);
         return no >= 0 ? bad(`has no choice ${JSON.stringify(list[no])?.slice(0, 80)}. It has: ${names()}`) : { value: options.filter(o => got.includes(o)).map(o => o.t) };
     }
-    return typeof v !== 'string' && typeof v !== 'number' ? bad('must be text') : String(v).length > MAX_TEXT ? bad('is too long') : { value: String(v) };
+    return typeof v !== 'string' && typeof v !== 'number' ? bad('must be text') : r.line && /[\r\n]/.test(String(v).trim()) ? bad('takes one line, without line breaks') : String(v).length > MAX_TEXT ? bad('is too long') : { value: String(v) };
 }
 // What else one should know about it, on the card
 function noteOf(r) {
@@ -166,6 +166,7 @@ async function list(api) {
 // Its README, from the user's disk
 async function guideText(api, name) {
     const all = await extensions(api), f = fold(name).replace(/^third party\//, ''), by = k => all.filter(x => fold(k(x)) === f), hit = [by(x => x.id.replace(/^third-party\//, '')), by(x => x.name)].find(l => l.length === 1)?.[0];
+    const two = all.filter(x => fold(x.name) === f); if (!hit && two.length > 1) throw new Error(`${two.length} extensions are called that: use the folder (${two.map(x => x.id.replace(/^third-party\//, '')).join(', ')}).`);
     if (!hit) throw new Error(`There is no extension "${String(name).slice(0, 60)}": list_extensions has their names.`);
     const root = api.sillytavern.folder(), folder = hit.id.replace(/^third-party\//, '');
     if (!/^[^\\/:*?"<>|]+$/.test(folder) || /^\.+$/.test(folder)) throw new Error('That extension\'s folder can\'t be read.');

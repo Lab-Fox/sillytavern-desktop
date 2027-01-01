@@ -791,7 +791,7 @@ fake.reply({ text: J('Shorter now.') });
 const room0 = fake.requests.length;
 await sendAndWait('Make a new character called Long.');
 const cutRetry = fake.requests[room0 + 1]?.body;
-check('a cut-off reply is retried with more room and asked for less', (await lastText()) === 'Shorter now.' && cutRetry?.max_tokens > fake.requests[room0]?.body?.max_tokens && /cut off/.test(cutRetry?.messages?.at(-1)?.content || ''),
+check('a cut-off reply: its words stay, the rest is asked for with more room, and less of it', (await lastText()) === 'Here is the card' && cutRetry?.max_tokens > fake.requests[room0]?.body?.max_tokens && /cut off for its length: send at most 3/.test(cutRetry?.messages?.at(-1)?.content || ''),
     `${await lastText()} | ${fake.requests[room0]?.body?.max_tokens} → ${cutRetry?.max_tokens}`);
 
 fake.reply({ text: '<think>Maybe {"say":"a draft"} would do.</think>\n{"say":"Real answer."}' });

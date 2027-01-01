@@ -67,7 +67,7 @@ const CUT = '{"say": "';
 function toReply({ text = '', toolCalls = [], finish = '', reasoningTemplate } = {}) {
     const words = protocol.clean(String(text), reasoningTemplate).trim(), o = { say: words };
     if (finish === 'length') return { text: words || toolCalls.length ? CUT : '' };
-    if (!toolCalls.length) return { text: !words || protocol.parse(words).ok ? words : JSON.stringify(o) }; // (some write the JSON of the other way)
+    if (!toolCalls.length) return { text: !words || /^\{\s*"(think|say|lookups|proposals|ask)"/.test(words) || protocol.parse(words).ok ? words : JSON.stringify(o) }; // (some write the JSON of the other way; broken, it is no answer to show)
     for (const c of toolCalls) {
         const name = String(c.name || '').replace(/^functions?[.:]/, '');
         let a;

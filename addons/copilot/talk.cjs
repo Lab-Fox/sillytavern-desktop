@@ -20,6 +20,8 @@ function unitOf(messages, i) {
     while (b < messages.length && messages[b].role !== 'user' && !ends(messages[b - 1])) b++;
     return [a, b];
 }
+// How many answers stand behind message at
+const answersAfter = (messages, at) => { const l = messages.slice(at + 1).filter(m => !m.gone); return l.filter((m, i) => m.role === 'assistant' && (ends(m) || i === l.length - 1)).length; };
 // What stays of messages that are taken out while their changes are still in SillyTavern: an empty place that keeps their Undo.
 // (invalid: no part of what the AI gets)
 const keeper = list => { const p = changesOf(list); return p.length ? [{ role: 'assistant', content: '', invalid: true, gone: true, proposals: p, at: list.at(-1).at }] : []; };
@@ -41,7 +43,7 @@ function branch(s, b, { id, name, now = Date.now(), text = x => x }) {
     }
     for (const r of messages.flatMap(m => m.remembered || [])) delete r.change; // (taken back there)
     const keep = Object.fromEntries(['askOnly', 'about', 'guided', 'plain', 'private', 'touched'].filter(k => k in s).map(k => [k, s[k]]));
-    return { ...keep, id, name, createdAt: now, updatedAt: now, messages, context: copy(s.context || []).map(text), ...(plan?.length ? { steps: copy(plan) } : {}), ...(b >= s.messages.length && s.build ? { build: copy(s.build) } : {}), ...(s.summary?.upTo <= b ? { summary: copy(s.summary) } : {}) };
+    return { ...keep, id, name, createdAt: now, updatedAt: now, messages, context: copy(s.context || []).map(text).filter(Boolean), ...(plan?.length ? { steps: copy(plan) } : {}), ...(b >= s.messages.length && s.build ? { build: copy(s.build) } : {}), ...(s.summary?.upTo <= b ? { summary: copy(s.summary) } : {}) };
 }
 // "Name (branch)", and a number when there is one
 function nameFor(name, taken) {
@@ -52,8 +54,9 @@ function nameFor(name, taken) {
 // earlier card that was applied later.) madeAt(p): when
 function since(s, b, madeAt) {
     const rest = s.messages.slice(b), from = rest[0]?.at ?? Infinity, late = new Set(rest.flatMap(m => m.proposals || []).map(p => p.id));
-    const changes = changesOf(s.messages).filter(p => late.has(p.id) || madeAt(p) >= from).map(p => [madeAt(p), p]).sort((x, y) => y[0] - x[0]).map(x => x[1]);
-    return { messages: rest.filter((m, i) => !m.gone && m.role !== 'lookup' && (ends(m) || !rest[i + 1] || rest[i + 1].role === 'user')).length, changes };
+    const changes = changesOf(s.messages).filter(p => late.has(p.id) || madeAt(p) >= from).map((p, i) => [madeAt(p), p, i]).sort((x, y) => y[0] - x[0] || y[2] - x[2]).map(x => x[1]);
+    let seen = 0; for (let i = 0; i < rest.length; i = unitOf(rest, i)[1]) if (!rest[i].gone) seen++; // (an answer that was stopped while it looked things up is one, too)
+    return { messages: seen, changes };
 }
 // Back to message b - 1 (what couldn't be undone keeps its place, with its Undo)
 const backTo = (s, b) => { const plan = planAt(s, b), next = without(s, b, s.messages.length); if (plan?.length) next.steps = copy(plan); else if (b < s.messages.length) delete next.steps; if (b < s.messages.length) delete next.build; return next; };
@@ -61,6 +64,6 @@ const backTo = (s, b) => { const plan = planAt(s, b), next = without(s, b, s.mes
 function bringBack(before, now) {
     const cards = new Map(now.messages.flatMap(m => m.proposals || []).map(p => [p.id, p])), next = copy(before);
     for (const m of next.messages) if (m.proposals) m.proposals = m.proposals.map(p => cards.get(p.id) || p);
-    return { ...now, messages: next.messages, ...(before.steps ? { steps: next.steps } : {}), ...(before.build ? { build: next.build } : {}) };
+    return { ...now, messages: next.messages, ...(before.steps ? { steps: next.steps } : {}), ...(before.build ? { build: next.build } : {}), ...(before.summary ? { summary: next.summary } : {}) };
 }
-module.exports = { unitOf, without, branch, nameFor, since, backTo, bringBack, changesOf, live };
+module.exports = { answersAfter, unitOf, without, branch, nameFor, since, backTo, bringBack, changesOf, live };

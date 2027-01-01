@@ -36,6 +36,8 @@ async function page(n, a = {}) {
         case 'sentPrompt': { const rec = world.sent; if (!rec) return { chatId: 'c', total: world.messages, records: [], index: null, record: null }; world.reads = (world.reads || 0) + (a.brief ? 0 : 1); return { chatId: 'c', total: world.messages, records: [rec.index], index: rec.index, record: a.brief ? null : { index: rec.index, name: 'Kit', messages: [{ role: 'system', text: 'Write.' }, ...Array.from({ length: rec.index - rec.from }, (_, i) => msg(rec.from + i)).map(m => ({ role: m.isUser ? 'user' : 'assistant', text: m.text }))], swipes: {}, strings: {} } }; }
         case 'presetState': return { ready: true, exists: a.name === 'Harbor', selected: 'Harbor', isSelected: false, names: ['Harbor'], characters: [], groups: [], controls: {} };
         case 'version': return { version: '1.19.0' };
+        case 'look': return { trying: world.onPageLook ? { id: world.onPageLook } : null };
+        case 'lookTry': { world.onPageLook = a.id || null; if (a.id) await new Promise(r => setTimeout(r, 60)); return { trying: a.id || null, lost: a.id && world.hides === world.onPageLook ? ['the message box'] : [] }; }
         case 'overview': return { characters: { count: 1, recent: [] }, groups: 0, lorebooks: { count: 1, list: [] }, presets: { count: 1, list: [] }, personas: { count: 1, list: [] } };
         case 'now': return { chatId: 'c', characterName: 'Kit', characterAvatar: 'kit.png', messageCount: world.messages, mainApi: 'openai', lorebooks: world.books };
         case 'lists': return { characters: [{ avatar: 'kit.png', name: 'Kit' }], personas: [], presets: ['Harbor'], lorebooks: ['Harbor'] };
@@ -57,7 +59,7 @@ async function page(n, a = {}) {
             if (r === undefined) throw new Error('no reply scripted');
             if (r.boom) throw new Error(r.boom);
             if (r.thought) return { text: '', reasoning: r.thought, finish: 'length' };
-            if (r.half) return { text: r.half, reasoning: '', finish: 'stop' };
+            if (r.half) return { text: r.half, reasoning: '', finish: r.finish || 'stop' };
             return { text: typeof r === 'string' ? r : JSON.stringify(r), reasoning: world.reasoning || '' };
         }
         default: throw new Error(`page ${n}`);
@@ -1799,8 +1801,12 @@ test('all its room used for thinking: Continue gives more room and says to answe
 test('it stops by itself where its changes begin: the answer stays, and Continue asks for the rest', async () => {
     const half = { half: '{"think": "x", "say": "Two lines.\\n\\nDone.", "proposals":\n\n' };
     const r = await turn('Make the scenario a boat', [half, half]), m = r.msgs.at(-1); assert.equal(m.content, 'Two lines.\n\nDone.'); assert.match(m.error, /before it sent its changes/); assert.doesNotMatch(m.error, /context|cut off/); assert.ok(sentMax < 16000, 'no more room for it');
-    const c = await carry([{ say: 'Here.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'Asked.' }] }]); assert.match(all(requests[0]), /stopped in the middle/); assert.equal(c.msgs.at(-1).proposals.length, 1); assert.equal(users(c.msgs), 1);
-    assert.equal((await turn('Once more', [half, { say: 'Whole.' }])).msgs.at(-1).content, 'Whole.');
+    const c = await carry([{ say: 'Here.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'Asked.' }] }]); assert.match(all(requests[0]), /<your_answer>\nTwo lines\.\n\nDone\.\n<\/your_answer>/); assert.equal(c.msgs.at(-1).content, 'Two lines.\n\nDone.', 'the answer stays'); assert.equal(c.msgs.at(-1).proposals.length, 1); assert.equal(users(c.msgs), 1);
+    // the second request asks only for what was to follow, and the words of the first one stand
+    const seen = []; pushed = x => { if (x.type === 'turn' && !x.done) seen.push([x.text, x.note]); };
+    const o = await turn('Once more', [half, { say: '-', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'Asked.' }] }]); pushed = () => {}; const z = o.msgs.at(-1); assert.equal(requests.length, 2); assert.match(all(requests[1]), /Don't write it again/); assert.equal(z.content, 'Two lines.\n\nDone.'); assert.equal(z.proposals.length, 1); assert.equal(z.cost.again, 1);
+    assert.ok(seen.some(([x, n]) => x === 'Two lines.\n\nDone.' && /Asking only for those/.test(n)), 'it stays in view meanwhile');
+    assert.match((await turn('And again', [half, { say: '-' }])).msgs.at(-1).note, /sent nothing more/);
 });
 test('what a limit in an error means', () => { const { saidWhole, shorter } = require('../../addons/copilot/protocol.cjs'); assert.equal(saidWhole('{"say": "a \\"b\\""'), ''); assert.equal(saidWhole('{"say": "a \\"b\\"", "pro'), 'a "b"'); assert.equal(saidWhole('{"say": "never en'), '');
     const m = { role: 'lookup', content: `<lookup_results>\n${'a'.repeat(2000)}\n\n${'b'.repeat(100)}\n</lookup_results>`, sizes: [2000, 100] }, s = shorter(m, 0.25); assert.ok(/a{500}\n…\(shortened/.test(s.content) && s.content.includes('b'.repeat(100)) && s.content.length < 800); assert.equal(s.content.slice(17, 17 + s.sizes[0]).at(-1), ')'); });
@@ -1808,10 +1814,58 @@ test('what a limit in an error means', () => { const { saidWhole, shorter } = re
 // ---- Batch 79: the menu of a message ----
 test('delete, bring back, branch: in the sessions themselves', async () => {
     await turn('Zebra', [{ say: 'One.' }]); await again('Gnu', [{ say: 'Two.' }]); let s = (await H.state(tab)).current; const text = x => x.messages.map(m => m.content).join(), id = s.id, at = i => [i, s.messages[i].at, id];
-    assert.ok(H.messageDelete(...at(1)).ok); assert.equal(text((await H.state(tab)).current), 'Zebra,Gnu,Two.'); H.messageBack(id); assert.equal(text((await H.state(tab)).current), 'Zebra,One.,Gnu,Two.'); assert.throws(() => H.messageBack(id), /went on/);
+    assert.ok(H.messageDelete(...at(1)).ok); assert.equal(text((await H.state(tab)).current), 'Zebra,Gnu,Two.'); H.messageBack(id); assert.equal(text((await H.state(tab)).current), 'Zebra,One.,Gnu,Two.'); assert.throws(() => H.messageBack(id), /nothing to bring back/);
     H.messageDelete(...at(0)); s = await again('Third', [{ say: 'Three.' }]); assert.ok(!all(requests[0]).includes('Zebra') && all(requests[0]).includes('Gnu')); assert.throws(() => H.messageBack(id), /went on/);
     const i = s.messages.findIndex(m => m.content === 'Two.'), b = H.messageBranch(i, s.messages[i].at, id), n = (await H.state(tab)).current; assert.match(b.name, /\(branch\)$/); assert.notEqual(n.id, id); assert.ok(text(n).endsWith('Gnu,Two.')); assert.throws(() => H.messageDelete(0, 1, n.id), /isn't there/); assert.throws(() => H.messageDelete(0, 1, id), /another session/);
 });
 test('go back: nothing to take back, only the messages go', async () => {
     await turn('First', [{ say: 'One.' }]); const s = await again('Second', [{ say: 'Two.' }]); assert.deepEqual(H.messageSince(1, s.messages[1].at, s.id), { messages: 2, changes: [] }); const r = await H.goBack(1, s.messages[1].at, { sid: s.id }); assert.ok(r.ok); assert.deepEqual((await H.state(tab)).current.messages.map(m => m.content), ['First', 'One.']);
+});
+
+test('tool calls count in a session that got the format wrong, and take over when they work better', async () => {
+    Object.assign(world, { model: 'caller', tools: true }); const half = { half: '{"say": "Shorter now.", "proposals":\n' }, call = { toolCalls: [{ id: 'a', name: 'edit_card', args: { avatar: 'kit.png', field: 'scenario', set: 'A raft.', why: 'Asked.' } }], text: '-', finish: 'tool_calls' };
+    await H.setOption('tools', false); await H.setOption('tier', null); const r = await turn('Make the scenario a raft', [half, call]), m = r.msgs.at(-1); assert.ok(given.tools?.length, 'the second try has tools'); assert.equal(m.content, 'Shorter now.'); assert.equal(m.proposals[0].set, 'A raft.'); assert.match(m.note, /tool calls.*switched on/); assert.equal((await H.options()).tools, true);
+    await again('Thanks', [{ toolCalls: [], text: 'Fine.', finish: 'stop' }]); assert.ok(given.tools?.length, 'and from then on'); await H.setOption('tools', false); delete world.model; delete world.tools;
+});
+
+// ---- the bug hunt of 2027-01-01 ----
+test('only the closing bracket is missing: no second request', async () => {
+    const r = await turn('Hello', [{ half: '{"say": "All of it."' }]); assert.equal(requests.length, 1); assert.equal(r.msgs.at(-1).content, 'All of it.'); assert.ok(!r.msgs.at(-1).error && !r.msgs.at(-1).cost.again);
+});
+test('cut off after whole changes: those are on cards, and only the rest is asked for', async () => {
+    const one = '{"op":"edit_card","avatar":"kit.png","field":"scenario","set":"A boat.","why":"x"}', r = await turn('Scenario a boat, personality dry', [{ half: `{"say": "Both.", "proposals": [${one}, {"op":"edit_card","avatar":"kit.png","fi`, finish: 'length' }, { say: 'The other.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'personality', set: 'Dry.', why: 'x' }] }]);
+    const a = r.msgs.filter(m => m.role === 'assistant'); assert.equal(requests.length, 2); assert.deepEqual(a.map(m => [m.content, m.proposals?.[0]?.field]), [['Both.', 'scenario'], ['The other.', 'personality']]); assert.match(all(requests[1]), /cut off here/);
+});
+test('a look-up that was cut off may still be made', async () => {
+    const r = await turn('What do I have?', [{ half: '{"say": "I look.", "lookups":' }, { say: '-', lookups: [{ tool: 'list_presets', args: {} }] }, { say: 'Harbor.' }]); assert.match(all(requests[1]), /look something up/); assert.doesNotMatch(all(requests[1]), /don't look anything up/); assert.deepEqual(r.msgs.filter(m => m.role === 'assistant').map(m => m.content), ['I look.', 'Harbor.']);
+});
+test('"Ask only": changes that were cut off aren\'t asked for', async () => {
+    await turn('Hi', [{ say: 'Hi' }]); await H.setAskOnly(true); const r = await again('Shorter?', [{ half: '{"say": "I would cut the start.", "proposals":' }]); assert.equal(requests.length, 1); assert.equal(r.messages.at(-1).content, 'I would cut the start.'); await H.setAskOnly(false);
+});
+test('the limit a provider named counts for the next message, without another refusal', async () => {
+    Object.assign(world, { model: 'small-one', cards: { 'two.png': 'Kit is tall. '.repeat(6000) } }); await turn('Compare', [readCard('two.png'), { boom: 'HTTP 400: maximum context length is 16384 tokens, you requested 29000 tokens' }, { say: 'Ok.' }]);
+    await again('Compare once more', [readCard('two.png'), { say: 'Ok.' }]); assert.equal(requests.length, 2); assert.ok(requests.every(q => tokensOf(q) < 16384)); delete world.model; Object.assign(world, { cards: {} });
+});
+test('the message of the last answer was deleted: Try again never takes the answer before it along', async () => {
+    await turn('Zebra', [{ say: 'One.' }]); let s = await again('Gnu', [{ say: 'Two.' }]); H.messageDelete(2, s.messages[2].at, s.id); await assert.rejects(async () => H.again(), /was deleted/); await assert.rejects(async () => H.again('New words'), /was deleted/); assert.deepEqual((await H.state(tab)).current.messages.map(m => m.content), ['Zebra', 'One.', 'Two.']);
+});
+
+test('two messages at once in a new session: one is sent', async () => {
+    await H.sessionNew(tab); replies = [{ say: 'One.' }, { say: 'Two.' }]; requests = []; const p = new Promise(r => { finished = r; }), both = await Promise.allSettled([H.send('First words'), H.send('Second words')]); await p; await new Promise(r => setTimeout(r, 30)); assert.deepEqual(both.map(x => x.status), ['fulfilled', 'rejected']); assert.equal(requests.length, 1); assert.equal((await H.state(tab)).current.messages.length, 2);
+});
+test('Continue after looking up too much: what was to follow is still what is asked for', async () => {
+    const half = { half: '{"say": "Whole words.", "proposals":' }; await turn('Scenario a boat', [LOOK, half, half]); const c = await carry([{ say: 'Other words.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'x' }] }]); assert.equal(c.msgs.at(-1).content, 'Whole words.'); assert.match(all(requests[0]), /<your_answer>/);
+});
+test('a big number in an error is no limit to keep', async () => {
+    Object.assign(world, { model: 'numbers', cards: { 'two.png': 'Kit is tall. '.repeat(6000) } }); await turn('Compare', [readCard('two.png'), { boom: 'HTTP 400: prompt is too long (request 88213)' }, { say: 'Ok.' }]); const full = tokensOf(requests[1]); assert.ok(tokensOf(requests[2]) < full * 0.9); await again('Once more', [readCard('two.png'), { say: 'Ok.' }]); assert.ok(tokensOf(requests[1]) > full * 0.98, `${tokensOf(requests[1])} of ${full}`); delete world.model; Object.assign(world, { cards: {} });
+});
+
+test('two quick clicks on looks: the last click counts, and an error stands on its own look', async () => {
+    await turn('Looks', [{ say: 'Two.' }]); const s = (await H.state(tab)).current, walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])), f = walk(path.join(W, 'user')).find(x => x.endsWith(`${s.id}.json`)), look = id => ({ id, op: 'change_look', name: id, values: {}, state: 'pending', shown: { values: { font_scale: 1 }, css: '' } });
+    const j = JSON.parse(fs.readFileSync(f, 'utf8')); j.messages.at(-1).proposals = [look('aaaa'), look('bbbb')]; fs.writeFileSync(f, JSON.stringify(j)); const trying = async () => (await H.state(tab)).trying;
+    await Promise.all([H.lookTry('aaaa', true), H.lookTry('aaaa', false)]); assert.equal(world.onPageLook, null); assert.equal(await trying(), null, 'taken back is taken back');
+    world.hides = 'bbbb'; const [a, b] = await Promise.all([H.lookTry('aaaa', true), H.lookTry('bbbb', true)]); assert.equal(a.ok, true, a.error); assert.match(b.error, /hides the message box/); delete world.hides; delete world.onPageLook;
+});
+test('cut off for its length before a whole change: the words stay, and less is asked for', async () => {
+    const r = await turn('A card for Long', [{ half: '{"say": "Here it is.", "proposals": [{"op":"create_card","name":"Lo', finish: 'length' }, { say: '-', proposals: [{ op: 'create_card', name: 'Long', fields: { description: 'Short.' }, why: 'x' }] }]); assert.match(all(requests[1]), /cut off for its length: send at most 3/); assert.equal(r.msgs.at(-1).content, 'Here it is.'); assert.equal(r.msgs.at(-1).proposals.length, 1);
 });

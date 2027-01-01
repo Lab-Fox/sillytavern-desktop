@@ -797,6 +797,36 @@ const RETRY_QUOTE = 1500;
 // Going on after a reply that ran out of room: nothing starts over.
 const GO_ON = 'Your last try ended before the answer was written: it ran out of room. What you looked up is above, so don\'t start over and don\'t look it up again. Think briefly, then write the answer now, and keep it short.';
 const GO_ON_BROKE = 'Your last reply stopped in the middle. What you looked up is above, so don\'t start over and don\'t look it up again. Write the whole reply now, with its changes.';
+// The answer is there and stays as it is: only what was to follow is asked for. (Quoted without tags of ours)
+// why: it only announced something (then it may still have to look things up).
+// less: it was too long for its room.
+function restOf(said, native = false, why = '', less = false) {
+    const quote = String(said).replace(/<\//g, '<\\/').slice(0, 6000), look = why ? ' or {"say": "-", "lookups": [...]}' : '';
+    const how = native ? 'Call the tools for what it speaks of now, without any text. If nothing was to follow, answer with a single dash.'
+        : `Send only what was to follow, as the JSON object: {"say": "-", "proposals": [...]} or {"say": "-", "ask": {...}}${look}. If nothing was to follow: {"say": "-"}.`;
+    return `${why ? `In your last reply ${why}` : 'Your last reply stopped after its answer, before what was to follow it.'} The user has that answer and keeps it:\n<your_answer>\n${quote}\n</your_answer>\nDon't write it again${why ? '' : ', and don\'t look anything up again'}. ${how}${less ? ' It was cut off for its length: send at most 3 changes or shorter texts now, and the others in your next reply.' : ''}`;
+}
+// A reply whose JSON never ends, closed after its last whole part, so that what is there isn't paid for twice.
+// → { text, lost: the key whose value isn't whole ('' : nothing is missing but the brackets), n: how many whole items it has }, or null
+function salvage(raw) {
+    const t = String(raw ?? ''), from = t.search(/\{\s*"(think|say|lookups|proposals|ask|remember|steps)"\s*:/);
+    if (from < 0) return null;
+    let depth = 0, str = false, esc = false, key = '', word = '', good = -1, tail = '', n = 0, isValue = false, list = '', clean = false;
+    for (let i = from; i < t.length; i++) {
+        const c = t[i];
+        if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') { str = false; if (depth === 1 && !isValue) key = word; else if (depth === 1) { good = i + 1; tail = '}'; list = ''; clean = true; } } if (str) word += c; continue; }
+        if (/\s/.test(c)) continue;
+        if (c === '"') { str = true; word = ''; if (depth === 1 && !isValue) clean = false; continue; }
+        if (depth === 1 && c === ':') { isValue = true; n = 0; continue; }
+        if (depth === 1 && c === ',') { isValue = false; continue; }
+        if (c === '{' || c === '[') { depth++; clean = false; if (depth === 2 && c === '[') list = key; continue; }
+        if (c === '}' || c === ']') { depth--; if (depth === 0) return null; if (depth === 1) { good = i + 1; tail = '}'; list = ''; clean = true; } else if (depth === 2 && list) { n++; good = i + 1; tail = ']}'; clean = true; } continue; }
+        if (depth === 2 && list && c === ',') continue;
+        clean = false;
+    }
+    if (good < 0) return null;
+    return { text: t.slice(from, good) + tail, lost: clean && !str ? '' : str && !isValue ? 'more' : key, n: list ? n : 0 };
+}
 // The answer in a reply that stopped after it ("say" is whole, what follows isn't): '' when it isn't whole.
 function saidWhole(text) {
     const m = /"say"\s*:\s*("(?:[^"\\]|\\[\s\S])*")\s*[,}]/.exec(String(text ?? ''));
@@ -843,4 +873,4 @@ const SCHEMA = obj({
     remember: list(obj({ about: text, text, id: text, forget: { type: 'boolean' }, avatar: text })), steps: list(obj({ text, state: text }, ['text'])),
 }, ['say']);
 
-module.exports = { GO_ON, GO_ON_BROKE, saidWhole, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
+module.exports = { restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
