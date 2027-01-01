@@ -111,6 +111,7 @@
       "capture-preload.cjs",
       "stclient.js",
       "stpage.js",
+      "stsettings.js",
       "changes.js",
       "examples/**",
       "assets/**",

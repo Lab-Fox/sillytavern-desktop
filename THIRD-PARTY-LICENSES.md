@@ -14,6 +14,10 @@ SillyTavern Desktop is licensed under AGPL-3.0 (see `LICENSE`). It bundles or us
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## ST-Copilot (`stsettings.js`)
+
+Reading settings from the controls in SillyTavern's panels, and the pattern of names that stand for secrets, follow ST-Copilot by Supker (https://github.com/Supker/ST-Copilot), licensed under AGPL-3.0 like this app.
+
 ## Bundled Fonts (`fonts/`)
 
 Departure Mono, DotGothic16, Pixelify Sans, and VT323 are licensed under the SIL Open Font License (OFL). Individual license files are stored alongside the fonts in `fonts/`.

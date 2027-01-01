@@ -12,7 +12,7 @@ const protocol = require('../../addons/copilot/protocol.cjs');
 const { SETTINGS } = require('../../addons/copilot/apply-preset.cjs');
 
 const TIERS = ['full', 'compact', 'guided', 'small'];
-const KINDS = ['card', 'lorebook', 'chat', 'persona', 'preset', 'playbook'];
+const KINDS = ['card', 'lorebook', 'chat', 'persona', 'preset', 'setting', 'playbook'];
 // What a tier says in all: the small one tells the details only for what a message is about.
 const all = tier => prompt.base(tier) + (tier === 'small' ? prompt.details(KINDS) : '');
 const tokens = t => Math.round(t.length / 4.2); // close to what cl100k counts for this text
@@ -54,13 +54,13 @@ for (const tier of TIERS) {
 
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
-    assert.ok(n.full <= 6065 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 5045, JSON.stringify(n));
-    assert.ok(n.guided <= 4985, JSON.stringify(n));
+    assert.ok(n.full <= 6230 && n.full > n.compact, JSON.stringify(n));
+    assert.ok(n.compact <= 5210, JSON.stringify(n));
+    assert.ok(n.guided <= 5150, JSON.stringify(n));
     assert.ok(n.small <= 2560, JSON.stringify(n));
     // with the details of a usual message (a card and a lorebook) still far below guided
     const usual = tokens(prompt.base('small') + prompt.details(['card', 'lorebook']));
-    assert.ok(usual <= 3200, String(usual));
+    assert.ok(usual <= 3300, String(usual));
 });
 
 test('the tier follows the model behind the profile', () => {

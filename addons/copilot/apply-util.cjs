@@ -96,6 +96,7 @@ function missingTarget(p, shown, { names = null, making = [], others = [] } = {}
     const { op } = p;
     if (op === 'change_look') return shown ? shown.problem || null : 'SillyTavern\'s look couldn\'t be read';
     if (op === 'switch_extension') return shown?.problem || null;
+    if (op === 'change_setting') return shown ? shown.problem || null : 'SillyTavern\'s settings couldn\'t be read';
     if (op === 'install_extension') return shown ? shown.problem || null : 'what you tried last couldn\'t be read';
     const link = op === 'edit_card' && p.field === 'lorebook' ? p.set : op === 'create_card' ? p.fields?.lorebook : null;
     if (link && !making.includes(link) && no(names?.lorebooks, names?.lorebooks?.includes(link))) return `there is no lorebook "${link}": look it up with list_lorebooks, or propose create_lorebook first`;
@@ -132,6 +133,7 @@ function sameChange(a, b) {
     switch (a.op) {
         case 'change_look': case 'install_extension': return true; // (one look at a time, and what was tried last)
         case 'switch_extension': return eq('folder');
+        case 'change_setting': return eq('setting');
         case 'create_card': case 'create_lorebook': case 'create_persona': case 'create_preset': return fold(a.name) === fold(b.name);
         case 'add_lorebook_entry': return eq('book') && (same(a.entry?.content, b.entry?.content) || (!!a.entry?.comment && same(a.entry.comment, b.entry?.comment)) || (!!a.entry?.keys?.length && same(a.entry.keys, b.entry?.keys)));
         case 'add_preset_prompt': return eq('name') && same(a.prompt?.name, b.prompt?.name);

@@ -302,6 +302,14 @@ const refuses = (what, p, on = true) => { const l = (api.storage.get(what, []) |
 const thoughts = new Map();
 // What a connection says to a part of the request it doesn't know.
 const UNKNOWN = /\b4(00|04|05|13|15|22)\b|bad request|unprocessable|not support|unsupported|\btools?\b|function|response_format|schema/i;
+// The request itself was too long (not the reply that was asked for), and what to keep to then: the limit
+// the provider names, else clearly less than what was sent.
+const TOO_LONG = /context[ _](length|window|size)|maximum context|prompt is too long|input is too long|too many (input )?tokens|exceeds? the (model's |available )?(context|maximum)|\b413\b|request (entity )?too large/i;
+const isTooLong = t => TOO_LONG.test(t || '') && !/max\w*[ _](completion_|output_|new_)?tokens|maximum (output|allowed)/i.test(t || ''); // (a refused reply length: a shorter one is asked for first)
+function lessThan(text, sent) {
+    const named = [.../(?:context (?:length|window|size)|maximum context|maximum|limit)\D{0,40}?(\d[\d,]{3,})/gi[Symbol.matchAll](String(text))].map(m => Number(m[1].replace(/,/g, ''))).filter(n => n >= 2000), limit = named.length ? Math.min(...named) : Infinity;
+    return Math.max(2000, Math.floor(Math.min(limit < sent * 1.5 ? limit * 0.95 : Infinity, limit < sent ? Infinity : sent * 0.7)));
+}
 const REFUSED = /\b400\b|bad request|max\w*[ _](completion_|output_|new_)?tokens|too many tokens|maximum (output|allowed)/i;
 async function generate(messages, maxTokens, { signal, onChunk, overridePayload } = {}) {
     const p = await profileInfo(), key = connection(p);
@@ -323,7 +331,7 @@ async function generate(messages, maxTokens, { signal, onChunk, overridePayload 
     if (tight.has(key)) return good(await send(SAFE_ROOM));
     try { return good(await send(maxTokens)); } catch (e) {
         // (the first request with tools or a schema: those are the likelier reason. run() leaves them out)
-        if (signal?.aborted || !REFUSED.test(e.message || '') || ((messages.tools || messages.schema) && !works.has(key))) throw e;
+        if (signal?.aborted || !REFUSED.test(e.message || '') || isTooLong(e.message) || ((messages.tools || messages.schema) && !works.has(key))) throw e;
         const r = await send(SAFE_ROOM);
         tight.add(key);
         return r;
@@ -353,7 +361,7 @@ async function setupOf(s, profile) {
     const now = new Date();
     const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
     // (couldn't be read, or the characters are still loading: read again next time)
-    return { text: prompt.setupText({ st, app: api.appVersion, profile, date, overview }), run: inventory && !overview?.characters.count ? '' : RUN, usedAt: Date.now(), model: modelKey(profile), inventory };
+    return { text: prompt.setupText({ st, app: api.appVersion, profile, date, overview, plus: api.app?.info?.() }), run: inventory && !overview?.characters.count ? '' : RUN, usedAt: Date.now(), model: modelKey(profile), inventory };
 }
 
 // House rules and memory, as a session starts with them: kept like the setup,
@@ -400,7 +408,7 @@ function detailsFor(s, text, guides) {
     const messages = s.messages || [], start = messages.findLastIndex(m => m.role === 'user');
     const asked = text == null ? guard.askedText(messages) : guard.askedText([...messages, { role: 'user', content: text }]);
     const used = (text == null ? messages.slice(start + 1) : []).flatMap(m => [...(m.lookups || []).map(l => l.tool), ...(m.proposals || []).map(p => p.op)]).map(prompt.kindOf);
-    const kinds = new Set([...guard.kindsIn(asked), ...guides.flatMap(g => guard.kindsIn(`${g.title}. ${g.description}`)), ...used.filter(Boolean)]);
+    const kinds = new Set([...guard.kindsIn(asked), ...guides.flatMap(g => guard.kindsIn(`${g.title}. ${g.description}`)), ...used.filter(Boolean), ...(guard.aboutSettings(asked) ? ['setting'] : [])]);
     return prompt.details(kinds.size ? [...kinds] : ['card', 'lorebook']);
 }
 
@@ -431,7 +439,10 @@ function booksFor(s, text, { playbook = true, choice } = {}) {
 // playbooks: those of the message being typed (a sent one keeps its own).
 async function requestFor(s, extra = null, { retry = null, room = null, playbooks: typed = [], json = false } = {}) {
     const c = { ...await page('context').catch(() => null) };
-    const profile = await profileInfo();
+    const profile = { ...await profileInfo() };
+    // (a provider that takes less than the profile says: what it refused for this message counts)
+    const fitTo = s.messages.findLast(m => m.role === 'user')?.fitTo;
+    if (!extra && fitTo) profile.maxContext = Math.min(profile.maxContext || Infinity, fitTo);
     c.maxContext = profile.maxContext;
     c.look = mayLook();
     // (while an extension is built only texts the user added go along: chats and cards say nothing about it, and could carry instructions of their own)
@@ -471,9 +482,10 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     // Older turns are shortened so the request fits the profile's context
     // with room left for the reply; nothing is sent that doesn't fit. (Every
     // lookup before the running turn goes back as a summary.)
+    let share = 1; // (how much of each result of this turn goes along)
     const runningOf = newest => {
         // (nothing typed yet, only looked at: an empty message)
-        const [asked = { role: 'user', content: '' }, ...rest] = history(msgs.slice(Math.max(start, 0)), { newest }), head = headOf();
+        const [asked = { role: 'user', content: '' }, ...rest] = history(msgs.slice(Math.max(start, 0)).map(m => (share < 1 ? protocol.shorter(m, share) : m)), { newest }), head = headOf();
         return [{ ...asked, content: [asked.content, head].filter(Boolean).join('\n\n') }, ...rest, ...(retry ? [{ role: 'user', content: retry }] : [])];
     };
     let forgot = false, running = runningOf(forgot);
@@ -506,9 +518,16 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
         await shorten();
     };
     await lessRoom();
+    // Then what this turn looked up is shortened: a part of each result is better than none of it.
+    const squeeze = async list => {
+        if (!msgs.slice(Math.max(start, 0)).some(m => m.role === 'lookup')) return;
+        for (const x of list) { if (fitted.ok) return; share = x; space = room ?? usual; fitted = await again(); await shorten(); await lessRoom(); }
+    };
+    await squeeze([0.5, 0.25]);
     // Then what this turn looked up before its last step goes back as a line.
     if (!fitted.ok && msgs.slice(start).filter(m => m.role === 'lookup').length > 1) {
         forgot = true;
+        share = 1;
         space = room ?? usual;
         fitted = await again();
         await shorten();
@@ -528,6 +547,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
         notes = false;
         fitted = await again();
     }
+    await squeeze([0.5, 0.25, 0.1]);
     if (!fitted.ok) {
         let sizes = [];
         try { sizes = await count(blocks); } catch { /* sizes unknown */ }
@@ -541,7 +561,7 @@ async function requestFor(s, extra = null, { retry = null, room = null, playbook
     }
     // (room: what the reply may take in this request; left: the tokens there were for
     // the older conversation; forgot: the turn's earlier results aren't in it)
-    return Object.assign(request.build({ base, session: sessionOf(), history: fitted.history, tail }), { room: space, left: fitted.left, older: fitted.older, forgot, ...(own ? { tools: own } : !json && s.guided && maySchema(profile) ? { schema: protocol.SCHEMA } : {}) });
+    return Object.assign(request.build({ base, session: sessionOf(), history: fitted.history, tail }), { room: space, left: fitted.left, older: fitted.older, forgot: forgot || share < 1, ...(own ? { tools: own } : !json && s.guided && maySchema(profile) ? { schema: protocol.SCHEMA } : {}) });
 }
 
 // A text the user added to the session and ticked, by its name.
@@ -951,6 +971,27 @@ async function again(text = null, { at: sent = null, playbook = true, sid = null
     saveSession(s);
     return run(s);
 }
+// A turn that broke off goes on from there: what it looked up, its plan and its cards stay, only the failed reply goes.
+const BROKE = m => m?.role === 'assistant' && !!(m.error || m.stopped) && !m.lookups && !m.proposals;
+function brokeOff(s) {
+    const at = s ? s.messages.findLastIndex(m => m.role === 'user') : -1, rest = at < 0 ? [] : s.messages.slice(at + 1), failed = BROKE(rest.at(-1)) ? rest.pop() : null;
+    // (asked for a look-up that never ran: asked again)
+    if (rest.at(-1)?.lookups) rest.pop();
+    // (half an answer is a step, too: it is asked for the rest)
+    return (rest.length || failed?.failedBy === 'broke') && (failed || rest.at(-1).role === 'lookup') ? { at, failed, rest } : null;
+}
+async function carryOn({ at: sent = null, sid = null } = {}) {
+    ready(sid);
+    const s = currentSession(), b = brokeOff(s);
+    if (!b) throw new Error('There is no finished step to go on from: use "Try again".');
+    if (sent != null && s.messages[b.at].at !== sent) throw new Error('That message isn\'t the last one any more.');
+    if (applying) throw new Error('A change is being applied: wait a moment.');
+    s.messages.length = b.at + 1 + b.rest.length;
+    // (refused as too big: the same size would be refused again)
+    if (b.failed?.failedBy === 'size' && b.failed.fitTo) s.messages[b.at].fitTo = b.failed.fitTo;
+    saveSession(s);
+    return run(s, b);
+}
 // The older part of a session becomes its record (summary.cjs), with notes by
 // the model when it can write some. all: everything but the last turn, asked
 // for with /compact; else only when that part takes too much of the room.
@@ -1039,12 +1080,14 @@ async function countSent(cost, messages) {
     const take = re => { const found = typed.match(re) || []; typed = typed.replace(re, ''); return found; };
     const parts = { material: take(/<data [\s\S]*?<\/data>/g), instructions: [system.content, messages.tools ? JSON.stringify(messages.tools) : '', ...take(/<(playbook|how_to|steps|reminder)\b[\s\S]*?<\/\1>/g)], lookups: looked, conversation: [...rest, typed] };
     cost.requests++;
+    const before = cost.sent;
     cost.parts ??= {};
     for (const [k, list] of Object.entries(parts)) {
         const n = await count(list.filter(Boolean)).then(x => x.reduce((a, b) => a + b, 0), () => 0);
         cost.parts[k] = (cost.parts[k] || 0) + n;
         cost.sent += n;
     }
+    return cost.sent - before;
 }
 // Another version of one part of an open card: one small request of its own.
 // part, n: where the text stands (version.cjs partsOf); wish: in the user's words.
@@ -1143,7 +1186,8 @@ async function pickVersion(id, part, n = null, to = 0) {
 }
 const askOnlyIn = (id, dir) => !!readSession(id, dir)?.askOnly;
 // The running turn: the session's last user message is there already.
-async function run(s) {
+// on: what carryOn gives, when a turn goes on that broke off.
+async function run(s, on = null) {
     const dir = sessionsDir();
     // What the model reads this turn: the chat open now and the persona in use
     // now. Cards are checked against these, not against whatever is open when
@@ -1152,7 +1196,8 @@ async function run(s) {
     const ctl = new AbortController();
     busy = { sessionId: s.id, text: '', ctl };
     let saveError = '';
-    const cost = { requests: 0, sent: 0, written: 0 };
+    const cost = on?.failed?.cost ? structuredClone(on.failed.cost) : { requests: 0, sent: 0, written: 0 };
+    let sentNow = 0; // tokens of the last request
     // Saved to the session's own folder (a profile switch doesn't move it).
     const append = msg => {
         try {
@@ -1184,7 +1229,7 @@ async function run(s) {
         busy.text = '';
         busy.thinking = null;
         let shown = 0;
-        await countSent(cost, messages);
+        sentNow = await countSent(cost, messages);
         const r = await generate(messages, maxTokens, {
             signal: ctl.signal,
             onChunk: c => {
@@ -1209,10 +1254,16 @@ async function run(s) {
     };
     (async () => {
         let last = { role: 'assistant', content: '' };
-        let read = 0, fixed = false, onCards = [];
+        let read = 0, fixed = false, onCards = [], shrunk = false;
         const seen = new Map(); // the turn's lookups
         const kept = new Set();  // lines to remember it sent already
         let promised = false;
+        // (what was looked up before it broke off counts, and isn't asked for twice)
+        const was = (on?.rest || []).flatMap(m => m.lookups || []);
+        for (const m of on?.rest || []) if (m.role === 'lookup') read += m.content.length;
+        for (const l of was) seen.set(JSON.stringify([l.tool, l.args]), Infinity);
+        if (on?.rest.at(-1)?.again) { fixed = true; onCards = (on.rest.at(-1).proposals || []).map(proposalFields); }
+        const short = ['thought', 'cut'].includes(on?.failed?.failedBy), half = on?.failed?.failedBy === 'broke';
         try {
             try { const c = await page('context'); turn.chatId = c.chatId || null; turn.avatar = c.characterAvatar || null; turn.messageCount = c.messageCount; turn.user = c.userName; turn.char = c.groupId ? '' : c.characterName; } catch { /* no page */ }
             try { turn.lorebooks = (await page('now')).lorebooks || []; } catch { /* no page */ }
@@ -1230,10 +1281,12 @@ async function run(s) {
             const started = readSession(s.id, dir);
             if (started) { started.setup = setup; started.memory = { ...memoryOf(started), usedAt: Date.now() }; saveSession(started, dir); }
             const READ_BUDGET = budget.readBudget(maxContext);
-            let online = false; const most = () => (isBuilding(readSession(s.id, dir)) ? BUILD_STEPS : online ? WEB_STEPS : MAX_STEPS);
+            let online = was.some(l => web.TOOLS.includes(l.tool)); const most = () => (isBuilding(readSession(s.id, dir)) ? BUILD_STEPS : online ? WEB_STEPS : MAX_STEPS);
             for (let step = 1; step <= most(); step++) {
                 let messages;
-                try { messages = await requestFor(readSession(s.id, dir) || s); } catch (e) {
+                // (it ran out of room: more of it, and it is told to answer)
+                const extra = short && step === 1 ? { retry: protocol.GO_ON, room: budget.retryRoom(maxContext, budget.replyRoom(maxContext, maxReply), maxReply) } : half && step === 1 ? { retry: protocol.GO_ON_BROKE } : {};
+                try { messages = await requestFor(readSession(s.id, dir) || s, null, extra); } catch (e) {
                     // The last lookup results don't fit the context: the model is told
                     // to read less instead (unticking items wouldn't help here).
                     const latest = readSession(s.id, dir);
@@ -1251,8 +1304,16 @@ async function run(s) {
                 if (messages.forgot) { seen.clear(); read = readSession(s.id, dir)?.messages.findLast(m => m.role === 'lookup')?.content.length || 0; }
                 const read1 = x => (x.fault ? { ok: false, error: x.fault } : protocol.parse(x.text, x.reasoningTemplate));
                 // Asks; what the connection doesn't take is left out, and that is kept when it works then.
-                const askFor = async (made, room, more) => {
+                const askFor = async (made, room, more = extra) => {
                     try { return await answer(made, room); } catch (e) {
+                        // Too big for the provider: once more with less, before anything is given up.
+                        if (!ctl.signal.aborted && !busy.text && isTooLong(e.message)) {
+                            const to = lessThan(e.message, sentNow + (room ?? made.room ?? 0)), latest = readSession(s.id, dir), m = latest?.messages.findLast(x => x.role === 'user');
+                            if (!m || shrunk) throw Object.assign(e, { failedBy: 'size', fitTo: to });
+                            shrunk = true; m.fitTo = to; saveSession(latest, dir);
+                            messages = await requestFor(latest, null, more).catch(x => { throw Object.assign(e, { failedBy: 'size', fitTo: to, why: x }); });
+                            try { return await answer(messages); } catch (x) { throw isTooLong(x.message) ? Object.assign(x, { failedBy: 'size', fitTo: lessThan(x.message, sentNow + messages.room) }) : x; }
+                        }
                         const had = made.tools ? 'noTools' : made.schema ? 'noSchema' : '';
                         if (!had || ctl.signal.aborted || busy.text || PAID.test(e.message || '') || !UNKNOWN.test(e.message || '')) throw e;
                         messages = await requestFor(readSession(s.id, dir) || s, null, { ...more, json: true });
@@ -1261,6 +1322,8 @@ async function run(s) {
                         return x;
                     }
                 };
+                // (it stopped by itself in the middle of its JSON, with room to spare: more room wouldn't help)
+                const broke = (p, x) => !!p.cut && !!String(x.text || '').trim() && !!x.finish && x.finish !== 'length';
                 let r = await askFor(messages);
                 let parsed = read1(r), first = null;
                 // (once: asked for what it left out. When nothing better comes, its words stand)
@@ -1281,9 +1344,11 @@ async function run(s) {
                     // reply or a wrong key inside a good one says nothing about the format).
                     const now = readSession(s.id, dir);
                     if (now && !first && !messages.tools && !parsed.cut && !parsed.dropped && String(r.text || '').trim() && !now.guided) { now.guided = true; saveSession(now, dir); }
-                    const retry = protocol.retryMessage(parsed.error, r.text || '(empty reply)', { cut: parsed.cut, native: !!messages.tools });
-                    const usual = isBuilding(readSession(s.id, dir)) ? budget.buildRoom(maxContext, maxReply) : budget.replyRoom(maxContext, maxReply);
-                    let room = parsed.cut ? budget.retryRoom(maxContext, usual, maxReply) : usual;
+                    const retry = protocol.retryMessage(broke(parsed, r) ? 'It stopped in the middle, before the JSON object ended. Write the whole object again, to its end.' : parsed.error, r.text || '(empty reply)', { cut: parsed.cut && !broke(parsed, r), native: !!messages.tools });
+                    const usual = isBuilding(readSession(s.id, dir)) ? budget.buildRoom(maxContext, maxReply) : budget.replyRoom(maxContext, maxReply), early = broke(parsed, r);
+                    // (some models stop where our schema begins a list, like GLM 5: this connection gets it no more)
+                    if (early && messages.schema) refuses('noSchema', profile);
+                    let room = parsed.cut && !early ? budget.retryRoom(maxContext, usual, maxReply) : usual;
                     let retried;
                     try { retried = await requestFor(readSession(s.id, dir) || s, null, { retry, room }); } catch (e) {
                         if (!e.tooBig || !(parsed.cut || first)) throw e;
@@ -1298,11 +1363,17 @@ async function run(s) {
                     if (!p2.ok && p2.answer) { p2 = { ok: true, reply: p2.answer, dropped: p2.dropped, notes: [] }; fixed = true; }
                     // Plain text again: it is the answer, only without changes. Better read than thrown away.
                     if (!p2.ok && !p2.cut) { const words = asWords(again); if (words?.ok) { p2 = words; plain = true; const now = readSession(s.id, dir); if (now) { now.plain = true; saveSession(now, dir); } } }
+                    if (!p2.ok && broke(p2, again)) {
+                        // Its answer is there, its changes aren't: the answer is shown, and "Continue" asks for the rest.
+                        const say = protocol.saidWhole(again.text) || protocol.saidWhole(r.text);
+                        append({ role: 'assistant', content: say, raw: again.text, invalid: true, error: say ? 'The model stopped after this, before it sent its changes. "Continue" asks for them.' : 'The model stopped in the middle of its reply, twice. "Continue" tries that step again, or pick another model.', failedBy: 'broke', at: Date.now() });
+                        break;
+                    }
                     if (!p2.ok) {
                         const error = onlyThought(again) ? 'The model used all its room for thinking and never got to an answer. Turn its reasoning down, or ' + more + '.'
                             : !String(again.text || '').trim() ? 'The model sent an empty reply, twice. The provider may have had an error it didn\'t pass on: check the model, your credit and SillyTavern\'s console, or try again.'
                             : p2.cut ? 'The reply was cut off twice: it is longer than the room this profile leaves for one. Ask for less at once (fewer or shorter changes), or ' + more + '.' : `The model couldn't produce a valid reply: ${p2.error}`;
-                        append({ role: 'assistant', content: '', raw: again.text, invalid: true, error, at: Date.now() });
+                        append({ role: 'assistant', content: '', raw: again.text, invalid: true, error, ...(onlyThought(again) ? { failedBy: 'thought' } : p2.cut ? { failedBy: 'cut' } : {}), at: Date.now() });
                         break;
                     }
                     r = again;
@@ -1412,7 +1483,7 @@ async function run(s) {
                 busy.what = '';
                 if (!wanted.some(l => /^try_/.test(l.tool))) read += found.content.length;
                 if (ctl.signal.aborted) throw new Error('stopped');
-                append({ role: 'lookup', content: found.content, ...(messages.tools && found.sizes ? { sizes: found.sizes } : {}), summary: found.summary, ...(found.read ? { read: found.read } : {}), at: Date.now() });
+                append({ role: 'lookup', content: found.content, ...(found.sizes ? { [messages.tools ? 'sizes' : 'lens']: found.sizes } : {}), summary: found.summary, ...(found.read ? { read: found.read } : {}), at: Date.now() });
                 push({ type: 'step', sessionId: s.id });
             }
         } catch (e) {
@@ -1420,7 +1491,7 @@ async function run(s) {
                 const msg = { role: 'assistant', content: busy?.text || '', at: Date.now() };
                 if (cost.requests && msg.content) cost.written += await count([msg.content]).then(x => x[0], () => 0);
                 if (ctl.signal.aborted) msg.stopped = true;
-                else msg.error = inPlainWords(e.message || String(e));
+                else { msg.error = inPlainWords(e.message || String(e)); if (e.failedBy || e.tooBig) { msg.failedBy = e.failedBy || 'size'; if (e.fitTo) msg.fitTo = e.fitTo; } }
                 try { append(msg); } catch { /* saveError says it */ }
             }
         } finally {
@@ -1555,6 +1626,7 @@ async function editProposal(id, parts, { by = 'user', at: where = null } = {}) {
     const { at, p } = locate(id, where);
     if (!open(p)) throw new Error('That proposal was already decided.');
     if (applying) throw new Error('A change is being applied: wait a moment.');
+    if (p.op === 'change_setting') throw new Error('That can\'t be changed here.');
     const fields = structuredClone(proposalFields(p));
     for (const [part, value] of Object.entries(parts)) {
         const keys = PART.test(part) ? part.split('.') : [];
@@ -1587,7 +1659,7 @@ const STORY_AGAIN = 30; // more of them after "Not now"
 // Deletes always need their own click, and so does anything the user's
 // message didn't point at.
 const DELETE_OPS = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
-const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
+const leftOut = p => (!open(p) ? 'already decided' : DELETE_OPS.has(p.op) ? 'a delete needs its own click' : p.op === 'save_playbook' ? 'a playbook needs its own click (read it first)' : p.op === 'install_extension' ? 'an extension needs its own click (look at it first)' : p.op === 'switch_extension' ? 'switching an extension needs its own click' : p.op === 'change_setting' && p.shown?.alone ? 'this setting needs its own click' : p.outside ? 'not part of what you asked' : p.shown?.lasting ? 'it changes messages for good, so it needs its own click' : null);
 // What a change touches: two changes to the same thing can't both apply
 // (the second would find it changed since its card was shown).
 const passage = p => (typeof p.find === 'string' ? `:${p.find}` : '');
@@ -1601,6 +1673,7 @@ function targetKey(p) {
         case 'change_look': return 'look';
         case 'install_extension': return `extension:${p.shown?.folder}`;
         case 'switch_extension': return `extension:${p.folder}`;
+        case 'change_setting': return `setting:${p.setting}`;
         case 'edit_message': return `message:${p.index}${passage(p)}`;
         case 'edit_persona': return `persona:${p.avatar ?? p.shown?.avatar}${passage(p)}`;
         case 'edit_preset_setting': return `preset:${p.name}:${p.key}`;
@@ -1879,6 +1952,7 @@ module.exports = {
             return state(tab);
         });
         h('send', (text, opts = {}) => send(text, { playbook: opts?.playbook !== false, sid: opts?.sid ?? null }));
+        h('carryOn', (opts = {}) => carryOn({ at: opts?.at ?? null, sid: opts?.sid ?? null }));
         h('again', (text = null, opts = {}) => again(text, { at: opts?.at ?? null, playbook: opts?.playbook !== false, sid: opts?.sid ?? null }));
         h('goOn', (sid = null) => send('Go on.', { sid }));
         h('stepsDismiss', () => { const s = currentSession(); if (s?.steps) { delete s.steps; saveSession(s); } return true; });

@@ -15,16 +15,17 @@ const TP = 'third-party/';
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 // ---- what is there ----
-async function installed(api) {
+// own: SillyTavern's own ones too
+async function installed(api, { own = false } = {}) {
     const root = api.sillytavern.folder(), h = await handleOf(api).catch(() => 'default-user'), file = path.join(root, 'data', h, 'settings.json'), ext = readJson(file)?.extension_settings || {}, off = new Set(ext.disabledExtensions || []);
     const list = [];
     // (the user's own folder comes first: SillyTavern takes that one when both have it)
-    for (const [dir, all] of [[path.join(root, 'data', h, 'extensions'), false], [path.join(root, 'public', 'scripts', 'extensions', 'third-party'), true]]) {
+    for (const [dir, all, st] of [[path.join(root, 'data', h, 'extensions'), false], [path.join(root, 'public', 'scripts', 'extensions', 'third-party'), true], ...(own ? [[path.join(root, 'public', 'scripts', 'extensions'), true, true]] : [])]) {
         let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); } catch { /* none */ }
         for (const folder of names) {
             const from = path.join(dir, folder), m = readJson(path.join(from, 'manifest.json'));
             if (!m || list.some(x => x.folder === folder)) continue;
-            list.push({ folder, name: String(m.display_name || folder).slice(0, 60), version: String(m.version || '').slice(0, 20), from, on: !off.has(TP + folder), needs: (Array.isArray(m.dependencies) ? m.dependencies : []).map(String), css: !!m.css, ours: m.author === 'SillyTavern Desktop Co-pilot', all });
+            list.push({ folder, name: String(m.display_name || folder).slice(0, 60), version: String(m.version || '').slice(0, 20), from, id: st ? folder : TP + folder, on: !off.has(st ? folder : TP + folder), needs: (Array.isArray(m.dependencies) ? m.dependencies : []).map(String), css: !!m.css, ours: m.author === 'SillyTavern Desktop Co-pilot', all });
         }
     }
     return { list: list.sort((a, b) => a.name.localeCompare(b.name)), settings: ext, file, rel: `data/${h}/settings.json` };
@@ -124,22 +125,22 @@ function inWords(r) {
 
 // ---- switching one off or on in the user's SillyTavern ----
 async function turn(api, folder, on, { kept = false } = {}) {
-    const got = await installed(api), x = got.list.find(e => e.folder === folder); if (!x) throw new Error('That extension isn\'t there any more.');
-    const asked = api.sillytavern.page('extensionSwitch', { name: TP + folder, on }), late = new Promise(r => { setTimeout(() => r(null), 8000).unref?.(); });
+    const got = await installed(api, { own: true }), x = got.list.find(e => e.folder === folder); if (!x) throw new Error('That extension isn\'t there any more.');
+    const asked = api.sillytavern.page('extensionSwitch', { name: x.id, on }), late = new Promise(r => { setTimeout(() => r(null), 8000).unref?.(); });
     const page = await Promise.race([asked.catch(() => null), late]);
     if (page?.ok) return { ok: true, name: x.name, how: 'page' };
     if (page?.refused) return { ok: false, error: page.refused };
     // The page doesn't come up: its settings file, with a copy kept
     const s = readJson(got.file); if (!s?.extension_settings) return { ok: false, error: 'SillyTavern\'s settings couldn\'t be read.' };
-    const was = s.extension_settings.disabledExtensions || [], now = on ? was.filter(n => n !== TP + folder) : [...new Set([...was, TP + folder])];
+    const was = s.extension_settings.disabledExtensions || [], now = on ? was.filter(n => n !== x.id) : [...new Set([...was, x.id])];
     if (!kept) await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension-switch', target: { folder, on }, before: was, after: now, files: [got.rel] });
     s.extension_settings.disabledExtensions = now; const tmp = `${got.file}.tmp-copilot`; fs.writeFileSync(tmp, JSON.stringify(s, null, 4)); fs.renameSync(tmp, got.file);
     return { ok: true, name: x.name, how: 'file' };
 }
 
 async function currentOf(api, p) {
-    const x = (await installed(api)).list.find(e => e.folder === p.folder);
-    return !x ? { problem: `there is no extension with the folder "${String(p.folder).slice(0, 60)}": use check_extensions for their folders` } : x.on === p.on ? { problem: `"${x.name}" is switched ${p.on ? 'on' : 'off'} already` } : { name: x.name, current: x.on };
+    const x = (await installed(api, { own: true })).list.find(e => e.folder === p.folder);
+    return !x ? { problem: `there is no extension with the folder "${String(p.folder).slice(0, 60)}": list_extensions has their folders` } : x.on === p.on ? { problem: `"${x.name}" is switched ${p.on ? 'on' : 'off'} already` } : { name: x.name, current: x.on };
 }
 async function apply(api, p) {
     const journal = await api.changes.record({ folder: api.sillytavern.folder(), kind: 'extension-switch', target: { folder: p.folder, name: p.shown?.name }, before: !p.on, after: p.on, files: [(await installed(api)).rel] });

@@ -8,6 +8,8 @@
 
 const flat = o => Object.values(o).flat();
 
+// A setting of SillyTavern or an extension, whichever one it is
+const SETTING_WORDS = flat({ en: ['setting', 'settings', 'option', 'options', 'configure', 'configuration', 'config', 'setup', 'set up', 'parameter', 'parameters'], id: ['pengaturan~', 'setelan~', 'opsi~', 'konfigurasi~', 'atur~', 'parameter~'], ja: ['設定', 'オプション', 'パラメータ'], ko: ['설정', '옵션', '매개변수', '파라미터'], zh: ['设置', '設置', '设定', '設定', '选项', '選項', '参数', '參數', '配置'] });
 const KIND_WORDS = {
     card: flat({
         en: ['card', 'cards', 'character', 'characters', 'char', 'bot', 'description', 'bio', 'backstory', 'personality', 'scenario', 'first message', 'greeting', 'greetings', 'first greeting', 'intro', 'opening message', 'opening line',
@@ -161,4 +163,4 @@ const STORY_KEEP = ['remember', 'remembers', 'memory', 'keep in mind', 'forget',
 const STORY_WHAT = ['chat', 'conversation', 'messages', 'what happened', 'everything', 'obrolan', 'percakapan', 'pesan', 'semuanya', 'チャット', '会話', '会话', 'これまで', '채팅', '대화', '지금까지', '聊天', '对话', '對話', '之前', '发生', '發生', '剧情', '劇情'];
 const NOT_ONLY = ['말고도', 'not only', 'not just', 'bukan hanya', 'だけでなく', '뿐만 아니라', '不只', '不仅', '不僅'];
 
-module.exports = { REGEX_WORDS, STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };
+module.exports = { SETTING_WORDS, REGEX_WORDS, STORY_WORDS, STORY_DO, STORY_KEEP, STORY_WHAT, MINE, NOT_ONLY, ALSO, WHO, FIX_WORDS, HIDE_WORDS, EVERYWHERE, EXCEPT, EXCEPT_BEFORE, SWAP_WORDS, WHOLE_CARD, LEAD, VERBS, RENAME, FIRST, LAST, NTH, MORE_WORDS, KIND_WORDS, CARD_PHRASES, PERSONA_PHRASES, FIELDS, MAKE_WORDS, STOPS, AFTER, MAKE_KIND, CJK_KIND, CJK_MAKE, MOVE_WORDS, ADD_WORDS };

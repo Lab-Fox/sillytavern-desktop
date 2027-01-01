@@ -53,6 +53,14 @@ A few things people ask that it can answer by looking instead of guessing: "Why 
 - While it builds, only your words and texts you added are sent, not the chat or the card that is open.
 - It takes more requests than a question. The line under the reply tells how many requests and tokens it took. Stop ends it at any time.
 
+**Settings.** "Make SillyTavern scroll along with the reply", "Is prompt post-processing on?", "Set the seed to 5", "Turn off Quick Reply": the co-pilot finds the setting in SillyTavern's panels or in those of your extensions, and proposes the change on a card with the old and the new value. **Undo** puts the old one back.
+- It knows how your chat reaches its AI (Connection Profile, service, model), which **Prompt Post-Processing** is used and what that does to the roles in your prompt, and whether SillyTavern+ is on.
+- It lists your extensions, reads their guides to tell you how they are used, and switches them on or off.
+- It can't see or change API keys, passwords and addresses. Switching the service, the Connection Profile, the preset or the theme stays with you.
+- Settings of the connection, and the one that blocks media from outside, always need their own click.
+
+**When an answer fails.** **Continue** goes on from the step that failed: what was looked up, the plan and the cards stay, and only the failed step is asked again. If the request was too big, it is made smaller first; if the model used all its room for thinking, it gets more and is told to answer. **Try again** starts over from your message.
+
 **An overhaul, and creations to share.** "Turn SillyTavern into a ship at night": the co-pilot makes a plan, then a look and a few small extensions that belong to it, each on its own card, and tries all of it together in the test SillyTavern. **Undo everything** under **Changes** takes all of it back.
 - **⋯ → My creations** saves a look and extensions as one. **Save as a file** makes a `.creation.json` for others with this app. **Save as a folder** makes a SillyTavern theme, ordinary extensions and a short guide, also for people without this app. Only what you tick goes in: code and colors, no chats, characters or settings, and of your Custom CSS only the co-pilot's part.
 - **Open a file…** shows a creation from somebody else first: who made it (as the file says), its look, its extensions with what they can do, and their files. **Try it first** runs it in the test SillyTavern. **Install** puts all of it in at once, or nothing when a part fails. **Take out** removes it as one and puts back what was there before.

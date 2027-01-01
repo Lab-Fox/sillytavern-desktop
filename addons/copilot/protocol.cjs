@@ -38,6 +38,9 @@ const TOOLS = {
     read_sent_prompt: { args: { index: 'int?', part: 'string?' }, about: 'what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other' },
     chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
+    find_settings: { args: { search: 'string?', place: 'string?' }, about: 'settings of SillyTavern and its extensions: id, value now, choices. search: words of the name; place: a panel or an extension' },
+    list_extensions: { args: {}, about: 'the extensions, on or off' },
+    read_extension_guide: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'the README of an extension: how it is used' },
     // (quiet: told only in the block of a long text, not in the instructions)
     read_text: { args: { name: 'string', from: 'int?', search: 'string?' }, about: 'more of a text the user added', quiet: true },
     read_test: { args: {}, about: 'the test SillyTavern: does it run, what went wrong in it, what its page shows', quiet: true },
@@ -97,7 +100,8 @@ const OPS = {
     // (quiet: told only in its playbook, make-look)
     change_look: { args: { name: 'string?', values: 'object', css: 'string?' }, quiet: true },
     install_extension: { args: {}, quiet: true },
-    switch_extension: { args: { folder: 'string', on: 'bool' }, quiet: true },
+    change_setting: { args: { setting: 'string', value: 'any' } },
+    switch_extension: { args: { folder: 'string', on: 'bool' } },
 };
 
 // A new card, entry or prompt is kept as one object inside the proposal, but
@@ -709,6 +713,8 @@ function targetText(x) {
         case 'add_preset_regex': return `new regex${called(x.title)} in preset "${x.name}"`;
         case 'edit_preset_regex': return `regex ${x.regex} in preset "${x.name}"`;
         case 'save_playbook': return `playbook ${x.name}`;
+        case 'change_setting': return `the setting ${x.setting}`;
+        case 'switch_extension': return `the extension ${x.folder}`;
         default: return `preset "${x.name}" ${x.identifier || 'prompts'}`;
     }
 }
@@ -782,6 +788,24 @@ function history(messages, options = {}) {
 // What a retry sends: the reason, the start of the bad reply (never all of it:
 // it may be long), and the format reminder. A cut-off reply asks for less.
 const RETRY_QUOTE = 1500;
+// Going on after a reply that ran out of room: nothing starts over.
+const GO_ON = 'Your last try ended before the answer was written: it ran out of room. What you looked up is above, so don\'t start over and don\'t look it up again. Think briefly, then write the answer now, and keep it short.';
+const GO_ON_BROKE = 'Your last reply stopped in the middle. What you looked up is above, so don\'t start over and don\'t look it up again. Write the whole reply now, with its changes.';
+// The answer in a reply that stopped after it ("say" is whole, what follows isn't): '' when it isn't whole.
+function saidWhole(text) {
+    const m = /"say"\s*:\s*("(?:[^"\\]|\\[\s\S])*")\s*[,}]/.exec(String(text ?? ''));
+    if (!m) return '';
+    try { return String(JSON.parse(m[1].replace(/\n/g, '\\n').replace(/\t/g, '\\t'))).trim(); } catch { return ''; }
+}
+// What was looked up, each result cut to a part of it (so the request fits; the sizes of the results go along).
+function shorter(m, share) {
+    const A = '<lookup_results>\n', Z = '\n</lookup_results>', sizes = m.sizes || m.lens, body = m.content.startsWith(A) && m.content.endsWith(Z) ? m.content.slice(A.length, -Z.length) : null;
+    if (m.role !== 'lookup' || body === null) return m;
+    const parts = []; let at = 0;
+    for (const n of sizes?.length ? sizes : [body.length]) { parts.push(body.slice(at, at + n)); at += n + 2; }
+    const cut = parts.map(p => { const n = Math.max(300, Math.floor(p.length * share)); return p.length <= n + 80 ? p : `${p.slice(0, n)}\n…(shortened so that it fits: ${p.length - n} more characters)`; });
+    return { ...m, content: `${A}${cut.join('\n\n')}${Z}`, ...(m.sizes ? { sizes: cut.map(p => p.length) } : {}) };
+}
 // An answer in plain words, without any try at the format: some models never write JSON. '' when there was a try
 // (half a reply, a tool call), or nothing whole to read.
 function proseOf(text, template) {
@@ -813,4 +837,4 @@ const SCHEMA = obj({
     remember: list(obj({ about: text, text, id: text, forget: { type: 'boolean' }, avatar: text })), steps: list(obj({ text, state: text }, ['text'])),
 }, ['say']);
 
-module.exports = { SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
+module.exports = { GO_ON, GO_ON_BROKE, saidWhole, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };

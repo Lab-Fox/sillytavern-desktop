@@ -252,6 +252,11 @@ function targetOf(p, { ticked = [], current = {}, names = {}, made = {} }) {
 // null when the proposal is part of what the user asked, else a short reason.
 function outside(p, c) {
     if (p.op === 'switch_extension') return null; // (SillyTavern's own switch, and it never goes with "Apply all")
+    // (a setting: one the message names, by a word of its name, or "settings" in general)
+    if (p.op === 'change_setting') {
+        const raw = fold(c.text), mine = fold(`${p.shown?.name || ''} ${p.shown?.words || ''} ${p.setting || ''}`).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 || CJK.test(w));
+        return anyOf(raw, W.SETTING_WORDS) || mine.some(w => has(raw, w)) ? null : `The setting "${p.shown?.name || p.setting}" wasn't named in what you asked.`;
+    }
     if (p.op === 'install_extension') return null; // (its card shows all of it, and it never goes with "Apply all")
     if (p.op === 'change_look') return null; // (it is only seen until the user keeps it, and its CSS can't reach outside)
     const raw = plain(fold(c.text), c.current?.messageCount);
@@ -297,6 +302,8 @@ function outside(p, c) {
     return null;
 }
 
+// Does a text speak of settings or extensions?
+const aboutSettings = text => anyOf(fold(text), [...W.SETTING_WORDS, 'extension', 'extensions', 'ekstensi~', '拡張機能', '확장', '扩展', '擴充']);
 // The kinds of things a text is about (no target needed): which details the
 // small instructions bring.
 function kindsIn(text, words = KIND_WORDS) {
@@ -359,4 +366,4 @@ function askedText(messages) {
     return out.join('\n');
 }
 
-module.exports = { goesOn, kindsIn, outside, madeHere, asks, askedText, numbersIn, makes, makesA, fold, MAKE_KIND, KIND_WORDS };
+module.exports = { goesOn, aboutSettings, kindsIn, outside, madeHere, asks, askedText, numbersIn, makes, makesA, fold, MAKE_KIND, KIND_WORDS };

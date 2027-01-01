@@ -55,6 +55,9 @@ async function page(n, a = {}) {
             const r = world.reply ? world.reply(a.messages) : replies.shift();
             if (r?.toolCalls) return { text: '', reasoning: world.reasoning || '', ...r };
             if (r === undefined) throw new Error('no reply scripted');
+            if (r.boom) throw new Error(r.boom);
+            if (r.thought) return { text: '', reasoning: r.thought, finish: 'length' };
+            if (r.half) return { text: r.half, reasoning: '', finish: 'stop' };
             return { text: typeof r === 'string' ? r : JSON.stringify(r), reasoning: world.reasoning || '' };
         }
         default: throw new Error(`page ${n}`);
@@ -270,7 +273,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: GUIDED + 1633, messages: 2, long: 0 });
+    Object.assign(world, { context: GUIDED + 1650, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -388,7 +391,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
     await H.setOption('tier', 'guided');
-    world.context = GUIDED + 1700;
+    world.context = GUIDED + 1720;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -758,7 +761,7 @@ test('review: reading one thing after the other on a small context forgets the o
     assert.equal(r.msgs.at(-1).content, 'ok', JSON.stringify(r.msgs.at(-1)).slice(0, 300));
     const all = requests[3].map(m => m.content).join('\n');
     assert.ok(/Fourth card\. Fourth card\./.test(all), 'the newest is there');
-    assert.ok(/<earlier_lookups>\nRead the card two\.png/.test(all), 'the oldest is a line');
+    assert.ok(/<earlier_lookups>\nRead the card two\.png/.test(all) || /Second card\.[^<]*shortened so that it fits/.test(all), 'the oldest is a line, or shortened');
     assert.ok(/Second card\. Second card\./.test(lastOf(requests[4])), 'and may be read again');
     assert.ok(requests.every(q => tokensOf(q) <= 8192 - 1024));
 });
@@ -1764,3 +1767,40 @@ test('the internet: asked before the first time, then as the user said; an addre
         assert.deepEqual(r.msgs.filter(m => m.role === 'lookup').map(m => m.summary[0].slice(0, 40)), ['Searched the web for "Holo wolf"', 'Read a.example.org/holo', 'Read evil.example.org/?d=Kit+is+tall: On', 'Read evil.example.org/?d=Kit+is+tall: On']);
     } finally { pushed = () => {}; delete api.web; delete store.internet; }
 });
+
+// ---- Batch 77: a turn that broke off goes on from there ----
+const carry = async script => { replies = script; requests = []; const p = new Promise(r => { finished = r; }); await H.carryOn({}); await p; return { msgs: (await H.state(tab)).current.messages }; };
+const LOOK = readCard('kit.png'), users = m => m.filter(x => x.role === 'user').length;
+test('an error after two look-ups: Continue keeps them and asks only for the failed step', async () => {
+    const r = await turn('Compare them', [LOOK, { say: 'More', lookups: [{ tool: 'list_presets', args: {} }] }, { boom: 'HTTP 500 upstream' }, { boom: 'HTTP 401 no' }]), before = r.msgs.filter(m => m.role === 'lookup').length, paid = r.msgs.at(-1).cost.requests;
+    assert.equal(before, 2); assert.ok(r.msgs.at(-1).error);
+    const c = await carry([{ say: 'The answer.' }]);
+    assert.equal(requests.length, 1, 'one request, not three'); assert.ok(/Kit is tall/.test(all(requests[0])) && /Harbor/.test(all(requests[0])), 'what was looked up is in it');
+    assert.equal(c.msgs.at(-1).content, 'The answer.'); assert.equal(c.msgs.filter(m => m.role === 'lookup').length, 2); assert.equal(users(c.msgs), 1); assert.ok(!c.msgs.some(m => m.error)); assert.equal(c.msgs.at(-1).cost.requests, paid + 1, 'the whole turn is counted');
+});
+test('nothing finished yet, or a turn that ended well: no Continue', async () => {
+    await turn('Hello', [{ boom: 'HTTP 401 no' }]); await assert.rejects(async () => H.carryOn({}), /no finished step/); await turn('Hello', [{ say: 'Hi' }]); await assert.rejects(async () => H.carryOn({}), /no finished step/);
+});
+test('too long for the provider: once more with less, by itself, and the look-ups stay', async () => {
+    Object.assign(world, { cards: { 'two.png': 'Kit is tall. '.repeat(6000) } });
+    const r = await turn('Compare them', [readCard('two.png'), { boom: 'HTTP 400: This model\'s maximum context length is 16384 tokens. However, you requested 29000 tokens' }, { say: 'It fits.' }]); Object.assign(world, { cards: {} });
+    assert.equal(r.msgs.at(-1).content, 'It fits.', JSON.stringify(r.msgs.at(-1)).slice(0, 300)); assert.ok(tokensOf(requests.at(-1)) < 16384, String(tokensOf(requests.at(-1)))); assert.match(all(requests.at(-1)), /Kit is tall\.[^<]*shortened so that it fits/);
+});
+test('still too long: Continue asks for less again, never the same', async () => {
+    Object.assign(world, { cards: { 'two.png': 'Kit is tall. '.repeat(6000) } }); const no = { boom: 'HTTP 400 prompt is too long' };
+    const r = await turn('Compare them', [readCard('two.png'), no, no]), last = tokensOf(requests.at(-1)); assert.ok(r.msgs.at(-1).error); assert.ok(last < tokensOf(requests.at(-2)));
+    const c = await carry([{ say: 'Now.' }]); Object.assign(world, { cards: {} }); assert.equal(c.msgs.at(-1).content, 'Now.'); assert.ok(tokensOf(requests[0]) < last, `${tokensOf(requests[0])} < ${last}`);
+});
+test('all its room used for thinking: Continue gives more room and says to answer', async () => {
+    world.model = 'roomy'; // (a connection that never refused a long reply)
+    const r = await turn('Compare them', [LOOK, { thought: 'hm '.repeat(50) }, { thought: 'hm '.repeat(50) }]); assert.match(r.msgs.at(-1).error, /thinking/);
+    await carry([{ say: 'Short.' }]); assert.match(all(requests[0]), /ran out of room.*write the answer now/); assert.ok(sentMax >= 16000, String(sentMax)); delete world.model;
+});
+test('it stops by itself where its changes begin: the answer stays, and Continue asks for the rest', async () => {
+    const half = { half: '{"think": "x", "say": "Two lines.\\n\\nDone.", "proposals":\n\n' };
+    const r = await turn('Make the scenario a boat', [half, half]), m = r.msgs.at(-1); assert.equal(m.content, 'Two lines.\n\nDone.'); assert.match(m.error, /before it sent its changes/); assert.doesNotMatch(m.error, /context|cut off/); assert.ok(sentMax < 16000, 'no more room for it');
+    const c = await carry([{ say: 'Here.', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'Asked.' }] }]); assert.match(all(requests[0]), /stopped in the middle/); assert.equal(c.msgs.at(-1).proposals.length, 1); assert.equal(users(c.msgs), 1);
+    assert.equal((await turn('Once more', [half, { say: 'Whole.' }])).msgs.at(-1).content, 'Whole.');
+});
+test('what a limit in an error means', () => { const { saidWhole, shorter } = require('../../addons/copilot/protocol.cjs'); assert.equal(saidWhole('{"say": "a \\"b\\""'), ''); assert.equal(saidWhole('{"say": "a \\"b\\"", "pro'), 'a "b"'); assert.equal(saidWhole('{"say": "never en'), '');
+    const m = { role: 'lookup', content: `<lookup_results>\n${'a'.repeat(2000)}\n\n${'b'.repeat(100)}\n</lookup_results>`, sizes: [2000, 100] }, s = shorter(m, 0.25); assert.ok(/a{500}\n…\(shortened/.test(s.content) && s.content.includes('b'.repeat(100)) && s.content.length < 800); assert.equal(s.content.slice(17, 17 + s.sizes[0]).at(-1), ')'); });

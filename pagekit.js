@@ -545,6 +545,12 @@ function wrapEnable(id, code, cfg) {
 //# sourceURL=stdesk/${id}.js`; // (a name for errors and traces)
 }
 
+// What Ask mode says about SillyTavern's own controls, in English (add-ons: api.app.guide)
+let guideList = null;
+export function guideEntries() {
+    try { guideList ??= JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'guide', 'map.json'), 'utf8')).page.filter(x => x.sel?.length).map(({ sel, name, text, words }) => ({ sel, name, text, words })); } catch { guideList = []; }
+    return guideList;
+}
 let guideMap = null, guideMapLang = '';
 function readGuideMap() {
     const lang = i18n.current().id;

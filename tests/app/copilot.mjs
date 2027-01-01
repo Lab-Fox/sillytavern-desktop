@@ -786,7 +786,7 @@ const maxCtx = prof.profiles?.find(p => p.id === 'desktop-test')?.maxContext || 
 const wantRoom = maxCtx ? Math.max(1024, Math.min(4096, Math.floor(maxCtx / 4))) : 4096;
 check('reply room comes from the profile', fake.requests.at(-1)?.body?.max_tokens === wantRoom, `${fake.requests.at(-1)?.body?.max_tokens} vs ${wantRoom} (context ${maxCtx})`);
 
-fake.reply({ text: '{"say":"Here is the card","proposals":[{"op":"create_card","name":"Long","fields":{"description":"a very long description that never ends' });
+fake.reply({ text: '{"say":"Here is the card","proposals":[{"op":"create_card","name":"Long","fields":{"description":"a very long description that never ends', finish: 'length' });
 fake.reply({ text: J('Shorter now.') });
 const room0 = fake.requests.length;
 await sendAndWait('Make a new character called Long.');

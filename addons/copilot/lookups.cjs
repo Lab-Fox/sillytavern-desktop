@@ -9,6 +9,7 @@ const keys = require('./keys.cjs');
 const build = require('./build.cjs');
 const texts = require('./texts.cjs');
 const web = require('./web.cjs');
+const settings = require('./settings.cjs');
 const story = require('./apply-story.cjs');
 // None of the request's own blocks can be opened or closed by what was read.
 const { fence } = require('./context.cjs');
@@ -40,6 +41,9 @@ const SUMMARY = {
     chat_details: () => 'Looked at what else shapes this chat',
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
     count_tokens: () => 'Counted tokens',
+    find_settings: a => (a.search ? `Looked for the setting "${a.search}"${a.place ? ` in ${a.place}` : ''}` : a.place ? `Looked through the settings of ${a.place}` : 'Looked at where the settings are'),
+    list_extensions: () => 'Listed the extensions',
+    read_extension_guide: a => `Read the guide of ${a.name}${a.search ? ` ("${a.search}")` : ''}`,
     read_test: () => 'Looked at the test SillyTavern',
     read_look: () => 'Looked at how SillyTavern looks now',
     try_extension: a => `Tried ${a.name ? `"${a.name}"` : 'the extension'} in the test SillyTavern`,
@@ -196,6 +200,12 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'read_extension': return build.readOwn(api, a, store);
         case 'read_st_code': return build.nudge(store, build.readCode(api.sillytavern.folder(), a, Math.min(room, 9000)));
         case 'count_tokens': return { count: (await page('tokenCounts', { texts: [a.text] })).counts[0] };
+        case 'find_settings': return settings.find(api, a);
+        case 'list_extensions': return settings.list(api);
+        case 'read_extension_guide': {
+            const g = await settings.guideText(api, a.name), text = texts.clean(g.text);
+            return `The guide of "${g.name}":\n${a.search != null && String(a.search).trim() ? texts.search(text, a.search) : texts.part(text, a.from || 0, Math.min(room, 12000))}`;
+        }
         case 'read_text': {
             const { text, note = '' } = textOf?.(a.name) || {};
             if (text == null) throw new Error(`There is no text "${String(a.name).slice(0, 60)}" among the ticked material.`);

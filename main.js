@@ -3980,6 +3980,8 @@ if (gotLock) {
             appVersion: app.getVersion(),
             logLine,
             isEnabled: id => !!settings.desktopExtensions[id],
+            appInfo: () => ({ plus: !!settings.plus, parts: { ...settings.plusParts } }),
+            guide: () => pagekit.guideEntries(),
             relaunch: () => relaunchApp(), // a portable restarts through its own exe
             changed: () => {
                 pagekit.setCharAddons(ext.hasCharacterButtons());

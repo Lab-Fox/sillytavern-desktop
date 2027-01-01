@@ -25,5 +25,6 @@ Symptom, first try
 
 Say it when it applies
 - Not every provider takes every setting: many ignore top_k, min_p and repetition_penalty, and reasoning models may ignore temperature. SillyTavern Desktop hides the ones the model in use doesn't take and doesn't send them.
-- These are the settings of chat completion presets. If <now> says Text Completion, its samplers are in another preset you can't change.
+- seed: -1 is random (the usual); a number gives the same reply for the same prompt, where the provider supports it.
+- These are the settings of chat completion presets. If <now> says Text Completion, its samplers are other settings: find_settings with "place": "AI Response Configuration", then change_setting. They count at once; the user saves the preset to keep them in it.
 - Length, style and writing for the user are prompt problems, not sampler problems.

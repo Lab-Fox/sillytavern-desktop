@@ -272,7 +272,13 @@ function makeApi(id, entry) {
             setEngine: () => ({ engine: 'windows', restart: false }),
         }),
         // Restart the whole app. Asks nothing.
-        app: Object.freeze({ relaunch: () => host.relaunch() }),
+        app: Object.freeze({
+            relaunch: () => host.relaunch(),
+            // { plus: is SillyTavern+ on, parts: { strip, quickBar, … } its switches }
+            info: () => host.appInfo?.() || {},
+            // What Ask mode says about SillyTavern's controls: [{ sel: ['#id'], name, text, words }] (English)
+            guide: () => host.guide?.() || [],
+        }),
         // Items under "Extensions" in the SillyTavern window's menu.
         menu: Object.freeze({
             add(item) {

@@ -166,12 +166,22 @@ function copyButton(name, text, words = '') {
 const allText = msgs => msgs.filter(m => m.role !== 'lookup' && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
 function turnActions(msgs) {
     const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
+    // It broke off after finished steps: on from there. (The same rule as brokeOff in main.cjs)
+    const rest = at < 0 ? [] : msgs.slice(at + 1), end = rest.at(-1), broke = end?.role === 'assistant' && (end.error || end.stopped) && !end.lookups && !end.proposals;
+    if (broke) rest.pop();
+    if (rest.at(-1)?.lookups) rest.pop();
+    if ((rest.length || (broke && end.failedBy === 'broke')) && (broke || rest.at(-1).role === 'lookup')) {
+        const c = el('button', 'goon', 'Continue');
+        c.title = 'Goes on from the step that failed. What it looked up stays';
+        c.addEventListener('click', () => { c.disabled = true; stopReplacing({ back: true }); P.invoke('carryOn', { at: msgs[at].at, sid: sid() }).then(refresh, e => { c.disabled = false; showError(e); }); });
+        row.append(c);
+    }
     // (an applied change keeps its reply: its Undo is there)
     if (at < 0 || msgs.slice(at + 1).some(m => (m.proposals || []).some(p => p.change && p.state !== 'undone'))) return row;
     const b = el('button', 'again', 'Try again');
-    b.title = 'Ask the same once more: the last reply is replaced';
+    b.title = row.childElementCount ? 'Starts over from your message: what it looked up is lost' : 'Ask the same once more: the last reply is replaced';
     b.addEventListener('click', () => { b.disabled = true; stopReplacing({ back: true }); P.invoke('again', null, { at: msgs[at].at, sid: sid() }).then(refresh, e => { b.disabled = false; showError(e); }); });
-    row.prepend(b);
+    row.append(b);
     if (!msgs[at].answer) {
         const e = el('button', 'change', 'Edit my message');
         e.addEventListener('click', () => { const i = $('#input'); replacing = { id: st.current.id, at: msgs[at].at, draft: replacing ? replacing.draft : i.value }; $('#trayEdit').hidden = false; i.value = msgs[at].content; i.focus(); lookForBook(); });
@@ -398,6 +408,7 @@ const TARGET = {
     delete_messages: p => `Delete ${rangeText(p)}`, hide_messages: p => `Hide ${rangeText(p)}`, unhide_messages: p => `Unhide ${rangeText(p)}`,
     replace_in_chat: p => `Replace in the chat: ${foundText(p)}`,
     update_story: p => `Story so far, up to message #${p.to}`,
+    change_setting: p => `${p.shown?.place ? `${p.shown.place}: ` : ''}${p.shown?.name || p.setting}`,
     switch_extension: p => `Switch ${p.on ? 'on' : 'off'} "${p.shown?.name || p.folder}"`,
     install_extension: p => `Extension "${p.shown?.name || 'new'}"${p.shown?.before ? ' (a new version)' : ''}`,
     change_look: p => (p.name ? `Look "${p.name}"` : 'The look of SillyTavern'),
@@ -572,13 +583,13 @@ function editBox(p) {
 // The kinds of change this version can apply; the others are shown only.
 const APPLIES = new Set(['edit_card', 'create_card', 'create_lorebook', 'add_lorebook_entry', 'edit_lorebook_entry', 'delete_lorebook_entry',
     'edit_message', 'add_message', 'replace_in_chat', 'update_story', 'delete_messages', 'hide_messages', 'unhide_messages', 'create_persona', 'edit_persona',
-    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension']);
+    'create_preset', 'edit_preset_setting', 'edit_preset_prompt', 'set_preset_prompt_option', 'add_preset_prompt', 'remove_preset_prompt', 'reorder_preset_prompts', 'add_preset_regex', 'edit_preset_regex', 'save_playbook', 'change_look', 'install_extension', 'switch_extension', 'change_setting']);
 const DELETES = new Set(['delete_lorebook_entry', 'delete_messages', 'remove_preset_prompt']);
 // Another version of one part of a card, and back to the ones there were.
 let againOn = null; // { id, i: which part, wish }
 const PART_NAME = { set: '', text: 'text', add: 'text', replace: 'new text', value: 'value', description: 'description' };
 function againParts(p) {
-    if (p.op === 'save_playbook') return [];
+    if (p.op === 'save_playbook' || p.op === 'change_setting') return [];
     const out = [], nice = k => k.replace('first_mes', 'greeting').replace('mes_example', 'example dialogue').replace(/_/g, ' ');
     const add = (part, v, label) => { if (typeof v === 'string' && v.trim()) out.push({ part, n: null, label, size: v.length }); else if (Array.isArray(v) && /greeting/.test(part + (p.field || ''))) v.forEach((x, n) => { if (String(x).trim()) out.push({ part, n, label: `other greeting ${n + 1}`, size: x.length }); }); };
     for (const k of Object.keys(PART_NAME)) if (k in p && !(k === 'replace' && (p.every || p.op === 'replace_in_chat'))) add(k, p[k], PART_NAME[k] || nice(p.field || 'text'));
@@ -738,6 +749,11 @@ function proposal(p) {
     }
     else if ('set' in p) { if (now !== undefined && now !== '' && !(Array.isArray(now) && !now.length)) c.append(el('div', 'del', inWords(p.field, now))); c.append(el('div', 'add', inWords(p.field, p.set))); }
     else if (p.op === 'delete_lorebook_entry' && now) c.append(el('div', 'del', [now.comment, now.content].filter(Boolean).join('\n')));
+    else if (p.op === 'change_setting') {
+        c.append(el('div', 'del', cut(p.shown?.current ?? '', 2000)), el('div', 'add', cut(p.shown?.will || show(p.value), 2000) || '(empty)'));
+        if (p.shown?.off && isOpen(p)) c.append(el('div', 'outside', 'SillyTavern hides this setting for the connection in use, so it may do nothing.'));
+        if (p.shown?.note) c.append(el('div', 'msgline', p.shown.note));
+    }
     else if ('value' in p) { if (now !== undefined && now !== null) c.append(el('div', 'del', inWords(p.key, now))); c.append(el('div', 'add', inWords(p.key, p.value))); }
     else if (p.op === 'remove_preset_prompt' && now) c.append(el('div', 'del', show(now)));
     else if (['delete_messages', 'hide_messages', 'unhide_messages'].includes(p.op)) {
@@ -803,7 +819,7 @@ function proposal(p) {
         if (on) row.append(act('Take back', '', () => P.invoke('lookTry', p.id, false)));
         if (p.op === 'edit_preset_prompt') { const v = act('As a new version', '', () => P.invoke('apply', p.id, 'version')); v.title = 'The text there is now stays, as another version of this prompt. You can switch between them.'; row.append(v); }
         if (!on) row.append(act('Reject', '', () => P.invoke('reject', p.id)));
-        if (partsOf(p).length) {
+        if (partsOf(p).length && p.op !== 'change_setting') { // (its value was checked against the setting: another one is set in SillyTavern)
             const e = el('button', 'edits', 'Edit');
             e.title = 'Change the text before it is applied';
             e.addEventListener('click', () => { cardEditing = { id: p.id, drafts: Object.fromEntries(partsOf(p).map(x => [x.part, draftOf(x)])), from: Object.fromEntries(partsOf(p).map(x => [x.part, JSON.stringify(draftOf(x))])) }; render(); $(`.proposal[data-id="${p.id}"] .edit textarea, .proposal[data-id="${p.id}"] .edit input`)?.focus(); });

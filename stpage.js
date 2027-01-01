@@ -4,6 +4,7 @@
 // getContext() lives, and report back through a small call table the main
 // process reads from (so the page gets no new bridge to the app).
 import crypto from 'crypto';
+import { settingsPage, extensionsPage } from './stsettings.js';
 
 // The book shown in the World Info editor, before another save goes out. What the
 // user typed there is saved by SillyTavern itself within a second: waited for.
@@ -131,6 +132,9 @@ export const FUNCTIONS = {
         if (s.settingsReady) await s.saveSettings(); setTimeout(() => location.reload(), 60);
         return { ok: true };
     }`,
+    // Every setting in SillyTavern's panels, one of them, or one set as by hand; and its extensions (stsettings.js).
+    settings: String(settingsPage),
+    extensions: String(extensionsPage),
     // SillyTavern's own switch for an extension; the page is loaded anew by the user. A page that isn't ready says nothing.
     extensionSwitch: `async ({ name, on }) => {
         const s = await import('/script.js'), e = await import('/scripts/extensions.js');
@@ -195,6 +199,9 @@ export const FUNCTIONS = {
             groupName: group ? String(group.name || '') : null, members: group ? (group.members || []).map(a => c.characters.find(x => x.avatar === a)?.name).filter(Boolean) : [],
             personaName: String(c.name1 || ''), personaAvatar: persona,
             preset: c.getPresetManager('openai')?.getSelectedPresetName?.() || null, mainApi: String(c.mainApi || ''),
+            // How the chat reaches its AI (names only), and what happens to the prompt on the way
+            connection: c.mainApi === 'openai' ? { source: String(c.chatCompletionSettings?.chat_completion_source || ''), model: String(c.getChatCompletionModel?.() || ''), post: String(c.chatCompletionSettings?.custom_prompt_post_processing ?? ''), squash: !!c.chatCompletionSettings?.squash_system_messages,
+                profile: String((c.extensionSettings?.disabledExtensions || []).includes('connection-manager') ? '' : (c.extensionSettings?.connectionManager?.profiles || []).find(p => p.id === c.extensionSettings.connectionManager.selectedProfile)?.name || '') } : null,
             lorebooks: [...new Set(books)],
             generating: !!(s.isGenerating?.() || (g && g.on && Date.now() - g.at < 30000)),
         };
