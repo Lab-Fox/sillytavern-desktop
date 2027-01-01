@@ -5,6 +5,7 @@
 const protocol = require('./protocol.cjs');
 const { OPS, TOOLS } = protocol;
 const F = require('./fields.cjs');
+const textCalls = require('./calls.cjs');
 const { SETTINGS } = require('./apply-preset.cjs');
 
 // ---- the tools ----
@@ -65,10 +66,19 @@ function tools(text, notes = {}, { askOnly = false } = {}) {
 // → { text: the reply as protocol.cjs reads it, fault: what was wrong with a call }
 const CUT = '{"say": "';
 function toReply({ text = '', toolCalls = [], finish = '', reasoningTemplate } = {}) {
-    const words = protocol.clean(String(text), reasoningTemplate).trim(), o = { say: words };
-    if (finish === 'length') return { text: words || toolCalls.length ? CUT : '' };
-    if (!toolCalls.length) return { text: !words || /^\{\s*"(think|say|lookups|proposals|ask)"/.test(words) || protocol.parse(words).ok ? words : JSON.stringify(o) }; // (some write the JSON of the other way; broken, it is no answer to show)
-    for (const c of toolCalls) {
+    const words = protocol.clean(String(text), reasoningTemplate).trim();
+    if (!toolCalls.length) { const w = fromText({ text: words, finish }); if (w) return w; }
+    if (finish === 'length') {
+        // (what is whole is used, and the rest is asked for)
+        const whole = toolCalls.filter(c => { try { return typeof c.args !== 'string' || !!JSON.parse(c.args); } catch { return false; } });
+        return whole.length ? { ...collect(words, whole), more: true } : { text: words || toolCalls.length ? CUT : '' };
+    }
+    if (!toolCalls.length) return { text: !words || /^\{\s*"(think|say|lookups|proposals|ask)"/.test(words) || protocol.parse(words).ok ? words : JSON.stringify({ say: words }) }; // (some write the JSON of the other way; broken, it is no answer to show)
+    return collect(words, toolCalls);
+}
+// Calls as the reply they stand for. o: what it has already
+function collect(words, list, o = { say: words }) {
+    for (const c of list) {
         const name = String(c.name || '').replace(/^functions?[.:]/, '');
         let a;
         try { a = typeof c.args === 'string' ? (c.args.trim() ? JSON.parse(c.args) : {}) : c.args || {}; } catch { return { text: '', fault: `The arguments of your call of ${name.slice(0, 40)} weren't valid JSON.` }; }
@@ -80,6 +90,21 @@ function toReply({ text = '', toolCalls = [], finish = '', reasoningTemplate } =
         else (o.lookups ??= []).push({ tool: name, args: Object.hasOwn(TOOLS, name) ? nulls(TOOLS[name].args, a) : a });
     }
     return { text: JSON.stringify(o) };
+}
+// Calls that a model wrote into its text (calls.cjs): the same reply as if it had made them. null: there are none.
+// (in the co-pilot's own format they may also stand inside "say")
+const MINE = new Set([...Object.keys(OPS), ...Object.keys(TOOLS), 'ask_user', 'remember', 'plan']);
+function fromText({ text = '', finish = '', reasoningTemplate } = {}) {
+    const t = protocol.clean(String(text), reasoningTemplate).trim(), known = n => MINE.has(n);
+    if (!t || textCalls.before(t) === t && !/^[{[]|<[a-z]+_[a-z_]+\s*>/.test(t)) return null;
+    const whole = protocol.object(t), own = whole && typeof whole.say === 'string' ? whole : null;
+    if (own ? textCalls.before(own.say) === own.say : protocol.parse(t).ok) return null;
+    const r = textCalls.read(own ? own.say : t, known, protocol.object); if (!r) return null;
+    if (!r.calls.length) return r.cut || finish === 'length' ? { text: CUT, written: true } : { text: '', fault: `The arguments of your call of ${String(r.broken[0]).slice(0, 40)} weren't valid JSON.`, written: true };
+    // (written as text, a value is text: lists and objects are read)
+    const typed = c => { const types = (Object.hasOwn(OPS, c.name) ? OPS : TOOLS)[c.name]?.args || {}; return { ...c, args: Object.fromEntries(Object.entries(c.args || {}).map(([k, v]) => { if (typeof v !== 'string' || !/^\s*[{[]/.test(v) || /^string/.test(types[k] || 'string') && !['choices', 'steps'].includes(k)) return [k, v]; try { return [k, JSON.parse(v)]; } catch { return [k, v]; } })) }; };
+    const lost = r.cut || finish === 'length' || r.broken.length > 0;
+    return { ...collect(r.words, r.calls.map(typed), own ? { ...own, say: r.words } : undefined), written: true, ...(lost ? { more: true } : {}) };
 }
 // (what may be null and was left out: null)
 const nulls = (args, a) => ({ ...Object.fromEntries(Object.entries(args).filter(([k, t]) => t === 'string|null' && !(k in a)).map(([k]) => [k, null])), ...a });
@@ -100,6 +125,8 @@ function history(messages, { thoughts = null, ...span } = {}) {
     const { turn, stay } = protocol.span(messages, span), out = [];
     messages.forEach((m, i) => {
         if (m.role === 'user') { out.push({ role: 'user', content: m.content }); return; }
+        // (behind a result it goes along with it: some services take no message of the user there)
+        if (m.role === 'note') { const t = protocol.noteText(m, i > turn), last = out.at(-1); if (last?.role === 'tool') last.content += `\n\n${t}`; else out.push({ role: 'user', content: t }); return; }
         if (m.role !== 'assistant' || m.error || m.invalid) return;
         const calls = [], notes = [...(m.notes || []), ...(m.dropped || []).map(d => `(Not shown: ${d.error})`)].join('\n');
         const add = (name, args, result) => { const id = `call_${(m.at || i).toString(36)}_${calls.length}`; calls.push({ call: { id, type: 'function', function: { name, arguments: JSON.stringify(args) } }, result }); };
@@ -130,4 +157,4 @@ const missing = ({ lookups, proposals, ask, say, steps }, tools) => (!lookups.le
 const EMPTY = '(The new lorebook is shown to the user, still without entries. Now send all its entries, in one reply. If it is meant to stay empty, only say so.)';
 const onlyBook = proposals => proposals.length > 0 && proposals.every(p => p.op === 'create_lorebook');
 
-module.exports = { tools, toReply, history, missing, onlyBook, EMPTY };
+module.exports = { tools, toReply, fromText, history, missing, onlyBook, EMPTY };

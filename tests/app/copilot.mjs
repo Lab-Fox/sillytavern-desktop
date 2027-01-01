@@ -22,6 +22,7 @@ const until = async (fn, ms = 20000) => { const end = Date.now() + ms; let r; wh
 // The run's data: the add-on copied from the repository, turned on.
 fs.rmSync(DATA, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, 'addons', ID), path.join(DATA, 'extensions', ID), { recursive: true, filter: src => !/[\\/](user|downloads)$|data\.json$/.test(src) });
+fs.writeFileSync(path.join(DATA, 'extensions', ID, 'data.json'), JSON.stringify({ keepGoing: false })); // (how it goes on by itself: keep81.mjs. Here each step waits)
 fs.mkdirSync(FAKE_ST, { recursive: true });
 fs.writeFileSync(path.join(FAKE_ST, 'server.js'), '');
 fs.writeFileSync(path.join(FAKE_ST, 'package.json'), JSON.stringify({ name: 'sillytavern', version: '0.0.1' }));

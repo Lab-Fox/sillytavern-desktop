@@ -18,7 +18,7 @@ const HARBOR = { prompts: [{ identifier: 'main', name: 'Main', content: 'Write l
 fs.writeFileSync(path.join(ST, 'data', 'default-user', 'OpenAI Settings', 'Harbor.json'), JSON.stringify(HARBOR));
 
 const world = { context: 64000, messages: 2, long: 0, cardFails: false, books: [], cards: {}, pageFails: 0, avatar: 'kit.png' };
-const H = {}, store = {};
+const H = {}, store = { keepGoing: false }; // ("Keep working by itself" is on in the app: its own tests are at the end)
 let given = null; // what the last request was sent with
 let replies = [], requests = [], finished = null, sentMax = 0;
 const msg = i => ({ index: i, name: i % 2 ? 'Me' : 'Kit', isUser: i % 2 === 1, isSystem: false, text: `Message ${i}. ${'word '.repeat(world.long)}` });
@@ -1806,7 +1806,7 @@ test('it stops by itself where its changes begin: the answer stays, and Continue
     const seen = []; pushed = x => { if (x.type === 'turn' && !x.done) seen.push([x.text, x.note]); };
     const o = await turn('Once more', [half, { say: '-', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'Asked.' }] }]); pushed = () => {}; const z = o.msgs.at(-1); assert.equal(requests.length, 2); assert.match(all(requests[1]), /Don't write it again/); assert.equal(z.content, 'Two lines.\n\nDone.'); assert.equal(z.proposals.length, 1); assert.equal(z.cost.again, 1);
     assert.ok(seen.some(([x, n]) => x === 'Two lines.\n\nDone.' && /Asking only for those/.test(n)), 'it stays in view meanwhile');
-    assert.match((await turn('And again', [half, { say: '-' }])).msgs.at(-1).note, /sent nothing more/);
+    assert.match((await turn('And again', [half, { say: '-' }])).msgs.at(-1).note, /said that there is nothing more/);
 });
 test('what a limit in an error means', () => { const { saidWhole, shorter } = require('../../addons/copilot/protocol.cjs'); assert.equal(saidWhole('{"say": "a \\"b\\""'), ''); assert.equal(saidWhole('{"say": "a \\"b\\"", "pro'), 'a "b"'); assert.equal(saidWhole('{"say": "never en'), '');
     const m = { role: 'lookup', content: `<lookup_results>\n${'a'.repeat(2000)}\n\n${'b'.repeat(100)}\n</lookup_results>`, sizes: [2000, 100] }, s = shorter(m, 0.25); assert.ok(/a{500}\n…\(shortened/.test(s.content) && s.content.includes('b'.repeat(100)) && s.content.length < 800); assert.equal(s.content.slice(17, 17 + s.sizes[0]).at(-1), ')'); });
@@ -1868,4 +1868,71 @@ test('two quick clicks on looks: the last click counts, and an error stands on i
 });
 test('cut off for its length before a whole change: the words stay, and less is asked for', async () => {
     const r = await turn('A card for Long', [{ half: '{"say": "Here it is.", "proposals": [{"op":"create_card","name":"Lo', finish: 'length' }, { say: '-', proposals: [{ op: 'create_card', name: 'Long', fields: { description: 'Short.' }, why: 'x' }] }]); assert.match(all(requests[1]), /cut off for its length: send at most 3/); assert.equal(r.msgs.at(-1).content, 'Here it is.'); assert.equal(r.msgs.at(-1).proposals.length, 1);
+});
+
+// ---- Batch 81: it keeps working by itself ----
+const ED = (field, set) => ({ op: 'edit_card', avatar: 'kit.png', field, set, why: 'x' }), USE = (...l) => l.map(({ op, ...a }) => `<use_tool name="${op}">${JSON.stringify(a)}</use_tool>`).join('\n');
+const going = (name, fn) => test(name, async () => { store.keepGoing = true; try { await fn(); } finally { store.keepGoing = false; } });
+const settled = async n => { for (let i = 0; i < 300; i++) { const s = await H.state(tab); if (!s.busy && requests.length >= n) return s.current; await new Promise(r => setTimeout(r, 10)); } throw new Error(`waited for ${n} requests, got ${requests.length}`); };
+const notes = m => m.filter(x => x.role === 'note').map(x => x.kind);
+going('real session: changes written as text calls after an answer that stopped are on cards', async () => {
+    const r = await turn('Scenario a boat, personality dry', [{ half: '{"say": "Both of them.", "proposals":' }, { half: USE(ED('scenario', 'A boat.'), ED('personality', 'Dry.')) }]), m = r.msgs.at(-1);
+    assert.equal(requests.length, 2); assert.equal(m.content, 'Both of them.'); assert.deepEqual(m.proposals.map(p => p.set), ['A boat.', 'Dry.']); assert.ok(!m.note && !m.error); assert.equal(m.told.length, 1); assert.match(m.told[0].text, /stopped after its answer/); assert.match(all(requests[1]), /<system_note>\nYour last reply stopped/);
+});
+going('text calls in a first reply, also inside "say", and with a look-up', async () => {
+    let r = await turn('Scenario a boat', [{ half: `Here it is.\n${USE(ED('scenario', 'A boat.'))}` }]); assert.equal(requests.length, 1); assert.equal(r.msgs.at(-1).content, 'Here it is.'); assert.equal(r.proposals.length, 1);
+    r = await turn('Scenario a boat', [{ say: `Here it is.\n${USE(ED('scenario', 'A boat.'))}` }]); assert.equal(r.msgs.at(-1).content, 'Here it is.'); assert.equal(r.proposals.length, 1);
+    // a change of an exact passage stays when the same reply looks something up, and isn't shown twice
+    const one = { op: 'edit_card', avatar: 'kit.png', field: 'description', find: 'tall', replace: 'short', why: 'x' };
+    r = await turn('Make the description shorter', [{ half: `One.\n${USE(one)}\n<use_tool name="list_presets">{}</use_tool>` }, { say: 'That is it.', proposals: [one] }]); assert.equal(r.proposals.length, 1); assert.match(all(requests[1]), /on their cards already/);
+});
+going('empty twice, then an answer; words again instead of changes are asked once more; a dash ends it', async () => {
+    let r = await turn('Hi', ['', '', { say: 'Hello.' }]); assert.equal(r.msgs.at(-1).content, 'Hello.'); assert.equal(r.msgs.length, 1); assert.equal(r.msgs[0].told.length, 2); assert.equal(r.msgs[0].cost.requests, 3);
+    const half = { half: '{"say": "I change it.", "proposals":' };
+    r = await turn('Scenario a boat', [half, { say: 'I change the scenario.' }, { say: '-', proposals: [ED('scenario', 'A boat.')] }]); assert.equal(r.msgs.at(-1).content, 'I change it.'); assert.equal(r.proposals.length, 1); assert.match(all(requests[2]), /second time/);
+    r = await turn('Scenario a boat', [half, { say: '-' }]); assert.equal(requests.length, 2); assert.match(r.msgs.at(-1).note, /nothing more/);
+    r = await turn('Scenario a boat', [half, half, half, half]); assert.equal(requests.length, 4, 'and there is an end'); assert.equal(r.msgs.at(-1).content, 'I change it.'); assert.match(r.msgs.at(-1).error, /before it sent its changes/); assert.equal(r.msgs.at(-1).told.length, 3);
+});
+going('a change that doesn\'t fit gets two chances', async () => {
+    const r = await turn('Make the description shorter', [{ say: 'a', proposals: [bad] }, { say: 'b', proposals: [bad] }, { say: 'c', proposals: [good] }]); assert.equal(r.proposals.length, 1); assert.deepEqual(notes(r.msgs), ['fix', 'fix']); assert.equal((await turn('Make the description shorter', [1, 2, 3].map(x => ({ say: `${x}`, proposals: [bad] })))).proposals.length, 0); assert.equal(requests.length, 3);
+});
+going('a connection that breaks in the middle is asked again', async () => {
+    let n = 0; const gen = page; world.onPage = async (x, a) => { if (x === 'generate' && ++n === 1) { world.chunk?.({ text: '{"say": "Hel' }); throw new Error('network error'); } };
+    const was = api.sillytavern.page; api.sillytavern.page = (x, a, o) => { world.chunk = o?.onChunk; return gen(x, a); };
+    try { const r = await turn('Hi', [{ say: 'Hello.' }]); assert.equal(n, 2); assert.equal(r.msgs.at(-1).content, 'Hello.'); assert.match(r.msgs.at(-1).told[0].show, /connection broke/); } finally { api.sillytavern.page = was; world.onPage = null; }
+});
+going('the last round of looking up: told to answer, and it does', async () => {
+    const look = i => ({ say: 'x', lookups: [{ tool: 'read_messages', args: { from: i % 2, to: i % 2 } }] }), ten = Array.from({ length: 10 }, (_, i) => look(i));
+    let r = await turn('Read it all', [...ten, { say: 'This is what I have.' }]); assert.equal(r.msgs.at(-1).content, 'This is what I have.'); assert.deepEqual(notes(r.msgs), ['rounds']); assert.match(all(requests.at(-1)), /last look-up of this turn/);
+    r = await turn('Read it all', [...ten, look(1)]); assert.equal(r.msgs.at(-1).limit, true); assert.equal(requests.length, 11);
+});
+going('a plan: after the click it goes on by itself, and stops when it is done; the turn is one answer', async () => {
+    const plan = ['Make the lorebook', 'Write the scenario', 'Write the personality'];
+    await turn('Make a lorebook Mills, scenario a boat, personality dry', [{ say: 'Plan.', steps: plan, ask: { question: 'Go ahead?', choices: ['Yes'] } }]);
+    const s = await again('yes', [{ say: 'First.', steps: [{ text: plan[0], state: 'doing' }, plan[1], plan[2]], proposals: [{ op: 'create_lorebook', name: 'Mills' }, { ...entry, step: 1 }] }]), [x, y] = s.messages.at(-1).proposals;
+    // (applied, as the file has it then: this stand-in writes no lorebooks)
+    const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])), f = walk(path.join(W, 'user')).find(n => n.endsWith(`${s.id}.json`)), j = JSON.parse(fs.readFileSync(f, 'utf8')); Object.assign(j.messages.at(-1).proposals[0], { state: 'applied', change: { journal: 'a-1', target: {} } }); fs.writeFileSync(f, JSON.stringify(j)); assert.ok(x);
+    requests = []; replies = [{ say: 'Second.', proposals: [ED('scenario', 'A boat.')] }]; await H.reject(y.id);
+    const t = await settled(1); assert.equal(t.messages.at(-1).content, 'Second.'); assert.deepEqual(notes(t.messages), ['applied']); assert.match(all(requests[0]), /<system_note>\nThe user applied 1 of your changes and rejected 1\. Go on with the next step of your plan now: "Write the scenario"/); assert.ok(!t.messages.at(-1).proposals[0].outside, 'still what the user asked for');
+    // rejected: it doesn't go on over the user's no
+    requests = []; await H.reject(t.messages.at(-1).proposals[0].id); await new Promise(r => setTimeout(r, 40)); assert.equal(requests.length, 0);
+    // and the whole answer is still one answer: deleted in one go
+    const c = (await H.state(tab)).current, i = c.messages.length - 1; assert.ok(H.messageDelete(i, c.messages[i].at, c.id).ok); assert.ok(!(await H.state(tab)).current.messages.some(m => m.role === 'note'));
+});
+going('a change that can\'t be applied goes back with the reason; switched off, nothing goes on', async () => {
+    let r = await turn('Scenario a boat', [{ say: 'Here.', proposals: [ED('scenario', 'A boat.')] }]); const was = api.sillytavern.request; api.sillytavern.request = async (m, u, b) => { if (/characters\/get/.test(u)) return { name: 'Kit', data: { description: 'Kit is tall.', scenario: 'Changed meanwhile.', tags: [] } }; return was(m, u, b); };
+    try {
+        requests = []; replies = [{ say: 'Again.', proposals: [ED('scenario', 'A small boat.')] }]; const a = await H.apply(r.proposals[0].id); assert.equal(a.ok, false); const s = await settled(1); assert.deepEqual(notes(s.messages), ['failed']); assert.match(all(requests[0]), /couldn't be applied:\n- card kit\.png scenario: /); assert.equal(s.messages.at(-1).content, 'Again.');
+        // (it is there already: nothing to correct)
+        r = await turn('Scenario a boat', [{ say: 'Here.', proposals: [ED('scenario', 'A boat.'), ED('personality', 'Dry.')] }]); const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])), f = walk(path.join(W, 'user')).find(n => n.endsWith(`${r.s.id}.json`)), j = JSON.parse(fs.readFileSync(f, 'utf8')); Object.assign(j.messages.at(-1).proposals[0], { state: 'failed', error: 'It is already like that: nothing to change.' }); fs.writeFileSync(f, JSON.stringify(j)); requests = []; await H.reject(r.proposals[1].id); await new Promise(x => setTimeout(x, 40)); assert.equal(requests.length, 0);
+        store.keepGoing = false; api.sillytavern.request = was; r = await turn('Scenario a boat', [{ say: 'Here.', proposals: [ED('scenario', 'A boat.')] }]); api.sillytavern.request = async () => { throw new Error('gone'); }; requests = []; await H.apply(r.proposals[0].id); await new Promise(x => setTimeout(x, 40)); assert.equal(requests.length, 0);
+    } finally { api.sillytavern.request = was; }
+});
+going('a plan that is only talked about is gone on with once', async () => {
+    const steps = [{ text: 'Scenario', state: 'doing' }, 'Personality']; let r = await turn('Scenario a boat, personality dry', [{ say: 'I start with the scenario.', steps }, { say: 'Here.', proposals: [ED('scenario', 'A boat.')] }]); assert.deepEqual(notes(r.msgs), ['plan']); assert.equal(r.proposals.length, 1);
+    r = await turn('Scenario a boat, personality dry', [{ say: 'I start.', steps }, { say: 'I start now.', steps }]); assert.equal(requests.length, 2, 'once, not for ever');
+});
+going('with tool calls a note stands behind the result, never as a message of its own', async () => {
+    const { history } = require('../../addons/copilot/native.cjs'), note = { role: 'note', kind: 'applied', show: 'Told.', content: 'Go on.', at: 3 }, u = { role: 'user', content: 'x', at: 1 }, a = { role: 'assistant', content: 'y', proposals: [{ ...good, state: 'applied' }], at: 2 };
+    const h = history([u, a, note]); assert.deepEqual(h.map(m => m.role), ['user', 'assistant', 'tool']); assert.match(h[2].content, /<system_note>\nGo on\.\n<\/system_note>$/); assert.match(history([u, a, note, { ...u, at: 4 }]).find(m => m.role === 'tool').content, /\(Told\.\)/);
 });

@@ -654,8 +654,10 @@ function parse(text, template = {}, { maxRemember } = {}) {
     notes.push(...unsaved);
     // Lookups with proposals or a question: the lookups run, the rest waits for their results.
     if (cleanLookups.length && (good.length || ask)) {
-        notes.push('(Your proposals and question were not shown: send them after the lookup results.)');
-        return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: [], ask: null, remember, steps }, dropped, notes, repaired };
+        // (a change of an exact passage was written by someone who knows the text: it is shown, and isn't paid for twice)
+        const sure = good.map((x, i) => i).filter(i => typeof good[i].find === 'string'), all = sure.length === good.length && !ask;
+        notes.push(all ? '(Your proposals are on their cards already: don\'t send them again.)' : sure.length ? '(Of your proposals only those with "find" were shown, so don\'t send those again. Send the others, and your question, after the lookup results.)' : '(Your proposals and question were not shown: send them after the lookup results.)');
+        return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: sure.map(i => good[i]), ask: null, remember, steps }, numbers: sure.map(i => numbers[i]), stepOf: sure.map(i => stepOf[i]), dropped, notes, repaired };
     }
     return { ok: true, reply: { think, say: obj.say, lookups: cleanLookups, proposals: good, ask, remember, steps }, numbers, stepOf, dropped, notes, repaired };
 }
@@ -781,6 +783,7 @@ function history(messages, options = {}) {
             const items = (m.summary || []).map(s => String(s).slice(0, EARLIER_ITEM).replace(/</g, '‹'));
             return [{ role: 'user', content: `<earlier_lookups>\n${items.join('\n')}\n</earlier_lookups>\n(Results no longer shown: look again if you need them.)` }];
         }
+        if (m.role === 'note') return [{ role: 'user', content: noteText(m, i > turn) }];
         if (m.role !== 'assistant' || m.error || m.invalid) return [];
         if (!m.content && !m.lookups?.length && !m.proposals?.length && !m.ask && !m.dropped?.length && !m.remembered?.length) return [];
         const out = [{ role: 'assistant', content: normalized(m, { code: i > turn }) }];
@@ -791,6 +794,13 @@ function history(messages, options = {}) {
     });
 }
 
+// What the app itself tells the model between its replies. It goes out as the user's role, marked as the app's: a system message in
+// the middle is refused by some models, and most kinds of Prompt Post-Processing make it a user's message anyway.
+const systemNote = t => `<system_note>\n${t}\n</system_note>`;
+const noteText = (m, now) => systemNote(now ? m.content : `(${m.show})`);
+// One JSON object, also one that isn't quite right (null: it can't be read)
+function object(t) { for (const x of [t, repair(String(t))]) { try { const o = JSON.parse(x); if (o && typeof o === 'object') return o; } catch { /* the next way */ } } return null; }
+
 // What a retry sends: the reason, the start of the bad reply (never all of it:
 // it may be long), and the format reminder. A cut-off reply asks for less.
 const RETRY_QUOTE = 1500;
@@ -800,11 +810,11 @@ const GO_ON_BROKE = 'Your last reply stopped in the middle. What you looked up i
 // The answer is there and stays as it is: only what was to follow is asked for. (Quoted without tags of ours)
 // why: it only announced something (then it may still have to look things up).
 // less: it was too long for its room.
-function restOf(said, native = false, why = '', less = false) {
+function restOf(said, native = false, why = '', less = false, n = 1) {
     const quote = String(said).replace(/<\//g, '<\\/').slice(0, 6000), look = why ? ' or {"say": "-", "lookups": [...]}' : '';
     const how = native ? 'Call the tools for what it speaks of now, without any text. If nothing was to follow, answer with a single dash.'
         : `Send only what was to follow, as the JSON object: {"say": "-", "proposals": [...]} or {"say": "-", "ask": {...}}${look}. If nothing was to follow: {"say": "-"}.`;
-    return `${why ? `In your last reply ${why}` : 'Your last reply stopped after its answer, before what was to follow it.'} The user has that answer and keeps it:\n<your_answer>\n${quote}\n</your_answer>\nDon't write it again${why ? '' : ', and don\'t look anything up again'}. ${how}${less ? ' It was cut off for its length: send at most 3 changes or shorter texts now, and the others in your next reply.' : ''}`;
+    return `${why ? `In your last reply ${why}` : 'Your last reply stopped after its answer, before what was to follow it.'} The user has that answer and keeps it:\n<your_answer>\n${quote}\n</your_answer>\nDon't write it again${why ? '' : ', and don\'t look anything up again'}. ${how}${less ? ' It was cut off for its length: send at most 3 changes or shorter texts now, and the others in your next reply.' : ''}${n > 1 ? ` This is asked for the ${n === 2 ? 'second' : 'third'} time. Without it the user gets nothing: ${n > 2 ? 'send only the first change now, with its exact values, and nothing else.' : 'don\'t describe it, send it.'}` : ''}`;
 }
 // A reply whose JSON never ends, closed after its last whole part, so that what is there isn't paid for twice.
 // → { text, lost: the key whose value isn't whole ('' : nothing is missing but the brackets), n: how many whole items it has }, or null
@@ -873,4 +883,4 @@ const SCHEMA = obj({
     remember: list(obj({ about: text, text, id: text, forget: { type: 'boolean' }, avatar: text })), steps: list(obj({ text, state: text }, ['text'])),
 }, ['say']);
 
-module.exports = { restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
+module.exports = { systemNote, noteText, object, restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };

@@ -6,6 +6,7 @@
 //   m.reply({ think: 'Hm.', text: 'Hello' });                  // thinking first (reasoning_content)
 //   m.reply({ text: 'Reading.', calls: [{ name: 'read_card', args: { avatar: 'k.png' } }] });  // tool calls, in pieces
 //   m.reply({ status: 500, error: 'boom' });
+//   m.reply({ text: 'Hello there', chunks: 4, drop: 2 });    // the connection breaks after two pieces
 //   m.requests  → [{ body, closedEarly }]
 import http from 'http';
 
@@ -48,6 +49,7 @@ export async function start({ port = 20130 } = {}) {
         }
         const size = Math.ceil(text.length / n);
         for (let i = 0; i < n && !gone; i++) {
+            if (next.drop && i >= next.drop) { res.destroy(); return; }
             const part = text.slice(i * size, (i + 1) * size);
             res.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-model', choices: [{ index: 0, delta: { content: part }, finish_reason: null }] })}\n\n`);
             await new Promise(r => setTimeout(r, next.delayMs || 0));

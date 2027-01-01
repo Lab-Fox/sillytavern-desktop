@@ -14,6 +14,7 @@ const at = process.argv.indexOf('--shots'), SHOTS = at > 0 ? process.argv[at + 1
 const DATA = path.join(RUNS, 'room73'), OWN = path.join(CLONE, 'data', 'default-user', 'settings.json'), own = fs.existsSync(OWN) ? fs.readFileSync(OWN) : null;
 fs.rmSync(DATA, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, 'addons', 'copilot'), path.join(DATA, 'extensions', 'copilot'), { recursive: true, filter: src => !/[\\/](user|downloads)$|data\.json$/.test(src) });
+fs.writeFileSync(path.join(DATA, 'extensions', 'copilot', 'data.json'), JSON.stringify({ keepGoing: false })); // (how it goes on by itself: keep81.mjs. Here each step waits)
 fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({ ...TEST_SETTINGS, sillytavernPath: CLONE, desktopExtensions: { copilot: true }, plus: true, performance: { mode: 'off', custom: {} } }));
 
 let a, P, Q, fake;

@@ -201,6 +201,11 @@ textarea { flex: 1; resize: none; padding: 8px 11px; min-height: 44px; max-heigh
 .applyall .confirm .item.left { color: var(--muted); }
 .applyall .confirm .label { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .step details.read { margin-top: 2px; }
+.step.sys { --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2 6M20 4v7h-7'/%3E%3C/svg%3E"); }
+main > .step.sys::after { background: var(--muted); }
+.told { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.told summary { cursor: pointer; }
+.told pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font: 11px/1.35 Consolas, monospace; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin: 4px 0 0; }
 .step details.read summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .proposal .drawn { color: var(--text); white-space: pre-line; border-left: 2px solid var(--good); padding-left: 8px; margin: 4px 0; overflow: hidden; }
 .proposal .drawn div, .proposal .drawn p { white-space: pre-line; }

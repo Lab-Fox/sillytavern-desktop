@@ -168,7 +168,7 @@ function copyButton(name, text, words = '') {
     return b;
 }
 // The whole conversation, as somebody would paste it somewhere: who said what, without the look-ups
-const allText = msgs => msgs.filter(m => m.role !== 'lookup' && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
+const allText = msgs => msgs.filter(m => !['lookup', 'note'].includes(m.role) && m.content).map(m => `**${m.role === 'user' ? 'You' : 'Co-pilot'}:**\n${m.content}`).join('\n\n');
 function turnActions(msgs) {
     const at = msgs.findLastIndex(m => m.role === 'user'), row = el('div', 'turnacts');
     // (the message of the last answer was deleted: nothing to ask again)
@@ -176,8 +176,8 @@ function turnActions(msgs) {
     // It broke off after finished steps: on from there. (The same rule as brokeOff in main.cjs)
     const rest = at < 0 ? [] : msgs.slice(at + 1), end = rest.at(-1), broke = end?.role === 'assistant' && (end.error || end.stopped) && !end.lookups && !end.proposals;
     if (broke) rest.pop();
-    if (rest.at(-1)?.lookups) rest.pop();
-    if ((rest.length || (broke && end.failedBy === 'broke')) && (broke || rest.at(-1).role === 'lookup')) {
+    if (rest.at(-1)?.lookups && !rest.at(-1).proposals) rest.pop();
+    if ((rest.length || (broke && end.failedBy === 'broke')) && (broke || ['lookup', 'note'].includes(rest.at(-1).role) || rest.at(-1).lookups)) {
         const c = el('button', 'goon', 'Continue');
         c.title = 'Goes on from the step that failed. What it looked up stays';
         c.addEventListener('click', () => { c.disabled = true; stopReplacing({ back: true }); P.invoke('carryOn', { at: msgs[at].at, sid: sid() }).then(refresh, e => { c.disabled = false; showError(e); }); });
@@ -201,7 +201,7 @@ let talkNote = null; // what is asked or said about it, under the conversation: 
 let menuOf = null;   // the message it was opened for: { i, at, end: is it the newest }
 function withDots(m, i, msgs, d) {
     // (the user's messages, and the last part of an answer: it stands for all of it)
-    if (m.role === 'lookup' || m.gone || st.busy || (m.role !== 'user' && (m.lookups || m.again) && msgs[i + 1] && msgs[i + 1].role !== 'user')) return d;
+    if (m.role === 'lookup' || m.role === 'note' || m.gone || st.busy || (m.role !== 'user' && (m.lookups || m.again) && msgs[i + 1] && msgs[i + 1].role !== 'user')) return d;
     const b = el('button', 'dots'); b.title = 'More'; b.setAttribute('aria-label', 'More for this message'); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
     b.addEventListener('click', () => {
         menuOf = { i, at: m.at, b }; const x = $('#msgMenu'), r = b.getBoundingClientRect();
@@ -346,6 +346,10 @@ function showThinking(msg, t) {
     if (down) box.scrollTop = box.scrollHeight; // (not while the user reads further up)
 }
 
+function toldLine(show, text) {
+    if (!text) return el('span', 'note told', show);
+    const d = el('details', 'read told'); d.title = 'The app told the AI this by itself'; d.append(el('summary', null, show), el('pre', null, text)); return d;
+}
 function message(m, pending = false, askable = false, lost = 0, end = false) {
     // What the co-pilot looked up: one quiet line per lookup.
     if (m.role === 'lookup') {
@@ -356,6 +360,8 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
         if (m.content) { const r = el('details', 'read'); r.append(el('summary', null, 'Show what it read'), el('pre', null, m.content)); d.append(r); }
         return d;
     }
+    // What the app told the AI by itself, word for word when opened.
+    if (m.role === 'note') { const d = el('div', 'step sys'); d.dataset.role = 'note'; d.append(toldLine(m.show, m.content)); return d; }
     // (deleted, with changes that are still in SillyTavern: their Undo is under Changes)
     if (m.gone) { const d = el('div', 'msg gone'), n = (m.proposals || []).filter(p => ['applied', 'failed'].includes(p.state)); d.dataset.role = 'assistant'; if (n.length) d.append(el('span', 'note', `Deleted here. ${n.length === 1 ? 'A change' : `${n.length} changes`} from it ${n.length === 1 ? 'stays' : 'stay'} in SillyTavern: Undo is under Changes.`)); for (const p of n.filter(x => x.conflict)) d.append(proposal(p)); if (!n.length) d.hidden = true; return d; }
     const d = el('div', `msg${pending ? ' pending' : ''}${m.stopped ? ' stopped' : ''}${m.invalid ? ' invalid' : ''}`);
@@ -380,6 +386,7 @@ function message(m, pending = false, askable = false, lost = 0, end = false) {
         }
         d.append(a);
     }
+    for (const t of m.told || []) d.append(toldLine(t.show, t.text));
     if (m.invalid && m.raw) { const r = el('details', 'raw'); r.append(el('summary', null, 'What the model wrote'), el('pre', null, m.raw)); d.append(r); }
     if (m.playbooks?.length) d.append(el('span', 'guide', `Playbook: ${m.playbooks.map(p => p.title || p.name).join(', ')}`));
     if (m.note) d.append(el('span', 'note', m.note));
@@ -1175,7 +1182,7 @@ async function loadTheme() {
 loadTheme();
 // Options: steady and the instructions are kept per profile.
 function renderOptions(o) {
-    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream; $('#toolsBox').checked = !!o.tools;
+    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream; $('#toolsBox').checked = !!o.tools; $('#goingBox').checked = o.keepGoing !== false;
     $('#inventoryBox').checked = !!o.inventory;
     $('#internetRow').hidden = !o.hasInternet; $('#internet').checked = o.internet === true;
     $('#storyBox').checked = !!o.storyLine;
@@ -1194,6 +1201,7 @@ $('#profileSel').addEventListener('change', async e => {
 $('#steadyBox').addEventListener('change', e => setOption('steady', e.target.checked));
 $('#streamBox').addEventListener('change', e => setOption('stream', e.target.checked));
 $('#toolsBox').addEventListener('change', e => setOption('tools', e.target.checked));
+$('#goingBox').addEventListener('change', e => setOption('keepGoing', e.target.checked));
 $('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
 $('#storyBox').addEventListener('change', async e => { await setOption('storyLine', e.target.checked); checkStory(); });
 $('#internet').addEventListener('change', e => setOption('internet', e.target.checked));

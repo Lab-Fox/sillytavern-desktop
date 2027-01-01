@@ -16,6 +16,7 @@ const DATA = path.join(RUNS, 'settings77'), OWN = path.join(CLONE, 'data', 'defa
 const CARD = path.join(CLONE, 'data', 'default-user', 'characters', 'default_Seraphina.png'), ownCard = fs.readFileSync(CARD); // (a run that stops halfway leaves no change behind)
 fs.rmSync(DATA, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, 'addons', 'copilot'), path.join(DATA, 'extensions', 'copilot'), { recursive: true, filter: src => !/[\\/](user|downloads)$|data\.json$/.test(src) });
+fs.writeFileSync(path.join(DATA, 'extensions', 'copilot', 'data.json'), JSON.stringify({ keepGoing: false })); // (how it goes on by itself: keep81.mjs. Here each step waits)
 fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({ ...TEST_SETTINGS, sillytavernPath: CLONE, desktopExtensions: { copilot: true }, plus: true, performance: { mode: 'off', custom: {} } }));
 
 const began = Date.now(); const lap = n => console.log(`  [${Math.round((Date.now() - began) / 1000)} s] ${n}`);
