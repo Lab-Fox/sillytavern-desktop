@@ -40,7 +40,7 @@ export const isUsed = d => !!(d.sets.length || d.off.length || Object.keys(d.wro
 
 // ---- Which set belongs to a model ----
 // "z-ai/glm-5.4" begins with "glm-" too: the maker in front doesn't count
-const begins = (model, from) => low(model).startsWith(low(from)) || low(model).split('/').pop().startsWith(low(from));
+export const begins = (model, from) => low(model).startsWith(low(from)) || low(model).split('/').pop().startsWith(low(from));
 // The model itself wins over a beginning, the longer beginning over the shorter, a set for this service over one for all.
 export function find(d, source, model, { off = true } = {}) {
     if (!low(model) || (off && d.off.some(o => o.source === source && low(o.is) === low(model)))) return null;
@@ -103,6 +103,15 @@ export function freeName(d, name) {
     const taken = new Set(d.sets.map(s => low(s.name))); let n = name, i = 2;
     while (taken.has(low(n))) n = `${name} ${i++}`;
     return n;
+}
+// The models a search finds: every word of it stands somewhere in the name, whatever stands between ("glm 5.4" finds
+// z-ai/glm-5.4). Names that begin with it first, else in the order of the list.
+const plain = v => low(v).replace(/[^\p{L}\p{N}.]+/gu, ' ').trim();
+export function search(models, text) {
+    const words = plain(text).split(' ').filter(Boolean); if (!words.length) return [...models];
+    const all = models.map(m => [m, plain(m)]).filter(([, p]) => words.every(w => p.includes(w))), first = words.join(' ');
+    const rank = ([m, p]) => (plain(shortName(m)) === first || p === first ? 0 : plain(shortName(m)).startsWith(first) || p.startsWith(first) ? 1 : 2);
+    return all.map(x => [rank(x), x[0]]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 export const shortName = model => str(model).split('/').pop();
 // Written in SillyTavern's window: a set for that model. The same text is never kept twice.

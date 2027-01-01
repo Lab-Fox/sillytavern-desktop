@@ -111,6 +111,26 @@ try {
     const twoRules = await until(() => P.ev(`Number(document.querySelector('#cntRules').textContent) === 2`).catch(() => false), 8000);
     check('Created Default and Character rules via Rule Editor', Boolean(twoRules));
 
+    // The lists of the editor's fields (lists.js): real keys and a real wheel
+    {
+        const type = async text => { for (const c of text) { await P.send('Input.dispatchKeyEvent', { type: 'keyDown', text: c, key: c, unmodifiedText: c }); await P.send('Input.dispatchKeyEvent', { type: 'keyUp', key: c }); } await sleep(80); };
+        const press = async (key, vk) => { for (const t of ['rawKeyDown', 'keyUp']) await P.send('Input.dispatchKeyEvent', { type: t, key, code: key, windowsVirtualKeyCode: vk }); await sleep(80); };
+        const at = s => P.ev(`(e => { e?.scrollIntoView({ block: 'nearest' }); const r = e?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })(${s})`);
+        const click = async s => { const p = await at(s); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await P.send('Input.dispatchMouseEvent', { type, ...p, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 }); await sleep(150); };
+        const list = () => P.ev(`(l => l && { rows: [...l.querySelectorAll('.pick-row > span')].map(e => e.textContent), on: [...l.querySelectorAll('[aria-selected="true"] > span')].map(e => e.textContent), top: l.scrollTop })(document.querySelector('.pick-list'))`), value = s => P.ev(`document.querySelector('${s}').value`);
+        await P.ev(`document.querySelector('#btnNewRule').click(); 'ok'`); await until(() => P.ev(`!document.querySelector('#ruleModal').hidden`).catch(() => false), 5000);
+        check('no list of the browser is left', await P.ev(`!document.querySelector('datalist, input[list]')`));
+        await click(`document.querySelector('#edTheme')`); const all = await list(); check('a click shows every theme', all?.rows.length > 2 && all.rows.includes(themeA), all?.rows.length);
+        await type(themeB.slice(0, 4).toLowerCase()); const some = await list(); check('typing reaches the field and searches', some?.rows.includes(themeB) && some.rows.length < all.rows.length, JSON.stringify(some)); await P.ev(`document.querySelector('#edTheme').value = ''; 'ok'`);
+        await type(themeB.toLowerCase()); await press('Enter', 13); check('Enter takes the first one', (await value('#edTheme')) === themeB && !await list(), await value('#edTheme'));
+        await P.ev(`(() => { const i = document.createElement('input'); i.type = 'text'; i.id = 'many'; document.querySelector('#edTheme').after(i); window.pickList(i, { many: true }).set(Array.from({ length: 300 }, (_, n) => 'Book ' + n)); return 'ok'; })()`);
+        await click(`document.querySelector('#many')`); const p = await at(`document.querySelector('.pick-list')`), body = await P.ev(`document.querySelector('.modal-body').scrollTop`); for (let n = 0; n < 5; n++) { await P.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...p, deltaX: 0, deltaY: 300 }); await sleep(60); } await sleep(250);
+        check('300 of them: the wheel scrolls the list and not the form', (await list()).top > 600 && (await P.ev(`document.querySelector('.modal-body').scrollTop`)) === body, (await list()).top);
+        await type('book 29'); await press('ArrowDown', 40); await press('Enter', 13); await click(`document.querySelectorAll('.pick-row')[3]`); check('several, with commas; the searched word goes', (await value('#many')) === 'Book 290, Book 3, ' && (await list()).on.length === 2, await value('#many'));
+        await click(`document.querySelectorAll('.pick-row')[3]`); check('a second click takes one away', (await value('#many')) === 'Book 290, ', await value('#many'));
+        await press('Escape', 27); check('Esc closes the list, not the editor', !await list() && await P.ev(`!document.querySelector('#ruleModal').hidden`)); await P.ev(`document.querySelector('#many').remove(); document.querySelector('#btnRuleCancel').click(); 'ok'`);
+    }
+
     // Capture Rules screenshot
     const s2 = await P.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(SHOT_RULES, Buffer.from(s2.result.data, 'base64'));

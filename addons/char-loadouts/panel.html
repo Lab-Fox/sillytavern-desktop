@@ -90,8 +90,7 @@
 
                 <div id="matchCharGroup" class="field-group">
                     <label for="edAvatar">Character Avatar Filename</label>
-                    <input id="edAvatar" type="text" list="dlChars" placeholder="e.g. Aria.png">
-                    <datalist id="dlChars"></datalist>
+                    <input id="edAvatar" type="text" placeholder="e.g. Aria.png">
                 </div>
                 <div id="matchChatGroup" class="field-group" hidden>
                     <label for="edChatId">Chat ID</label>
@@ -99,8 +98,7 @@
                 </div>
                 <div id="matchTagGroup" class="field-group" hidden>
                     <label for="edTags">Tags (comma-separated)</label>
-                    <input id="edTags" type="text" list="dlTags" placeholder="fantasy, medieval">
-                    <datalist id="dlTags"></datalist>
+                    <input id="edTags" type="text" placeholder="fantasy, medieval">
                     <label class="inline-check">
                         <input id="edMatchAll" type="checkbox">
                         <span>Match ALL tags</span>
@@ -110,23 +108,19 @@
                 <hr class="sep">
                 <div class="field-group">
                     <label for="edProfile">Connection Profile (blank = keep)</label>
-                    <input id="edProfile" type="text" list="dlProfiles" placeholder="Keep current">
-                    <datalist id="dlProfiles"></datalist>
+                    <input id="edProfile" type="text" placeholder="Keep current">
                 </div>
                 <div class="field-group">
                     <label for="edPreset">Preset (blank = keep)</label>
-                    <input id="edPreset" type="text" list="dlPresets" placeholder="Keep current">
-                    <datalist id="dlPresets"></datalist>
+                    <input id="edPreset" type="text" placeholder="Keep current">
                 </div>
                 <div class="field-group">
                     <label for="edPersona">Persona (blank = keep)</label>
-                    <input id="edPersona" type="text" list="dlPersonas" placeholder="Keep current">
-                    <datalist id="dlPersonas"></datalist>
+                    <input id="edPersona" type="text" placeholder="Keep current">
                 </div>
                 <div class="field-group">
                     <label for="edTheme">ST Theme (blank = keep)</label>
-                    <input id="edTheme" type="text" list="dlThemes" placeholder="Keep current">
-                    <datalist id="dlThemes"></datalist>
+                    <input id="edTheme" type="text" placeholder="Keep current">
                 </div>
                 <div class="grid-2">
                     <div class="field-group">
@@ -139,8 +133,7 @@
                     </div>
                     <div class="field-group">
                         <label for="edLbNames">Lorebook Names</label>
-                        <input id="edLbNames" type="text" list="dlBooks" placeholder="Book A, Book B">
-                        <datalist id="dlBooks"></datalist>
+                        <input id="edLbNames" type="text" placeholder="Book A, Book B">
                     </div>
                 </div>
                 <div class="modal-foot">
@@ -168,6 +161,7 @@
         </div>
     </div>
 
+    <script src="lists.js"></script>
     <script src="panel.js"></script>
 </body>
 </html>

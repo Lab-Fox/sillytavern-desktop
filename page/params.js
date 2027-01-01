@@ -38,6 +38,11 @@
         .chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--fg) 4%, transparent); } .chips:focus-within { border-color: var(--hi); }
         .chip { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 5px 3px 10px; border-radius: 7px; background: var(--soft); overflow-wrap: anywhere; } .chip button { width: 20px; height: 20px; opacity: 0.82; } .chip button:hover { opacity: 1; }
         .chips input { flex: 1 1 130px; width: auto; padding: 3px 6px; border: 0; background: none; }
+        .models { position: fixed; z-index: 1; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #171717) 100%, #171717); background: oklch(from var(--SmartThemeBlurTintColor, #171717) l c h / 1); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); overflow: hidden; }
+        .models .hits { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; scrollbar-width: thin; }
+        .models .count { flex: 0 0 auto; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 12.5px; opacity: 0.82; }
+        .hit { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: 7px; cursor: pointer; content-visibility: auto; contain-intrinsic-height: auto 32px; } .hit.at { background: var(--soft); } .hit > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } .hit small { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; opacity: 0.82; }
+        .hit::before { content: ''; flex: 0 0 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--fg) 45%, transparent); border-radius: 4px; } .hit[aria-selected="true"]::before { border-color: var(--hi); background: var(--hi); box-shadow: inset 0 0 0 3px oklch(from var(--SmartThemeBlurTintColor, #171717) l c h / 1); } .hit.from::before { border-radius: 50%; }
         .f { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%) 28px; align-items: center; gap: 4px 10px; min-height: 42px; } .f > .n { overflow-wrap: anywhere; } .f small { display: block; opacity: 0.82; font: 11.5px/1.3 ui-monospace, Consolas, monospace; } .f .note { grid-column: 1 / -1; margin: -2px 0 6px; font-size: 13px; color: var(--hi); }
         .f code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.82; }
         .switch { appearance: none; position: relative; justify-self: start; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--fg) 22%, transparent); cursor: pointer; } .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg); transition: transform 120ms ease; } .switch:checked { background: var(--hi); } .switch:checked::after { transform: translateX(14px); background: #fff; }
@@ -212,7 +217,7 @@
                 if (e.key === 'Tab') { const l = [...r.querySelectorAll('button, input, select, textarea')].filter(x => x.offsetParent && !x.disabled), end = e.shiftKey ? l[0] : l.at(-1); if (r.activeElement === end) { e.preventDefault(); (e.shiftKey ? l.at(-1) : l[0]).focus(); } }
                 if (e.key !== 'Escape' && !e.ctrlKey && !e.altKey) e.stopPropagation();
             });
-            document.body.append(h); kit.esc?.register('params', 88, () => { if (!win) return false; close(); return true; });
+            document.body.append(h); kit.esc?.register('params', 88, () => { if (!win) return false; if (!win.shutList?.()) close(); return true; }); // (an open list first)
             drawWin(true); win.letGo = kit.holdFocus?.(r, 2500) || null;
             const first = fresh ? r.querySelector('.name') : r.querySelector('.close'); first?.focus({ preventScroll: true }); if (fresh) first?.select();
         }
@@ -232,12 +237,14 @@
 
             // Used with
             const used = el('div', 'used'), chips = el('div', 'chips'), known = models();
-            s.ties.forEach((t, i) => { const c = el('span', 'chip', t.is ? P.shortName(t.is) : usedWith(t)), b = button('×', () => { s.ties.splice(i, 1); again(); win.root.querySelector('.chips input').focus(); }); if (t.is) c.title = t.is; b.setAttribute('aria-label', Tx('Take away')); c.append(b); chips.append(c); });
-            const add = input('', '', Tx('Add a model')), list = el('datalist'); add.placeholder = s.ties.length ? Tx('add a model') : Tx('a model, or how its name begins'); list.id = 'models'; add.setAttribute('list', 'models');
-            for (const m of known.slice(0, 1500)) { const o = el('option'); o.value = m; list.append(o); }
-            const putTie = () => {
-                const v = add.value.trim().replace(/\*$/, ''); if (!v) return false;
-                add.value = '';
+            const add = input('', '', Tx('Add a model'));
+            const drawChips = () => {
+                for (const c of chips.querySelectorAll('.chip')) c.remove();
+                add.before(...s.ties.map(t => { const c = el('span', 'chip', t.is ? P.shortName(t.is) : usedWith(t)), b = button('×', () => { s.ties.splice(s.ties.indexOf(t), 1); changed(); add.focus(); }); if (t.is) c.title = t.is; b.setAttribute('aria-label', Tx('Take away')); c.append(b); return c; }));
+                add.placeholder = s.ties.length ? Tx('add a model') : Tx('a model, or how its name begins');
+            };
+            const putTie = (v = add.value) => {
+                v = v.trim().replace(/\*$/, ''); if (!v) return false;
                 const whole = known.find(m => m.toLowerCase() === v.toLowerCase()), t = whole ? { is: whole } : { from: v };
                 // (a model belongs to one set of a service)
                 if (whole) for (const o of D().sets) if (o !== s && (!s.source || o.source === s.source)) o.ties = o.ties.filter(y => y.is?.toLowerCase() !== v.toLowerCase());
@@ -245,10 +252,57 @@
                 if (!s.ties.some(y => JSON.stringify(y).toLowerCase() === JSON.stringify(t).toLowerCase())) s.ties.push(t);
                 return true;
             };
-            const addTie = () => { if (putTie()) { again(); win.root.querySelector('.chips input').focus(); } };
-            win.half = putTie; // (typed and not added yet: kept when the window closes)
-            add.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTie(); } }); add.addEventListener('change', () => { if (known.includes(add.value.trim())) addTie(); }); add.addEventListener('blur', () => setTimeout(() => { if (win && add.isConnected && !r.activeElement?.closest?.('.chips') && putTie()) again(); }, 250)); // (after the click that took the focus)
-            chips.append(add, list);
+            // What is typed is a search. When one goes on without choosing, it is kept only where it says something by itself:
+            // a whole name, or how names begin ("glm-", "glm*"); or when there is no list to choose from.
+            const meant = v => !known.length || known.some(m => m.toLowerCase() === v.toLowerCase()) || (/[-*/]$/.test(v) && known.some(m => P.begins(m, v.replace(/\*$/, ''))));
+            const half = () => { const v = add.value.trim(), ok = !!v && meant(v) && putTie(v); add.value = ''; return ok; };
+            win.half = half;
+            const changed = () => { touched(); drawChips(); pop?.draw(); };
+            // The models: our own list. (The browser's, a datalist, can't be scrolled with the wheel in the app, and it
+            // takes the keys while it is open: Fox, 2027-01-01.)
+            let pop = null;
+            const shut = () => { pop?.box.remove(); pop = null; add.setAttribute('aria-expanded', 'false'); add.removeAttribute('aria-activedescendant'); };
+            const openList = () => {
+                if (pop || !known.length) return;
+                const box = el('div', 'models'), hits = el('div', 'hits'), count = el('div', 'count'); hits.id = 'models'; hits.setAttribute('role', 'listbox'); hits.setAttribute('aria-multiselectable', 'true'); hits.setAttribute('aria-label', Tx('Models')); count.setAttribute('role', 'status');
+                let rows = [], at = -1, moved = false;
+                const mark = (i, show = true) => { rows[at]?.e.classList.remove('at'); at = i; const e = rows[at]?.e; if (!e) { add.removeAttribute('aria-activedescendant'); return; } e.classList.add('at'); add.setAttribute('aria-activedescendant', e.id); if (show) e.scrollIntoView({ block: 'nearest' }); };
+                const has = t => s.ties.some(y => (t.is ? y.is?.toLowerCase() === t.is.toLowerCase() : y.from?.toLowerCase() === t.from.toLowerCase()));
+                const take = t => { const i = s.ties.findIndex(y => (t.is ? y.is?.toLowerCase() === t.is.toLowerCase() : y.from?.toLowerCase() === t.from.toLowerCase())); if (i >= 0) s.ties.splice(i, 1); else putTie(t.is || t.from); changed(); add.focus(); };
+                const row = (t, text, small) => { const e = el('div', `hit${t.from ? ' from' : ''}`); e.id = `hit-${rows.length}`; e.setAttribute('role', 'option'); e.append(el('span', '', text)); if (small) e.append(el('small', '', small)); if (t.is) e.title = t.is; rows.push({ e, t }); hits.append(e); };
+                // (all anew only when the search changed: the place in the list and the row stay when one is ticked)
+                const fill = () => {
+                    const v = add.value.trim().replace(/\*$/, ''), found = P.search(known, v), begin = v ? known.filter(m => P.begins(m, v)) : []; rows = []; at = -1; moved = false; hits.replaceChildren();
+                    for (const m of found) { const cutAt = m.lastIndexOf('/'); row({ is: m }, m.slice(cutAt + 1), cutAt > 0 ? m.slice(0, cutAt) : ''); }
+                    if (begin.length > 1) row({ from: v }, usedWith({ from: v }), Tx('{n} now, and new ones', { n: begin.length }));
+                    count.textContent = found.length ? (v ? Tx('{n} of {all} models', { n: found.length, all: known.length }) : Tx('{n} models', { n: known.length })) : Tx('No model with “{text}”', { text: v });
+                    tick(); mark(v && rows.length ? 0 : -1); if (!v) hits.scrollTop = 0;
+                };
+                const tick = () => { for (const { e, t } of rows) e.setAttribute('aria-selected', String(has(t))); };
+                const place = () => { const c = chips.getBoundingClientRect(), below = innerHeight - c.bottom - 14, above = c.top - 14, up = below < 220 && above > below; Object.assign(box.style, { left: `${c.left}px`, width: `${c.width}px`, maxHeight: `${Math.max(120, Math.min(380, up ? above : below))}px`, top: up ? '' : `${c.bottom + 4}px`, bottom: up ? `${innerHeight - c.top + 4}px` : '' }); };
+                box.append(hits, count); r.append(box); pop = { box, fill, place, take, draw: () => { tick(); place(); }, step: d => { moved = true; if (rows.length) mark(at < 0 ? (d > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + d))); }, now: () => rows[at]?.t || null, moved: () => moved };
+                box.addEventListener('pointerdown', e => e.preventDefault()); // (the field keeps the focus)
+                box.addEventListener('mousedown', e => e.preventDefault());
+                hits.addEventListener('pointermove', e => { const i = rows.findIndex(x => x.e === e.target.closest?.('.hit')); if (i >= 0 && i !== at) mark(i, false); });
+                hits.addEventListener('click', e => { const x = rows.find(y => y.e === e.target.closest?.('.hit')); if (x) take(x.t); });
+                add.setAttribute('aria-expanded', 'true'); fill(); place();
+            };
+            for (const [k, v] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', 'models'], ['aria-expanded', 'false']]) add.setAttribute(k, v);
+            add.addEventListener('input', () => { if (pop) pop.fill(); else openList(); });
+            add.addEventListener('pointerdown', () => { if (pop) shut(); else setTimeout(openList); });
+            add.addEventListener('keydown', e => {
+                if (e.isComposing) return;
+                const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+                if (step) { e.preventDefault(); if (pop) pop.step(step); else openList(); } else if (e.key === 'Enter') {
+                    e.preventDefault(); const v = add.value.trim(), t = pop?.now();
+                    // (how names begin, and nothing chosen with the arrows: that is what is added)
+                    if (v && meant(v) && !pop?.moved()) { putTie(v); add.value = ''; changed(); pop?.fill(); } else if (t) pop.take(t);
+                } else if (e.key === 'Backspace' && !add.value && s.ties.length) { s.ties.pop(); changed(); }
+            });
+            add.addEventListener('blur', () => setTimeout(() => { if (!win || !add.isConnected || r.activeElement === add) return; shut(); if (half()) changed(); }, 250)); // (after the click that took the focus)
+            win.shutList = () => { if (!pop) return false; shut(); return true; };
+            body.addEventListener('scroll', () => pop?.place()); addEventListener('resize', function f() { if (!add.isConnected) removeEventListener('resize', f); else pop?.place(); });
+            chips.append(add); drawChips();
             const where = el('select'); where.setAttribute('aria-label', Tx('Service')); where.dataset.guide = GUIDE;
             const mine = s.source || sourceNow(); for (const [v, text] of [[mine, Tx('Only {name}', { name: mine === sourceNow() ? sourceName() : mine })], ['', Tx('Every service')]]) { const o = el('option', '', text); o.value = v; o.selected = s.source === v; where.append(o); }
             where.addEventListener('change', () => { s.source = where.value; touched(); });
@@ -277,7 +331,7 @@
 
             const look = button(Tx('What is sent'), () => { win.sent = !win.sent; look.setAttribute('aria-expanded', String(win.sent)); sentBox.hidden = !win.sent; if (win.sent) { clearTimeout(typing); sync(); drawSent().then(() => sentBox.scrollIntoView({ block: 'nearest' })); } }, 'btn look'); look.setAttribute('aria-expanded', String(win.sent));
             foot.append(look, ...(shown ? [] : [button(Tx('Headers'), () => { win.headers = true; drawWin(true); win.root.querySelector('.headers').focus(); }, 'btn')]), button(Tx('Copy'), () => make(s), 'btn'), button(Tx('Export'), () => exportSet(s), 'btn'), button(Tx('Delete'), () => remove(s), 'btn'), el('span', 'state', Tx('Saved')));
-            w.append(head, body, foot); r.querySelector('.win')?.remove(); r.append(w); body.scrollTop = at; if (win.sent) drawSent();
+            w.append(head, body, foot); r.querySelector('.win')?.remove(); r.querySelector('.models')?.remove(); r.append(w); body.scrollTop = at; if (win.sent) drawSent();
         }
         function models() {
             const m = modelNow(), s = [...document.querySelectorAll('#openai_api select')].find(x => x.options.length > 1 && x.value === m);

@@ -373,7 +373,7 @@
         .ptabs.many { flex: 0 1 auto; margin-inline-end: auto; gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
         .ptabs.many .ptab { height: 28px; padding: 0 11px; border-radius: 7px; opacity: 1; }
         .ptabs.many .ptab:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 13%, transparent); }
-        .ptabs.many .ptab.active { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 34%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--SmartThemeQuoteColor) 65%, transparent); }
+        .ptabs.many .ptab.active { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 14%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--SmartThemeQuoteColor) 85%, transparent); }
         .ptab.active:only-child { font-size: 15px; pointer-events: none; }
         .pbtn { flex: 0 0 auto; width: 28px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 13px; opacity: 0.55; }
         .pbtn:hover { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }

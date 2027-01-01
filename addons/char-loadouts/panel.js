@@ -55,13 +55,6 @@
         edTheme: $('edTheme'),
         edLbMode: $('edLbMode'),
         edLbNames: $('edLbNames'),
-        dlChars: $('dlChars'),
-        dlTags: $('dlTags'),
-        dlProfiles: $('dlProfiles'),
-        dlPresets: $('dlPresets'),
-        dlPersonas: $('dlPersonas'),
-        dlThemes: $('dlThemes'),
-        dlBooks: $('dlBooks'),
         jsonModal: $('jsonModal'),
         jsonModalTitle: $('jsonModalTitle'),
         btnJsonClose: $('btnJsonClose'),
@@ -110,28 +103,30 @@
         state.rules = Array.isArray(res.rules) ? res.rules : state.rules;
         if (res.settings) state.settings = res.settings;
         state.activity = Array.isArray(res.activity) ? res.activity : state.activity;
-        populateDatalists();
+        fillLists();
         render();
     }
 
-    function fillDatalist(listEl, values) {
-        listEl.textContent = '';
-        for (const v of values || []) {
-            const opt = document.createElement('option');
-            opt.value = v;
-            listEl.appendChild(opt);
-        }
-    }
+    // What each field offers (lists.js).
+    const lists = {
+        chars: window.pickList(el.edAvatar),
+        tags: window.pickList(el.edTags, { many: true }),
+        profiles: window.pickList(el.edProfile),
+        presets: window.pickList(el.edPreset),
+        personas: window.pickList(el.edPersona),
+        themes: window.pickList(el.edTheme),
+        books: window.pickList(el.edLbNames, { many: true }),
+    };
 
-    function populateDatalists() {
+    function fillLists() {
         const opts = state.snapshot?.options || {};
-        fillDatalist(el.dlChars, (opts.characters || []).map(c => c.avatar));
-        fillDatalist(el.dlTags, opts.allTags || []);
-        fillDatalist(el.dlProfiles, opts.profiles || []);
-        fillDatalist(el.dlPresets, opts.presets || []);
-        fillDatalist(el.dlPersonas, opts.personas || []);
-        fillDatalist(el.dlThemes, opts.themes || []);
-        fillDatalist(el.dlBooks, opts.lorebooks || []);
+        lists.chars.set((opts.characters || []).map(c => ({ value: c.avatar, text: c.name })));
+        lists.tags.set(opts.allTags);
+        lists.profiles.set(opts.profiles);
+        lists.presets.set(opts.presets);
+        lists.personas.set(opts.personas);
+        lists.themes.set(opts.themes);
+        lists.books.set(opts.lorebooks);
     }
 
     function renderActiveTab() {

@@ -2,7 +2,7 @@
 // library; JSON is YAML too, so a small stand-in is enough here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baseOf, bodyError, clean, cleanSet, decide, empty, fields, fileName, find, fromFile, guard, isUsed, keep, nameList, names, note, ownerOf, pick, print, quoted, remember, sent, texts, toFile, typed, unquote, usualFor } from '../../shared/params.js';
+import { baseOf, bodyError, clean, cleanSet, decide, empty, fields, fileName, find, fromFile, guard, isUsed, keep, nameList, names, note, ownerOf, pick, print, quoted, remember, search, sent, texts, toFile, typed, unquote, usualFor } from '../../shared/params.js';
 
 const yaml = { parse: t => { try { return JSON.parse(t); } catch (e) { e.linePos = [{ line: 3 }]; throw e; } } };
 const T = (body = '', out = '', headers = '') => ({ include_body: body, exclude_body: out, include_headers: headers });
@@ -11,6 +11,13 @@ const D = (sets = [], more = {}) => clean({ sets, ...more });
 const N = 'nanogpt', GLM = 'z-ai/glm-5.4', DS = 'deepseek/deepseek-v4-pro';
 // One step as the page does it: the field is what SillyTavern holds
 const step = (d, f, model, more = {}) => { const r = decide(d, { source: N, model, field: f.now, id: `new${Math.random()}`, ...more }); if (r.write) f.now = r.write; return r; };
+
+test('a search finds models by any words of their names', () => {
+    const M = ['z-ai/glm-4.7', 'moonshotai/kimi-k3.2-flash', 'z-ai/glm-5.4', 'z-ai/glm-5.4:thinking', 'lab/my-glm-5.4-mix', 'glm-5.4'];
+    assert.deepEqual(search(M, ''), M); assert.deepEqual(search(M, ' - '), M); assert.deepEqual(search(M, 'nope'), []);
+    assert.deepEqual(search(M, 'GLM 5.4'), ['z-ai/glm-5.4', 'glm-5.4', 'z-ai/glm-5.4:thinking', 'lab/my-glm-5.4-mix']);
+    assert.deepEqual(search(M, 'flash kimi'), ['moonshotai/kimi-k3.2-flash']); assert.deepEqual(search(M, 'z-ai/glm-5.4')[0], 'z-ai/glm-5.4'); assert.equal(search(M, 'z-ai').length, 3);
+});
 
 test('only what is whole is taken over', () => {
     assert.equal(cleanSet(null), null); assert.equal(cleanSet({ name: 'x' }), null);
