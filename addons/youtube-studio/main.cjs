@@ -2,9 +2,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const { globalShortcut } = require('electron');
 const H = require('./helpers.cjs');
 const L = require('./library.cjs');
 const P = require('./powerpack.cjs');
+const A = require('./audio-lyrics.cjs');
 
 let api = null;
 let view = null;
@@ -13,11 +15,21 @@ let barBtn = null;
 let pollTimer = null;
 let settings = H.defaultSettings();
 let power = P.defaultPowerPack();
+let audio = A.defaultAudio();
+let visual = A.defaultVisual();
 let favorites = [];
 let pins = L.defaultPins();
 let resume = L.defaultResume();
 let abLoops = {};
 let bookmarks = {};
+
+// Batch 4 runtime: sleep timer, auto-duck, synced lyrics, media keys
+let sleepEndsAt = 0;
+let sleepTimer = null;
+let ttsActive = false;
+let currentLyrics = null;
+let fetchedLyricsKey = '';
+let mediaKeysRegistered = [];
 
 let stContext = { avatar: '', charName: '', chatId: '' };
 let pinSuggestion = null;
@@ -63,6 +75,8 @@ let extraAllowedHosts = [];
 
 function persistSettings() { try { api?.storage?.set('settings', settings); } catch { /* ignore */ } }
 function persistPower() { try { api?.storage?.set('power', power); } catch { /* ignore */ } }
+function persistAudio() { try { api?.storage?.set('audio', audio); } catch { /* ignore */ } }
+function persistVisual() { try { api?.storage?.set('visual', visual); } catch { /* ignore */ } }
 function persistFavorites() { try { api?.storage?.set('favorites', favorites); } catch { /* ignore */ } }
 function persistPins() { try { api?.storage?.set('pins', pins); } catch { /* ignore */ } }
 function persistResume() { try { api?.storage?.set('resume', resume); } catch { /* ignore */ } }
@@ -118,6 +132,14 @@ function publicState() {
         pill: { ...settings.pill },
         playback: { ...playback },
         power: { ...power, declutter: { ...power.declutter }, sbCategories: [...power.sbCategories] },
+        audio: { ...audio, eqBands: [...audio.eqBands] },
+        visual: { ...visual },
+        sleepRemainingSec: sleepEndsAt > Date.now() ? Math.ceil((sleepEndsAt - Date.now()) / 1000) : 0,
+        ttsDucked: Boolean(ttsActive && audio.autoDuck),
+        lyrics: currentLyrics ? {
+            ...currentLyrics,
+            activeIndex: A.activeLyricIndex(currentLyrics.lines, playback.currentTime),
+        } : null,
         stats: { blockedAds, blockedHistory },
         segments: currentSegments.slice(),
         dislike: currentDislike ? { ...currentDislike, formatted: P.formatCompactCount(currentDislike.dislikes) } : null,
@@ -161,11 +183,129 @@ async function syncBridgeConfig() {
     if (!view) return;
     const payload = {
         power,
+        audio,
         segments: currentSegments,
         abLoop: currentABLoop(),
         deArrowTitle: (power.deArrow && currentDeArrow?.title) ? currentDeArrow.title : '',
     };
     await view.executeJavaScript(`window.__ytStudio?.configure?.(${JSON.stringify(payload)});`).catch(() => {});
+    await applyEffectiveGain();
+}
+
+async function applyEffectiveGain() {
+    if (!view) return;
+    let factor = 1;
+    if (ttsActive && audio.autoDuck) factor = Math.min(factor, audio.duckLevel);
+    if (sleepEndsAt > 0) factor = Math.min(factor, A.sleepFadeFactor(sleepEndsAt - Date.now()));
+    await view.executeJavaScript(`window.__ytStudio?.setGainFactor?.(${factor});`).catch(() => {});
+}
+
+async function refreshLyrics(force = false) {
+    if (!visual.lyricsEnabled) {
+        currentLyrics = null;
+        return broadcastState();
+    }
+    const rawTitle = playback.originalTitle || playback.title || '';
+    const rawAuthor = playback.author || '';
+    const key = `${currentVideoId()}|${rawTitle}|${rawAuthor}`;
+    if (!rawTitle || (!force && key === fetchedLyricsKey)) return publicState();
+    fetchedLyricsKey = key;
+
+    if (playback.domLyrics && playback.domLyrics.length > 20) {
+        currentLyrics = {
+            source: 'ytmusic',
+            trackName: rawTitle,
+            artistName: rawAuthor,
+            synced: false,
+            lines: playback.domLyrics.split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(text => ({ time: -1, text })),
+        };
+        return broadcastState();
+    }
+
+    const lrcBase = testApiBases.lrclib || 'https://lrclib.net';
+    const found = await A.fetchSyncedLyrics(rawTitle, rawAuthor, playback.duration, { apiBase: lrcBase });
+    if (fetchedLyricsKey !== key) return publicState();
+    currentLyrics = found;
+    return broadcastState();
+}
+
+function unregisterMediaKeys() {
+    for (const acc of mediaKeysRegistered) {
+        try { globalShortcut.unregister(acc); } catch { /* ignore */ }
+    }
+    mediaKeysRegistered = [];
+}
+
+function syncMediaKeys() {
+    unregisterMediaKeys();
+    if (!visual.mediaKeysEnabled) return;
+    const bindings = [
+        ['MediaPlayPause', () => { void runCmd('togglePlay'); }],
+        ['MediaNextTrack', () => { void runCmd('next'); }],
+        ['MediaPreviousTrack', () => { void runCmd('prev'); }],
+    ];
+    for (const [acc, fn] of bindings) {
+        try {
+            if (globalShortcut.register(acc, fn)) mediaKeysRegistered.push(acc);
+        } catch { /* ignore if OS/other app owns it */ }
+    }
+}
+
+function sleepCancel() {
+    clearInterval(sleepTimer);
+    sleepTimer = null;
+    sleepEndsAt = 0;
+    void applyEffectiveGain();
+    return broadcastState();
+}
+
+function sleepStart(minutes) {
+    const mins = H.clampNumber(minutes, 0.05, 480, 30);
+    clearInterval(sleepTimer);
+    sleepEndsAt = Date.now() + Math.round(mins * 60 * 1000);
+    sleepTimer = setInterval(async () => {
+        const rem = sleepEndsAt - Date.now();
+        if (rem <= 0) {
+            clearInterval(sleepTimer);
+            sleepTimer = null;
+            sleepEndsAt = 0;
+            if (view) {
+                await view.executeJavaScript(`window.__ytStudio?.cmd?.('pause')`).catch(() => {});
+                await applyEffectiveGain();
+                await pollPlayback();
+            }
+            broadcastState();
+            return;
+        }
+        await applyEffectiveGain();
+        broadcastState();
+    }, 1000);
+    return broadcastState();
+}
+
+async function setAudio(patch = {}) {
+    audio = A.mergeAudio({ ...audio, ...patch });
+    persistAudio();
+    await syncBridgeConfig();
+    return broadcastState();
+}
+
+async function setVisual(patch = {}) {
+    const prevLyrics = visual.lyricsEnabled;
+    visual = A.mergeVisual({ ...visual, ...patch });
+    persistVisual();
+    syncMediaKeys();
+    if (visual.lyricsEnabled && !prevLyrics) void refreshLyrics(true);
+    if (!visual.lyricsEnabled) currentLyrics = null;
+    return broadcastState();
+}
+
+async function setTtsSpeaking(speaking) {
+    const next = Boolean(speaking);
+    if (next === ttsActive) return publicState();
+    ttsActive = next;
+    await applyEffectiveGain();
+    return broadcastState();
 }
 
 async function injectBridge() {
@@ -260,6 +400,10 @@ async function pollPlayback() {
         const vid = res.videoId || H.extractVideoId(res.url || '');
         if (vid && vid !== fetchedMetaVid) {
             void refreshVideoExtras(vid);
+        }
+        if (res.title && visual.lyricsEnabled && `${vid}|${res.originalTitle || res.title}|${res.author || ''}` !== fetchedLyricsKey) {
+            playback = { ...playback, ...res };
+            void refreshLyrics(false);
         }
         if (res.lastSkipped && !dismissedSbUuids.has(res.lastSkipped.uuid)) {
             if (!sbToast || sbToast.uuid !== res.lastSkipped.uuid) {
@@ -759,6 +903,12 @@ function registerHandlers(target) {
     target.handle('bmRemove', (a, b) => bmRemove(arg0(a, b)));
     target.handle('bmJump', (a, b) => bmJump(arg0(a, b)));
     target.handle('openStartPage', () => openStartPage());
+    target.handle('setAudio', (a, b) => setAudio(arg0(a, b) || {}));
+    target.handle('setVisual', (a, b) => setVisual(arg0(a, b) || {}));
+    target.handle('sleepStart', (a, b) => sleepStart(arg0(a, b)));
+    target.handle('sleepCancel', () => sleepCancel());
+    target.handle('ttsSpeaking', (a, b) => setTtsSpeaking(arg0(a, b)));
+    target.handle('lyricsRefresh', () => refreshLyrics(true));
     target.handle('favSaveCurrent', (a, b) => favSaveCurrent(arg0(a, b) || {}));
     target.handle('favAdd', (a, b) => favAdd(arg0(a, b) || {}));
     target.handle('favRemove', (a, b) => favRemove(arg0(a, b)));
@@ -787,6 +937,8 @@ exports.activate = function activate(addonApi) {
     api = addonApi;
     settings = H.mergeSettings(api.storage.get('settings', null));
     power = P.mergePowerPack(api.storage.get('power', null));
+    audio = A.mergeAudio(api.storage.get('audio', null));
+    visual = A.mergeVisual(api.storage.get('visual', null));
     const testHosts = api.storage.get('testAllowedHosts', null);
     extraAllowedHosts = Array.isArray(testHosts) ? testHosts.map(String) : [];
     const savedBases = api.storage.get('testApiBases', null);
@@ -815,6 +967,13 @@ exports.activate = function activate(addonApi) {
     currentDeArrow = null;
     sbToast = null;
     dismissedSbUuids = new Set();
+    sleepEndsAt = 0;
+    clearInterval(sleepTimer);
+    sleepTimer = null;
+    ttsActive = false;
+    currentLyrics = null;
+    fetchedLyricsKey = '';
+    syncMediaKeys();
 
     bridgeCode = fs.readFileSync(path.join(api.dir, 'yt-bridge.js'), 'utf8');
     const pageCss = fs.readFileSync(path.join(api.dir, 'page.css'), 'utf8');
@@ -853,6 +1012,10 @@ exports.deactivate = function deactivate() {
     updateResumeSnapshot(true);
     clearInterval(pollTimer);
     pollTimer = null;
+    clearInterval(sleepTimer);
+    sleepTimer = null;
+    sleepEndsAt = 0;
+    unregisterMediaKeys();
     if (reqFilterHandle) { try { reqFilterHandle.remove(); } catch { /* ignore */ } reqFilterHandle = null; }
     if (view) { try { view.destroy(); } catch { /* ignore */ } view = null; }
     try { api?.pages?.run('window.__stYtStudioPage?.destroy?.();'); } catch { /* ignore */ }

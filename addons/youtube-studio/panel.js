@@ -106,6 +106,65 @@
         }
     }
 
+    function renderAudio(s) {
+        const a = s.audio || {};
+        const v = s.visual || {};
+        $('chkNorm').checked = Boolean(a.normalize);
+        for (const b of $('eqPresetBtns').querySelectorAll('[data-eq]')) {
+            b.classList.toggle('on', b.dataset.eq === a.eqPreset);
+        }
+        const bands = Array.isArray(a.eqBands) ? a.eqBands : [0, 0, 0, 0, 0];
+        for (const sl of document.querySelectorAll('.eq-band')) {
+            const i = Number(sl.dataset.band);
+            const db = Math.round(Number(bands[i]) || 0);
+            if (document.activeElement !== sl) sl.value = String(db);
+            $(`eqVal${i}`).textContent = `${db > 0 ? '+' : ''}${db}dB`;
+        }
+        $('chkPauseMute').checked = Boolean(a.pauseWhenMuted);
+        $('chkAutoDuck').checked = Boolean(a.autoDuck);
+        const dl = Math.round((Number(a.duckLevel) || 0.2) * 100);
+        if (document.activeElement !== $('duckLevel')) $('duckLevel').value = String(dl);
+        $('duckLevelVal').textContent = `${dl}%`;
+
+        $('sleepStatus').textContent = s.sleepRemainingSec > 0
+            ? `Fading out in ${fmt(s.sleepRemainingSec)}`
+            : 'Sleep timer off.';
+
+        $('chkAdaptColor').checked = v.adaptiveColor !== false;
+        const iop = Math.round((Number(v.pillHoverOpacity) || 1) * 100);
+        if (document.activeElement !== $('pillIdleOp')) $('pillIdleOp').value = String(iop);
+        $('pillIdleOpVal').textContent = `${iop}%`;
+        $('chkPillLock').checked = Boolean(v.pillLocked);
+        $('chkHotkeys').checked = v.hotkeysEnabled !== false;
+        $('chkMediaKeys').checked = Boolean(v.mediaKeysEnabled);
+
+        const box = $('panelLyricsList');
+        box.replaceChildren();
+        const lyr = s.lyrics;
+        if (!lyr || !Array.isArray(lyr.lines) || !lyr.lines.length) {
+            const empty = document.createElement('div');
+            empty.className = 'status';
+            empty.textContent = 'No synced lyrics loaded for this track.';
+            box.appendChild(empty);
+            return;
+        }
+        lyr.lines.forEach((line, idx) => {
+            const row = document.createElement('div');
+            row.className = 'item';
+            if (idx === lyr.activeIndex) row.style.borderColor = 'var(--accent)';
+            row.style.cursor = line.time >= 0 ? 'pointer' : 'default';
+            const t = document.createElement('div');
+            t.className = 'item-title';
+            t.style.fontWeight = idx === lyr.activeIndex ? '700' : '400';
+            t.textContent = line.text;
+            row.appendChild(t);
+            if (line.time >= 0) {
+                row.onclick = () => inv('cmd', 'seek', { seconds: line.time }).then(render, showErr);
+            }
+            box.appendChild(row);
+        });
+    }
+
     function renderPins(s) {
         const ctx = s.context || {};
         if (ctx.avatar) {
@@ -257,6 +316,7 @@
         $('btnPillToggle').textContent = `Floating Pill: ${s.pill?.visible === false ? 'Off' : 'On'}`;
 
         renderPower(s);
+        renderAudio(s);
         renderPins(s);
         renderFavorites(s);
     }
@@ -339,6 +399,40 @@
         showErr('');
         inv('bmAdd', { label: $('bmLabelIn').value }).then(s => { $('bmLabelIn').value = ''; render(s); }, showErr);
     });
+
+    // Audio, Sleep, Glass & Lyrics handlers
+    $('chkNorm').addEventListener('change', () => inv('setAudio', { normalize: $('chkNorm').checked }).then(render, showErr));
+    $('eqPresetBtns').addEventListener('click', e => {
+        const b = e.target.closest('[data-eq]');
+        if (b) inv('setAudio', { eqPreset: b.dataset.eq }).then(render, showErr);
+    });
+    for (const sl of document.querySelectorAll('.eq-band')) {
+        sl.addEventListener('input', () => {
+            const bands = [...document.querySelectorAll('.eq-band')].map(x => Number(x.value));
+            bands.forEach((db, i) => { $(`eqVal${i}`).textContent = `${db > 0 ? '+' : ''}${db}dB`; });
+            inv('setAudio', { eqPreset: 'custom', eqBands: bands }).then(render, showErr);
+        });
+    }
+    $('chkPauseMute').addEventListener('change', () => inv('setAudio', { pauseWhenMuted: $('chkPauseMute').checked }).then(render, showErr));
+    $('chkAutoDuck').addEventListener('change', () => inv('setAudio', { autoDuck: $('chkAutoDuck').checked }).then(render, showErr));
+    $('duckLevel').addEventListener('input', () => {
+        $('duckLevelVal').textContent = `${$('duckLevel').value}%`;
+        inv('setAudio', { duckLevel: Number($('duckLevel').value) / 100 }).then(render, showErr);
+    });
+    $('sleepBtns').addEventListener('click', e => {
+        const b = e.target.closest('[data-sleep]');
+        if (b) inv('sleepStart', Number(b.dataset.sleep)).then(render, showErr);
+    });
+    $('btnSleepCancel').onclick = () => inv('sleepCancel').then(render, showErr);
+    $('chkAdaptColor').addEventListener('change', () => inv('setVisual', { adaptiveColor: $('chkAdaptColor').checked }).then(render, showErr));
+    $('pillIdleOp').addEventListener('input', () => {
+        $('pillIdleOpVal').textContent = `${$('pillIdleOp').value}%`;
+        inv('setVisual', { pillHoverOpacity: Number($('pillIdleOp').value) / 100 }).then(render, showErr);
+    });
+    $('chkPillLock').addEventListener('change', () => inv('setVisual', { pillLocked: $('chkPillLock').checked }).then(render, showErr));
+    $('chkHotkeys').addEventListener('change', () => inv('setVisual', { hotkeysEnabled: $('chkHotkeys').checked }).then(render, showErr));
+    $('chkMediaKeys').addEventListener('change', () => inv('setVisual', { mediaKeysEnabled: $('chkMediaKeys').checked }).then(render, showErr));
+    $('btnLyricsRefresh').onclick = () => inv('lyricsRefresh').then(render, showErr);
 
     $('pinBehBtns').addEventListener('click', e => { const b = e.target.closest('[data-pbeh]'); if (b) inv('setPinBehavior', b.dataset.pbeh).then(render, showErr); });
     $('btnPinChar').onclick = () => { showErr(''); inv('pinCurrent', { scope: 'character', mode: $('selPinMode').value }).then(render, showErr); };

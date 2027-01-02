@@ -51,6 +51,15 @@ const mockServer = http.createServer((req, res) => {
         res.end();
         return;
     }
+    if (req.url?.startsWith('/api/get?')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+            trackName: 'Rainy Tavern Ambience',
+            artistName: 'Ambient Studio',
+            syncedLyrics: '[00:10.00] Rain taps on the window\n[00:15.00] Firelight warms the room\n[00:30.00] Soft chords drift along',
+        }));
+        return;
+    }
     const isSecond = req.url?.includes('abcdefghijk');
     const title = isSecond ? 'Tavern Fireplace OST' : 'Rainy Tavern Ambience';
     mockLoads += 1;
@@ -137,7 +146,7 @@ function seed(enabled) {
     const MOCK_BASE = `http://127.0.0.1:${mockPort}`;
     fs.writeFileSync(path.join(extDst, 'data.json'), JSON.stringify({
         testAllowedHosts: ['127.0.0.1'],
-        testApiBases: { sponsorBlock: MOCK_BASE, returnDislike: MOCK_BASE, deArrow: MOCK_BASE },
+        testApiBases: { sponsorBlock: MOCK_BASE, returnDislike: MOCK_BASE, deArrow: MOCK_BASE, lrclib: MOCK_BASE },
         settings: { lastUrl: MOCK_URL },
     }, null, 2));
     fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({
@@ -398,6 +407,59 @@ try {
         await sleep(200);
         const pwShot = await panel.send('Page.captureScreenshot', { format: 'png' });
         if (pwShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-power-tab.png'), Buffer.from(pwShot.result.data, 'base64'));
+    }
+
+    // ---------- Batch 4: Web Audio EQ, Sleep, Auto-Duck, Adaptive Glass, Lyrics, Hotkeys ----------
+    await panel.ev(`document.querySelector('#panelTabs [data-tab="audio"]').click(); 'ok'`);
+
+    // 1) Web Audio EQ + Loudness Normalization activates audio graph
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'setAudio', { eqPreset: 'bass', normalize: true, autoDuck: true, duckLevel: 0.2, pauseWhenMuted: true })`);
+    check('batch4 audio: Web Audio EQ & normalizer graph attached', await until(async () => {
+        const s = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'state')`);
+        return Boolean(s?.playback?.audioEngineActive);
+    }, 6000));
+
+    // 2) Auto-Duck lowers gain factor to 0.2 during TTS, restores to 1 after
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'ttsSpeaking', true)`);
+    check('batch4 duck: gain ducks to 0.2 while ST TTS speaks', await until(async () => {
+        const s = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'state')`);
+        return s?.ttsDucked === true && Math.abs((s?.playback?.gainFactor ?? 1) - 0.2) < 0.05;
+    }, 6000));
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'ttsSpeaking', false)`);
+    check('batch4 duck: gain restores to 1.0 after TTS ends', await until(async () => {
+        const s = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'state')`);
+        return s?.ttsDucked === false && Math.abs((s?.playback?.gainFactor ?? 0) - 1) < 0.05;
+    }, 6000));
+
+    // 3) Sleep timer starts & cancels cleanly
+    const slOn = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'sleepStart', 15)`);
+    check('batch4 sleep: countdown active (~15m)', (slOn?.sleepRemainingSec || 0) > 800, String(slOn?.sleepRemainingSec));
+    const slOff = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'sleepCancel')`);
+    check('batch4 sleep: cancel clears timer', slOff?.sleepRemainingSec === 0);
+
+    // 4) Pause When Muted pauses playback automatically
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'cmd', 'play')`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'cmd', 'toggleMute')`);
+    check('batch4 pauseWhenMuted: pauses video on mute', await until(() => ytResumed.ev(`document.getElementById('v')?.paused === true`), 5000));
+
+    // 5) Adaptive Liquid Glass extracts dominant accent color from video frame
+    check('batch4 glass: dominant accentColor extracted and applied to pill', await until(() => st.ev(`/^#[0-9a-f]{6}$/i.test(document.getElementById('st-yt-studio-pill')?.style.getPropertyValue('--yt-accent')?.trim() || '')`), 6000));
+
+    // 6) Synced Lyrics drawer highlights active line (15s) and click-to-seek jumps to 30s
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="lyricsDrawer"]').click(); 'ok'`);
+    check('batch4 lyrics: active synced line highlighted for 15s', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill .ytp-lyric-line.active')?.textContent?.includes('Firelight warms')`), 6000));
+    await st.ev(`document.querySelector('#st-yt-studio-pill .ytp-lyric-line[data-lyric-time="30"]').click(); 'ok'`);
+    check('batch4 lyrics: clicking lyric line seeks video to 30s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 30`), 6000));
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="lyricsDrawer"]').click(); 'ok'`);
+
+    // 7) Hotkey Alt+Shift+B toggles Video Background Mode
+    await st.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', altKey: true, shiftKey: true, bubbles: true })); 'ok'`);
+    check('batch4 hotkey: Alt+Shift+B toggles background mode', await until(() => st.ev(`document.documentElement.classList.contains('st-yt-bg-active')`), 6000));
+
+    if (SHOT_DIR) {
+        await sleep(250);
+        const auShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (auShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-audio-tab.png'), Buffer.from(auShot.result.data, 'base64'));
     }
 
     ytResumed.close();

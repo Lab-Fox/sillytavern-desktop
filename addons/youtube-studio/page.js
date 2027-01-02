@@ -10,6 +10,8 @@
     let state = null;
     let scrubbing = false;
     let favOpen = false;
+    let lyricsOpen = false;
+    let lastTtsSpeaking = false;
     let pollTimer = null;
     let drag = null;
     let lastCtxKey = '';
@@ -137,6 +139,7 @@
                     <button type="button" data-act="speed" title="Cycle Playback Speed">1x</button>
                     <button type="button" data-act="mute" title="Mute">&#9834;</button>
                     <input type="range" class="ytp-vol" min="0" max="100" value="100" aria-label="Volume">
+                    <button type="button" data-act="lyricsDrawer" title="Synced Lyrics (Alt+Shift+L)">Lyr</button>
                     <button type="button" data-act="favDrawer" title="Favorites &amp; Ambience">&#9733;</button>
                     <button type="button" class="ytp-site" data-act="site" title="Switch YouTube / YouTube Music">YT</button>
                     <button type="button" data-act="panel" title="Open YouTube Studio Panel">&#9881;</button>
@@ -156,11 +159,12 @@
                 </div>
                 <div class="ytp-fav-list"></div>
             </div>
+            <div class="ytp-lyrics-drawer" hidden></div>
         `;
 
         const head = el.querySelector('.ytp-head');
         head.addEventListener('pointerdown', e => {
-            if (e.button !== 0 || e.target.closest('button')) return;
+            if (e.button !== 0 || e.target.closest('button') || state?.visual?.pillLocked) return;
             const r = el.getBoundingClientRect();
             drag = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false };
             head.setPointerCapture(e.pointerId);
@@ -191,6 +195,12 @@
         head.addEventListener('pointercancel', endDrag);
 
         el.addEventListener('click', e => {
+            const lyricEl = e.target.closest('[data-lyric-time]');
+            if (lyricEl) {
+                const sec = Number(lyricEl.dataset.lyricTime);
+                if (Number.isFinite(sec) && sec >= 0) invoke('cmd', 'seek', { seconds: sec }).then(render).catch(() => {});
+                return;
+            }
             const favRow = e.target.closest('[data-fav-play]');
             if (favRow) {
                 invoke('favPlay', favRow.dataset.favPlay).then(render).catch(() => {});
@@ -224,6 +234,11 @@
                 invoke('cmd', 'toggleMute').then(render).catch(() => {});
             } else if (act === 'favDrawer') {
                 favOpen = !favOpen;
+                if (favOpen) lyricsOpen = false;
+                render(state);
+            } else if (act === 'lyricsDrawer') {
+                lyricsOpen = !lyricsOpen;
+                if (lyricsOpen) favOpen = false;
                 render(state);
             } else if (act === 'saveCur') {
                 invoke('favSaveCurrent', {}).then(render).catch(() => {});
@@ -349,6 +364,36 @@
         }
     }
 
+    function renderLyricsDrawer(el, s) {
+        const drawer = el.querySelector('.ytp-lyrics-drawer');
+        const btn = el.querySelector('[data-act="lyricsDrawer"]');
+        if (btn) btn.classList.toggle('on', lyricsOpen);
+        if (!drawer) return;
+        drawer.hidden = !lyricsOpen;
+        if (!lyricsOpen) return;
+        const lyr = s.lyrics;
+        drawer.replaceChildren();
+        if (!lyr || !Array.isArray(lyr.lines) || !lyr.lines.length) {
+            const empty = document.createElement('div');
+            empty.style.cssText = 'opacity:.68;font-size:11.5px;padding:4px 2px;';
+            empty.textContent = 'No synced lyrics found for this track yet.';
+            drawer.appendChild(empty);
+            return;
+        }
+        let activeNode = null;
+        lyr.lines.forEach((line, idx) => {
+            const row = document.createElement('div');
+            row.className = 'ytp-lyric-line' + (idx === lyr.activeIndex ? ' active' : '');
+            if (line.time >= 0) row.dataset.lyricTime = String(line.time);
+            row.textContent = line.text;
+            drawer.appendChild(row);
+            if (idx === lyr.activeIndex) activeNode = row;
+        });
+        if (activeNode && typeof activeNode.scrollIntoView === 'function') {
+            activeNode.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
     function render(nextState) {
         if (!nextState || typeof nextState !== 'object') return;
         state = nextState;
@@ -356,6 +401,14 @@
         const el = ensurePill();
         el.hidden = state.pill?.visible === false;
         el.classList.toggle('collapsed', Boolean(state.pill?.collapsed));
+        el.classList.toggle('locked', Boolean(state.visual?.pillLocked));
+        const idleOp = Number.isFinite(Number(state.visual?.pillHoverOpacity)) ? Number(state.visual.pillHoverOpacity) : 1;
+        el.style.setProperty('--yt-idle-opacity', String(idleOp));
+        if (state.visual?.adaptiveColor && state.playback?.accentColor) {
+            el.style.setProperty('--yt-accent', state.playback.accentColor);
+        } else {
+            el.style.removeProperty('--yt-accent');
+        }
         if (!drag) applyPosition(el, state.pill);
 
         renderBanner(el, state);
@@ -369,6 +422,8 @@
         if (state.dislike?.formatted) subParts.push(`Dislikes: ${state.dislike.formatted}`);
         if (state.power?.ghostPlay) subParts.push('Ghost');
         if (state.abLoop?.active) subParts.push(`A-B ${fmt(state.abLoop.a)}-${fmt(state.abLoop.b)}`);
+        if (state.sleepRemainingSec > 0) subParts.push(`Sleep ${fmt(state.sleepRemainingSec)}`);
+        if (state.ttsDucked) subParts.push('Ducked');
         subEl.textContent = subParts.join(' • ');
 
         if (p.thumbnail) {
@@ -412,11 +467,40 @@
         }
 
         renderFavDrawer(el, state);
+        renderLyricsDrawer(el, state);
     }
+
+    function checkTtsSpeaking() {
+        if (!state?.audio?.autoDuck) {
+            if (lastTtsSpeaking) { lastTtsSpeaking = false; invoke('ttsSpeaking', false).catch(() => {}); }
+            return;
+        }
+        const synthBusy = Boolean(window.speechSynthesis?.speaking);
+        const audioBusy = [...document.querySelectorAll('audio')].some(a => !a.paused && !a.ended && a.readyState >= 2);
+        const speaking = synthBusy || audioBusy;
+        if (speaking !== lastTtsSpeaking) {
+            lastTtsSpeaking = speaking;
+            invoke('ttsSpeaking', speaking).then(render).catch(() => {});
+        }
+    }
+
+    function onHotkey(e) {
+        if (!state?.visual?.hotkeysEnabled) return;
+        if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+        const k = String(e.key || '').toLowerCase();
+        if (k === 'p') { e.preventDefault(); invoke('cmd', 'togglePlay').then(render).catch(() => {}); }
+        else if (k === 'b') { e.preventDefault(); invoke('setMode', state.mode === 'background' ? 'hidden' : 'background').then(render).catch(() => {}); }
+        else if (k === 'm') { e.preventDefault(); invoke('setMode', state.mode === 'pip' ? 'hidden' : 'pip').then(render).catch(() => {}); }
+        else if (k === 'f') { e.preventDefault(); invoke('setMode', state.mode === 'full' ? 'pip' : 'full').then(render).catch(() => {}); }
+        else if (k === 'u') { e.preventDefault(); invoke('cmd', 'toggleMute').then(render).catch(() => {}); }
+        else if (k === 'l') { e.preventDefault(); lyricsOpen = !lyricsOpen; if (lyricsOpen) favOpen = false; render(state); }
+    }
+    window.addEventListener('keydown', onHotkey);
 
     async function refresh() {
         hookStContext();
         syncStContext(false);
+        checkTtsSpeaking();
         try {
             const s = await invoke('state');
             if (s) render(s);
@@ -426,6 +510,7 @@
     function destroy() {
         clearInterval(pollTimer);
         pollTimer = null;
+        window.removeEventListener('keydown', onHotkey);
         if (offChatChanged) { offChatChanged(); offChatChanged = null; }
         document.documentElement.classList.remove('st-yt-bg-active', 'st-yt-bg-sides');
         document.documentElement.style.removeProperty('--st-yt-bg-dim');

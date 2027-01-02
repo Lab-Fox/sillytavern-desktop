@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const H = require('../../addons/youtube-studio/helpers.cjs');
 const L = require('../../addons/youtube-studio/library.cjs');
 const P = require('../../addons/youtube-studio/powerpack.cjs');
+const A = require('../../addons/youtube-studio/audio-lyrics.cjs');
 
 describe('youtube-studio helpers', () => {
     it('extracts video IDs from all YouTube URL shapes and bare IDs', () => {
@@ -229,6 +230,61 @@ describe('youtube-studio powerpack (Batch 3)', () => {
 
             const da = await P.fetchDeArrowBranding(vid, { apiBase: base });
             assert.equal(da.title, 'Clean Non-Clickbait Title');
+        } finally {
+            srv.close();
+        }
+    });
+});
+
+describe('youtube-studio audio, glass & synced lyrics (Batch 4)', () => {
+    it('merges audio EQ presets, custom bands, duckLevel, and visual settings safely', () => {
+        const bass = A.mergeAudio({ eqPreset: 'bass', normalize: true, autoDuck: true, duckLevel: 0.01 });
+        assert.deepEqual(bass.eqBands, [6, 4, 0, 0, 1]);
+        assert.equal(bass.normalize, true);
+        assert.equal(bass.duckLevel, 0.05);
+
+        const custom = A.mergeAudio({ eqPreset: 'custom', eqBands: [-20, 5, 0, 25, 2] });
+        assert.deepEqual(custom.eqBands, [-12, 5, 0, 12, 2]);
+
+        const vis = A.mergeVisual({ adaptiveColor: false, pillHoverOpacity: 0.1, pillLocked: true });
+        assert.equal(vis.adaptiveColor, false);
+        assert.equal(vis.pillHoverOpacity, 0.25);
+        assert.equal(vis.pillLocked, true);
+
+        assert.equal(A.sleepFadeFactor(20000), 1);
+        assert.equal(A.sleepFadeFactor(7500), 0.5);
+        assert.equal(A.sleepFadeFactor(0), 0);
+    });
+
+    it('parses LRC timestamps, finds active lyric line, cleans YouTube titles, and fetches LRCLIB', async () => {
+        const lines = A.parseLrc('[00:30.00] Third line\n[00:10.50] First line\n[00:15.00] Second line\n');
+        assert.equal(lines.length, 3);
+        assert.equal(lines[0].text, 'First line');
+        assert.equal(A.activeLyricIndex(lines, 5), -1);
+        assert.equal(A.activeLyricIndex(lines, 16), 1);
+        assert.equal(A.activeLyricIndex(lines, 35), 2);
+
+        const q = A.cleanTrackQuery('Nujabes - Luv(sic) (Official Music Video) [HD]', 'Nujabes - Topic');
+        assert.equal(q.artist, 'Nujabes');
+        assert.equal(q.title, 'Luv(sic)');
+
+        const srv = http.createServer((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url.startsWith('/api/get')) {
+                return res.end(JSON.stringify({
+                    trackName: 'Rainy Tavern',
+                    artistName: 'Ambient Studio',
+                    syncedLyrics: '[00:10.00] Rain taps\n[00:15.00] Firelight warms',
+                }));
+            }
+            res.end('[]');
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+        try {
+            const lyr = await A.fetchSyncedLyrics('Rainy Tavern', 'Ambient Studio', 240, { apiBase: `http://127.0.0.1:${srv.address().port}` });
+            assert.equal(lyr?.synced, true);
+            assert.equal(lyr?.lines.length, 2);
+            assert.equal(lyr?.lines[1].text, 'Firelight warms');
         } finally {
             srv.close();
         }

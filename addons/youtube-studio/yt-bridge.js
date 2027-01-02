@@ -4,6 +4,7 @@
 
     const BG_STYLE_ID = 'yt-studio-bg-mode-css';
     const POWER_STYLE_ID = 'yt-studio-power-css';
+    const EQ_FREQS = [60, 230, 910, 3600, 14000];
 
     let cfg = {
         power: {
@@ -16,6 +17,12 @@
             forceOriginalAudio: true,
             declutter: { hideShorts: false, hideEndScreens: true, hideInfoCards: true, hideHoverPreviews: false, hideAmbientGlow: false },
         },
+        audio: {
+            normalize: false,
+            eqPreset: 'flat',
+            eqBands: [0, 0, 0, 0, 0],
+            pauseWhenMuted: false,
+        },
         segments: [],
         abLoop: null,
         deArrowTitle: '',
@@ -27,6 +34,12 @@
     let unskippedUuids = new Set();
     let lastSkipped = null;
     let nagDismissedCount = 0;
+
+    // Web Audio Engine state (lazily attached per <video>)
+    const audioGraphs = new WeakMap();
+    let gainFactor = 1;
+    let preGainVolume = null;
+    let accentCache = { key: '', color: '' };
 
     function getVideo() {
         const list = [...document.querySelectorAll('video')];
@@ -43,6 +56,128 @@
             if (m) return m[1];
         } catch { /* ignore */ }
         return '';
+    }
+
+    function ensureAudioGraph(v) {
+        if (!v) return null;
+        const existing = audioGraphs.get(v);
+        if (existing) return existing;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        try {
+            const ctx = new Ctx();
+            const src = ctx.createMediaElementSource(v);
+            const filters = EQ_FREQS.map((freq, idx) => {
+                const f = ctx.createBiquadFilter();
+                f.type = idx === 0 ? 'lowshelf' : (idx === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking');
+                f.frequency.value = freq;
+                f.Q.value = 1.0;
+                f.gain.value = 0;
+                return f;
+            });
+            const comp = ctx.createDynamicsCompressor();
+            comp.threshold.value = 0;
+            comp.knee.value = 0;
+            comp.ratio.value = 1;
+            comp.attack.value = 0.005;
+            comp.release.value = 0.25;
+
+            const gain = ctx.createGain();
+            gain.gain.value = gainFactor;
+
+            let node = src;
+            for (const f of filters) { node.connect(f); node = f; }
+            node.connect(comp);
+            comp.connect(gain);
+            gain.connect(ctx.destination);
+
+            const graph = { ctx, src, filters, comp, gain };
+            audioGraphs.set(v, graph);
+            return graph;
+        } catch {
+            return null;
+        }
+    }
+
+    function applyAudioConfig(v) {
+        if (!v) return;
+        const a = cfg.audio || {};
+        const bands = Array.isArray(a.eqBands) && a.eqBands.length === EQ_FREQS.length ? a.eqBands : [0, 0, 0, 0, 0];
+        const needsGraph = Boolean(a.normalize || bands.some(g => Math.abs(Number(g) || 0) > 0.05));
+        const g = needsGraph ? ensureAudioGraph(v) : audioGraphs.get(v);
+        if (!g) return;
+        if (g.ctx.state === 'suspended' && !v.paused) {
+            g.ctx.resume().catch(() => {});
+        }
+        bands.forEach((db, i) => {
+            if (g.filters[i]) g.filters[i].gain.value = Math.max(-12, Math.min(12, Number(db) || 0));
+        });
+        if (a.normalize) {
+            g.comp.threshold.value = -20;
+            g.comp.knee.value = 18;
+            g.comp.ratio.value = 4;
+        } else {
+            g.comp.threshold.value = 0;
+            g.comp.knee.value = 0;
+            g.comp.ratio.value = 1;
+        }
+        g.gain.gain.value = gainFactor;
+    }
+
+    function setGainFactor(nextFactor) {
+        const f = Math.max(0, Math.min(1, Number(nextFactor)));
+        gainFactor = Number.isFinite(f) ? f : 1;
+        const v = getVideo();
+        if (!v) return true;
+        const g = audioGraphs.get(v);
+        if (g) {
+            try {
+                g.gain.gain.setTargetAtTime(gainFactor, g.ctx.currentTime, 0.08);
+                return true;
+            } catch {
+                g.gain.gain.value = gainFactor;
+                return true;
+            }
+        }
+        // Fallback when Web Audio graph isn't active: scale v.volume cleanly
+        if (gainFactor < 0.999) {
+            if (preGainVolume === null) preGainVolume = v.volume;
+            v.volume = Math.max(0, Math.min(1, preGainVolume * gainFactor));
+        } else if (preGainVolume !== null) {
+            v.volume = Math.max(0, Math.min(1, preGainVolume));
+            preGainVolume = null;
+        }
+        return true;
+    }
+
+    function sampleAccentColor(v, vid) {
+        const key = vid || location.href;
+        if (accentCache.key === key && accentCache.color) return accentCache.color;
+        if (!v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return accentCache.color || '';
+        try {
+            const c = document.createElement('canvas');
+            c.width = 12; c.height = 12;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return '';
+            ctx.drawImage(v, 0, 0, 12, 12);
+            const data = ctx.getImageData(0, 0, 12, 12).data;
+            let bestR = 0, bestG = 0, bestB = 0, bestScore = -1;
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                const max = Math.max(r, g, b), min = Math.min(r, g, b);
+                const sat = max > 0 ? (max - min) / max : 0;
+                const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                if (lum < 0.14 || lum > 0.92) continue;
+                const score = sat * 2 + (1 - Math.abs(lum - 0.55));
+                if (score > bestScore) { bestScore = score; bestR = r; bestG = g; bestB = b; }
+            }
+            if (bestScore > 0) {
+                const hex = '#' + [bestR, bestG, bestB].map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+                accentCache = { key, color: hex };
+                return hex;
+            }
+        } catch { /* cross-origin video frame */ }
+        return accentCache.color || '';
     }
 
     function applyPowerCss() {
@@ -99,6 +234,7 @@
         skippedUuids.clear();
         unskippedUuids.clear();
         lastSkipped = null;
+        accentCache = { key: '', color: '' };
         const p = cfg.power || {};
         if (p.rememberSpeed && p.rememberSpeed !== 1 && !preAdState) {
             try { v.playbackRate = Math.max(0.25, Math.min(3, Number(p.rememberSpeed))); } catch { /* ignore */ }
@@ -128,6 +264,12 @@
         const p = cfg.power || {};
 
         if (v && vid) applyPerVideoDefaults(v, vid);
+        if (v) applyAudioConfig(v);
+
+        // 0) Pause When Muted
+        if (cfg.audio?.pauseWhenMuted && v && v.muted && !v.paused && !preAdState) {
+            try { v.pause(); } catch { /* ignore */ }
+        }
 
         // 1) Instant Ad Skipper fallback
         if (p.adBlock && v) {
@@ -238,24 +380,36 @@
         return { title, originalTitle, author, thumbnail, videoId, site: isMusic ? 'music' : 'youtube' };
     }
 
+    function readDomLyrics() {
+        if (location.hostname !== 'music.youtube.com') return '';
+        const el = document.querySelector('ytmusic-description-shelf-renderer .non-expandable.description');
+        return el ? (el.textContent || '').trim() : '';
+    }
+
     function readState() {
         const v = getVideo();
         const meta = readTitleAndAuthor();
         const duration = v && Number.isFinite(v.duration) ? v.duration : 0;
         const currentTime = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+        const accentColor = sampleAccentColor(v, meta.videoId);
         return {
             ok: true,
             url: location.href,
             ...meta,
+            accentColor,
             hasVideo: Boolean(v),
             paused: v ? v.paused : true,
             playing: Boolean(v && !v.paused && !v.ended && v.readyState >= 2),
             muted: v ? v.muted : false,
-            volume: v ? Math.round(v.volume * 100) / 100 : 1,
+            volume: v ? Math.round((preGainVolume ?? v.volume) * 100) / 100 : 1,
+            effectiveVolume: v ? Math.round(v.volume * 100) / 100 : 1,
+            gainFactor,
+            audioEngineActive: Boolean(v && audioGraphs.has(v)),
             playbackRate: v ? v.playbackRate : 1,
             loop: v ? Boolean(v.loop) : false,
             currentTime,
             duration,
+            domLyrics: readDomLyrics(),
             lastSkipped: lastSkipped ? { ...lastSkipped } : null,
             nagDismissedCount,
         };
@@ -318,13 +472,15 @@
             case 'setVolume': {
                 if (!v) return false;
                 const vol = Math.max(0, Math.min(1, Number(payload.volume)));
-                v.volume = vol;
+                preGainVolume = gainFactor < 0.999 ? vol : null;
+                v.volume = audioGraphs.has(v) ? vol : Math.max(0, Math.min(1, vol * gainFactor));
                 if (vol > 0 && v.muted) v.muted = false;
                 return true;
             }
             case 'toggleMute':
                 if (!v) return false;
                 v.muted = !v.muted;
+                if (v.muted && cfg.audio?.pauseWhenMuted && !v.paused) v.pause();
                 return true;
             case 'setSpeed': {
                 if (!v) return false;
@@ -352,6 +508,7 @@
 
     function configure(next = {}) {
         if (next.power) cfg.power = next.power;
+        if (next.audio) cfg.audio = next.audio;
         if (Array.isArray(next.segments)) cfg.segments = next.segments;
         if ('abLoop' in next) cfg.abLoop = next.abLoop;
         if ('deArrowTitle' in next) cfg.deArrowTitle = String(next.deArrowTitle || '');
@@ -400,6 +557,7 @@
         readState,
         cmd,
         configure,
+        setGainFactor,
         setBackgroundChrome,
     };
 })();
