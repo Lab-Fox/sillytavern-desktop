@@ -29,13 +29,15 @@ const mockServer = http.createServer((req, res) => {
         res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff4e50"/><stop offset="100%" stop-color="#3b1d5e"/></linearGradient></defs><rect width="160" height="90" fill="url(#g)"/><text x="80" y="52" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="18">LO-FI</text></svg>`);
         return;
     }
+    const isSecond = req.url?.includes('abcdefghijk');
+    const title = isSecond ? 'Tavern Fireplace OST' : 'Rainy Tavern Ambience';
     mockLoads += 1;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Rainy Tavern Ambience - YouTube</title>
+<title>${title} - YouTube</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0e1018; color: #fff; font-family: sans-serif; overflow: hidden; }
   #masthead-container { height: 40px; background: #1c1f2e; display: flex; align-items: center; padding: 0 12px; }
@@ -44,7 +46,7 @@ const mockServer = http.createServer((req, res) => {
 </head>
 <body>
   <div id="masthead-container">Mock YouTube Header</div>
-  <ytd-watch-metadata><h1><yt-formatted-string>Rainy Tavern Ambience</yt-formatted-string></h1><ytd-channel-name><a>Ambient Studio</a></ytd-channel-name></ytd-watch-metadata>
+  <ytd-watch-metadata><h1><yt-formatted-string>${title}</yt-formatted-string></h1><ytd-channel-name><a>Ambient Studio</a></ytd-channel-name></ytd-watch-metadata>
   <video id="v" class="html5-main-video" muted playsinline></video>
   <script>
     window.__mockLoadSeq = ${mockLoads};
@@ -71,7 +73,6 @@ const mockServer = http.createServer((req, res) => {
     paint();
     setInterval(paint, 60);
     const v = document.getElementById('v');
-    // Stub controllable duration/currentTime around real MediaStream video
     const stream = canvas.captureStream(15);
     v.srcObject = stream;
     let fakeTime = 12;
@@ -83,7 +84,7 @@ const mockServer = http.createServer((req, res) => {
     });
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: 'Rainy Tavern Ambience',
+        title: ${JSON.stringify(title)},
         artist: 'Ambient Studio',
         artwork: [{ src: location.origin + '/thumb.svg', sizes: '160x90', type: 'image/svg+xml' }],
       });
@@ -96,6 +97,7 @@ const mockServer = http.createServer((req, res) => {
 await new Promise(resolve => mockServer.listen(0, '127.0.0.1', resolve));
 const mockPort = mockServer.address().port;
 const MOCK_URL = `http://127.0.0.1:${mockPort}/watch?v=dQw4w9WgXcQ`;
+const MOCK_URL_2 = `http://127.0.0.1:${mockPort}/watch?v=abcdefghijk`;
 
 function copyDir(src, dst) {
     fs.mkdirSync(dst, { recursive: true });
@@ -270,15 +272,61 @@ try {
     check('zero reloads across all 5 mode switches', mockLoads === 1 && seqAfter === 1, `mockLoads=${mockLoads}, seq=${seqAfter}`);
     ytPage.close();
 
-    // Side panel opens and responds
+    // Side panel opens and responds (Batch 1 + Batch 2 tabs: BG clarity, Favorites, Pins)
     await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="panel"]').click(); 'ok'`);
     const panel = await a.page('youtube-studio/panel.html');
     const panelOk = await until(() => panel.ev(`document.getElementById('nowTitle')?.textContent?.includes('Rainy Tavern')`).catch(() => false), 10000);
     check('side panel: shows live Now Playing metadata', panelOk);
+
+    // Batch 2: Cinema Video Background Sides-clear clarity + contain fit
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-mode="background"]').click(); 'ok'`);
+    await panel.ev(`document.querySelector('#panelTabs [data-tab="bg"]').click(); 'ok'`);
+    await panel.ev(`document.querySelector('#clarityBtns [data-clarity="sides"]').click(); 'ok'`);
+    await panel.ev(`document.querySelector('#fitBtns [data-fit="contain"]').click(); 'ok'`);
+    check('batch2 bg: sides-clear class applied on ST page', await until(() => st.ev(`document.documentElement.classList.contains('st-yt-bg-sides')`), 5000));
+    const ytPageBg = await a.page('watch?v=dQw4w9WgXcQ');
+    check('batch2 bg: contain fit applied in YouTube bg CSS', await until(() => ytPageBg.ev(`document.getElementById('yt-studio-bg-mode-css')?.textContent?.includes('object-fit: contain')`), 5000));
+    ytPageBg.close();
     if (SHOT_DIR) {
-        const panelShot = await panel.send('Page.captureScreenshot', { format: 'png' });
-        if (panelShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-yt-studio.png'), Buffer.from(panelShot.result.data, 'base64'));
+        const bgTabShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (bgTabShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-bg-tab.png'), Buffer.from(bgTabShot.result.data, 'base64'));
     }
+
+    // Batch 2: Save to Favorites Library from floating pill star drawer
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="favDrawer"]').click(); 'ok'`);
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="saveCur"]').click(); 'ok'`);
+    check('batch2 favs: saved current video shows in pill drawer', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill .ytp-fav-name')?.textContent?.includes('Rainy Tavern')`), 5000));
+    if (SHOT_DIR) {
+        await sleep(200);
+        const pillRect2 = await st.ev(`(() => { const r = document.getElementById('st-yt-studio-pill').getBoundingClientRect(); return { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: r.width + 16, height: r.height + 16, scale: 1 }; })()`);
+        const pillFavShot = await st.send('Page.captureScreenshot', { format: 'png', clip: pillRect2 });
+        if (pillFavShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'st-pill-favs.png'), Buffer.from(pillFavShot.result.data, 'base64'));
+    }
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="favDrawer"]').click(); 'ok'`);
+
+    // Batch 2: Per-Character Pin + Suggest banner -> 1-click Switch to second video
+    await panel.ev(`document.querySelector('#panelTabs [data-tab="library"]').click(); 'ok'`);
+    const pinRes = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'pinCurrent', { scope: 'character', avatar: 'default_Seraphina.png', label: 'Seraphina', url: ${JSON.stringify(MOCK_URL_2)}, title: 'Tavern Fireplace OST', mode: 'pip' })`);
+    check('batch2 pins: pinned character media saved', Boolean(pinRes?.pins?.length === 1), JSON.stringify(pinRes?.pins?.length));
+    // Trigger context change for default_Seraphina.png -> Suggest banner appears on pill
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'contextChanged', { avatar: 'default_Seraphina.png', charName: 'Seraphina', chatId: 'chat_test' })`);
+    check('batch2 pins: suggest banner appears on floating pill', await until(() => st.ev(`(() => { const b = document.querySelector('#st-yt-studio-pill .ytp-banner'); return b && !b.hidden && b.textContent.includes('Tavern Fireplace OST'); })()`), 6000));
+    if (SHOT_DIR) {
+        const libTabShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (libTabShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-library-tab.png'), Buffer.from(libTabShot.result.data, 'base64'));
+    }
+    // Click Switch on banner -> loads second mock video in PiP mode
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="bannerAccept"]').click(); 'ok'`);
+    check('batch2 pins: 1-click Switch loads pinned video & mode', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill .ytp-title')?.textContent?.includes('Tavern Fireplace OST')`), 10000));
+
+    // Batch 2: Continue Watching resume persists and seeks on reload
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'setResume', { enabled: true, autoStart: false, url: ${JSON.stringify(MOCK_URL)}, title: 'Rainy Tavern Ambience', currentTime: 75, mode: 'pip' })`);
+    const stAfterResume = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'resumeNow')`);
+    check('batch2 resume: resumeNow restores saved URL & mode', Boolean(stAfterResume?.url?.includes('dQw4w9WgXcQ') && stAfterResume?.mode === 'pip'));
+    const ytResumed = await a.page('watch?v=dQw4w9WgXcQ');
+    check('batch2 resume: seeks video to saved timestamp (75s)', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 75`), 8000));
+    ytResumed.close();
+
     panel.close();
 
     // Disable add-on -> clean teardown (Off means off)

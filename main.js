@@ -1668,8 +1668,8 @@ function createStWindow(instance, extra = {}) {
         }
         isQuitting = true;
     });
-    w.win.on('minimize', pushWindowState);
-    w.win.on('restore', pushWindowState);
+    w.win.on('minimize', () => { pushWindowState(); media.onWindowMinimize(w, true); });
+    w.win.on('restore', () => { pushWindowState(); media.onWindowMinimize(w, false); });
     w.win.on('closed', () => {
         setTimeout(benchAlone, 0);
         side.windowClosed(w);

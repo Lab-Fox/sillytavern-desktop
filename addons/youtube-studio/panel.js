@@ -3,6 +3,119 @@
     const $ = id => document.getElementById(id);
     const inv = (ch, ...args) => window.desktopPanel.invoke(ch, ...args);
     let state = null;
+    let activeTab = 'player';
+    let favFilter = 'all';
+
+    function showErr(e) {
+        $('errText').textContent = e ? String(e.message || e) : '';
+    }
+
+    function setTab(tab) {
+        activeTab = tab;
+        for (const b of $('panelTabs').querySelectorAll('[data-tab]')) {
+            b.classList.toggle('on', b.dataset.tab === tab);
+        }
+        for (const p of document.querySelectorAll('.tab-pane')) {
+            p.hidden = p.id !== `tab-${tab}`;
+        }
+    }
+
+    function renderPins(s) {
+        const ctx = s.context || {};
+        if (ctx.avatar) {
+            const parts = [`Character: ${ctx.charName || ctx.avatar}`];
+            if (ctx.chatId) parts.push(`Chat: ${ctx.chatId}`);
+            $('ctxInfo').textContent = parts.join(' • ');
+        } else {
+            $('ctxInfo').textContent = 'Open a SillyTavern character/chat to pin media to it.';
+        }
+        $('btnPinChar').disabled = !ctx.avatar;
+        $('btnPinChat').disabled = !(ctx.avatar && ctx.chatId);
+
+        for (const b of $('pinBehBtns').querySelectorAll('[data-pbeh]')) {
+            b.classList.toggle('on', b.dataset.pbeh === s.pinBehavior);
+        }
+
+        const box = $('pinList');
+        box.replaceChildren();
+        const items = Array.isArray(s.pins) ? s.pins : [];
+        if (!items.length) {
+            const empty = document.createElement('div');
+            empty.className = 'status';
+            empty.textContent = 'No pinned characters or chats yet.';
+            box.appendChild(empty);
+            return;
+        }
+        for (const p of items) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const t = document.createElement('div');
+            t.className = 'item-title';
+            t.textContent = p.title;
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = `${p.scope === 'chat' ? 'Chat' : 'Char'}: ${p.label || p.key} (${p.mode})`;
+            meta.append(t, sub);
+            const bPlay = document.createElement('button');
+            bPlay.type = 'button';
+            bPlay.className = 'sm';
+            bPlay.textContent = 'Play';
+            bPlay.onclick = () => inv('pinApply', p).then(render, showErr);
+            const bDel = document.createElement('button');
+            bDel.type = 'button';
+            bDel.className = 'sm';
+            bDel.textContent = '×';
+            bDel.title = 'Unpin';
+            bDel.onclick = () => inv('pinRemove', { scope: p.scope, key: p.key }).then(render, showErr);
+            row.append(meta, bPlay, bDel);
+            box.appendChild(row);
+        }
+    }
+
+    function renderFavorites(s) {
+        const box = $('favList');
+        box.replaceChildren();
+        const all = Array.isArray(s.favorites) ? s.favorites : [];
+        const items = favFilter === 'all' ? all : all.filter(x => x.tag === favFilter);
+        if (!items.length) {
+            const empty = document.createElement('div');
+            empty.className = 'status';
+            empty.textContent = all.length ? 'No favorites match this filter.' : 'No favorites saved yet.';
+            box.appendChild(empty);
+            return;
+        }
+        for (const item of items) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const t = document.createElement('div');
+            t.className = 'item-title';
+            t.textContent = item.title;
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = `${item.site === 'music' ? 'YT Music' : 'YouTube'} • ${item.preferredMode}`;
+            meta.append(t, sub);
+            const chip = document.createElement('span');
+            chip.className = 'chip';
+            chip.textContent = item.tag;
+            const bPlay = document.createElement('button');
+            bPlay.type = 'button';
+            bPlay.className = 'sm';
+            bPlay.textContent = 'Play';
+            bPlay.onclick = () => inv('favPlay', item.id).then(render, showErr);
+            const bDel = document.createElement('button');
+            bDel.type = 'button';
+            bDel.className = 'sm';
+            bDel.textContent = '×';
+            bDel.title = 'Remove';
+            bDel.onclick = () => inv('favRemove', item.id).then(render, showErr);
+            row.append(meta, chip, bPlay, bDel);
+            box.appendChild(row);
+        }
+    }
 
     function render(s) {
         if (!s || typeof s !== 'object') return;
@@ -23,29 +136,48 @@
         $('btnPlay').textContent = p.playing ? 'Pause' : 'Play';
         $('btnMute').classList.toggle('on', Boolean(p.muted));
 
-        for (const b of $('modeBtns').querySelectorAll('[data-mode]')) {
-            b.classList.toggle('on', b.dataset.mode === s.mode);
-        }
-        for (const b of $('cornerBtns').querySelectorAll('[data-corner]')) {
-            b.classList.toggle('on', b.dataset.corner === s.pip?.corner);
-        }
-        for (const b of $('splitBtns').querySelectorAll('[data-split]')) {
-            b.classList.toggle('on', b.dataset.split === s.split?.side);
-        }
+        for (const b of $('modeBtns').querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === s.mode);
+        for (const b of $('cornerBtns').querySelectorAll('[data-corner]')) b.classList.toggle('on', b.dataset.corner === s.pip?.corner);
+        for (const b of $('splitBtns').querySelectorAll('[data-split]')) b.classList.toggle('on', b.dataset.split === s.split?.side);
+        for (const b of $('clarityBtns').querySelectorAll('[data-clarity]')) b.classList.toggle('on', b.dataset.clarity === s.bg?.clarity);
+        for (const b of $('fitBtns').querySelectorAll('[data-fit]')) b.classList.toggle('on', b.dataset.fit === s.bg?.fit);
 
         const dimPct = Math.round((Number(s.bg?.dim) || 0) * 100);
         if (document.activeElement !== $('bgDim')) $('bgDim').value = String(dimPct);
         $('bgDimVal').textContent = `${dimPct}%`;
+
         const blurPx = Math.round(Number(s.bg?.blur) || 0);
         if (document.activeElement !== $('bgBlur')) $('bgBlur').value = String(blurPx);
         $('bgBlurVal').textContent = `${blurPx}px`;
 
+        const chatOp = Math.round((Number(s.bg?.chatOpacity) || 0.78) * 100);
+        if (document.activeElement !== $('bgChatOp')) $('bgChatOp').value = String(chatOp);
+        $('bgChatOpVal').textContent = `${chatOp}%`;
+
+        $('chkBgMute').checked = Boolean(s.bg?.autoMute);
+        const hasAmb = s.bg?.ambientVolume !== null && s.bg?.ambientVolume !== undefined;
+        $('chkAmbVol').checked = hasAmb;
+        const ambPct = Math.round((hasAmb ? Number(s.bg.ambientVolume) : 0.25) * 100);
+        if (document.activeElement !== $('bgAmbVol')) $('bgAmbVol').value = String(ambPct);
+        $('bgAmbVolVal').textContent = `${ambPct}%`;
+        $('bgAmbVol').disabled = !hasAmb;
+
+        $('chkResume').checked = s.resume?.enabled !== false;
+        $('chkAutoStart').checked = Boolean(s.resume?.autoStart);
+        $('selMinimize').value = s.minimizeAction || 'keep';
+        $('btnResumeNow').hidden = !s.resumeOffer;
+        if (s.resumeOffer) $('btnResumeNow').textContent = `Resume: ${s.resumeOffer.title.slice(0, 22)}`;
+
         $('btnPillToggle').textContent = `Floating Pill: ${s.pill?.visible === false ? 'Off' : 'On'}`;
+
+        renderPins(s);
+        renderFavorites(s);
     }
 
-    function showErr(e) {
-        $('errText').textContent = e ? String(e.message || e) : '';
-    }
+    $('panelTabs').addEventListener('click', e => {
+        const b = e.target.closest('[data-tab]');
+        if (b) setTab(b.dataset.tab);
+    });
 
     $('urlForm').addEventListener('submit', async e => {
         e.preventDefault();
@@ -62,41 +194,52 @@
     $('btnNext').onclick = () => inv('cmd', 'next').then(render, showErr);
     $('btnMute').onclick = () => inv('cmd', 'toggleMute').then(render, showErr);
 
-    $('modeBtns').addEventListener('click', e => {
-        const b = e.target.closest('[data-mode]');
-        if (!b) return;
-        showErr('');
-        inv('setMode', b.dataset.mode).then(render, showErr);
-    });
-    $('cornerBtns').addEventListener('click', e => {
-        const b = e.target.closest('[data-corner]');
-        if (!b) return;
-        inv('setPip', { corner: b.dataset.corner }).then(render, showErr);
-    });
+    $('modeBtns').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) inv('setMode', b.dataset.mode).then(render, showErr); });
+    $('cornerBtns').addEventListener('click', e => { const b = e.target.closest('[data-corner]'); if (b) inv('setPip', { corner: b.dataset.corner }).then(render, showErr); });
     $('sizeBtns').addEventListener('click', e => {
         const b = e.target.closest('[data-size]');
         if (!b) return;
         const [w, h] = b.dataset.size.split('x').map(Number);
         inv('setPip', { width: w, height: h }).then(render, showErr);
     });
-    $('splitBtns').addEventListener('click', e => {
-        const b = e.target.closest('[data-split]');
+    $('splitBtns').addEventListener('click', e => { const b = e.target.closest('[data-split]'); if (b) inv('setSplit', { side: b.dataset.split }).then(render, showErr); });
+
+    $('bgDim').addEventListener('input', () => { $('bgDimVal').textContent = `${$('bgDim').value}%`; inv('setBg', { dim: Number($('bgDim').value) / 100 }).then(render, showErr); });
+    $('bgBlur').addEventListener('input', () => { $('bgBlurVal').textContent = `${$('bgBlur').value}px`; inv('setBg', { blur: Number($('bgBlur').value) }).then(render, showErr); });
+    $('bgChatOp').addEventListener('input', () => { $('bgChatOpVal').textContent = `${$('bgChatOp').value}%`; inv('setBg', { chatOpacity: Number($('bgChatOp').value) / 100 }).then(render, showErr); });
+    $('clarityBtns').addEventListener('click', e => { const b = e.target.closest('[data-clarity]'); if (b) inv('setBg', { clarity: b.dataset.clarity }).then(render, showErr); });
+    $('fitBtns').addEventListener('click', e => { const b = e.target.closest('[data-fit]'); if (b) inv('setBg', { fit: b.dataset.fit }).then(render, showErr); });
+    $('chkBgMute').addEventListener('change', () => inv('setBg', { autoMute: $('chkBgMute').checked }).then(render, showErr));
+    $('chkAmbVol').addEventListener('change', () => inv('setBg', { ambientVolume: $('chkAmbVol').checked ? Number($('bgAmbVol').value) / 100 : null }).then(render, showErr));
+    $('bgAmbVol').addEventListener('input', () => { $('bgAmbVolVal').textContent = `${$('bgAmbVol').value}%`; if ($('chkAmbVol').checked) inv('setBg', { ambientVolume: Number($('bgAmbVol').value) / 100 }).then(render, showErr); });
+
+    $('chkResume').addEventListener('change', () => inv('setResume', { enabled: $('chkResume').checked }).then(render, showErr));
+    $('chkAutoStart').addEventListener('change', () => inv('setResume', { autoStart: $('chkAutoStart').checked }).then(render, showErr));
+    $('selMinimize').addEventListener('change', () => inv('setMinimizeAction', $('selMinimize').value).then(render, showErr));
+    $('btnResumeNow').onclick = () => inv('resumeNow').then(render, showErr);
+    $('btnPillToggle').onclick = () => inv('setPill', { visible: state?.pill?.visible === false }).then(render, showErr);
+
+    $('pinBehBtns').addEventListener('click', e => { const b = e.target.closest('[data-pbeh]'); if (b) inv('setPinBehavior', b.dataset.pbeh).then(render, showErr); });
+    $('btnPinChar').onclick = () => { showErr(''); inv('pinCurrent', { scope: 'character', mode: $('selPinMode').value }).then(render, showErr); };
+    $('btnPinChat').onclick = () => { showErr(''); inv('pinCurrent', { scope: 'chat', mode: $('selPinMode').value }).then(render, showErr); };
+
+    $('btnSaveFav').onclick = () => { showErr(''); inv('favSaveCurrent', { tag: $('selFavTag').value }).then(render, showErr); };
+    $('addFavForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        showErr('');
+        try {
+            render(await inv('favAdd', { url: $('favUrlIn').value, title: $('favTitleIn').value, tag: $('selFavTag').value }));
+            $('favUrlIn').value = '';
+            $('favTitleIn').value = '';
+        } catch (err) { showErr(err); }
+    });
+    $('favFilterBtns').addEventListener('click', e => {
+        const b = e.target.closest('[data-ftag]');
         if (!b) return;
-        inv('setSplit', { side: b.dataset.split }).then(render, showErr);
+        favFilter = b.dataset.ftag;
+        for (const x of $('favFilterBtns').querySelectorAll('[data-ftag]')) x.classList.toggle('on', x === b);
+        if (state) renderFavorites(state);
     });
-    $('bgDim').addEventListener('input', () => {
-        const dim = Number($('bgDim').value) / 100;
-        $('bgDimVal').textContent = `${$('bgDim').value}%`;
-        inv('setBg', { dim }).then(render, showErr);
-    });
-    $('bgBlur').addEventListener('input', () => {
-        const blur = Number($('bgBlur').value);
-        $('bgBlurVal').textContent = `${blur}px`;
-        inv('setBg', { blur }).then(render, showErr);
-    });
-    $('btnPillToggle').onclick = () => {
-        inv('setPill', { visible: state?.pill?.visible === false }).then(render, showErr);
-    };
 
     window.desktopPanel.onMessage(msg => {
         if (msg?.type === 'state') render(msg.state);

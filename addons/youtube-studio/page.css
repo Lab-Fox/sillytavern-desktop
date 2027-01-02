@@ -1,4 +1,4 @@
-/* YouTube Studio floating Liquid Glass pill & transparent background layer */
+/* YouTube Studio floating Liquid Glass pill & Cinema Video Background layer */
 html.st-yt-bg-active,
 html.st-yt-bg-active body {
     background: transparent !important;
@@ -10,7 +10,8 @@ html.st-yt-bg-active #bg_custom {
     opacity: 0 !important;
     background: transparent !important;
 }
-html.st-yt-bg-active::before {
+/* Full-screen dim/blur scrim (default clarity: full) */
+html.st-yt-bg-active:not(.st-yt-bg-sides)::before {
     content: "";
     position: fixed;
     inset: 0;
@@ -20,21 +21,30 @@ html.st-yt-bg-active::before {
     backdrop-filter: blur(var(--st-yt-bg-blur, 0px));
     -webkit-backdrop-filter: blur(var(--st-yt-bg-blur, 0px));
 }
+/* Sides-clear readability mode: video shines clear on flanks, frosted glass behind #sheld */
+html.st-yt-bg-active.st-yt-bg-sides #chat {
+    background-color: rgba(12, 14, 20, var(--st-yt-chat-opacity, 0.78)) !important;
+    backdrop-filter: blur(var(--st-yt-bg-blur, 6px)) !important;
+    -webkit-backdrop-filter: blur(var(--st-yt-bg-blur, 6px)) !important;
+}
+html.st-yt-bg-active.st-yt-bg-sides #form_sheld {
+    background-color: rgba(12, 14, 20, var(--st-yt-chat-opacity, 0.78)) !important;
+}
 
 #st-yt-studio-pill {
     position: fixed;
     z-index: 2147483000;
     right: 16px;
     bottom: 16px;
-    width: 344px;
+    width: 356px;
     max-width: calc(100vw - 24px);
     border-radius: 14px;
     border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor, #44475a) 75%, rgba(255, 255, 255, 0.16));
-    background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(18, 20, 28, 0.88)) 86%, rgba(12, 14, 22, 0.72));
+    background: color-mix(in srgb, var(--SmartThemeBlurTintColor, rgba(18, 20, 28, 0.88)) 86%, rgba(12, 14, 22, 0.74));
     backdrop-filter: blur(16px) saturate(135%);
     -webkit-backdrop-filter: blur(16px) saturate(135%);
     color: var(--SmartThemeBodyColor, #e8e9f0);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     font-family: var(--mainFontFamily, "Segoe UI", system-ui, sans-serif);
     font-size: 12.5px;
     line-height: 1.3;
@@ -49,9 +59,32 @@ html.st-yt-bg-active::before {
 
 #st-yt-studio-pill.collapsed {
     width: auto;
-    min-width: 148px;
-    max-width: 240px;
+    min-width: 152px;
+    max-width: 248px;
     border-radius: 999px;
+}
+
+#st-yt-studio-pill .ytp-banner {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #ff4e50) 20%, rgba(15, 17, 25, 0.85));
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11.5px;
+}
+#st-yt-studio-pill .ytp-banner[hidden] { display: none !important; }
+#st-yt-studio-pill .ytp-banner-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#st-yt-studio-pill .ytp-banner button {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
 }
 
 #st-yt-studio-pill .ytp-head {
@@ -61,10 +94,7 @@ html.st-yt-bg-active::before {
     padding: 8px 10px;
     cursor: grab;
 }
-
-#st-yt-studio-pill .ytp-head:active {
-    cursor: grabbing;
-}
+#st-yt-studio-pill .ytp-head:active { cursor: grabbing; }
 
 #st-yt-studio-pill .ytp-thumb {
     width: 34px;
@@ -74,25 +104,19 @@ html.st-yt-bg-active::before {
     background: rgba(255, 255, 255, 0.08);
     flex-shrink: 0;
 }
-
 #st-yt-studio-pill.collapsed .ytp-thumb {
     width: 24px;
     height: 24px;
     border-radius: 999px;
 }
 
-#st-yt-studio-pill .ytp-meta {
-    flex: 1;
-    min-width: 0;
-}
-
+#st-yt-studio-pill .ytp-meta { flex: 1; min-width: 0; }
 #st-yt-studio-pill .ytp-title {
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-
 #st-yt-studio-pill .ytp-sub {
     font-size: 11px;
     opacity: 0.72;
@@ -102,8 +126,9 @@ html.st-yt-bg-active::before {
 }
 
 #st-yt-studio-pill.collapsed .ytp-sub,
-#st-yt-studio-pill.collapsed .ytp-body {
-    display: none;
+#st-yt-studio-pill.collapsed .ytp-body,
+#st-yt-studio-pill.collapsed .ytp-fav-drawer {
+    display: none !important;
 }
 
 #st-yt-studio-pill .ytp-body {
@@ -154,12 +179,10 @@ html.st-yt-bg-active::before {
     gap: 4px;
     transition: background 0.12s ease, border-color 0.12s ease;
 }
-
 #st-yt-studio-pill button:hover {
     background: rgba(255, 255, 255, 0.15);
     border-color: rgba(255, 255, 255, 0.24);
 }
-
 #st-yt-studio-pill button.on {
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, #ff4e50) 26%, rgba(255, 255, 255, 0.08));
     border-color: var(--SmartThemeQuoteColor, #ff4e50);
@@ -171,12 +194,49 @@ html.st-yt-bg-active::before {
     grid-template-columns: repeat(5, 1fr);
     gap: 4px;
 }
+#st-yt-studio-pill .ytp-vol { max-width: 64px; }
+#st-yt-studio-pill .ytp-site { margin-left: auto; font-weight: 600; }
 
-#st-yt-studio-pill .ytp-vol {
-    max-width: 72px;
+#st-yt-studio-pill .ytp-fav-drawer {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 7px 10px 9px;
+    max-height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: rgba(8, 10, 16, 0.35);
 }
-
-#st-yt-studio-pill .ytp-site {
-    margin-left: auto;
-    font-weight: 600;
+#st-yt-studio-pill .ytp-fav-drawer[hidden] { display: none !important; }
+#st-yt-studio-pill .ytp-fav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    opacity: 0.8;
+}
+#st-yt-studio-pill .ytp-fav-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+}
+#st-yt-studio-pill .ytp-fav-item:hover { background: rgba(255, 255, 255, 0.12); }
+#st-yt-studio-pill .ytp-fav-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11.5px;
+}
+#st-yt-studio-pill .ytp-fav-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    opacity: 0.8;
 }

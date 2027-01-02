@@ -15,6 +15,9 @@ const ALLOWED_HOSTS = Object.freeze([
 const VALID_MODES = Object.freeze(['hidden', 'background', 'pip', 'split', 'full']);
 const VALID_CORNERS = Object.freeze(['br', 'bl', 'tr', 'tl', 'custom']);
 const VALID_SPLIT_SIDES = Object.freeze(['right', 'top']);
+const VALID_BG_CLARITY = Object.freeze(['full', 'sides']);
+const VALID_MINIMIZE_ACTIONS = Object.freeze(['keep', 'audio', 'pause']);
+const VALID_PIN_BEHAVIORS = Object.freeze(['off', 'suggest', 'auto']);
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function clampNumber(val, min, max, fallback) {
@@ -122,7 +125,17 @@ function defaultSettings() {
         lastUrl: '',
         pip: { corner: 'br', width: 380, height: 214 },
         split: { side: 'right', size: 420 },
-        bg: { dim: 0.45, blur: 0, fit: 'cover' },
+        bg: {
+            dim: 0.45,
+            blur: 0,
+            fit: 'cover',
+            clarity: 'full',
+            chatOpacity: 0.78,
+            autoMute: false,
+            ambientVolume: null,
+        },
+        minimizeAction: 'keep',
+        pinBehavior: 'suggest',
         pill: { visible: true, collapsed: false, x: null, y: null },
     };
 }
@@ -152,11 +165,21 @@ function mergeSettings(saved) {
         size: Math.round(clampNumber(splitIn.size, 180, 900, base.split.size)),
     };
     const bgIn = saved.bg && typeof saved.bg === 'object' ? saved.bg : {};
+    const rawAmbVol = bgIn.ambientVolume;
+    const ambientVolume = (rawAmbVol === null || rawAmbVol === undefined || rawAmbVol === '')
+        ? null
+        : clampNumber(rawAmbVol, 0, 1, 0.25);
     const bg = {
         dim: clampNumber(bgIn.dim, 0, 0.9, base.bg.dim),
         blur: Math.round(clampNumber(bgIn.blur, 0, 24, base.bg.blur)),
         fit: bgIn.fit === 'contain' ? 'contain' : 'cover',
+        clarity: VALID_BG_CLARITY.includes(bgIn.clarity) ? bgIn.clarity : base.bg.clarity,
+        chatOpacity: clampNumber(bgIn.chatOpacity, 0.15, 1, base.bg.chatOpacity),
+        autoMute: Boolean(bgIn.autoMute),
+        ambientVolume,
     };
+    const minimizeAction = VALID_MINIMIZE_ACTIONS.includes(saved.minimizeAction) ? saved.minimizeAction : base.minimizeAction;
+    const pinBehavior = VALID_PIN_BEHAVIORS.includes(saved.pinBehavior) ? saved.pinBehavior : base.pinBehavior;
     const pillIn = saved.pill && typeof saved.pill === 'object' ? saved.pill : {};
     const pill = {
         visible: pillIn.visible !== false,
@@ -172,6 +195,8 @@ function mergeSettings(saved) {
         pip,
         split,
         bg,
+        minimizeAction,
+        pinBehavior,
         pill,
     };
 }
@@ -181,6 +206,9 @@ module.exports = {
     VALID_MODES,
     VALID_CORNERS,
     VALID_SPLIT_SIDES,
+    VALID_BG_CLARITY,
+    VALID_MINIMIZE_ACTIONS,
+    VALID_PIN_BEHAVIORS,
     clampNumber,
     extractVideoId,
     detectSite,

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const H = require('../../addons/youtube-studio/helpers.cjs');
+const L = require('../../addons/youtube-studio/library.cjs');
 
 describe('youtube-studio helpers', () => {
     it('extracts video IDs from all YouTube URL shapes and bare IDs', () => {
@@ -63,7 +64,101 @@ describe('youtube-studio helpers', () => {
         assert.equal(s.lastVisibleMode, 'background');
         assert.deepEqual(s.pip, { corner: 'tl', width: 800, height: 124 });
         assert.deepEqual(s.split, { side: 'top', size: 180 });
-        assert.deepEqual(s.bg, { dim: 0.9, blur: 24, fit: 'contain' });
+        assert.deepEqual(s.bg, {
+            dim: 0.9,
+            blur: 24,
+            fit: 'contain',
+            clarity: 'full',
+            chatOpacity: 0.78,
+            autoMute: false,
+            ambientVolume: null,
+        });
         assert.deepEqual(s.pill, { visible: false, collapsed: true, x: 121, y: 80 });
+    });
+
+    it('clamps Batch 2 bg clarity, chatOpacity, ambientVolume, minimizeAction, pinBehavior', () => {
+        const s = H.mergeSettings({
+            bg: { clarity: 'sides', chatOpacity: 0.05, autoMute: true, ambientVolume: 0.3 },
+            minimizeAction: 'audio',
+            pinBehavior: 'auto',
+        });
+        assert.equal(s.bg.clarity, 'sides');
+        assert.equal(s.bg.chatOpacity, 0.15);
+        assert.equal(s.bg.autoMute, true);
+        assert.equal(s.bg.ambientVolume, 0.3);
+        assert.equal(s.minimizeAction, 'audio');
+        assert.equal(s.pinBehavior, 'auto');
+    });
+});
+
+describe('youtube-studio library, pins & resume', () => {
+    it('upserts, deduplicates, filters, and removes favorites', () => {
+        let r = L.upsertFavorite([], { url: 'dQw4w9WgXcQ', title: 'Rain Loop', tag: 'ambience', preferredMode: 'background' });
+        assert.equal(r.ok, true);
+        assert.equal(r.list.length, 1);
+        assert.equal(r.list[0].videoId, 'dQw4w9WgXcQ');
+
+        // Duplicate same videoId updates title instead of adding a second row
+        r = L.upsertFavorite(r.list, { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Heavy Rain Loop', tag: 'lofi' });
+        assert.equal(r.list.length, 1);
+        assert.equal(r.list[0].title, 'Heavy Rain Loop');
+        assert.equal(r.list[0].tag, 'lofi');
+
+        r = L.upsertFavorite(r.list, { url: 'https://music.youtube.com/watch?v=abcdefghijk', title: 'Jazz Mix', tag: 'music' });
+        assert.equal(r.list.length, 2);
+        assert.equal(L.filterFavorites(r.list, { tag: 'music' }).length, 1);
+        assert.equal(L.filterFavorites(r.list, { query: 'heavy' }).length, 1);
+
+        const bad = L.upsertFavorite(r.list, { url: 'https://evil.example.com/nope' });
+        assert.equal(bad.ok, false);
+
+        const rm = L.removeFavorite(r.list, r.list[0].id);
+        assert.equal(rm.removed, true);
+        assert.equal(rm.list.length, 1);
+    });
+
+    it('resolves chat pins over character pins and unpins cleanly', () => {
+        let p = L.defaultPins();
+        let r = L.setPin(p, { scope: 'character', avatar: 'Fox.png', title: 'Forest Rain', url: 'dQw4w9WgXcQ', mode: 'background' });
+        assert.equal(r.ok, true);
+        p = r.pins;
+
+        let match = L.resolvePin(p, { avatar: 'Fox.png', chatId: 'chat1' });
+        assert.equal(match?.scope, 'character');
+        assert.equal(match?.pin.title, 'Forest Rain');
+
+        // Pin specific chat -> overrides character pin
+        r = L.setPin(p, { scope: 'chat', avatar: 'Fox.png', chatId: 'chat1.jsonl', title: 'Boss Fight', url: 'abcdefghijk', mode: 'hidden' });
+        assert.equal(r.ok, true);
+        p = r.pins;
+
+        match = L.resolvePin(p, { avatar: 'Fox.png', chatId: 'chat1' });
+        assert.equal(match?.scope, 'chat');
+        assert.equal(match?.pin.title, 'Boss Fight');
+        assert.equal(L.listPins(p).length, 2);
+
+        // Other chat on same character still falls back to character pin
+        const fallback = L.resolvePin(p, { avatar: 'Fox.png', chatId: 'chat2' });
+        assert.equal(fallback?.scope, 'character');
+
+        const rm = L.removePin(p, { scope: 'chat', key: match.key });
+        assert.equal(rm.removed, true);
+        assert.equal(L.resolvePin(rm.pins, { avatar: 'Fox.png', chatId: 'chat1' })?.scope, 'character');
+    });
+
+    it('normalizes Continue Watching resume state safely', () => {
+        const res = L.normalizeResume({
+            enabled: true,
+            autoStart: true,
+            url: 'https://music.youtube.com/watch?v=dQw4w9WgXcQ',
+            currentTime: 93.7,
+            mode: 'background',
+        });
+        assert.equal(res.enabled, true);
+        assert.equal(res.autoStart, true);
+        assert.equal(res.site, 'music');
+        assert.equal(res.videoId, 'dQw4w9WgXcQ');
+        assert.equal(res.currentTime, 93);
+        assert.equal(res.mode, 'background');
     });
 });

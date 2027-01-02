@@ -137,6 +137,7 @@ export function createMediaView(extId, opts = {}) {
             try { fn(...args); } catch (err) { host?.log?.(`[mediaview ${extId}] listener "${ev}" error: ${err.message}`); }
         }
     };
+    entry.emit = emit;
 
     // Keep navigation safe; allow Google sign-in / YouTube popups in-view or
     // open external links in the user's browser.
@@ -318,6 +319,14 @@ export function onWindowClosed(stWin) {
         if (entry.win === stWin) {
             entry.win = null;
             entry.syncWindow();
+        }
+    }
+}
+
+export function onWindowMinimize(stWin, minimized) {
+    for (const entry of views.values()) {
+        if (!entry.destroyed && entry.win === stWin) {
+            entry.emit?.('window-minimize', Boolean(minimized));
         }
     }
 }
