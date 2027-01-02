@@ -16,7 +16,7 @@
     padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px;
   }
   h2 { font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
-  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .tab-pane[hidden] { display: none !important; }
   .tab-pane { display: flex; flex-direction: column; gap: 10px; }
   .card {
@@ -79,8 +79,9 @@
 
   <div class="tabs" id="panelTabs">
     <button type="button" data-tab="player" class="on">Player</button>
-    <button type="button" data-tab="bg">Background</button>
-    <button type="button" data-tab="library">Library &amp; Pins</button>
+    <button type="button" data-tab="power">Power</button>
+    <button type="button" data-tab="bg">BG</button>
+    <button type="button" data-tab="library">Library</button>
   </div>
 
   <!-- TAB 1: PLAYER -->
@@ -168,7 +169,98 @@
     </div>
   </div>
 
-  <!-- TAB 2: CINEMA VIDEO BACKGROUND -->
+  <!-- TAB 2: MORPHE-INSPIRED POWER PACK -->
+  <div class="tab-pane" id="tab-power" hidden>
+    <div class="card">
+      <div class="label">Anti-Annoyance &amp; Privacy</div>
+      <label class="chk"><input type="checkbox" id="chkAdBlock"> Ad Blocker + Instant Skip <span class="status" id="statAds"></span></label>
+      <label class="chk"><input type="checkbox" id="chkGhost"> Ghost Play (History Shield) <span class="status" id="statHist"></span></label>
+      <label class="chk"><input type="checkbox" id="chkNeverNag"> Never Nag ("Are you still watching?")</label>
+    </div>
+
+    <div class="card">
+      <div class="label">SponsorBlock, Dislikes &amp; DeArrow</div>
+      <label class="chk"><input type="checkbox" id="chkSB"> Auto-skip SponsorBlock segments</label>
+      <div class="row" id="sbCatBtns" style="flex-wrap:wrap">
+        <button type="button" class="sm" data-sb="sponsor">Sponsor</button>
+        <button type="button" class="sm" data-sb="selfpromo">Self-Promo</button>
+        <button type="button" class="sm" data-sb="intro">Intro</button>
+        <button type="button" class="sm" data-sb="outro">Outro</button>
+        <button type="button" class="sm" data-sb="interaction">Interaction</button>
+        <button type="button" class="sm" data-sb="music_offtopic">Non-Music</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkRYD"> Return YouTube Dislike <span class="status" id="rydInfo"></span></label>
+      <label class="chk"><input type="checkbox" id="chkDeArrow"> DeArrow clean titles</label>
+    </div>
+
+    <div class="card">
+      <div class="label">Playback Defaults &amp; Start Page</div>
+      <div class="row">
+        <span style="width:74px;color:var(--muted)">Quality</span>
+        <select id="selQuality">
+          <option value="auto">Auto</option>
+          <option value="hd2160">4K (2160p)</option>
+          <option value="hd1440">1440p</option>
+          <option value="hd1080">1080p</option>
+          <option value="hd720">720p</option>
+          <option value="large">480p</option>
+        </select>
+      </div>
+      <div class="row">
+        <span style="width:74px;color:var(--muted)">Speed</span>
+        <select id="selSpeed">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1">1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="1.75">1.75x</option>
+          <option value="2">2x</option>
+          <option value="2.5">2.5x</option>
+        </select>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkRemRepeat"> Remember Repeat (Loop)</label>
+      <label class="chk"><input type="checkbox" id="chkOrigAudio"> Force Original Audio Track</label>
+      <div class="row">
+        <span style="width:74px;color:var(--muted)">Start Page</span>
+        <select id="selStartPage">
+          <option value="home">YouTube Home</option>
+          <option value="subscriptions">Subscriptions</option>
+          <option value="playlists">Playlists</option>
+          <option value="liked">Liked Videos</option>
+          <option value="music">YouTube Music</option>
+          <option value="music_library">YT Music Library</option>
+        </select>
+        <button type="button" class="sm" id="btnGoStart">Open</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">Declutter YouTube UI</div>
+      <label class="chk"><input type="checkbox" id="chkHideShorts"> Hide Shorts shelves</label>
+      <label class="chk"><input type="checkbox" id="chkHideEnd"> Hide End-screen cards</label>
+      <label class="chk"><input type="checkbox" id="chkHideInfo"> Hide Info cards</label>
+      <label class="chk"><input type="checkbox" id="chkHideHover"> Hide Hover autoplay previews</label>
+      <label class="chk"><input type="checkbox" id="chkHideGlow"> Hide Ambient glow</label>
+    </div>
+
+    <div class="card">
+      <div class="label">A–B Section Loop &amp; Video Bookmarks</div>
+      <div class="status" id="abStatus">No A–B loop set for current video.</div>
+      <div class="grid3">
+        <button type="button" class="sm" id="btnSetA">Set A</button>
+        <button type="button" class="sm" id="btnSetB">Set B</button>
+        <button type="button" class="sm" id="btnClearAB">Clear</button>
+      </div>
+      <form class="row" id="bmForm">
+        <input type="text" id="bmLabelIn" placeholder="Bookmark label (optional)">
+        <button type="submit" class="sm">+ Bookmark</button>
+      </form>
+      <div class="list" id="bmList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: CINEMA VIDEO BACKGROUND -->
   <div class="tab-pane" id="tab-bg" hidden>
     <div class="card">
       <div class="label">Cinema Video Background</div>

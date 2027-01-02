@@ -7,6 +7,7 @@
 // Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. Optional: --shot <dir> for cropped UI PNGs.
 import fs from 'fs';
 import http from 'http';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
@@ -22,11 +23,32 @@ const SHOT_DIR = shotArgIdx >= 0 ? process.argv[shotArgIdx + 1] : '';
 
 // Local mock YouTube page with a real HTML5 <video> element powered by a canvas stream
 // (100% deterministic offline, zero external traffic, real play/pause/seek/volume/loop).
+const SB_PREFIX = crypto.createHash('sha256').update('dQw4w9WgXcQ').digest('hex').slice(0, 4);
 let mockLoads = 0;
 const mockServer = http.createServer((req, res) => {
     if (req.url === '/thumb.svg') {
         res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
         res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff4e50"/><stop offset="100%" stop-color="#3b1d5e"/></linearGradient></defs><rect width="160" height="90" fill="url(#g)"/><text x="80" y="52" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="18">LO-FI</text></svg>`);
+        return;
+    }
+    if (req.url?.startsWith(`/api/skipSegments/${SB_PREFIX}`)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([{ videoID: 'dQw4w9WgXcQ', segments: [{ UUID: 'sb-test-1', category: 'sponsor', segment: [30, 55] }] }]));
+        return;
+    }
+    if (req.url?.startsWith('/votes?videoId=dQw4w9WgXcQ')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ likes: 50000, dislikes: 4200, rating: 4.7 }));
+        return;
+    }
+    if (req.url?.startsWith(`/api/branding/${SB_PREFIX}`)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ dQw4w9WgXcQ: { titles: [{ title: 'Calm Rain & Hearth Ambience', original: false }] } }));
+        return;
+    }
+    if (req.url?.startsWith('/api/stats/watchtime')) {
+        res.writeHead(204);
+        res.end();
         return;
     }
     const isSecond = req.url?.includes('abcdefghijk');
@@ -112,8 +134,10 @@ function seed(enabled) {
     fs.rmSync(DATA, { recursive: true, force: true });
     const extDst = path.join(DATA, 'extensions', 'youtube-studio');
     copyDir(ADDON_SRC, extDst);
+    const MOCK_BASE = `http://127.0.0.1:${mockPort}`;
     fs.writeFileSync(path.join(extDst, 'data.json'), JSON.stringify({
         testAllowedHosts: ['127.0.0.1'],
+        testApiBases: { sponsorBlock: MOCK_BASE, returnDislike: MOCK_BASE, deArrow: MOCK_BASE },
         settings: { lastUrl: MOCK_URL },
     }, null, 2));
     fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({
@@ -325,6 +349,57 @@ try {
     check('batch2 resume: resumeNow restores saved URL & mode', Boolean(stAfterResume?.url?.includes('dQw4w9WgXcQ') && stAfterResume?.mode === 'pip'));
     const ytResumed = await a.page('watch?v=dQw4w9WgXcQ');
     check('batch2 resume: seeks video to saved timestamp (75s)', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 75`), 8000));
+
+    // ---------- Batch 3: Morphe-Inspired Power Pack ----------
+    // RYD + SponsorBlock marker on scrub bar
+    check('batch3 ryd: dislike count (4.2K) displayed in ST pill', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill .ytp-sub')?.textContent?.includes('4.2K')`), 6000));
+    check('batch3 sb: sponsor segment marker rendered on scrub bar', await until(() => st.ev(`document.querySelectorAll('#st-yt-studio-pill .ytp-markers .ytp-seg').length >= 1`), 6000));
+
+    // Seek into SponsorBlock segment [30, 55] -> auto-skips to 55 + shows Unskip toast -> click Unskip jumps back to 30
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'cmd', 'seek', { seconds: 35 })`);
+    check('batch3 sb: auto-skips sponsor segment to 55s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 55`), 6000));
+    check('batch3 sb: Unskip toast appears on floating pill', await until(() => st.ev(`(() => { const b = document.querySelector('#st-yt-studio-pill .ytp-banner'); return b && !b.hidden && b.textContent.includes('SponsorBlock skipped sponsor'); })()`), 6000));
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="bannerAccept"]').click(); 'ok'`);
+    check('batch3 sb: clicking Unskip jumps back to 30s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 30`), 6000));
+
+    // DeArrow clean title toggle
+    await panel.ev(`document.querySelector('#panelTabs [data-tab="power"]').click(); 'ok'`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'setPower', { deArrow: true, ghostPlay: true, declutter: { hideShorts: true } })`);
+    check('batch3 dearrow: clean title replaces raw title in pill', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill .ytp-title')?.textContent?.includes('Calm Rain & Hearth Ambience')`), 6000));
+    check('batch3 declutter: hideShorts CSS injected into YouTube view', await until(() => ytResumed.ev(`document.getElementById('yt-studio-power-css')?.textContent?.includes('ytd-reel-shelf-renderer')`), 5000));
+
+    // Ghost Play blocks /api/stats/watchtime via webRequest filter
+    await ytResumed.ev(`fetch('/api/stats/watchtime?docid=dQw4w9WgXcQ').catch(() => 'blocked'); 'ok'`);
+    check('batch3 ghost: history telemetry request blocked & counted', await until(async () => {
+        const s = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'state')`);
+        return (s?.stats?.blockedHistory || 0) >= 1;
+    }, 5000));
+
+    // Never Nag auto-dismisses "Continue watching?" dialog
+    await ytResumed.ev(`(() => {
+        const d = document.createElement('yt-confirm-dialog-renderer');
+        d.style.cssText = 'position:fixed;left:10px;top:10px;display:block;';
+        d.innerHTML = '<span>Video paused. Continue watching?</span><button id="confirm-button" onclick="this.parentElement.dataset.clicked=1;this.parentElement.style.display=\\'none\\'">Yes</button>';
+        document.body.appendChild(d);
+    })()`);
+    check('batch3 neverNag: auto-dismisses idle confirm dialog', await until(() => ytResumed.ev(`document.querySelector('yt-confirm-dialog-renderer')?.dataset?.clicked === '1'`), 5000));
+
+    // A-B Section Loop + Bookmarks
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'abSetA', 10)`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'abSetB', 20)`);
+    await ytResumed.ev(`document.getElementById('v').currentTime = 25; 'ok'`);
+    check('batch3 ab-loop: wraps playback from 25s back to 10s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 10`), 5000));
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'abClear')`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'bmAdd', { time: 15, label: 'Chorus' })`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'bmJump', 15)`);
+    check('batch3 bookmarks: saved and jumps to 15s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 15`), 5000));
+
+    if (SHOT_DIR) {
+        await sleep(200);
+        const pwShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (pwShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-power-tab.png'), Buffer.from(pwShot.result.data, 'base64'));
+    }
+
     ytResumed.close();
 
     panel.close();

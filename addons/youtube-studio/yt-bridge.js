@@ -3,6 +3,30 @@
     if (window.__ytStudio) return;
 
     const BG_STYLE_ID = 'yt-studio-bg-mode-css';
+    const POWER_STYLE_ID = 'yt-studio-power-css';
+
+    let cfg = {
+        power: {
+            adBlock: true,
+            sponsorBlock: true,
+            neverNag: true,
+            rememberQuality: 'auto',
+            rememberSpeed: 1,
+            rememberRepeat: false,
+            forceOriginalAudio: true,
+            declutter: { hideShorts: false, hideEndScreens: true, hideInfoCards: true, hideHoverPreviews: false, hideAmbientGlow: false },
+        },
+        segments: [],
+        abLoop: null,
+        deArrowTitle: '',
+    };
+
+    let lastAppliedVid = '';
+    let preAdState = null;
+    let skippedUuids = new Set();
+    let unskippedUuids = new Set();
+    let lastSkipped = null;
+    let nagDismissedCount = 0;
 
     function getVideo() {
         const list = [...document.querySelectorAll('video')];
@@ -19,6 +43,166 @@
             if (m) return m[1];
         } catch { /* ignore */ }
         return '';
+    }
+
+    function applyPowerCss() {
+        const p = cfg.power || {};
+        const d = p.declutter || {};
+        const rules = [];
+        if (p.adBlock) {
+            rules.push(`
+                .video-ads, .ytp-ad-module, ytd-ad-slot-renderer, #player-ads,
+                ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer,
+                yt-banner-promo-renderer, ytmusic-mealbar-promo-renderer,
+                ytd-companion-slot-renderer, #masthead-ad {
+                    display: none !important;
+                }
+            `);
+        }
+        if (d.hideShorts) {
+            rules.push(`
+                ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts],
+                ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+                ytd-guide-entry-renderer a[title="Shorts"] {
+                    display: none !important;
+                }
+            `);
+        }
+        if (d.hideEndScreens) {
+            rules.push(`.ytp-ce-element, .ytp-endscreen-content, .ytp-autonav-endscreen-countdown-overlay { display: none !important; }`);
+        }
+        if (d.hideInfoCards) {
+            rules.push(`.ytp-cards-teaser, .ytp-cards-button, .iv-branding { display: none !important; }`);
+        }
+        if (d.hideHoverPreviews) {
+            rules.push(`#video-preview, ytd-video-preview { display: none !important; }`);
+        }
+        if (d.hideAmbientGlow) {
+            rules.push(`#cinematics, #cinematics-container { display: none !important; }`);
+        }
+        let el = document.getElementById(POWER_STYLE_ID);
+        if (!rules.length) {
+            if (el) el.remove();
+            return;
+        }
+        if (!el) {
+            el = document.createElement('style');
+            el.id = POWER_STYLE_ID;
+            (document.head || document.documentElement).appendChild(el);
+        }
+        el.textContent = rules.join('\n');
+    }
+
+    function applyPerVideoDefaults(v, vid) {
+        if (!v || !vid || vid === lastAppliedVid) return;
+        lastAppliedVid = vid;
+        skippedUuids.clear();
+        unskippedUuids.clear();
+        lastSkipped = null;
+        const p = cfg.power || {};
+        if (p.rememberSpeed && p.rememberSpeed !== 1 && !preAdState) {
+            try { v.playbackRate = Math.max(0.25, Math.min(3, Number(p.rememberSpeed))); } catch { /* ignore */ }
+        }
+        if (p.rememberRepeat) {
+            try { v.loop = true; } catch { /* ignore */ }
+        }
+        const player = document.getElementById('movie_player');
+        if (player && p.rememberQuality && p.rememberQuality !== 'auto' && typeof player.setPlaybackQualityRange === 'function') {
+            try { player.setPlaybackQualityRange(p.rememberQuality, p.rememberQuality); } catch { /* ignore */ }
+        }
+        if (player && p.forceOriginalAudio && typeof player.getAvailableAudioTracks === 'function' && typeof player.setAudioTrack === 'function') {
+            try {
+                const tracks = player.getAvailableAudioTracks() || [];
+                const orig = tracks.find(t => {
+                    const s = JSON.stringify(t || {}).toLowerCase();
+                    return s.includes('original') || (t?.isDefault && !s.includes('dubbed') && !s.includes('auto'));
+                });
+                if (orig) player.setAudioTrack(orig);
+            } catch { /* ignore */ }
+        }
+    }
+
+    function tick() {
+        const v = getVideo();
+        const vid = getVideoId();
+        const p = cfg.power || {};
+
+        if (v && vid) applyPerVideoDefaults(v, vid);
+
+        // 1) Instant Ad Skipper fallback
+        if (p.adBlock && v) {
+            const player = document.getElementById('movie_player');
+            const isAd = Boolean(
+                player?.classList?.contains('ad-showing')
+                || player?.classList?.contains('ad-interrupting')
+                || document.querySelector('.ad-showing, .ytp-ad-player-overlay'),
+            );
+            if (isAd) {
+                if (!preAdState) preAdState = { rate: v.playbackRate || 1, muted: v.muted };
+                try {
+                    v.muted = true;
+                    v.playbackRate = 16;
+                    if (Number.isFinite(v.duration) && v.duration > 0 && v.duration < 600) {
+                        v.currentTime = Math.max(0, v.duration - 0.1);
+                    }
+                } catch { /* ignore */ }
+                const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
+                if (skipBtn && typeof skipBtn.click === 'function') skipBtn.click();
+            } else if (preAdState) {
+                try {
+                    v.playbackRate = preAdState.rate;
+                    v.muted = preAdState.muted;
+                } catch { /* ignore */ }
+                preAdState = null;
+            }
+        }
+
+        // 2) Never Nag ("Are you still watching?")
+        if (p.neverNag) {
+            const dlg = document.querySelector('yt-confirm-dialog-renderer, ytmusic-you-there-renderer');
+            if (dlg) {
+                const st = getComputedStyle(dlg);
+                const visible = st.display !== 'none' && st.visibility !== 'hidden' && dlg.getBoundingClientRect().width > 0;
+                if (visible) {
+                    const txt = (dlg.textContent || '').toLowerCase();
+                    if (txt.includes('watching') || txt.includes('listening') || txt.includes('paused') || txt.includes('still there')) {
+                        const okBtn = dlg.querySelector('#confirm-button button, #confirm-button, tp-yt-paper-button, button');
+                        if (okBtn && typeof okBtn.click === 'function') {
+                            okBtn.click();
+                            nagDismissedCount += 1;
+                            if (v && v.paused) v.play().catch(() => {});
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3) SponsorBlock segment skip
+        if (p.sponsorBlock && v && !preAdState && Array.isArray(cfg.segments) && cfg.segments.length) {
+            const t = Number(v.currentTime);
+            if (Number.isFinite(t)) {
+                for (const seg of cfg.segments) {
+                    if (unskippedUuids.has(seg.uuid) || skippedUuids.has(seg.uuid)) continue;
+                    if (t >= seg.start && t < seg.end - 0.25) {
+                        skippedUuids.add(seg.uuid);
+                        v.currentTime = seg.end;
+                        lastSkipped = { uuid: seg.uuid, category: seg.category, start: seg.start, end: seg.end, ts: Date.now() };
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 4) A-B Section Loop
+        if (v && !preAdState && cfg.abLoop?.active) {
+            const { a, b } = cfg.abLoop;
+            if (Number.isFinite(a) && Number.isFinite(b) && b > a + 0.3) {
+                const t = Number(v.currentTime);
+                if (Number.isFinite(t) && (t >= b || t < a - 0.5)) {
+                    v.currentTime = a;
+                }
+            }
+        }
     }
 
     function readTitleAndAuthor() {
@@ -47,7 +231,11 @@
         if (!thumbnail && videoId) {
             thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
-        return { title, author, thumbnail, videoId, site: isMusic ? 'music' : 'youtube' };
+        const originalTitle = title;
+        if (cfg.power?.deArrow && cfg.deArrowTitle) {
+            title = cfg.deArrowTitle;
+        }
+        return { title, originalTitle, author, thumbnail, videoId, site: isMusic ? 'music' : 'youtube' };
     }
 
     function readState() {
@@ -68,6 +256,8 @@
             loop: v ? Boolean(v.loop) : false,
             currentTime,
             duration,
+            lastSkipped: lastSkipped ? { ...lastSkipped } : null,
+            nagDismissedCount,
         };
     }
 
@@ -106,15 +296,8 @@
                     ? ['ytmusic-player-bar .next-button', '.next-button']
                     : ['.ytp-next-button']);
             case 'prev':
-                if (v && v.currentTime > 4) {
-                    v.currentTime = 0;
-                    return true;
-                }
-                if (clickAny(isMusic
-                    ? ['ytmusic-player-bar .previous-button', '.previous-button']
-                    : ['.ytp-prev-button'])) {
-                    return true;
-                }
+                if (v && v.currentTime > 4) { v.currentTime = 0; return true; }
+                if (clickAny(isMusic ? ['ytmusic-player-bar .previous-button', '.previous-button'] : ['.ytp-prev-button'])) return true;
                 if (v) { v.currentTime = 0; return true; }
                 return false;
             case 'seek': {
@@ -153,9 +336,28 @@
                 if (!v) return false;
                 v.loop = !v.loop;
                 return true;
+            case 'unskip': {
+                const uuid = String(payload.uuid || lastSkipped?.uuid || '');
+                if (!uuid) return false;
+                unskippedUuids.add(uuid);
+                const seg = (cfg.segments || []).find(s => s.uuid === uuid) || lastSkipped;
+                if (v && seg && Number.isFinite(seg.start)) v.currentTime = seg.start;
+                lastSkipped = null;
+                return true;
+            }
             default:
                 return false;
         }
+    }
+
+    function configure(next = {}) {
+        if (next.power) cfg.power = next.power;
+        if (Array.isArray(next.segments)) cfg.segments = next.segments;
+        if ('abLoop' in next) cfg.abLoop = next.abLoop;
+        if ('deArrowTitle' in next) cfg.deArrowTitle = String(next.deArrowTitle || '');
+        applyPowerCss();
+        tick();
+        return true;
     }
 
     function setBackgroundChrome(on, fit = 'cover') {
@@ -191,9 +393,13 @@
         return true;
     }
 
+    applyPowerCss();
+    setInterval(tick, 250);
+
     window.__ytStudio = {
         readState,
         cmd,
+        configure,
         setBackgroundChrome,
     };
 })();

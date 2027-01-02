@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const H = require('../../addons/youtube-studio/helpers.cjs');
 const L = require('../../addons/youtube-studio/library.cjs');
+const P = require('../../addons/youtube-studio/powerpack.cjs');
 
 describe('youtube-studio helpers', () => {
     it('extracts video IDs from all YouTube URL shapes and bare IDs', () => {
@@ -160,5 +162,75 @@ describe('youtube-studio library, pins & resume', () => {
         assert.equal(res.videoId, 'dQw4w9WgXcQ');
         assert.equal(res.currentTime, 93);
         assert.equal(res.mode, 'background');
+    });
+});
+
+describe('youtube-studio powerpack (Batch 3)', () => {
+    it('blocks ad and ghost-play history URLs without touching normal video streams', () => {
+        assert.equal(P.shouldBlockAdRequest('https://googleads.g.doubleclick.net/pagead/id'), true);
+        assert.equal(P.shouldBlockAdRequest('https://www.youtube.com/pagead/interaction/'), true);
+        assert.equal(P.shouldBlockAdRequest('https://www.youtube.com/youtubei/v1/player/ad_break'), true);
+        assert.equal(P.shouldBlockAdRequest('https://rr1---sn.googlevideo.com/videoplayback?adformat=15_2_1'), true);
+        assert.equal(P.shouldBlockAdRequest('https://rr1---sn.googlevideo.com/videoplayback?itag=251&mime=audio/webm'), false);
+        assert.equal(P.shouldBlockAdRequest('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), false);
+
+        assert.equal(P.shouldBlockHistoryRequest('https://www.youtube.com/api/stats/watchtime?docid=abc'), true);
+        assert.equal(P.shouldBlockHistoryRequest('https://www.youtube.com/api/stats/playback?docid=abc'), true);
+        assert.equal(P.shouldBlockHistoryRequest('https://www.youtube.com/ptracking?video_id=abc'), true);
+        assert.equal(P.shouldBlockHistoryRequest('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), false);
+    });
+
+    it('normalizes A-B loop, bookmarks, start pages, and compact counts', () => {
+        assert.deepEqual(P.normalizeABLoop({ a: 12.34, b: 45.67 }), { a: 12.3, b: 45.7, active: true });
+        assert.deepEqual(P.normalizeABLoop({ a: 20, b: 10 }), { a: 20, b: null, active: false });
+        assert.equal(P.normalizeABLoop(null), null);
+
+        let r = P.addBookmark({}, 'dQw4w9WgXcQ', { time: 42.5, label: 'Chorus' });
+        assert.equal(r.ok, true);
+        r = P.addBookmark(r.map, 'dQw4w9WgXcQ', { time: 10, label: 'Intro' });
+        assert.equal(r.map.dQw4w9WgXcQ[0].label, 'Intro'); // sorted by time
+        const rm = P.removeBookmark(r.map, 'dQw4w9WgXcQ', r.map.dQw4w9WgXcQ[0].id);
+        assert.equal(rm.removed, true);
+        assert.equal(rm.map.dQw4w9WgXcQ.length, 1);
+
+        assert.equal(P.startPageUrl('subscriptions'), 'https://www.youtube.com/feed/subscriptions');
+        assert.equal(P.startPageUrl('music_library'), 'https://music.youtube.com/library');
+        assert.equal(P.formatCompactCount(4200), '4.2K');
+        assert.equal(P.formatCompactCount(1500000), '1.5M');
+        assert.equal(P.formatCompactCount(95), '95');
+    });
+
+    it('fetches SponsorBlock, Return YouTube Dislike, and DeArrow from mock endpoints using SHA-256 prefix', async () => {
+        const vid = 'dQw4w9WgXcQ';
+        const prefix = P.sha256Prefix(vid, 4);
+        const srv = http.createServer((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url.startsWith(`/api/skipSegments/${prefix}`)) {
+                return res.end(JSON.stringify([{ videoID: vid, segments: [{ UUID: 'u1', category: 'sponsor', segment: [30, 55] }] }]));
+            }
+            if (req.url.startsWith(`/votes?videoId=${vid}`)) {
+                return res.end(JSON.stringify({ likes: 99000, dislikes: 4200, rating: 4.8 }));
+            }
+            if (req.url.startsWith(`/api/branding/${prefix}`)) {
+                return res.end(JSON.stringify({ [vid]: { titles: [{ title: 'Clean Non-Clickbait Title', original: false }] } }));
+            }
+            res.end('{}');
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+        const base = `http://127.0.0.1:${srv.address().port}`;
+        try {
+            const segs = await P.fetchSponsorBlockSegments(vid, ['sponsor'], { apiBase: base });
+            assert.equal(segs.length, 1);
+            assert.equal(segs[0].start, 30);
+            assert.equal(segs[0].end, 55);
+
+            const ryd = await P.fetchReturnDislike(vid, { apiBase: base });
+            assert.equal(ryd.dislikes, 4200);
+
+            const da = await P.fetchDeArrowBranding(vid, { apiBase: base });
+            assert.equal(da.title, 'Clean Non-Clickbait Title');
+        } finally {
+            srv.close();
+        }
     });
 });

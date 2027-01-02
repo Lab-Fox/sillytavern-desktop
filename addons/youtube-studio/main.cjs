@@ -4,15 +4,21 @@ const fs = require('fs');
 const path = require('path');
 const H = require('./helpers.cjs');
 const L = require('./library.cjs');
+const P = require('./powerpack.cjs');
 
 let api = null;
 let view = null;
+let reqFilterHandle = null;
 let barBtn = null;
 let pollTimer = null;
 let settings = H.defaultSettings();
+let power = P.defaultPowerPack();
 let favorites = [];
 let pins = L.defaultPins();
 let resume = L.defaultResume();
+let abLoops = {};
+let bookmarks = {};
+
 let stContext = { avatar: '', charName: '', chatId: '' };
 let pinSuggestion = null;
 let dismissedPinKeys = new Set();
@@ -24,8 +30,20 @@ let preBgAudio = null;
 let minimizeSaved = null;
 let lastResumeSaveAt = 0;
 
+// Power-pack runtime state
+let blockedAds = 0;
+let blockedHistory = 0;
+let fetchedMetaVid = '';
+let currentSegments = [];
+let currentDislike = null;
+let currentDeArrow = null;
+let sbToast = null;
+let dismissedSbUuids = new Set();
+let testApiBases = {};
+
 let playback = {
     title: '',
+    originalTitle: '',
     author: '',
     thumbnail: '',
     videoId: '',
@@ -43,18 +61,13 @@ let playback = {
 let bridgeCode = '';
 let extraAllowedHosts = [];
 
-function persistSettings() {
-    try { api?.storage?.set('settings', settings); } catch { /* ignore */ }
-}
-function persistFavorites() {
-    try { api?.storage?.set('favorites', favorites); } catch { /* ignore */ }
-}
-function persistPins() {
-    try { api?.storage?.set('pins', pins); } catch { /* ignore */ }
-}
-function persistResume() {
-    try { api?.storage?.set('resume', resume); } catch { /* ignore */ }
-}
+function persistSettings() { try { api?.storage?.set('settings', settings); } catch { /* ignore */ } }
+function persistPower() { try { api?.storage?.set('power', power); } catch { /* ignore */ } }
+function persistFavorites() { try { api?.storage?.set('favorites', favorites); } catch { /* ignore */ } }
+function persistPins() { try { api?.storage?.set('pins', pins); } catch { /* ignore */ } }
+function persistResume() { try { api?.storage?.set('resume', resume); } catch { /* ignore */ } }
+function persistABLoops() { try { api?.storage?.set('abLoops', abLoops); } catch { /* ignore */ } }
+function persistBookmarks() { try { api?.storage?.set('bookmarks', bookmarks); } catch { /* ignore */ } }
 
 function sameMediaUrl(a, b) {
     if (!a || !b) return false;
@@ -74,6 +87,20 @@ function activeResumeOffer() {
     };
 }
 
+function currentVideoId() {
+    return playback.videoId || H.extractVideoId(playback.url || settings.lastUrl || '');
+}
+
+function currentABLoop() {
+    const vid = currentVideoId();
+    return vid && abLoops[vid] ? abLoops[vid] : null;
+}
+
+function currentBookmarks() {
+    const vid = currentVideoId();
+    return vid && Array.isArray(bookmarks[vid]) ? bookmarks[vid] : [];
+}
+
 function publicState() {
     const vs = view ? view.getState() : null;
     const curPin = L.resolvePin(pins, stContext);
@@ -90,6 +117,14 @@ function publicState() {
         pinBehavior: settings.pinBehavior,
         pill: { ...settings.pill },
         playback: { ...playback },
+        power: { ...power, declutter: { ...power.declutter }, sbCategories: [...power.sbCategories] },
+        stats: { blockedAds, blockedHistory },
+        segments: currentSegments.slice(),
+        dislike: currentDislike ? { ...currentDislike, formatted: P.formatCompactCount(currentDislike.dislikes) } : null,
+        deArrow: currentDeArrow ? { ...currentDeArrow } : null,
+        sbToast: sbToast ? { ...sbToast } : null,
+        abLoop: currentABLoop(),
+        bookmarks: currentBookmarks(),
         favorites: favorites.slice(),
         pins: L.listPins(pins),
         context: { ...stContext },
@@ -118,10 +153,19 @@ function broadcastState() {
     const s = publicState();
     updateBarButton();
     try { api?.sidepanel?.send({ type: 'state', state: s }); } catch { /* ignore */ }
-    try {
-        api?.pages?.run(`window.__stYtStudioPage?.render?.(${JSON.stringify(s)});`);
-    } catch { /* ignore */ }
+    try { api?.pages?.run(`window.__stYtStudioPage?.render?.(${JSON.stringify(s)});`); } catch { /* ignore */ }
     return s;
+}
+
+async function syncBridgeConfig() {
+    if (!view) return;
+    const payload = {
+        power,
+        segments: currentSegments,
+        abLoop: currentABLoop(),
+        deArrowTitle: (power.deArrow && currentDeArrow?.title) ? currentDeArrow.title : '',
+    };
+    await view.executeJavaScript(`window.__ytStudio?.configure?.(${JSON.stringify(payload)});`).catch(() => {});
 }
 
 async function injectBridge() {
@@ -129,15 +173,41 @@ async function injectBridge() {
     try {
         await view.executeJavaScript(bridgeCode);
         await view.executeJavaScript(`window.__ytStudio?.setBackgroundChrome?.(${settings.mode === 'background'}, ${JSON.stringify(settings.bg.fit)});`);
+        await syncBridgeConfig();
     } catch { /* page mid-navigation */ }
+}
+
+async function refreshVideoExtras(vid) {
+    if (!vid || vid === fetchedMetaVid) return;
+    fetchedMetaVid = vid;
+    currentSegments = [];
+    currentDislike = null;
+    currentDeArrow = null;
+    sbToast = null;
+    dismissedSbUuids.clear();
+
+    const sbBase = testApiBases.sponsorBlock || 'https://sponsor.ajay.app';
+    const rydBase = testApiBases.returnDislike || 'https://returnyoutubedislikeapi.com';
+    const daBase = testApiBases.deArrow || sbBase;
+
+    const [segs, ryd, da] = await Promise.all([
+        power.sponsorBlock ? P.fetchSponsorBlockSegments(vid, power.sbCategories, { apiBase: sbBase }) : Promise.resolve([]),
+        power.returnDislike ? P.fetchReturnDislike(vid, { apiBase: rydBase }) : Promise.resolve(null),
+        power.deArrow ? P.fetchDeArrowBranding(vid, { apiBase: daBase }) : Promise.resolve(null),
+    ]);
+
+    if (fetchedMetaVid !== vid) return; // video changed while fetching
+    currentSegments = segs;
+    currentDislike = ryd;
+    currentDeArrow = da;
+    await syncBridgeConfig();
+    broadcastState();
 }
 
 async function applyBackgroundAudio(entering) {
     if (!view) return;
     if (entering) {
-        if (!preBgAudio) {
-            preBgAudio = { volume: playback.volume, muted: playback.muted };
-        }
+        if (!preBgAudio) preBgAudio = { volume: playback.volume, muted: playback.muted };
         if (settings.bg.autoMute) {
             await view.executeJavaScript(`(() => { const v = document.querySelector('video'); if (v) v.muted = true; })()`).catch(() => {});
         } else if (settings.bg.ambientVolume !== null) {
@@ -165,7 +235,7 @@ function updateResumeSnapshot(force = false) {
         url,
         site: H.detectSite(url),
         videoId: playback.videoId || H.extractVideoId(url),
-        title: playback.title || resume.title,
+        title: playback.originalTitle || playback.title || resume.title,
         currentTime: Math.floor(Number(playback.currentTime) || 0),
         mode: settings.mode,
         updatedAt: now,
@@ -187,10 +257,20 @@ async function pollPlayback() {
             await view.executeJavaScript(`window.__ytStudio?.cmd?.('seek', { seconds: ${sec} })`).catch(() => {});
             res.currentTime = sec;
         }
+        const vid = res.videoId || H.extractVideoId(res.url || '');
+        if (vid && vid !== fetchedMetaVid) {
+            void refreshVideoExtras(vid);
+        }
+        if (res.lastSkipped && !dismissedSbUuids.has(res.lastSkipped.uuid)) {
+            if (!sbToast || sbToast.uuid !== res.lastSkipped.uuid) {
+                sbToast = res.lastSkipped;
+            }
+        }
         const changed = res.title !== playback.title
             || res.playing !== playback.playing
             || res.paused !== playback.paused
             || res.muted !== playback.muted
+            || res.playbackRate !== playback.playbackRate
             || res.videoId !== playback.videoId
             || Math.abs((res.currentTime || 0) - (playback.currentTime || 0)) >= 0.8;
         playback = { ...playback, ...res };
@@ -199,7 +279,7 @@ async function pollPlayback() {
             settings.site = H.detectSite(res.url);
         }
         updateResumeSnapshot(false);
-        if (changed) broadcastState();
+        if (changed || sbToast) broadcastState();
     } catch { /* view busy or navigating */ }
 }
 
@@ -233,7 +313,7 @@ async function handleMinimize(minimized) {
 
 function ensureView(initialUrl = null) {
     if (view) return view;
-    const url = initialUrl || settings.lastUrl || H.homeUrlFor(settings.site);
+    const url = initialUrl || settings.lastUrl || P.startPageUrl(power.startPage, settings.site);
     const allowedHosts = [...H.ALLOWED_HOSTS, ...extraAllowedHosts];
     view = api.webview.create({
         partition: 'addon-youtube-studio',
@@ -242,6 +322,17 @@ function ensureView(initialUrl = null) {
         pip: settings.pip,
         split: settings.split,
         url,
+    });
+    reqFilterHandle = view.addRequestFilter(details => {
+        if (power.adBlock && P.shouldBlockAdRequest(details.url)) {
+            blockedAds += 1;
+            return { cancel: true };
+        }
+        if (power.ghostPlay && P.shouldBlockHistoryRequest(details.url)) {
+            blockedHistory += 1;
+            return { cancel: true };
+        }
+        return null;
     });
     view.on('dom-ready', () => { void injectBridge(); });
     view.on('did-finish-load', () => { void injectBridge().then(pollPlayback); });
@@ -279,11 +370,8 @@ async function setMode(nextMode) {
     const v = ensureView();
     v.setMode(mode, { pip: settings.pip, split: settings.split });
     await injectBridge();
-    if (mode === 'background' && prevMode !== 'background') {
-        await applyBackgroundAudio(true);
-    } else if (prevMode === 'background' && mode !== 'background') {
-        await applyBackgroundAudio(false);
-    }
+    if (mode === 'background' && prevMode !== 'background') await applyBackgroundAudio(true);
+    else if (prevMode === 'background' && mode !== 'background') await applyBackgroundAudio(false);
     updateResumeSnapshot(true);
     return broadcastState();
 }
@@ -339,6 +427,10 @@ async function runCmd(action, payload = {}) {
     }
     await injectBridge();
     await view.executeJavaScript(`window.__ytStudio?.cmd?.(${JSON.stringify(String(action))}, ${JSON.stringify(payload || {})})`);
+    if (action === 'setSpeed' && payload?.speed) {
+        power = P.mergePowerPack({ ...power, rememberSpeed: Number(payload.speed) });
+        persistPower();
+    }
     await new Promise(r => setTimeout(r, 80));
     await pollPlayback();
     return broadcastState();
@@ -366,9 +458,7 @@ async function setBg(patch = {}) {
     persistSettings();
     if (view && settings.mode === 'background') {
         await view.executeJavaScript(`window.__ytStudio?.setBackgroundChrome?.(true, ${JSON.stringify(settings.bg.fit)});`).catch(() => {});
-        if ('autoMute' in patch || 'ambientVolume' in patch) {
-            await applyBackgroundAudio(true);
-        }
+        if ('autoMute' in patch || 'ambientVolume' in patch) await applyBackgroundAudio(true);
     }
     return broadcastState();
 }
@@ -385,6 +475,101 @@ function setMinimizeAction(action) {
     settings.minimizeAction = merged.minimizeAction;
     persistSettings();
     return broadcastState();
+}
+
+// ---------- Batch 3 Power Pack handlers ----------
+
+async function setPower(patch = {}) {
+    const nextDeclutter = patch.declutter ? { ...power.declutter, ...patch.declutter } : power.declutter;
+    const prev = power;
+    power = P.mergePowerPack({ ...power, ...patch, declutter: nextDeclutter });
+    persistPower();
+    const vid = currentVideoId();
+    const needRefetch = vid && (
+        prev.sponsorBlock !== power.sponsorBlock
+        || JSON.stringify(prev.sbCategories) !== JSON.stringify(power.sbCategories)
+        || prev.returnDislike !== power.returnDislike
+        || prev.deArrow !== power.deArrow
+    );
+    if (needRefetch) {
+        fetchedMetaVid = '';
+        await refreshVideoExtras(vid);
+    } else {
+        await syncBridgeConfig();
+    }
+    if (view && 'rememberSpeed' in patch) {
+        await view.executeJavaScript(`window.__ytStudio?.cmd?.('setSpeed', { speed: ${power.rememberSpeed} })`).catch(() => {});
+    }
+    return broadcastState();
+}
+
+async function sbUnskip(uuid) {
+    const target = String(uuid || sbToast?.uuid || '');
+    if (target) dismissedSbUuids.add(target);
+    sbToast = null;
+    if (view && target) {
+        await view.executeJavaScript(`window.__ytStudio?.cmd?.('unskip', { uuid: ${JSON.stringify(target)} })`).catch(() => {});
+        await pollPlayback();
+    }
+    return broadcastState();
+}
+
+function sbDismissToast() {
+    if (sbToast?.uuid) dismissedSbUuids.add(sbToast.uuid);
+    sbToast = null;
+    return broadcastState();
+}
+
+async function abSetPoint(which, explicitTime = null) {
+    const vid = currentVideoId();
+    if (!vid) throw new Error('Play a video first to set an A-B loop.');
+    const t = Number.isFinite(Number(explicitTime)) ? Number(explicitTime) : Number(playback.currentTime || 0);
+    const prev = abLoops[vid] || { a: null, b: null };
+    const next = P.normalizeABLoop(which === 'a' ? { a: t, b: prev.b } : { a: prev.a ?? 0, b: t });
+    if (next) abLoops[vid] = next;
+    else delete abLoops[vid];
+    persistABLoops();
+    await syncBridgeConfig();
+    return broadcastState();
+}
+
+async function abClear() {
+    const vid = currentVideoId();
+    if (vid && abLoops[vid]) {
+        delete abLoops[vid];
+        persistABLoops();
+        await syncBridgeConfig();
+    }
+    return broadcastState();
+}
+
+function bmAdd(raw = {}) {
+    const vid = currentVideoId();
+    const time = Number.isFinite(Number(raw?.time)) ? Number(raw.time) : Number(playback.currentTime || 0);
+    const res = P.addBookmark(bookmarks, vid, { time, label: raw?.label || '' });
+    if (!res.ok) throw new Error(res.error);
+    bookmarks = res.map;
+    persistBookmarks();
+    return broadcastState();
+}
+
+function bmRemove(bookmarkId) {
+    const vid = currentVideoId();
+    const res = P.removeBookmark(bookmarks, vid, bookmarkId);
+    if (res.removed) {
+        bookmarks = res.map;
+        persistBookmarks();
+    }
+    return broadcastState();
+}
+
+async function bmJump(time) {
+    return runCmd('seek', { seconds: Number(time) || 0 });
+}
+
+async function openStartPage() {
+    const url = P.startPageUrl(power.startPage, settings.site);
+    return loadTarget(url);
 }
 
 // ---------- Favorites ----------
@@ -417,10 +602,7 @@ function favAdd(raw = {}) {
 
 function favRemove(id) {
     const res = L.removeFavorite(favorites, id);
-    if (res.removed) {
-        favorites = res.list;
-        persistFavorites();
-    }
+    if (res.removed) { favorites = res.list; persistFavorites(); }
     return broadcastState();
 }
 
@@ -483,15 +665,9 @@ function pinCurrent(opts = {}) {
     const chatId = String(opts.chatId || stContext.chatId || '').trim();
     const label = opts.label || (scope === 'chat' ? `${stContext.charName || avatar} / ${chatId}` : (stContext.charName || avatar));
     const res = L.setPin(pins, {
-        scope,
-        avatar,
-        chatId,
-        label,
+        scope, avatar, chatId, label,
         title: opts.title || playback.title || url,
-        url,
-        site: settings.site,
-        videoId: playback.videoId,
-        thumbnail: playback.thumbnail,
+        url, site: settings.site, videoId: playback.videoId, thumbnail: playback.thumbnail,
         mode: opts.mode || (settings.mode !== 'hidden' ? settings.mode : 'background'),
     }, { extraHosts: extraAllowedHosts });
     if (!res.ok) throw new Error(res.error);
@@ -505,9 +681,7 @@ function pinRemove(spec = {}) {
     const res = L.removePin(pins, spec);
     if (res.removed) {
         pins = res.pins;
-        if (pinSuggestion && pinSuggestion.scope === spec.scope && pinSuggestion.key === spec.key) {
-            pinSuggestion = null;
-        }
+        if (pinSuggestion && pinSuggestion.scope === spec.scope && pinSuggestion.key === spec.key) pinSuggestion = null;
         persistPins();
     }
     return broadcastState();
@@ -555,7 +729,6 @@ function resumeDismiss() {
     return broadcastState();
 }
 
-// Helper to handle both api.pages.handle(page, ...args) and api.sidepanel.handle(...args)
 function arg0(a, b) {
     const isPage = a && typeof a === 'object' && typeof a.run === 'function' && 'url' in a;
     return isPage ? b : a;
@@ -576,6 +749,16 @@ function registerHandlers(target) {
     target.handle('setBg', (a, b) => setBg(arg0(a, b)));
     target.handle('setPill', (a, b) => setPill(arg0(a, b)));
     target.handle('setMinimizeAction', (a, b) => setMinimizeAction(arg0(a, b)));
+    target.handle('setPower', (a, b) => setPower(arg0(a, b) || {}));
+    target.handle('sbUnskip', (a, b) => sbUnskip(arg0(a, b)));
+    target.handle('sbDismissToast', () => sbDismissToast());
+    target.handle('abSetA', (a, b) => abSetPoint('a', arg0(a, b)));
+    target.handle('abSetB', (a, b) => abSetPoint('b', arg0(a, b)));
+    target.handle('abClear', () => abClear());
+    target.handle('bmAdd', (a, b) => bmAdd(arg0(a, b) || {}));
+    target.handle('bmRemove', (a, b) => bmRemove(arg0(a, b)));
+    target.handle('bmJump', (a, b) => bmJump(arg0(a, b)));
+    target.handle('openStartPage', () => openStartPage());
     target.handle('favSaveCurrent', (a, b) => favSaveCurrent(arg0(a, b) || {}));
     target.handle('favAdd', (a, b) => favAdd(arg0(a, b) || {}));
     target.handle('favRemove', (a, b) => favRemove(arg0(a, b)));
@@ -603,11 +786,17 @@ function registerHandlers(target) {
 exports.activate = function activate(addonApi) {
     api = addonApi;
     settings = H.mergeSettings(api.storage.get('settings', null));
+    power = P.mergePowerPack(api.storage.get('power', null));
     const testHosts = api.storage.get('testAllowedHosts', null);
     extraAllowedHosts = Array.isArray(testHosts) ? testHosts.map(String) : [];
+    const savedBases = api.storage.get('testApiBases', null);
+    testApiBases = savedBases && typeof savedBases === 'object' ? savedBases : {};
     favorites = L.normalizeFavoritesList(api.storage.get('favorites', []), { extraHosts: extraAllowedHosts });
     pins = L.normalizePins(api.storage.get('pins', null), { extraHosts: extraAllowedHosts });
     resume = L.normalizeResume(api.storage.get('resume', null));
+    const savedAB = api.storage.get('abLoops', {});
+    abLoops = savedAB && typeof savedAB === 'object' ? savedAB : {};
+    bookmarks = P.normalizeBookmarksMap(api.storage.get('bookmarks', {}));
 
     stContext = { avatar: '', charName: '', chatId: '' };
     pinSuggestion = null;
@@ -618,6 +807,14 @@ exports.activate = function activate(addonApi) {
     pendingResumeSeek = null;
     preBgAudio = null;
     minimizeSaved = null;
+    blockedAds = 0;
+    blockedHistory = 0;
+    fetchedMetaVid = '';
+    currentSegments = [];
+    currentDislike = null;
+    currentDeArrow = null;
+    sbToast = null;
+    dismissedSbUuids = new Set();
 
     bridgeCode = fs.readFileSync(path.join(api.dir, 'yt-bridge.js'), 'utf8');
     const pageCss = fs.readFileSync(path.join(api.dir, 'page.css'), 'utf8');
@@ -639,9 +836,7 @@ exports.activate = function activate(addonApi) {
         active: false,
         playing: false,
         click: () => {
-            if (!view || settings.mode === 'hidden') {
-                return setMode(settings.lastVisibleMode || 'pip');
-            }
+            if (!view || settings.mode === 'hidden') return setMode(settings.lastVisibleMode || 'pip');
             return setMode('hidden');
         },
     });
@@ -658,10 +853,8 @@ exports.deactivate = function deactivate() {
     updateResumeSnapshot(true);
     clearInterval(pollTimer);
     pollTimer = null;
-    if (view) {
-        try { view.destroy(); } catch { /* ignore */ }
-        view = null;
-    }
+    if (reqFilterHandle) { try { reqFilterHandle.remove(); } catch { /* ignore */ } reqFilterHandle = null; }
+    if (view) { try { view.destroy(); } catch { /* ignore */ } view = null; }
     try { api?.pages?.run('window.__stYtStudioPage?.destroy?.();'); } catch { /* ignore */ }
     barBtn = null;
     api = null;

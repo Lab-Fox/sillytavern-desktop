@@ -123,7 +123,10 @@
             <div class="ytp-body">
                 <div class="ytp-scrub-row">
                     <span class="ytp-cur">0:00</span>
-                    <input type="range" class="ytp-scrub" min="0" max="1000" value="0" aria-label="Seek">
+                    <div class="ytp-scrub-wrap">
+                        <div class="ytp-markers"></div>
+                        <input type="range" class="ytp-scrub" min="0" max="1000" value="0" aria-label="Seek">
+                    </div>
                     <span class="ytp-dur">0:00</span>
                 </div>
                 <div class="ytp-row">
@@ -131,6 +134,7 @@
                     <button type="button" data-act="playMain" title="Play / Pause">&#9654;</button>
                     <button type="button" data-act="next" title="Next">&#9197;</button>
                     <button type="button" data-act="loop" title="Loop">&#8635;</button>
+                    <button type="button" data-act="speed" title="Cycle Playback Speed">1x</button>
                     <button type="button" data-act="mute" title="Mute">&#9834;</button>
                     <input type="range" class="ytp-vol" min="0" max="100" value="100" aria-label="Volume">
                     <button type="button" data-act="favDrawer" title="Favorites &amp; Ambience">&#9733;</button>
@@ -210,6 +214,12 @@
                 invoke('cmd', 'next').then(render).catch(() => {});
             } else if (act === 'loop') {
                 invoke('cmd', 'toggleLoop').then(render).catch(() => {});
+            } else if (act === 'speed') {
+                const steps = [1, 1.25, 1.5, 2, 0.75];
+                const cur = Number(state?.playback?.playbackRate || 1);
+                const idx = steps.findIndex(x => Math.abs(x - cur) < 0.05);
+                const next = steps[(idx + 1) % steps.length];
+                invoke('cmd', 'setSpeed', { speed: next }).then(render).catch(() => {});
             } else if (act === 'mute') {
                 invoke('cmd', 'toggleMute').then(render).catch(() => {});
             } else if (act === 'favDrawer') {
@@ -223,10 +233,12 @@
             } else if (act === 'panel') {
                 invoke('openPanel').catch(() => {});
             } else if (act === 'bannerAccept') {
-                if (state?.pinSuggestion) invoke('pinApply').then(render).catch(() => {});
+                if (state?.sbToast) invoke('sbUnskip', state.sbToast.uuid).then(render).catch(() => {});
+                else if (state?.pinSuggestion) invoke('pinApply').then(render).catch(() => {});
                 else if (state?.resumeOffer) invoke('resumeNow').then(render).catch(() => {});
             } else if (act === 'bannerDismiss') {
-                if (state?.pinSuggestion) invoke('pinDismiss').then(render).catch(() => {});
+                if (state?.sbToast) invoke('sbDismissToast').then(render).catch(() => {});
+                else if (state?.pinSuggestion) invoke('pinDismiss').then(render).catch(() => {});
                 else if (state?.resumeOffer) invoke('resumeDismiss').then(render).catch(() => {});
             }
         });
@@ -248,11 +260,52 @@
         return el;
     }
 
+    const SB_COLORS = {
+        sponsor: '#00d400',
+        selfpromo: '#ffff00',
+        intro: '#00ffff',
+        outro: '#0202ed',
+        interaction: '#cc00ff',
+        music_offtopic: '#ff9900',
+    };
+
+    function renderMarkers(el, s) {
+        const box = el.querySelector('.ytp-markers');
+        if (!box) return;
+        box.replaceChildren();
+        const dur = Number(s?.playback?.duration) || 0;
+        if (dur <= 0) return;
+        for (const seg of (s.segments || [])) {
+            const left = Math.max(0, Math.min(100, (seg.start / dur) * 100));
+            const width = Math.max(0.8, Math.min(100 - left, ((seg.end - seg.start) / dur) * 100));
+            const m = document.createElement('div');
+            m.className = 'ytp-seg';
+            m.style.left = `${left}%`;
+            m.style.width = `${width}%`;
+            m.style.background = SB_COLORS[seg.category] || '#00d400';
+            box.appendChild(m);
+        }
+        const ab = s.abLoop;
+        if (ab && ab.active && Number.isFinite(ab.a) && Number.isFinite(ab.b)) {
+            const left = Math.max(0, Math.min(100, (ab.a / dur) * 100));
+            const width = Math.max(1, Math.min(100 - left, ((ab.b - ab.a) / dur) * 100));
+            const m = document.createElement('div');
+            m.className = 'ytp-seg ab';
+            m.style.left = `${left}%`;
+            m.style.width = `${width}%`;
+            box.appendChild(m);
+        }
+    }
+
     function renderBanner(el, s) {
         const banner = el.querySelector('.ytp-banner');
         const text = el.querySelector('.ytp-banner-text');
         const accept = el.querySelector('[data-act="bannerAccept"]');
-        if (s.pinSuggestion) {
+        if (s.sbToast) {
+            text.textContent = `SponsorBlock skipped ${s.sbToast.category}`;
+            accept.textContent = 'Unskip';
+            banner.hidden = false;
+        } else if (s.pinSuggestion) {
             text.textContent = `Pinned (${s.pinSuggestion.scope}): ${s.pinSuggestion.title}`;
             accept.textContent = 'Switch';
             banner.hidden = false;
@@ -312,7 +365,11 @@
         const subEl = el.querySelector('.ytp-sub');
         const thumbEl = el.querySelector('.ytp-thumb');
         titleEl.textContent = p.title || (state.site === 'music' ? 'YouTube Music' : 'YouTube Studio');
-        subEl.textContent = p.author || (state.loaded ? (state.mode === 'hidden' ? 'Audio mode' : `Mode: ${state.mode}`) : 'Click PiP, Full, or BG to open');
+        const subParts = [p.author || (state.loaded ? (state.mode === 'hidden' ? 'Audio mode' : `Mode: ${state.mode}`) : 'Click PiP, Full, or BG to open')];
+        if (state.dislike?.formatted) subParts.push(`Dislikes: ${state.dislike.formatted}`);
+        if (state.power?.ghostPlay) subParts.push('Ghost');
+        if (state.abLoop?.active) subParts.push(`A-B ${fmt(state.abLoop.a)}-${fmt(state.abLoop.b)}`);
+        subEl.textContent = subParts.join(' • ');
 
         if (p.thumbnail) {
             if (thumbEl.getAttribute('src') !== p.thumbnail) thumbEl.src = p.thumbnail;
@@ -326,6 +383,13 @@
         el.querySelector('[data-act="playMain"]').innerHTML = playGlyph;
         el.querySelector('[data-act="collapse"]').innerHTML = state.pill?.collapsed ? '&#9652;' : '&#9662;';
         el.querySelector('[data-act="loop"]').classList.toggle('on', Boolean(p.loop));
+        const speedBtn = el.querySelector('[data-act="speed"]');
+        if (speedBtn) {
+            const spd = Number(p.playbackRate || 1);
+            speedBtn.textContent = `${spd}x`;
+            speedBtn.classList.toggle('on', Math.abs(spd - 1) > 0.01);
+        }
+        renderMarkers(el, state);
         const muteBtn = el.querySelector('[data-act="mute"]');
         muteBtn.classList.toggle('on', Boolean(p.muted));
         muteBtn.title = p.muted ? 'Unmute' : 'Mute';

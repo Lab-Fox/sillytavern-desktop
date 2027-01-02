@@ -20,6 +20,92 @@
         }
     }
 
+    function fmt(sec) {
+        const n = Number(sec);
+        if (!Number.isFinite(n) || n < 0) return '0:00';
+        const total = Math.floor(n);
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = String(total % 60).padStart(2, '0');
+        return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+    }
+
+    function renderPower(s) {
+        const pw = s.power || {};
+        const dec = pw.declutter || {};
+        $('chkAdBlock').checked = pw.adBlock !== false;
+        $('chkGhost').checked = Boolean(pw.ghostPlay);
+        $('chkNeverNag').checked = pw.neverNag !== false;
+        $('statAds').textContent = s.stats?.blockedAds ? `(${s.stats.blockedAds} blocked)` : '';
+        $('statHist').textContent = s.stats?.blockedHistory ? `(${s.stats.blockedHistory} blocked)` : '';
+
+        $('chkSB').checked = pw.sponsorBlock !== false;
+        const cats = new Set(pw.sbCategories || []);
+        for (const b of $('sbCatBtns').querySelectorAll('[data-sb]')) {
+            b.classList.toggle('on', cats.has(b.dataset.sb));
+        }
+        $('chkRYD').checked = pw.returnDislike !== false;
+        $('rydInfo').textContent = s.dislike?.formatted ? `(${s.dislike.formatted} dislikes)` : '';
+        $('chkDeArrow').checked = Boolean(pw.deArrow);
+
+        $('selQuality').value = pw.rememberQuality || 'auto';
+        $('selSpeed').value = String(pw.rememberSpeed || 1);
+        $('chkRemRepeat').checked = Boolean(pw.rememberRepeat);
+        $('chkOrigAudio').checked = pw.forceOriginalAudio !== false;
+        $('selStartPage').value = pw.startPage || 'home';
+
+        $('chkHideShorts').checked = Boolean(dec.hideShorts);
+        $('chkHideEnd').checked = dec.hideEndScreens !== false;
+        $('chkHideInfo').checked = dec.hideInfoCards !== false;
+        $('chkHideHover').checked = Boolean(dec.hideHoverPreviews);
+        $('chkHideGlow').checked = Boolean(dec.hideAmbientGlow);
+
+        const ab = s.abLoop;
+        if (ab && (ab.a != null || ab.b != null)) {
+            $('abStatus').textContent = ab.active
+                ? `Looping ${fmt(ab.a)} -> ${fmt(ab.b)}`
+                : `A: ${ab.a != null ? fmt(ab.a) : '-'}  B: ${ab.b != null ? fmt(ab.b) : '-'}`;
+        } else {
+            $('abStatus').textContent = 'No A-B loop set for current video.';
+        }
+
+        const box = $('bmList');
+        box.replaceChildren();
+        const bms = Array.isArray(s.bookmarks) ? s.bookmarks : [];
+        if (!bms.length) {
+            const empty = document.createElement('div');
+            empty.className = 'status';
+            empty.textContent = 'No bookmarks on this video yet.';
+            box.appendChild(empty);
+            return;
+        }
+        for (const bm of bms) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const t = document.createElement('div');
+            t.className = 'item-title';
+            t.textContent = bm.label;
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = fmt(bm.time);
+            meta.append(t, sub);
+            const bJump = document.createElement('button');
+            bJump.type = 'button';
+            bJump.className = 'sm';
+            bJump.textContent = 'Jump';
+            bJump.onclick = () => inv('bmJump', bm.time).then(render, showErr);
+            const bDel = document.createElement('button');
+            bDel.type = 'button';
+            bDel.className = 'sm';
+            bDel.textContent = '×';
+            bDel.onclick = () => inv('bmRemove', bm.id).then(render, showErr);
+            row.append(meta, bJump, bDel);
+            box.appendChild(row);
+        }
+    }
+
     function renderPins(s) {
         const ctx = s.context || {};
         if (ctx.avatar) {
@@ -170,6 +256,7 @@
 
         $('btnPillToggle').textContent = `Floating Pill: ${s.pill?.visible === false ? 'Off' : 'On'}`;
 
+        renderPower(s);
         renderPins(s);
         renderFavorites(s);
     }
@@ -218,6 +305,40 @@
     $('selMinimize').addEventListener('change', () => inv('setMinimizeAction', $('selMinimize').value).then(render, showErr));
     $('btnResumeNow').onclick = () => inv('resumeNow').then(render, showErr);
     $('btnPillToggle').onclick = () => inv('setPill', { visible: state?.pill?.visible === false }).then(render, showErr);
+
+    // Power tab handlers
+    $('chkAdBlock').addEventListener('change', () => inv('setPower', { adBlock: $('chkAdBlock').checked }).then(render, showErr));
+    $('chkGhost').addEventListener('change', () => inv('setPower', { ghostPlay: $('chkGhost').checked }).then(render, showErr));
+    $('chkNeverNag').addEventListener('change', () => inv('setPower', { neverNag: $('chkNeverNag').checked }).then(render, showErr));
+    $('chkSB').addEventListener('change', () => inv('setPower', { sponsorBlock: $('chkSB').checked }).then(render, showErr));
+    $('sbCatBtns').addEventListener('click', e => {
+        const b = e.target.closest('[data-sb]');
+        if (!b || !state) return;
+        const set = new Set(state.power?.sbCategories || []);
+        if (set.has(b.dataset.sb)) set.delete(b.dataset.sb); else set.add(b.dataset.sb);
+        inv('setPower', { sbCategories: [...set] }).then(render, showErr);
+    });
+    $('chkRYD').addEventListener('change', () => inv('setPower', { returnDislike: $('chkRYD').checked }).then(render, showErr));
+    $('chkDeArrow').addEventListener('change', () => inv('setPower', { deArrow: $('chkDeArrow').checked }).then(render, showErr));
+    $('selQuality').addEventListener('change', () => inv('setPower', { rememberQuality: $('selQuality').value }).then(render, showErr));
+    $('selSpeed').addEventListener('change', () => inv('setPower', { rememberSpeed: Number($('selSpeed').value) }).then(render, showErr));
+    $('chkRemRepeat').addEventListener('change', () => inv('setPower', { rememberRepeat: $('chkRemRepeat').checked }).then(render, showErr));
+    $('chkOrigAudio').addEventListener('change', () => inv('setPower', { forceOriginalAudio: $('chkOrigAudio').checked }).then(render, showErr));
+    $('selStartPage').addEventListener('change', () => inv('setPower', { startPage: $('selStartPage').value }).then(render, showErr));
+    $('btnGoStart').onclick = () => inv('openStartPage').then(render, showErr);
+    $('chkHideShorts').addEventListener('change', () => inv('setPower', { declutter: { hideShorts: $('chkHideShorts').checked } }).then(render, showErr));
+    $('chkHideEnd').addEventListener('change', () => inv('setPower', { declutter: { hideEndScreens: $('chkHideEnd').checked } }).then(render, showErr));
+    $('chkHideInfo').addEventListener('change', () => inv('setPower', { declutter: { hideInfoCards: $('chkHideInfo').checked } }).then(render, showErr));
+    $('chkHideHover').addEventListener('change', () => inv('setPower', { declutter: { hideHoverPreviews: $('chkHideHover').checked } }).then(render, showErr));
+    $('chkHideGlow').addEventListener('change', () => inv('setPower', { declutter: { hideAmbientGlow: $('chkHideGlow').checked } }).then(render, showErr));
+    $('btnSetA').onclick = () => { showErr(''); inv('abSetA').then(render, showErr); };
+    $('btnSetB').onclick = () => { showErr(''); inv('abSetB').then(render, showErr); };
+    $('btnClearAB').onclick = () => { showErr(''); inv('abClear').then(render, showErr); };
+    $('bmForm').addEventListener('submit', e => {
+        e.preventDefault();
+        showErr('');
+        inv('bmAdd', { label: $('bmLabelIn').value }).then(s => { $('bmLabelIn').value = ''; render(s); }, showErr);
+    });
 
     $('pinBehBtns').addEventListener('click', e => { const b = e.target.closest('[data-pbeh]'); if (b) inv('setPinBehavior', b.dataset.pbeh).then(render, showErr); });
     $('btnPinChar').onclick = () => { showErr(''); inv('pinCurrent', { scope: 'character', mode: $('selPinMode').value }).then(render, showErr); };
