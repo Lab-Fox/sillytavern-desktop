@@ -2,10 +2,38 @@
 /* ---- The chat (Batch 21), with page/layout.css (pagekit.js readPart). Only while the
    strip is on. SillyTavern's own buttons, put in one quiet row; nothing is moved in the page. */
 
-/* 21.3 A page to read. Who never touched SillyTavern's chat width (50%) gets about 75
-   letters a line; any other width counts as set. (class: page/layout.js) */
+/* 21.3 A page to read. Who never touched SillyTavern's chat width gets about 75 letters
+   a line; any width somebody set counts. (class: page/chatwidth.js) */
 body.stdesk-plus-layout.stdesk-plus-strip.stdesk-read-page:not(.waifuMode) {
     --stdesk-read-w: max(640px, calc(var(--mainFontSize, 15px) * 42));
+}
+
+/* "Automatic" under SillyTavern's two fields for the chat width (page/chatwidth.js) */
+.stdesk-width-auto {
+    margin-top: 5px;
+    padding: 2px 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 9px;
+    background: none;
+    color: var(--SmartThemeBodyColor);
+    font: inherit;
+    font-size: 0.85em;
+    cursor: pointer;
+    opacity: 0.8;
+}
+
+.stdesk-width-auto:is(:hover, [aria-pressed="true"]) {
+    opacity: 1;
+}
+
+.stdesk-width-auto[aria-pressed="true"] {
+    border-color: var(--SmartThemeQuoteColor);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 20%, transparent);
+}
+
+.stdesk-width-auto:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline-offset: 1px;
 }
 
 /* One sheet: the chat's own background goes on behind the text box. */

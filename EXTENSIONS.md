@@ -272,6 +272,8 @@ The page is your own HTML, loaded from your folder, without Node access and with
 - `desktopPanel.tab()`: the SillyTavern tab beside the panel, `{ kind, url, folder }`. `kind` is `'main'`, `'readonly'`, `'port'` (a second server, same folder), `'other'` (another install), `'remote'` or `'web'`; `folder` is null for the last two.
 - `desktopPanel.onTab(fn)`: `fn()` when the window shows another tab; call `tab()` again.
 
+**The X that closes the panel** (app 1.9.3): put `<button data-desktop-close hidden></button>` last in the first row of your page. The app gives it its look, its text and its click; an older app leaves it hidden. A page without it gets a thin row with the X above it.
+
 In your main module, `api.sidepanel.badge(count)` shows an amber count (0–9999; 0 hides it) on the top-bar and left-bar Add-ons buttons and in the menu (needs app 1.9.2).
 
 ## Character form buttons

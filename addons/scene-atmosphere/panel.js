@@ -43,6 +43,12 @@
         btnReset: $('btnReset'),
         suggestBar: $('suggestBar'),
         suggestText: $('suggestText'),
+        btnHelp: $('btnHelp'),
+        helpBox: $('helpBox'),
+        btnHelpOk: $('btnHelpOk'),
+        modeSays: $('modeSays'),
+        nowDots: $('nowDots'),
+        btnEditNow: $('btnEditNow'),
         btnSuggestApply: $('btnSuggestApply'),
         btnSuggestDismiss: $('btnSuggestDismiss'),
         tabScene: $('tabScene'),
@@ -114,8 +120,30 @@
         edErr: $('edErr'),
     };
 
+    // (a built-in theme somebody edited is there once: as they left it)
     function allThemes() {
-        return [...state.customThemes, ...state.builtinThemes];
+        return [...state.customThemes, ...state.builtinThemes.filter(b => !state.customThemes.some(c => c.id === b.id))];
+    }
+    const isChanged = t => !t.builtin && state.builtinThemes.some(b => b.id === t.id);
+    const originOf = t => (t.builtin ? 'Built-in' : isChanged(t) ? 'Changed by you' : 'Yours');
+    const words = list => list.map(s => s.replace(/_/g, ' ')).join(', ');
+    const MODE_SAYS = {
+        manual: 'The theme stays until you pick another one.',
+        suggest: 'When the story goes to another place, this panel offers the theme that fits.',
+        auto: 'When the story goes to another place, the theme changes by itself.',
+    };
+    function dotsInto(box, t) {
+        box.textContent = '';
+        for (const c of t ? [t.palette?.chatTint, t.palette?.quote, t.palette?.body] : []) {
+            const d = document.createElement('span');
+            d.className = 'dot';
+            d.style.background = c || '#333';
+            box.appendChild(d);
+        }
+    }
+    function showHelp(yes) {
+        el.helpBox.hidden = !yes;
+        el.btnHelp.setAttribute('aria-expanded', String(yes));
     }
 
     function findTheme(id) {
@@ -158,15 +186,22 @@
         const mode = state.settings.mode || 'manual';
         for (const btn of [el.modeManual, el.modeSuggest, el.modeAuto]) {
             btn.classList.toggle('active', btn.dataset.mode === mode);
+            btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
         }
+        el.modeSays.textContent = state.settings.pinned && mode !== 'manual' ? 'You keep the theme that is on: it stays until you let it go.' : MODE_SAYS[mode] || '';
         el.btnPin.classList.toggle('pinned', Boolean(state.settings.pinned));
-        el.btnPin.textContent = state.settings.pinned ? 'Pinned' : 'Pin';
+        el.btnPin.setAttribute('aria-pressed', String(Boolean(state.settings.pinned)));
+        el.btnPin.textContent = state.settings.pinned ? 'Kept' : 'Keep it';
         el.chkAmbient.checked = Boolean(state.settings.ambientEnabled);
         el.chkAutoBg.checked = Boolean(state.settings.autoApplyLinkedBg);
         el.btnUndoBg.disabled = state.bgUndoStack.length === 0;
 
         const cur = state.activeThemeId ? findTheme(state.activeThemeId) : null;
-        el.activeThemeLabel.textContent = cur ? `Active: ${cur.name}` : 'Off';
+        el.activeThemeLabel.textContent = cur ? cur.name : 'No theme on';
+        el.activeThemeLabel.title = cur ? cur.description || '' : '';
+        dotsInto(el.nowDots, cur);
+        el.btnEditNow.hidden = el.btnReset.hidden = !cur;
+        el.btnPin.hidden = mode === 'manual' || (!cur && !state.settings.pinned);
     }
 
     function updateTabs() {
@@ -226,7 +261,8 @@
 
             const sub = document.createElement('div');
             sub.className = 'swatch-sub';
-            sub.textContent = `${t.badge || (t.builtin ? 'Built-in' : 'Custom')} · ${t.style?.font || 'inherit'}`;
+            sub.textContent = isChanged(t) ? 'Changed by you' : t.builtin ? t.badge || '' : 'Yours';
+            if (t.description) btn.title = t.description;
 
             btn.appendChild(dots);
             btn.appendChild(name);
@@ -577,7 +613,7 @@
             name.textContent = t.name;
             const badge = document.createElement('span');
             badge.className = 'badge ' + (t.builtin ? 'muted' : 'accent');
-            badge.textContent = t.builtin ? 'Built-in' : 'Custom';
+            badge.textContent = originOf(t);
             head.appendChild(dots);
             head.appendChild(name);
             head.appendChild(badge);
@@ -585,31 +621,30 @@
             const meta = document.createElement('div');
             meta.className = 'theme-row-meta';
             const trigParts = [];
-            if (t.triggers?.eras?.length) trigParts.push(`Era: ${t.triggers.eras.join(', ')}`);
-            if (t.triggers?.locations?.length) trigParts.push(`Loc: ${t.triggers.locations.join(', ')}`);
-            if (t.triggers?.keywords?.length) trigParts.push(`Keys: ${t.triggers.keywords.slice(0, 4).join(', ')}`);
-            meta.textContent = trigParts.join(' · ') || t.description || '';
+            if (t.triggers?.eras?.length) trigParts.push(words(t.triggers.eras));
+            if (t.triggers?.locations?.length) trigParts.push(words(t.triggers.locations));
+            if (t.triggers?.keywords?.length) trigParts.push(t.triggers.keywords.slice(0, 4).join(', '));
+            meta.textContent = trigParts.length ? `Fits: ${trigParts.join('; ')}` : t.description || '';
 
             const actions = document.createElement('div');
             actions.className = 'theme-row-actions';
 
             const btnUse = document.createElement('button');
             btnUse.className = 'sm primary';
-            btnUse.textContent = 'Apply';
+            btnUse.textContent = 'Use';
             btnUse.addEventListener('click', () => applyTheme(t.id));
             actions.appendChild(btnUse);
 
-            if (!t.builtin) {
-                const btnEdit = document.createElement('button');
-                btnEdit.className = 'sm';
-                btnEdit.textContent = 'Edit';
-                btnEdit.addEventListener('click', () => openEditor(t, { isNew: false }));
-                actions.appendChild(btnEdit);
-            }
+            const btnEdit = document.createElement('button');
+            btnEdit.className = 'sm';
+            btnEdit.textContent = 'Edit';
+            btnEdit.addEventListener('click', () => openEditor(t, { isNew: false }));
+            actions.appendChild(btnEdit);
 
             const btnDup = document.createElement('button');
             btnDup.className = 'sm';
-            btnDup.textContent = 'Duplicate';
+            btnDup.textContent = 'Copy';
+            btnDup.title = 'A new theme that begins like this one';
             btnDup.addEventListener('click', () => {
                 const copy = JSON.parse(JSON.stringify(t));
                 copy.id = '';
@@ -643,7 +678,7 @@
             if (!t.builtin) {
                 const btnDel = document.createElement('button');
                 btnDel.className = 'sm ghost';
-                btnDel.textContent = 'Delete';
+                btnDel.textContent = isChanged(t) ? 'Undo my changes' : 'Delete';
                 btnDel.addEventListener('click', async () => {
                     const r = await call('delete-custom-theme', { id: t.id });
                     if (r && r.ok) {
@@ -652,7 +687,7 @@
                         updateHeader();
                         renderQuickThemes();
                         renderThemesList();
-                        showNotice(`Deleted "${t.name}".`, 'good');
+                        showNotice(r.restored ? `"${findTheme(t.id)?.name || t.name}" is as it was made again.` : `Deleted "${t.name}".`, 'good');
                     }
                 });
                 actions.appendChild(btnDel);
@@ -792,7 +827,7 @@
         };
         state.editingId = opts.isNew ? '' : (t.id || '');
         state.edBase = JSON.parse(JSON.stringify(t));
-        el.edTitle.textContent = opts.isNew ? 'New Dynamic Theme' : `Edit ${t.name}`;
+        el.edTitle.textContent = opts.isNew ? 'New theme' : `Edit ${t.name}`;
         el.edName.value = t.name || '';
         el.edBadge.value = t.badge || 'Custom';
         el.edDesc.value = t.description || '';
@@ -898,6 +933,9 @@
                 updateHeader();
             });
         }
+        el.btnHelp.addEventListener('click', () => showHelp(el.helpBox.hidden));
+        el.btnHelpOk.addEventListener('click', () => { showHelp(false); call('save-settings', { helpSeen: true }); });
+        el.btnEditNow.addEventListener('click', () => { const t = state.activeThemeId && findTheme(state.activeThemeId); if (t) openEditor(t, { isNew: false }); });
         el.btnPin.addEventListener('click', () => {
             state.settings.pinned = !state.settings.pinned;
             call('save-settings', { pinned: state.settings.pinned });
@@ -911,7 +949,7 @@
             updateHeader();
             renderQuickThemes();
             renderThemesList();
-            showNotice(wasAuto ? 'Dynamic theme turned off, and Auto too.' : 'Dynamic theme turned off.', 'good');
+            showNotice(wasAuto ? 'Theme turned off, and Auto too.' : 'Theme turned off.', 'good');
         });
         el.btnSuggestApply.addEventListener('click', () => {
             if (state.suggestedDetection?.themeId) applyTheme(state.suggestedDetection.themeId);
@@ -1096,6 +1134,7 @@
         renderDetection();
         renderQuickThemes();
         renderThemesList();
+        showHelp(!state.settings.helpSeen);
     }
 
     boot();

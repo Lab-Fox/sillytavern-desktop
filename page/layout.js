@@ -258,6 +258,7 @@
             flex: 0 0 auto;
         }
         .addons-item.open i { color: var(--SmartThemeQuoteColor); opacity: 1; }
+        .addons-item i.addons-x { order: 9; width: auto; font-size: 0.9em; }
         .addons-item .addons-label {
             flex: 1 1 auto;
             min-width: 0;
@@ -1760,8 +1761,8 @@
         ui.quickNew.hidden = !showStrip || ui.quickChat.hidden || !charName;
         ui.more.hidden = !showStrip || !charName;
         ui.quickChar.hidden = !charName;
-        // SillyTavern's chat width untouched: a page of about 75 letters a line (page/chatscreen.css).
-        document.body.classList.toggle(READ_CLASS, Number(ctx.powerUserSettings?.chat_width ?? 50) === 50);
+        // SillyTavern's chat width untouched: a page of about 75 letters a line (page/chatwidth.js, page/chatscreen.css).
+        if (showStrip) kit.chatwidth?.refresh();
 
         setChip('model', modelLabel(ctx));
         const activePreset = presetLabel(ctx);
@@ -2362,6 +2363,7 @@
             b.setAttribute('data-addon-id', p.id);
             b.append(icon(p.icon || 'fa-solid fa-puzzle-piece'), el('span', 'addons-label', p.name));
             if (p.badge > 0) b.append(el('span', 'addons-count', p.badge > 99 ? '99+' : String(p.badge)));
+            if (p.open) { b.append(icon('fa-solid fa-xmark addons-x')); b.title = Tx('Open. A click closes it'); }
             b.addEventListener('click', () => {
                 closeAddonsPop(false);
                 window.__stDesktopPlus?.addons?.('toggle', { id: p.id });

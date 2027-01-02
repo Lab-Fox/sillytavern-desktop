@@ -2302,6 +2302,9 @@
     "This model takes at least {min}.": "Model ini menerima paling sedikit {min}.",
     "Some providers of this model take at most {max}.": "Sebagian penyedia model ini menerima paling banyak {max}.",
     "It is about {name}.": "Ini tentang {name}.",
-    "Leave it out for this model and try again": "Jangan kirim untuk model ini dan coba lagi"
+    "Leave it out for this model and try again": "Jangan kirim untuk model ini dan coba lagi",
+    "Automatic": "Otomatis",
+    "As wide as a page to read: about 75 letters a line": "Selebar halaman bacaan: sekitar 75 huruf per baris",
+    "Open. A click closes it": "Terbuka. Klik untuk menutupnya"
   }
 }

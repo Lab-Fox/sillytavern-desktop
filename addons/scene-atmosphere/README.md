@@ -16,7 +16,8 @@ Detects the current roleplay scene (era, location, and weather) locally with **z
   Create, edit, duplicate, preview live, delete, and import/export themes as JSON (`st-scene-atmosphere-theme`). Customize colors, font style, frame style, ambient FX (`candlelight`, `rain`, `snow`, `fireflies`, `neon`, `sunbeam`), trigger keywords/eras, optional linked local background, and **safe custom CSS**.
 - **Custom CSS Sanitizer:**
   Allows only functions that can't load anything (colours, gradients, filters, `calc`), and strips `@import`, `url(...)`, `expression()`, and layout-breaking properties (`display`, `position`, `width`, `height`, etc.) while keeping safe cosmetic tweaks like `border-radius` and colors.
-- **Modes:** `Manual`, `Suggest`, and `Auto`, plus **Pin** to hold the current vibe while chatting. **Reset** turns the theme off, and Auto with it.
+- **Every theme can be edited**, the built-in ones too: **Edit** in the list or beside the theme that is on. **Undo my changes** brings a built-in theme back as it was made.
+- **Who changes the theme:** `Me`, `Suggest` or `Auto`, plus **Keep it** to hold the current theme while chatting. **Turn off** brings your own SillyTavern theme back, and turns Auto off. **How it works** explains it in the panel.
 - **Keyless 16:9 Scenery Search & Global Backgrounds:**
   Scans your local `backgrounds/` folder and searches 4 keyless landscape providers (`Wallhaven`, `Safebooru`, `Konachan`, `Wikimedia Commons`) with URL deduplication and round-robin interleaving. Applies backgrounds **globally** in SillyTavern with an **Undo BG** stack.
 - **Match UI Colors to Background:**

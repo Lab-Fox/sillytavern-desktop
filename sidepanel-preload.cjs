@@ -27,6 +27,33 @@ contextBridge.exposeInMainWorld('desktopPanel', {
     onTab(fn) { if (typeof fn === 'function') tabListeners.push(fn); },
 });
 
+// The X that closes the panel (Batch 96). A page says where it belongs: <button data-desktop-close hidden></button>, last in its first row.
+// Look, word and click come from here, so it is the same X in every add-on. A page without one gets a thin row with it above its own.
+window.addEventListener('DOMContentLoaded', () => {
+    const word = decodeURIComponent((process.argv.find(a => a.startsWith('--desktop-close=')) || '').slice(16)) || 'Close';
+    let button = document.querySelector('[data-desktop-close]');
+    if (!button) {
+        button = document.createElement('button');
+        button.setAttribute('data-desktop-close', 'row');
+        document.body.prepend(button);
+    }
+    button.type = 'button';
+    button.title = word;
+    button.setAttribute('aria-label', word);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); line.setAttribute('d', 'M6 6l12 12M18 6L6 18'); svg.append(line);
+    button.replaceChildren(svg);
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`button[data-desktop-close][data-desktop-close][data-desktop-close] { all: unset; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0 -4px 0 2px; border-radius: 7px; color: inherit; cursor: pointer; opacity: 0.75; }
+        button[data-desktop-close="row"][data-desktop-close][data-desktop-close] { display: grid; margin: 3px 6px 3px auto; }
+        button[data-desktop-close][data-desktop-close][data-desktop-close]:hover { opacity: 1; background: rgba(128, 128, 128, 0.28); }
+        button[data-desktop-close][data-desktop-close][data-desktop-close]:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: -2px; }
+        button[data-desktop-close] > svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    button.hidden = false;
+    button.addEventListener('click', () => ipcRenderer.send('sidepanel:close'));
+});
+
 // The grip on the left edge: drag to make the panel wider or narrower. In
 // a shadow root, so the add-on's own styles and the grip don't touch.
 window.addEventListener('DOMContentLoaded', () => {

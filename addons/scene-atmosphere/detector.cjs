@@ -202,7 +202,8 @@ function detectScene(input = {}, customThemes = []) {
     const recentText = rawMsgs.join('\n');
     const combinedText = `${recentText}\n${cardText}`;
 
-    const allThemes = [...themes.BUILTIN_THEMES, ...(Array.isArray(customThemes) ? customThemes : [])];
+    const own = Array.isArray(customThemes) ? customThemes : [];
+    const allThemes = [...themes.BUILTIN_THEMES.filter(b => !own.some(c => c.id === b.id)), ...own]; // (an edited built-in one counts once)
     const ranked = [];
 
     for (const theme of allThemes) {

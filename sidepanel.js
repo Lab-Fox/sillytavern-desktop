@@ -82,6 +82,7 @@ function show(stWin, p) {
             preload: path.join(__dirname, 'sidepanel-preload.cjs'),
             sandbox: true, contextIsolation: true, nodeIntegration: false,
             partition,
+            additionalArguments: [`--desktop-close=${encodeURIComponent(t('Close'))}`], // (the preload script has no languages)
         },
     });
     const wc = view.webContents;
@@ -156,6 +157,11 @@ ipcMain.handle('sidepanel:invoke', async (e, channel, args) => {
 ipcMain.handle('sidepanel:tab', e => {
     const o = sender(e);
     return o && !o.stWin.isDestroyed() ? host.tabInfo(o.stWin) : { kind: null, url: null, folder: null };
+});
+// The X in the panel (sidepanel-preload.cjs).
+ipcMain.on('sidepanel:close', e => {
+    const o = sender(e);
+    if (o && open.get(o.stWin)?.view.webContents.id === e.sender.id) close(o.stWin);
 });
 // The grip on the panel's left edge: how far it was dragged since it was taken.
 // The width it counts from is the one set here (the page can be a step behind).

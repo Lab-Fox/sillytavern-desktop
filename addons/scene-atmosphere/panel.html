@@ -8,15 +8,38 @@
 </head>
 <body>
   <header>
-    <div class="row top-row">
-      <div class="mode-seg" role="group" aria-label="Detection mode">
-        <button id="modeManual" class="seg active" data-mode="manual">Manual</button>
+    <div class="row">
+      <h1>Scene Atmosphere</h1>
+      <button id="btnHelp" class="sm ghost" aria-expanded="false" aria-controls="helpBox">How it works</button>
+      <button data-desktop-close hidden></button>
+    </div>
+
+    <div id="helpBox" class="help" hidden>
+      <p>A theme gives SillyTavern the colors, the font and the light of a scene. Your own SillyTavern theme isn't changed and comes back with <b>Turn off</b>.</p>
+      <ol>
+        <li><b>Pick a theme</b> in the list below. It is on at once.</li>
+        <li><b>Make it yours:</b> <b>Edit</b> changes its colors, font, effects and the words it listens to. Every theme can be edited.</li>
+        <li><b>Or let it follow the story:</b> with <b>Suggest</b> it asks you when the place changes, with <b>Auto</b> it changes by itself. It reads the card and the last messages on this PC, without AI.</li>
+      </ol>
+      <button id="btnHelpOk" class="sm primary">Got it</button>
+    </div>
+
+    <div class="row">
+      <span class="small muted">Who changes the theme</span>
+      <div class="mode-seg" role="group" aria-label="Who changes the theme">
+        <button id="modeManual" class="seg active" data-mode="manual">Me</button>
         <button id="modeSuggest" class="seg" data-mode="suggest">Suggest</button>
         <button id="modeAuto" class="seg" data-mode="auto">Auto</button>
       </div>
-      <span class="spacer"></span>
-      <button id="btnPin" class="sm ghost" title="Pin current theme (pause Suggest/Auto)">Pin</button>
-      <button id="btnReset" class="sm" title="Remove dynamic theme styling">Reset</button>
+    </div>
+    <div id="modeSays" class="small muted"></div>
+
+    <div class="row now-row">
+      <span id="nowDots" class="swatch-dots"></span>
+      <strong id="activeThemeLabel" class="now-name">No theme on</strong>
+      <button id="btnEditNow" class="sm" title="Change the colors, font and effects of this theme">Edit</button>
+      <button id="btnPin" class="sm" title="This theme stays, also when the scene changes">Keep it</button>
+      <button id="btnReset" class="sm" title="Back to your own SillyTavern theme">Turn off</button>
     </div>
 
     <div id="suggestBar" class="suggest-bar" hidden>
@@ -39,11 +62,11 @@
     <section id="viewScene" class="view">
       <div class="card">
         <div class="row">
-          <strong class="card-title">Current scene</strong>
+          <strong class="card-title">This chat's scene</strong>
           <span class="spacer"></span>
-          <button id="btnDetect" class="primary sm">Detect Scene</button>
+          <button id="btnDetect" class="sm">Find a theme for it</button>
         </div>
-        <div id="detEmpty" class="muted small">Click Detect Scene to read your active card and last 3 messages locally (no AI, nothing sent online).</div>
+        <div id="detEmpty" class="muted small">Looks for a theme that fits the open chat: reads the card and the last 3 messages on this PC, without AI.</div>
         <div id="detInfo" class="det-info" hidden>
           <div class="badges" id="detBadges"></div>
           <div class="row det-match-row">
@@ -52,15 +75,13 @@
           </div>
         </div>
         <div class="opts-row">
-          <label class="chk-label small"><input type="checkbox" id="chkAmbient" checked> Ambient FX</label>
-          <label class="chk-label small"><input type="checkbox" id="chkAutoBg"> Linked BG in Auto</label>
+          <label class="chk-label small" title="Rain, snow, candlelight, fireflies and the like, if the theme has one"><input type="checkbox" id="chkAmbient" checked> Moving effects</label>
+          <label class="chk-label small" title="A theme can have a background of its own: Edit, Background"><input type="checkbox" id="chkAutoBg"> Change the background with the theme</label>
         </div>
       </div>
 
       <div class="section-head row">
-        <strong class="small muted">Quick themes</strong>
-        <span class="spacer"></span>
-        <span id="activeThemeLabel" class="small muted">Off</span>
+        <strong class="small muted">Pick a theme</strong>
       </div>
       <div id="quickThemeGrid" class="swatch-grid"></div>
     </section>
@@ -114,12 +135,12 @@
     <!-- THEMES TAB -->
     <section id="viewThemes" class="view" hidden>
       <div class="row">
-        <button id="btnNewTheme" class="primary sm">+ New Theme</button>
-        <button id="btnImportTheme" class="sm">Import JSON</button>
+        <button id="btnNewTheme" class="primary sm">+ New theme</button>
+        <button id="btnImportTheme" class="sm" title="A theme somebody exported here (a .json file)">Import</button>
         <input id="importFileInput" type="file" accept=".json,application/json" hidden>
         <span class="spacer"></span>
       </div>
-      <div class="small muted">Custom themes win over built-in themes when their keywords match your chat.</div>
+      <div class="small muted">When two themes fit a scene, yours goes first.</div>
       <div id="themesList" class="themes-list"></div>
     </section>
   </main>
@@ -127,7 +148,7 @@
   <!-- DYNAMIC THEME STUDIO MODAL -->
   <div id="themeEditorModal" class="modal" hidden>
     <div class="modal-head row">
-      <strong id="edTitle">New Dynamic Theme</strong>
+      <strong id="edTitle">New theme</strong>
       <button id="btnEdClose" class="sm icon" title="Close">×</button>
     </div>
 
@@ -138,7 +159,7 @@
           <input id="edName" type="text" maxlength="60" placeholder="e.g. Enchanted Bakery">
         </label>
         <label class="field">
-          <span>Badge</span>
+          <span>Label</span>
           <input id="edBadge" type="text" maxlength="24" placeholder="Custom">
         </label>
       </div>
@@ -146,28 +167,6 @@
         <span>Description</span>
         <input id="edDesc" type="text" maxlength="200" placeholder="Short note about this mood">
       </label>
-
-      <div class="ed-group">
-        <div class="ed-group-title">Trigger rules</div>
-        <div class="small muted">Eras</div>
-        <div id="edEras" class="pill-row"></div>
-        <div class="small muted">Locations</div>
-        <div id="edLocations" class="pill-row"></div>
-        <label class="field">
-          <span>Keywords (comma-separated)</span>
-          <input id="edKeywords" type="text" placeholder="bakery, oven, croissant, pastry">
-        </label>
-        <div class="field-grid">
-          <label class="field">
-            <span>Priority (<span id="edPriorityVal">75</span>)</span>
-            <input id="edPriority" type="range" min="0" max="100" step="1" value="75">
-          </label>
-          <label class="field">
-            <span>Linked local background</span>
-            <select id="edLinkedBg"><option value="">None</option></select>
-          </label>
-        </div>
-      </div>
 
       <div class="ed-group">
         <div class="ed-group-title">Colors &amp; style (live preview)</div>
@@ -214,7 +213,7 @@
             </select>
           </label>
           <label class="field">
-            <span>Ambient FX</span>
+            <span>Moving effect</span>
             <select id="edAmbient">
               <option value="none">None</option>
               <option value="candlelight">Candlelight</option>
@@ -224,6 +223,28 @@
               <option value="neon">Neon Bloom</option>
               <option value="sunbeam">Warm Sunbeam</option>
             </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="ed-group">
+        <div class="ed-group-title">Scenes it fits (for Suggest and Auto)</div>
+        <div class="small muted">Times</div>
+        <div id="edEras" class="pill-row"></div>
+        <div class="small muted">Places</div>
+        <div id="edLocations" class="pill-row"></div>
+        <label class="field">
+          <span>Words in the chat (with commas)</span>
+          <input id="edKeywords" type="text" placeholder="bakery, oven, croissant, pastry">
+        </label>
+        <div class="field-grid">
+          <label class="field">
+            <span>Priority (<span id="edPriorityVal">75</span>)</span>
+            <input id="edPriority" type="range" min="0" max="100" step="1" value="75">
+          </label>
+          <label class="field">
+            <span>Background</span>
+            <select id="edLinkedBg"><option value="">None</option></select>
           </label>
         </div>
       </div>

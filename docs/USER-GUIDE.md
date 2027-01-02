@@ -213,7 +213,7 @@ The layout is part of SillyTavern+ too, and comes and goes with the switch witho
   - The **pencil** opens SillyTavern's own form for the character beside the chat, with more room; the arrow with the name goes back. With SillyTavern's **Spoiler Free Mode**, a click on "Character details are hidden" shows them.
 - **Start:** SillyTavern opens with the chat you had open last (switch: **Settings → SillyTavern+ → Open where I stopped**). Without one, the start page is the same list.
 - **Icons of extensions** in SillyTavern's top bar, for example Character Library, stand in the strip below AI.
-- **A page to read:** about 75 letters a line, in the middle of the window, also beside an open panel. If you set another width in SillyTavern (**Settings → Chat Width**), that one counts. "Today", "Yesterday" or the date stands where a new day starts; the time of a message shows when you hover it. Your own messages stand on a soft card. When a chat is longer than the AI can read at once, a line says **The AI remembers from here**.
+- **A page to read:** about 75 letters a line, in the middle of the window, also beside an open panel. **Settings → Chat Width** sets your own width: the slider starts at the width there is, and the chat follows while you move it. **Automatic** under it goes back to the page of 75 letters. "Today", "Yesterday" or the date stands where a new day starts; the time of a message shows when you hover it. Your own messages stand on a soft card. When a chat is longer than the AI can read at once, a line says **The AI remembers from here**.
 - **Quotes keep their colour:** after a face like `>_<` SillyTavern takes the following text for a tag, and quotes in it lose their colour. With SillyTavern+ on they keep it. The message itself is not changed.
 - **Header above the chat:** it hides by itself, so the chat has the whole height. Move the mouse near the **top edge** and it comes over the chat, without moving the text; on a touch screen tap the small line up there. The **pin** at its right end keeps it. It shows who you are chatting with, the chat's name if you gave it one, the preset and the model, and the search. A click on the character opens its card, a click on the chat's name all chats of that character, a click on the preset the preset library, a click on the model the list of models, with your saved connections at the top. Lists with more than 8 entries have a filter.
 - **AI: the preset and its Quick settings.** **AI** in the strip, or the icon in front of the preset's name, opens SillyTavern's own panel with the tabs Presets, Connection and Formatting. Under the response length stand the **Quick settings**: what you change often in this preset. They are open while there is something in them, a click on the name folds them.
@@ -537,13 +537,13 @@ Details: [addons/copilot](../addons/copilot/README.md).
 
 #### More add-ons
 
-These come from the same list. Each has a side panel (the Add-ons button in the top bar, or in the left bar with SillyTavern+), stays off until you turn it on, and uses no AI.
+These come from the same list. Each has a side panel (the Add-ons button in the top bar, or in the left bar with SillyTavern+), stays off until you turn it on, and uses no AI. The **X** at the top right of a panel closes it, and so does a click on its name in the list of add-ons.
 
 - **[Story Reader](../addons/story-reader/README.md):** searches all your chats, jumps to a message, and shows a chat like a book, with bookmarks. Exports as `.epub`, `.html` or `.md`. Only reads your chats, and never goes online.
 - **[Card Tracker](../addons/card-tracker/README.md):** checks your cards from Chub.ai for new versions, shows what changed, and updates the parts you choose, with Undo ([two versions](#card-tracker-two-versions-yours--creators-original)). It asks Chub slowly, about one card every few seconds, so many cards take a while.
 - **[Card Image Fixer](../addons/card-image-fixer/README.md):** finds cards with a missing or damaged picture and dead picture links, and helps you find a new one on Chub.ai and picture sites. Nothing is searched before you click.
 - **[Auto-Loadouts](../addons/char-loadouts/README.md):** switches connection profile, preset, persona, lorebooks and theme by itself when you open a chat, by rules for a chat, a character, a tag or everything. What was there before comes back.
-- **[Scene Atmosphere](../addons/scene-atmosphere/README.md):** fits SillyTavern's colors to the scene in the chat, by hand, as a suggestion or by itself, and finds matching wallpapers when you search for them.
+- **[Scene Atmosphere](../addons/scene-atmosphere/README.md):** fits SillyTavern's colors to the scene in the chat, by hand, as a suggestion or by itself, lets you edit every theme, and finds matching wallpapers when you search for them.
 
 #### Chrome extensions
 

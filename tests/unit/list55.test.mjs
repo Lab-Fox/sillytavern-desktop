@@ -25,5 +25,5 @@ test('where a prompt stands, in words', () => {
 
 test('both are in the page', () => {
     const kit = fs.readFileSync(new URL('../../pagekit.js', import.meta.url), 'utf8');
-    assert.match(kit, /return \{ groupOptions[^}]*loneAngles/); assert.match(kit, /return \{ plainName[^}]*placeWords/); assert.match(kit, /'chatwheel', 'shown'/);
+    assert.match(kit, /return \{ groupOptions[^}]*loneAngles/); assert.match(kit, /return \{ plainName[^}]*placeWords/); assert.match(kit, /'chatwheel', 'chatwidth', 'shown'/);
 });

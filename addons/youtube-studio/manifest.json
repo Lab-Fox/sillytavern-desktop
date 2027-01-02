@@ -6,6 +6,6 @@
     "minAppVersion": "1.9.2",
     "main": "main.cjs",
     "sidepanel": "panel.html",
-    "icon": "fa-brands fa-youtube",
+    "icon": "fa-solid fa-circle-play",
     "uses": ["pages"]
 }

@@ -431,11 +431,11 @@ async function removeCss(entry, id) {
     if (!entry.wc.isDestroyed()) await entry.wc.removeInsertedCSS(key).catch(() => {});
 }
 
-// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the wheel over it: page/chatwheel.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
+// The chat itself (page/chatscreen.*, the AI's thoughts in it: page/thoughts.js, the wheel over it: page/chatwheel.js, its width: page/chatwidth.js, the picture beside it: page/picture.js, the background behind it: page/backdrop.js), the characters (page/people.*) and the AI's panel (page/aipanel.js,
 // its look is in the layout's shadow root) belong to the layout: on and off with it.
 // The guide to macros (page/macroguide.js) is a part of the editor of texts.
 // The regexes (page/promptregex.js) and the versions (page/promptversions.js) are a part of the prompt editor.
-const partFiles = (id, ext) => (id === 'ide' && ext === 'js' ? ['macroguide', 'ide'] : id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'promptrivals', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel', 'later'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'modelfit', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
+const partFiles = (id, ext) => (id === 'ide' && ext === 'js' ? ['macroguide', 'ide'] : id === 'prompteditor' && ext === 'js' ? ['sent', 'presetcame', 'promptregex', 'promptversions', 'promptrivals', 'sentmove', 'prompteditor'] : id === 'layout' ? [...(ext === 'js' ? ['thoughts', 'chatwheel', 'chatwidth', 'shown', 'picture', 'backdrop', 'sent'] : []), 'chatscreen', 'people', ...(ext === 'js' ? ['chatbar', 'meter', 'settingpics', 'presetcame', 'aipanel', 'later'] : []), 'layout'] : id === 'presets' && ext === 'js' ? ['presetcame', 'presetupdate', 'presets'] : id === 'plus' && ext === 'js' ? ['panels', 'pluspage', 'notices', 'drafts', 'thinkformat', 'params', 'modelfit', 'loreentry', 'loreorder', 'lore', 'translate', 'rename', 'greetings', 'plus'] : [id]);
 function readPart(id, ext) {
     try { return partFiles(id, ext).map(f => fs.readFileSync(path.join(PAGE_DIR, `${f}.${ext}`), 'utf8')).join('\n'); } catch { return null; }
 }

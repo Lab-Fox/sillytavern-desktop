@@ -185,4 +185,6 @@ Run `stale.mjs` before `suite.mjs` in a fresh test copy only if you restart in b
 
 ## The closed page for plugins
 
+`notes96` covers the chat width as one smooth scale (real mouse on the slider, typed numbers, a new start, **Automatic**), the X in every add-on panel, one that knows nothing of it too, and Scene Atmosphere (edit a built-in theme, undo it, how it works); `--shots` keeps pictures in `ST_RUNS`.
+
 `node node_modules/electron/cli.js tests/sandbox/main.mjs` runs `sandbox.js` in a real Electron without the app, and tries to get out of it: a server on this PC stands for "outside" and must never be asked. In the app, `plugins92` covers a plugin from being made to being deleted, `skills91` skills in the open format, and `mem88` long notes, the size of memory and house rules.

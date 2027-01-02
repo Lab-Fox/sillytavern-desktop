@@ -106,9 +106,9 @@ export function createMediaView(extId, opts = {}) {
     const ses = session.fromPartition(partition);
     const allowedHosts = Array.isArray(opts.allowedHosts) ? opts.allowedHosts.map(String) : null;
 
-    // Allow media/fullscreen permissions inside the dedicated webview, deny
-    // invasive prompts (notifications, geolocation, camera/mic) by default.
-    const ALLOW_PERMS = new Set(['fullscreen', 'media', 'clipboard-sanitized-write']);
+    // Full screen and copying only. ('media' is Electron's name for the camera and the microphone, not for playing a video: that needs
+    // no permission.) The rest (notifications, location, ...) is refused too: nobody would be asked.
+    const ALLOW_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write']);
     ses.setPermissionRequestHandler((_wc, perm, done) => done(ALLOW_PERMS.has(perm)));
     ses.setPermissionCheckHandler((_wc, perm) => ALLOW_PERMS.has(perm));
 

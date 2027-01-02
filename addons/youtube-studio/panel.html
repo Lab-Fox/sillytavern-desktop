@@ -7,6 +7,7 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
+    color-scheme: dark;
     --bg: #151720; --panel: #1d202d; --border: #2f3447;
     --text: #e6e7f0; --muted: #989db5; --accent: #ff4e50;
   }
@@ -82,7 +83,8 @@
 <body>
   <h2>
     <span>YouTube Studio</span>
-    <span class="status" id="siteBadge">YouTube</span>
+    <span class="status" id="siteBadge" style="margin-left: auto">YouTube</span>
+    <button data-desktop-close hidden></button>
   </h2>
 
   <div class="tabs" id="panelTabs">

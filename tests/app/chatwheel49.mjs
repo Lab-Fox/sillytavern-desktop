@@ -45,16 +45,19 @@ try {
     // As if the browser thought that the chat ends at 243: what is beyond goes back at every turn, code can scroll anywhere, a new scroll box
     // heals it. `late`: the page hears of the turn before the chat goes back.
     const old = async (late, who = '') => {
+        await P.ev(`${K}.chatwheel.disable(); ${K}.chatwheel.enable(); 'ok'`);
         await P.ev(`(() => { const c = ${CH}, d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'); (s => { s.id = 'w58'; s.textContent = '#chat > .mes, #chat .mes_block { overflow-y: auto !important; overscroll-behavior: contain !important; flex-shrink: 0 !important; }'; document.head.append(s); })(document.createElement('style'));
             d.set.call(c, 243); window.__told.length = 0; window.__w58 = { stale: true, clips: 0 }; const w = window.__w58, pull = () => { if (w.stale && c.scrollTop > 243) { if (${J(who)}) c.scrollTop = 243; else d.set.call(c, 243); } };
-            w.turn = () => { if (${late}) requestAnimationFrame(pull); else pull(); }; c.addEventListener('wheel', w.turn, { passive: true }); const see = () => { if (getComputedStyle(c).overflowY === 'clip') { w.stale = false; w.clips++; } if (!w.end) requestAnimationFrame(see); }; see(); })(); 'ok'`);
+            w.turn = e => { if (e.defaultPrevented && !${J(who)}) return; if (${late}) requestAnimationFrame(pull); else pull(); }; window.addEventListener('wheel', w.turn, { passive: true }); const see = () => { if (getComputedStyle(c).overflowY === 'clip') { w.stale = false; w.clips++; } if (!w.end) requestAnimationFrame(see); }; see(); })(); 'ok'`);
         const tops = []; for (let i = 0; i < 6; i++) { await wheel(120); tops.push(await top()); } await sleep(300);
-        const r = { tops, clips: await P.ev(`window.__w58.clips`), told: await P.ev(`window.__notes.splice(0)`) }; await P.ev(`window.__w58.end = true; ${CH}.removeEventListener('wheel', window.__w58.turn); document.querySelector('#w58').remove(); 'ok'`); return r;
+        // (the hand rests, the browser gets the wheel again and takes the chat back: from then on it is ours for good)
+        const later = []; if (!who) { await sleep(1800); for (let i = 0; i < 3; i++) { await wheel(120); await sleep(350); later.push(await top()); } await sleep(300); }
+        const r = { tops, later, own: await P.ev(`${K}.chatwheel.own() === Infinity`), told: await P.ev(`window.__notes.splice(0)`) }; await P.ev(`window.__w58.end = true; window.removeEventListener('wheel', window.__w58.turn); document.querySelector('#w58').remove(); 'ok'`); return r;
     };
     await P.ev(`window.__notes = []; window.addEventListener('stdesk:wheel-stuck', e => { const { path, ...x } = e.detail; window.__notes.push(x); }); 'ok'`); const own = () => P.ev(`['scrollTop', 'scrollTo'].map(n => Object.getOwnPropertyDescriptor(${CH}, n)).map(d => String(d?.set || d?.value)).join()`), smooth = await own();
-    const goesOn = r => r.clips === 1 && r.tops.every((t, i) => !i || t - r.tops[i - 1] === 120);
-    for (const late of [false, true]) { if (late) await sleep(21000); const r = await old(late); check(`taken back by the next turn${late ? ', a frame later' : ''}: the box is built anew once, every turn counts`, goesOn(r), J([r.tops, r.clips])); const n = r.told.find(x => x.back); check('and the note says so', !!n && n.top === 243 && n.rebuilt && n.held && !n.by.length, J(r.told)); }
-    await sleep(21000); const script = await old(true, 'script'); check('a script that takes it back is named, and the box stays', script.clips === 0 && script.told.some(x => x.back && x.by.length && !x.rebuilt), J([script.tops, script.clips, script.told]));
+    const goesOn = r => r.own && [r.tops, r.later].every(l => l.every((t, i) => !i || t - l[i - 1] === 120)) && r.later[0] === r.tops.at(-1) + 120;
+    for (const late of [false, true]) { if (late) await sleep(21000); const r = await old(late); check(`taken back by the next turn${late ? ', a frame later' : ''}: the wheel is ours from then on, every turn counts`, goesOn(r), J([r.tops, r.later, r.own])); const n = r.told.find(x => x.back); check('and the note says so', !!n && n.top <= 243 && n.own && n.held && !n.by.length, J(r.told)); }
+    await sleep(21000); const script = await old(true, 'script'); check('a script that takes it back is named, and the browser keeps the wheel', script.told.some(x => x.back && x.by.length && !x.own), J([script.tops, script.own, script.told]));
     await sleep(10500); check('what long chats have on the chat is there as before', smooth.includes('onScrollTopSet') && await own() === smooth, (await own()).slice(0, 80));
 
     // What it costs, on every turn of the wheel

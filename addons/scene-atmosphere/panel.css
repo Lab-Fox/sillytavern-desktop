@@ -12,6 +12,7 @@
   --good: #6ec28b;
   --good-dim: rgba(110, 194, 139, 0.16);
   color-scheme: dark;
+  accent-color: var(--accent);
 }
 
 * { box-sizing: border-box; }
@@ -34,6 +35,21 @@ header {
   flex-direction: column;
   gap: 6px;
 }
+
+h1 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; }
+.help {
+  padding: 9px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-dim);
+  font-size: 12.5px;
+}
+.help p { margin: 0 0 6px; }
+.help ol { margin: 0 0 8px; padding-left: 18px; }
+.help li + li { margin-top: 4px; }
+.now-row { min-height: 26px; }
+.now-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatch-dots:empty { display: none; }
 
 .row { display: flex; gap: 6px; align-items: center; }
 .row > input[type="text"], .row > select { flex: 1; min-width: 0; }

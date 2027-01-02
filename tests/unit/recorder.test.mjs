@@ -67,8 +67,8 @@ test('a chat that stood still: numbers and places, no words', () => {
     assert.deepEqual(n, { k: 'stuck', at: VOC.by.get('#chat'), way: 'down', top: 700, max: 900, view: 983, turns: 3, helped: true, last: 2, code: true, thoughts: 1, boxes: [{ at: 'unknown', room: 0, holds: true }], reply: 1000, frame: 17, counts: n.counts });
 });
 test('a chat that went back: who did it, by file and line only', () => {
-    const n = clean({ k: 'stuck', tokens: ['#chat'], way: 'down', top: 243, max: 1096, back: true, by: ['index.js:33427', 'C:/Users/Ilse/x.js:1', 'unknown', 'Ilse says hello'], rebuilt: true, held: false, seen: true, focus: false }, VOC);
-    assert.deepEqual([n.back, n.by, n.rebuilt, n.held, n.seen, n.focus, n.helped], [true, ['index.js:33427', 'unknown'], true, false, undefined, false, false]);
+    const n = clean({ k: 'stuck', tokens: ['#chat'], way: 'down', top: 243, max: 1096, back: true, by: ['index.js:33427', 'C:/Users/Ilse/x.js:1', 'unknown', 'Ilse says hello'], own: true, held: false, resized: 4200, tops: [0, 79, 'Ilse'], seen: true, focus: false }, VOC);
+    assert.deepEqual([n.back, n.by, n.own, n.held, n.resized, n.tops, n.seen, n.focus, n.helped], [true, ['index.js:33427', 'unknown'], true, false, 4200, [0, 79, 0], undefined, false, false]);
 });
 test('only a version with "-dev" has it, and only when it is on', () => {
     for (const [version, env, there] of [['1.10.0', {}, false], ['1.10.0-preview.1', {}, false], ['1.10.0-dev.5', {}, true], ['1.9.1', { ST_DESKTOP_RECORDER: '1' }, true]]) { const r = make({ version, env }); assert.equal(recorder.available(), there, version); assert.equal(!!recorder.note({ k: 'crash', why: 'hang' }), there); recorder.flush(true); assert.equal(fs.existsSync(r.dir), there); r.done(); }

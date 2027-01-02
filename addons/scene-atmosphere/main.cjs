@@ -98,6 +98,7 @@ function activate(api) {
             autoApplyLinkedBg: Boolean(api.storage.get('autoApplyLinkedBg', false)),
             activeThemeId: api.storage.get('activeThemeId', null) || null,
             pinned: Boolean(api.storage.get('pinned', false)),
+            helpSeen: Boolean(api.storage.get('helpSeen', false)),
             style: VALID_STYLES.has(style) ? style : 'anime',
             rating: VALID_RATINGS.has(rating) ? rating : 'safe',
             sources: validSources.length > 0 ? validSources : sources.DEFAULT_SOURCES.slice(),
@@ -334,7 +335,9 @@ function activate(api) {
 
         const customThemes = getCustomThemes();
         const idx = opts?.theme?.id ? customThemes.findIndex(c => c.id === norm.theme.id) : -1;
-        const t = idx >= 0 ? norm.theme : themes.asNewTheme(norm.theme, customThemes);
+        // (a built-in theme that is edited keeps its id: it is used in its place, and deleting it brings the made one back)
+        const edited = idx < 0 && themes.BUILTIN_THEMES.some(b => b.id === opts?.theme?.id);
+        const t = idx >= 0 || edited ? norm.theme : themes.asNewTheme(norm.theme, customThemes);
         if (idx >= 0) customThemes[idx] = t;
         else customThemes.push(t);
         api.storage.set('customThemes', customThemes);
@@ -360,14 +363,18 @@ function activate(api) {
         const id = String(opts?.id || '').trim();
         const customThemes = getCustomThemes().filter(c => c.id !== id);
         api.storage.set('customThemes', customThemes);
+        const restored = themes.BUILTIN_THEMES.some(b => b.id === id);
         let activeThemeId = getSettings().activeThemeId;
-        if (activeThemeId === id) {
+        if (activeThemeId === id && restored) {
+            endPreview();
+            syncPages();
+        } else if (activeThemeId === id) {
             activeThemeId = null;
             api.storage.set('activeThemeId', null);
             endPreview();
             syncPages();
         }
-        return { ok: true, customThemes, activeThemeId };
+        return { ok: true, customThemes, activeThemeId, restored };
     });
 
     api.sidepanel.handle('export-theme', (opts = {}) => {
@@ -550,6 +557,7 @@ function activate(api) {
             api.storage.set('ambientEnabled', patch.ambientEnabled);
             needSync = true;
         }
+        if (typeof patch.helpSeen === 'boolean') api.storage.set('helpSeen', patch.helpSeen);
         if (typeof patch.autoApplyLinkedBg === 'boolean') api.storage.set('autoApplyLinkedBg', patch.autoApplyLinkedBg);
         if (typeof patch.pinned === 'boolean') api.storage.set('pinned', patch.pinned);
         if (patch.style && VALID_STYLES.has(patch.style)) api.storage.set('style', patch.style);
