@@ -130,6 +130,8 @@ export function deactivate() {}
 | `api.sidepanel.open()` | Shows your side panel in the SillyTavern window in front, in place of another add-on's. For your own right-click and menu entries: call it only when the user asked for it. Returns `false` when there is no window to show it in (needs app 1.9.2: `api.sidepanel.open?.()`) |
 | `api.sidepanel.onOpen(fn)` | `fn()` runs when a side panel of yours has loaded (opened, or its page reloaded): send it what it should show. Returns an unsubscribe function |
 | `api.launcherPage.handle(channel, fn)` / `.send(message)` | For your own page in the launcher: answers its `desktopPage.invoke(channel, ...args)`, and sends it plain data (needs app 1.9.3) |
+| `api.bar.button({ id, icon, title, label, active, playing, badge, click })` | Adds a compact icon button to the SillyTavern window's top bar (`stbar.html`). Returns `{ update(patch), remove() }` and is removed automatically when the add-on turns off (needs app 1.9.3) |
+| `api.webview.create({ partition, url, chromeExtensions, allowedHosts, pip, split })` | Creates a persistent layered `WebContentsView` (`mediaview.js`) in its own isolated session (optionally mirroring Chrome Web Store extensions) that morphs cleanly across `hidden`, `background` (z-index 0 behind transparent SillyTavern), `pip`, `split`, and `full` modes with zero reloads. Destroyed automatically when the add-on turns off (needs app 1.9.3) |
 | `api.handle(channel, fn)` | Lets your launcher panel call `fn` with `ext.invoke(channel, ...args)`. Return a value (or a promise) to answer |
 
 ### Right-click menu entries

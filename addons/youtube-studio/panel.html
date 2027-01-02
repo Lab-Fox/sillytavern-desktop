@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data: https: http:; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<title>YouTube Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #151720; --panel: #1d202d; --border: #2f3447;
+    --text: #e6e7f0; --muted: #989db5; --accent: #ff4e50;
+  }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+    padding: 12px; display: flex; flex-direction: column; gap: 12px;
+  }
+  h2 { font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  input[type="text"] {
+    flex: 1; min-width: 0; height: 30px; padding: 0 9px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: #10121a; color: var(--text); font: inherit;
+  }
+  input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  button {
+    height: 30px; padding: 0 9px; border-radius: 8px;
+    border: 1px solid var(--border); background: #242838; color: var(--text);
+    font: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  button:hover { background: #2e3347; }
+  button.on { background: rgba(255, 78, 80, 0.22); border-color: var(--accent); font-weight: 600; }
+  .now { display: flex; align-items: center; gap: 10px; }
+  .now img { width: 56px; height: 42px; border-radius: 6px; object-fit: cover; background: #10121a; flex-shrink: 0; }
+  .now-meta { min-width: 0; flex: 1; }
+  .now-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { font-size: 11.5px; color: var(--muted); }
+  .val { width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h2>
+    <span>YouTube Studio</span>
+    <span class="status" id="siteBadge">YouTube</span>
+  </h2>
+
+  <div class="card">
+    <div class="label">Open URL or Search</div>
+    <form class="row" id="urlForm">
+      <input type="text" id="urlInput" placeholder="Paste YouTube link, video ID, or search…">
+      <button type="submit">Go</button>
+    </form>
+    <div class="grid2">
+      <button type="button" id="btnYT">YouTube</button>
+      <button type="button" id="btnYTM">YouTube Music</button>
+    </div>
+    <div class="row">
+      <button type="button" id="btnBack" style="flex:1">Back</button>
+      <button type="button" id="btnFwd" style="flex:1">Forward</button>
+      <button type="button" id="btnReload" style="flex:1">Reload</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Now Playing</div>
+    <div class="now">
+      <img id="nowThumb" alt="" hidden>
+      <div class="now-meta">
+        <div class="now-title" id="nowTitle">Not loaded yet</div>
+        <div class="now-sub" id="nowSub">Pick a mode or enter a URL above</div>
+      </div>
+    </div>
+    <div class="row">
+      <button type="button" id="btnPrev" style="flex:1">Prev</button>
+      <button type="button" id="btnPlay" style="flex:1.4">Play</button>
+      <button type="button" id="btnNext" style="flex:1">Next</button>
+      <button type="button" id="btnMute">Mute</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Player Mode (Zero Reload)</div>
+    <div class="grid5" id="modeBtns">
+      <button type="button" data-mode="background">BG</button>
+      <button type="button" data-mode="pip">PiP</button>
+      <button type="button" data-mode="split">Split</button>
+      <button type="button" data-mode="full">Full</button>
+      <button type="button" data-mode="hidden">Audio</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Mini-Player (PiP) Corner &amp; Size</div>
+    <div class="grid4" id="cornerBtns">
+      <button type="button" data-corner="tl">Top L</button>
+      <button type="button" data-corner="tr">Top R</button>
+      <button type="button" data-corner="bl">Bot L</button>
+      <button type="button" data-corner="br">Bot R</button>
+    </div>
+    <div class="row" id="sizeBtns">
+      <button type="button" data-size="300x169" style="flex:1">Small</button>
+      <button type="button" data-size="380x214" style="flex:1">Medium</button>
+      <button type="button" data-size="480x270" style="flex:1">Large</button>
+    </div>
+    <div class="label" style="margin-top:4px">Split Position</div>
+    <div class="grid2" id="splitBtns">
+      <button type="button" data-split="right">Right of Chat</button>
+      <button type="button" data-split="top">Above Chat</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Video Background Readability</div>
+    <div class="row">
+      <span style="width:48px">Dim</span>
+      <input type="range" id="bgDim" min="0" max="90" value="45">
+      <span class="val" id="bgDimVal">45%</span>
+    </div>
+    <div class="row">
+      <span style="width:48px">Blur</span>
+      <input type="range" id="bgBlur" min="0" max="24" value="0">
+      <span class="val" id="bgBlurVal">0px</span>
+    </div>
+    <div class="row">
+      <button type="button" id="btnPillToggle" style="flex:1">Floating Pill: On</button>
+    </div>
+  </div>
+
+  <div class="status" id="errText"></div>
+
+<script src="panel.js"></script>
+</body>
+</html>

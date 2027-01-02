@@ -104,6 +104,11 @@
   #btnAsk.on { color: var(--accent); border-color: var(--accent); background: var(--tint); }
   #btnPanel, #btnConsole { position: relative; }
   #btnConsole .dot { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; background: var(--accent); }
+  #addonBarBtns { flex-shrink: 0; display: flex; align-items: center; gap: 2px; -webkit-app-region: no-drag; }
+  #addonBarBtns:empty { display: none; }
+  .addon-bar-btn { position: relative; }
+  .addon-bar-btn .play-dot { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 999px; background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  .addon-bar-btn .bar-label { font-size: 12px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .panel-badge {
     min-width: 16px; height: 16px; padding: 0 4px;
     border-radius: 999px; background: #f0a93a; color: #1a1204;
@@ -128,6 +133,7 @@
     <div class="tabs" id="tabs" data-part="tab-strip"><button id="btnNewTab" title="New tab (Ctrl+T)" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="btnNewMenu" title="New SillyTavern: another tab, a read-only copy, another port or another install"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button></div>
     <div class="info" id="info" data-part="tab-info"></div>
     <div id="crx"></div>
+    <div id="addonBarBtns"></div>
     <button id="btnPanel" title="Add-ons" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM15 5v14"/></svg><span class="panel-badge" id="panelBadge" hidden></span></button>
     <button id="btnSearch" title="Search (Ctrl+F)" aria-label="Search" data-guide="bar-search" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg></button>
     <button id="btnAsk" title="Ask mode (Shift+F1)" aria-label="Ask mode" aria-pressed="false" data-guide="bar-ask"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span class="ask-q" aria-hidden="true">?</span></button>
@@ -335,8 +341,42 @@
     $('btnAsk').classList.toggle('on', !!s.ask);
     $('btnAsk').setAttribute('aria-pressed', s.ask ? 'true' : 'false');
     $('fullText').hidden = !s.fullScreen;
+    renderAddonBarButtons(s.barButtons || []);
     renderCrx(s);
   });
+
+  const BAR_ICONS = {
+    youtube: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    media: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    puzzle: '<path d="M4 7h16v10H4z"/>',
+  };
+  let barBtnsSig = '';
+  function renderAddonBarButtons(buttons) {
+    const box = $('addonBarBtns');
+    const sig = JSON.stringify(buttons);
+    if (sig === barBtnsSig) return;
+    barBtnsSig = sig;
+    box.replaceChildren();
+    for (const b of buttons) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'addon-bar-btn' + (b.active ? ' on' : '');
+      btn.dataset.extId = b.extId;
+      btn.dataset.btnId = b.btnId;
+      btn.title = b.title || b.label || b.extId;
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-pressed', String(!!b.active));
+      const ico = BAR_ICONS[b.icon] || BAR_ICONS.media;
+      btn.innerHTML = `<svg viewBox="0 0 24 24">${ico}</svg>`
+        + (b.label ? `<span class="bar-label"></span>` : '')
+        + (b.playing ? '<i class="play-dot" aria-hidden="true"></i>' : '')
+        + (b.badge > 0 ? `<span class="panel-badge">${b.badge > 99 ? '99+' : b.badge}</span>` : '');
+      if (b.label) btn.querySelector('.bar-label').textContent = b.label;
+      btn.onclick = () => bar.action('addon-bar-click', { extId: b.extId, btnId: b.btnId, at: below(btn) });
+      box.appendChild(btn);
+    }
+  }
 
   // The buttons of the active tab's Chrome extensions. The element watches
   // one session from when it is added, so another session gets a new one.

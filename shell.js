@@ -90,6 +90,7 @@ export class StWindow {
         this.active = null; // the shown tab
         this.side = null;   // an add-on's side panel: { view, width, id } (sidepanel.js)
         this.below = null;  // the console below the page: { view, height } (stconsole.js)
+        this.media = null;  // an add-on's layered webview: { id, view, mode, pip, split, chromePartition } (mediaview.js)
         this.ask = false;   // Ask mode: click a control to have it explained (Batch 16)
         this.appLogo = opts.appLogo?.() || '';
 
@@ -343,7 +344,9 @@ export class StWindow {
         }
         this.active?.view.setVisible(false);
         this.active = tab;
+        tab.view.setBackgroundColor(this.media?.mode === 'background' ? '#00000000' : this.opts.colors.bg);
         tab.view.setVisible(true);
+        if (this.media) this.syncMediaOrder();
         if (!tab.view.webContents.isDestroyed()) pagekit.setGuideAsk(tab.view.webContents, this.ask).catch(() => {});
         this.win.setTitle(windowTitle(tab));
         tab.view.webContents.focus();
@@ -382,6 +385,7 @@ export class StWindow {
             this.win.contentView.addChildView(view);
             this.win.contentView.addChildView(this.bar); // keep the bar on top
         }
+        if (this.media) this.syncMediaOrder();
         this.layout();
         this.push();
     }
@@ -395,8 +399,51 @@ export class StWindow {
             this.win.contentView.addChildView(view);
             this.win.contentView.addChildView(this.bar); // keep the bar on top
         }
+        if (this.media) this.syncMediaOrder();
         this.layout();
         if (view !== old) this.push();
+    }
+
+    // An add-on's layered webview (mediaview.js): hidden | background | pip | split | full.
+    setMediaView(spec, onlyId = null) {
+        if (!spec) {
+            if (!this.media || (onlyId && this.media.id !== onlyId)) return;
+            try { this.win.contentView.removeChildView(this.media.view); } catch { /* gone */ }
+            this.media = null;
+            for (const tab of this.tabs) tab.view.setBackgroundColor(this.opts.colors.bg);
+            this.layout();
+            this.push();
+            return;
+        }
+        const old = this.media?.view;
+        if (old && old !== spec.view) {
+            try { this.win.contentView.removeChildView(old); } catch { /* gone */ }
+        }
+        this.media = spec;
+        const bgMode = spec.mode === 'background';
+        for (const tab of this.tabs) {
+            tab.view.setBackgroundColor(bgMode && tab === this.active ? '#00000000' : this.opts.colors.bg);
+        }
+        spec.view.setVisible(spec.mode !== 'hidden');
+        this.syncMediaOrder();
+        this.layout();
+        this.push();
+    }
+
+    syncMediaOrder() {
+        if (!this.media || this.isDestroyed()) return;
+        const cv = this.win.contentView;
+        const mv = this.media.view;
+        try { cv.removeChildView(mv); } catch { /* not added yet */ }
+        if (this.media.mode === 'background') {
+            cv.addChildView(mv, 0);
+            if (this.active?.view) cv.addChildView(this.active.view);
+        } else {
+            cv.addChildView(mv);
+        }
+        if (this.side?.view) cv.addChildView(this.side.view);
+        if (this.below?.view) cv.addChildView(this.below.view);
+        cv.addChildView(this.bar); // keep the bar on top
     }
 
     // ---------- layout ----------
@@ -407,7 +454,61 @@ export class StWindow {
         const side = this.side ? Math.min(this.side.width, Math.round(width / 2)) : 0;
         const top = full ? 0 : BAR_H;
         const below = this.below ? Math.min(this.below.height, Math.round((height - top) * 0.7)) : 0, tall = height - top - below;
-        this.active?.view.setBounds({ x: 0, y: top, width: width - side, height: tall });
+        const availW = Math.max(100, width - side);
+        const availH = Math.max(100, tall);
+        let tabBounds = { x: 0, y: top, width: availW, height: availH };
+
+        if (this.media) {
+            const m = this.media;
+            if (m.mode === 'hidden') {
+                m.view.setVisible(false);
+                m.view.setBounds({ x: 0, y: top, width: 320, height: 180 });
+            } else if (m.mode === 'background' || m.mode === 'full') {
+                m.view.setVisible(true);
+                m.view.setBounds({ x: 0, y: top, width: availW, height: availH });
+            } else if (m.mode === 'split') {
+                m.view.setVisible(true);
+                const sp = m.split || {};
+                if (sp.side === 'top') {
+                    const sh = Math.max(160, Math.min(sp.size || 280, Math.round(availH * 0.6)));
+                    m.view.setBounds({ x: 0, y: top, width: availW, height: sh });
+                    tabBounds = { x: 0, y: top + sh, width: availW, height: Math.max(100, availH - sh) };
+                } else {
+                    const sw = Math.max(260, Math.min(sp.size || 420, Math.round(availW * 0.6)));
+                    tabBounds = { x: 0, y: top, width: Math.max(200, availW - sw), height: availH };
+                    m.view.setBounds({ x: availW - sw, y: top, width: sw, height: availH });
+                }
+            } else if (m.mode === 'pip') {
+                m.view.setVisible(true);
+                const p = m.pip || {};
+                const pw = Math.max(220, Math.min(p.width || 360, Math.max(220, availW - 24)));
+                const ph = Math.max(124, Math.min(p.height || 203, Math.max(124, availH - 24)));
+                const margin = 16;
+                const bottomClear = 168;
+                let px, py;
+                if (p.corner === 'custom' && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+                    px = p.x;
+                    py = p.y;
+                } else if (p.corner === 'tl') {
+                    px = margin;
+                    py = top + margin;
+                } else if (p.corner === 'tr') {
+                    px = availW - pw - margin;
+                    py = top + margin;
+                } else if (p.corner === 'bl') {
+                    px = margin;
+                    py = top + availH - ph - bottomClear;
+                } else {
+                    px = availW - pw - margin;
+                    py = top + availH - ph - bottomClear;
+                }
+                px = Math.max(8, Math.min(Math.round(px), Math.max(8, availW - pw - 8)));
+                py = Math.max(top + 8, Math.min(Math.round(py), Math.max(top + 8, top + availH - ph - 8)));
+                m.view.setBounds({ x: px, y: py, width: pw, height: ph });
+            }
+        }
+
+        this.active?.view.setBounds(tabBounds);
         this.side?.view.setBounds({ x: width - side, y: top, width: side, height: tall });
         this.below?.view.setBounds({ x: 0, y: height - below, width, height: below });
         // Hidden by moving it above the window, so it keeps painting.
@@ -482,9 +583,12 @@ export class StWindow {
             // Add-on side panels: the button shows when there is one.
             panels: this.opts.panels?.() ?? [],
             panelOpen: this.side?.id || null,
+            barButtons: this.opts.barButtons?.() ?? [],
             console: this.opts.consoleState?.(this) ?? null,
-            // Chrome extension buttons: the active tab's session ('' = main), null = none
-            chromePartition: this.active ? this.opts.chromePartition?.(this.active.view.webContents) ?? null : null,
+            // Chrome extension buttons: active tab's session (or full-mode media view session)
+            chromePartition: (this.media?.mode === 'full' && this.media?.chromePartition)
+                ? this.media.chromePartition
+                : (this.active ? this.opts.chromePartition?.(this.active.view.webContents) ?? null : null),
         });
     }
     // at: { x, y } in window coordinates; default is the mouse position.
@@ -668,6 +772,7 @@ ipcMain.on('bar:action', (e, action, data = {}) => {
     else if (action === 'reload') w.reload();
     else if (action === 'fullscreen') w.toggleFullScreen();
     else if (action === 'side-panel') w.opts.sidePanel?.(w, data.at, typeof data.id === 'string' ? data.id : null);
+    else if (action === 'addon-bar-click') w.opts.barButtonClick?.(w, data.extId, data.btnId, data.at);
     else if (action === 'tab-new') w.newTab();
     else if (action === 'new-menu') w.popupMenu(w.opts.newMenu(w), data.at);
     else if (action === 'tab-select') w.activate(tab);

@@ -1,0 +1,11 @@
+{
+    "name": "YouTube Studio",
+    "version": "1.0.0",
+    "author": "Lab-Fox",
+    "description": "Watch YouTube and listen to YouTube Music right inside your SillyTavern tab — floating mini-player, 60fps video background behind chat, split view, full browse, and audio-only mode with zero reloads.",
+    "minAppVersion": "1.9.2",
+    "main": "main.cjs",
+    "sidepanel": "panel.html",
+    "icon": "fa-brands fa-youtube",
+    "uses": ["pages"]
+}

@@ -27,6 +27,7 @@ import { createSandbox } from './sandbox.js';
 import { start as startBenchAi } from './bench-ai.js';
 import * as ext from './extensions.js';
 import * as side from './sidepanel.js';
+import * as media from './mediaview.js';
 import * as stconsole from './stconsole.js';
 import './consolelog.js';
 import * as capture from './capture.js';
@@ -1607,7 +1608,7 @@ function createStWindow(instance, extra = {}) {
         ...extra,
         hidden,
         keptReady: !!extra.keptReady,
-        onReveal: stWin => { revealed = true; try { extra.onReveal?.(stWin); } catch { /* caller's problem */ } },
+        onReveal: stWin => { revealed = true; media.onWindowReady(stWin); try { extra.onReveal?.(stWin); } catch { /* caller's problem */ } },
         width: extra.width ?? settings.windowWidth,
         height: extra.height ?? settings.windowHeight,
         fullScreen: extra.tab || hidden ? false : settings.windowFullScreen,
@@ -1636,6 +1637,8 @@ function createStWindow(instance, extra = {}) {
         chromePartition: wc => crx.partitionForBar(wc),
         panels: () => side.available(),
         sidePanel: (w, at, id) => side.toggle(w, id, at),
+        barButtons: () => ext.barButtons(),
+        barButtonClick: (w, extId, btnId, at) => ext.clickBarButton(extId, btnId, w, at),
         capture: (w, from) => capture.start({ win: w.win, stWin: w, from: from || 'st' }),
         guideMap: guideBarMap,
         // (with the header of SillyTavern+ the page has its own button for the same box)
@@ -1652,6 +1655,7 @@ function createStWindow(instance, extra = {}) {
     if (!hidden) {
         clearKeptReadyTimer();
         otherWindowShown(instance);
+        media.onWindowReady(w);
     }
     w.win.on('close', e => {
         if (isQuitting || tray || launcherWin || w.hidden) return;
@@ -1669,6 +1673,7 @@ function createStWindow(instance, extra = {}) {
     w.win.on('closed', () => {
         setTimeout(benchAlone, 0);
         side.windowClosed(w);
+        media.onWindowClosed(w);
         stconsole.windowClosed(w);
         stWins.delete(w);
         pushWindowState();
@@ -3996,7 +4001,12 @@ if (gotLock) {
             changed: () => {
                 pagekit.setCharAddons(ext.hasCharacterButtons());
                 side.refresh(stWins); // add-ons on/off: side panel buttons
+                stWins.forEach(w => { if (!w.isDestroyed()) w.push(); });
                 notifyAddonsChanged();
+            },
+            webview: {
+                create: (extId, opts) => media.createMediaView(extId, opts),
+                destroyForExtension: extId => media.destroyForExtension(extId),
             },
             sidepanelSend: (id, message) => side.send(id, message),
             launcherPageSend: (id, message) => toLauncher('ext-page-message', id, JSON.parse(JSON.stringify(message ?? null))),
@@ -4040,6 +4050,13 @@ if (gotLock) {
             openAddons: () => showLauncher('extensions:desktop'),
             panelChanged: () => notifyAddonsChanged(),
             capture: (stWin, from, panelId) => capture.start({ win: stWin.win, stWin, from: from || 'sidepanel', panelId: panelId || '' }),
+        });
+        media.initMediaViews({
+            getWindows: () => [...stWins],
+            attachChrome: (ses, partition) => crx.attachSession(ses, partition),
+            registerChromeTab: (wc, win) => crx.tabAdded(wc, win),
+            openExternal: openExternalSafe,
+            log: logLine,
         });
         stconsole.init({
             lines: () => { flushLog(); return serverState.logs.filter(l => l.at > clearedAt); }, // (what waits is in it, and must not come a second time)
@@ -4165,6 +4182,7 @@ if (gotLock) {
             return;
         }
         addonsQuit = true;
+        media.destroyAll();
         tunnel.stop({ wait: true });
         stopCompanions({ wait: true });
         ai.stopAll({ wait: true });

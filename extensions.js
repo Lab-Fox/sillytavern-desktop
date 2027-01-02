@@ -92,8 +92,8 @@ export async function activateEnabled() {
 
 export async function activate(id) {
     if (loaded.has(id)) await deactivate(id);
-    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), launcherHandlers: new Map(), charButtons: new Map(), events: [] };
-    const entry = { manifest: null, module: null, reg, error: '', icon: 'fa-solid fa-puzzle-piece', badge: 0 };
+    const reg = { menu: [], context: [], styles: [], scripts: [], handlers: new Map(), pageHandlers: new Map(), panelHandlers: new Map(), panelOpen: new Set(), launcherHandlers: new Map(), charButtons: new Map(), barButtons: new Map(), events: [] };
+    const entry = { id, manifest: null, module: null, reg, error: '', icon: 'fa-solid fa-puzzle-piece', badge: 0 };
     loaded.set(id, entry);
     try {
         entry.manifest = readManifest(id);
@@ -143,6 +143,8 @@ function undo(entry) {
     reg.panelOpen.clear();
     reg.launcherHandlers.clear();
     reg.charButtons.clear();
+    reg.barButtons.clear();
+    host.webview?.destroyForExtension?.(entry.id);
     for (const s of reg.styles) removeStyle(s);
     reg.styles.length = 0;
     reg.scripts.length = 0;
@@ -354,6 +356,49 @@ function makeApi(id, entry) {
                 };
             },
         }),
+        // Top-bar buttons in the SillyTavern window (stbar.html).
+        bar: Object.freeze({
+            button(spec) {
+                if (!spec || typeof spec !== 'object') throw new Error('bar.button expects an object.');
+                const btnId = String(spec.id || '').trim();
+                if (!BTN_ID.test(btnId)) throw new Error('bar.button id must be 1-40 letters, digits, _ or -.');
+                if (typeof spec.click !== 'function') throw new Error('bar.button requires a click function.');
+                const def = {
+                    id: btnId,
+                    icon: /^[a-z0-9_-]{1,24}$/i.test(String(spec.icon || '')) ? String(spec.icon).toLowerCase() : 'media',
+                    title: String(spec.title || spec.label || btnId).trim().slice(0, 120),
+                    label: String(spec.label || '').trim().slice(0, 24),
+                    active: Boolean(spec.active),
+                    playing: Boolean(spec.playing),
+                    badge: cleanBadge(spec.badge || 0),
+                    click: spec.click,
+                };
+                reg.barButtons.set(btnId, def);
+                host.changed?.();
+                return Object.freeze({
+                    update(patch = {}) {
+                        if (!reg.barButtons.has(btnId)) return;
+                        if (patch.icon !== undefined && /^[a-z0-9_-]{1,24}$/i.test(String(patch.icon || ''))) def.icon = String(patch.icon).toLowerCase();
+                        if (patch.title !== undefined) def.title = String(patch.title || '').trim().slice(0, 120);
+                        if (patch.label !== undefined) def.label = String(patch.label || '').trim().slice(0, 24);
+                        if (patch.active !== undefined) def.active = Boolean(patch.active);
+                        if (patch.playing !== undefined) def.playing = Boolean(patch.playing);
+                        if (patch.badge !== undefined) def.badge = cleanBadge(patch.badge || 0);
+                        host.changed?.();
+                    },
+                    remove() {
+                        if (reg.barButtons.delete(btnId)) host.changed?.();
+                    },
+                });
+            },
+        }),
+        // Layered persistent webviews (mediaview.js: hidden | background | pip | split | full).
+        webview: Object.freeze({
+            create: (opts = {}) => {
+                if (!host.webview?.create) throw new Error('Layered webviews are unavailable.');
+                return host.webview.create(id, opts);
+            },
+        }),
         // Called from the extension's launcher panel with ext.invoke(channel, ...args).
         handle(channel, fn) { reg.handlers.set(String(channel), fn); },
     });
@@ -526,6 +571,37 @@ export function sidepanels() {
         out.push({ id, name: String(m.name || id).slice(0, 60), icon: entry.icon || 'fa-solid fa-puzzle-piece', badge: entry.badge || 0, dir: path.join(dir, id), file: path.join(dir, id, String(m.sidepanel)) });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function barButtons() {
+    const out = [];
+    for (const [extId, entry] of loaded) {
+        if (entry.error) continue;
+        for (const def of entry.reg.barButtons.values()) {
+            out.push({
+                extId,
+                btnId: def.id,
+                icon: def.icon,
+                title: def.title,
+                label: def.label,
+                active: def.active,
+                playing: def.playing,
+                badge: def.badge,
+            });
+        }
+    }
+    return out;
+}
+
+export function clickBarButton(extId, btnId, stWin, at) {
+    const entry = loaded.get(String(extId || ''));
+    const def = !entry?.error ? entry?.reg.barButtons.get(String(btnId || '')) : null;
+    if (!def) return;
+    try {
+        Promise.resolve(def.click({ at: at || null })).catch(err => say(extId, `ERROR in bar.button "${btnId}": ${err.message}`));
+    } catch (err) {
+        say(extId, `ERROR in bar.button "${btnId}": ${err.message}`);
+    }
 }
 
 export function hasCharacterButtons() {

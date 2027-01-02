@@ -1,0 +1,298 @@
+// YouTube Studio Batch 1 end-to-end app test:
+// - Off control: no top-bar button, no pill, no media webview
+// - On: top-bar button, floating Liquid Glass pill in ST, side panel, 5 zero-reload modes
+//   (pip, split right/top, full, background at z-index 0 with transparent ST layer, hidden/audio)
+// - Playback control round-trip from ST pill to mock YouTube <video>
+// - Clean teardown on disable
+// Needs ST_CLONE (throwaway SillyTavern) and ST_RUNS. Optional: --shot <dir> for cropped UI PNGs.
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { launch, check, finish, sleep, RUNS, CLONE, TEST_SETTINGS } from './lib.mjs';
+
+if (!CLONE) { console.log('Set ST_CLONE to a throwaway SillyTavern.'); process.exit(1); }
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ADDON_SRC = path.resolve(__dirname, '..', '..', 'addons', 'youtube-studio');
+const NAME = 'youtube-studio';
+const DATA = path.join(RUNS, NAME);
+const shotArgIdx = process.argv.indexOf('--shot');
+const SHOT_DIR = shotArgIdx >= 0 ? process.argv[shotArgIdx + 1] : '';
+
+// Local mock YouTube page with a real HTML5 <video> element powered by a canvas stream
+// (100% deterministic offline, zero external traffic, real play/pause/seek/volume/loop).
+let mockLoads = 0;
+const mockServer = http.createServer((req, res) => {
+    if (req.url === '/thumb.svg') {
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+        res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff4e50"/><stop offset="100%" stop-color="#3b1d5e"/></linearGradient></defs><rect width="160" height="90" fill="url(#g)"/><text x="80" y="52" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="18">LO-FI</text></svg>`);
+        return;
+    }
+    mockLoads += 1;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Rainy Tavern Ambience - YouTube</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1018; color: #fff; font-family: sans-serif; overflow: hidden; }
+  #masthead-container { height: 40px; background: #1c1f2e; display: flex; align-items: center; padding: 0 12px; }
+  video { width: 100%; height: calc(100% - 40px); background: #000; display: block; object-fit: cover; }
+</style>
+</head>
+<body>
+  <div id="masthead-container">Mock YouTube Header</div>
+  <ytd-watch-metadata><h1><yt-formatted-string>Rainy Tavern Ambience</yt-formatted-string></h1><ytd-channel-name><a>Ambient Studio</a></ytd-channel-name></ytd-watch-metadata>
+  <video id="v" class="html5-main-video" muted playsinline></video>
+  <script>
+    window.__mockLoadSeq = ${mockLoads};
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    let frame = 0;
+    function paint() {
+      frame++;
+      const g = ctx.createLinearGradient(0, 0, 320, 180);
+      g.addColorStop(0, '#1a1033');
+      g.addColorStop(0.5, '#5b2248');
+      g.addColorStop(1, '#102542');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 320, 180);
+      ctx.fillStyle = 'rgba(255,210,130,0.85)';
+      ctx.beginPath();
+      ctx.arc(160 + Math.sin(frame / 18) * 60, 90 + Math.cos(frame / 22) * 30, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = '16px sans-serif';
+      ctx.fillText('LIVE MOCK VIDEO #' + frame, 60, 34);
+    }
+    paint();
+    setInterval(paint, 60);
+    const v = document.getElementById('v');
+    // Stub controllable duration/currentTime around real MediaStream video
+    const stream = canvas.captureStream(15);
+    v.srcObject = stream;
+    let fakeTime = 12;
+    Object.defineProperty(v, 'duration', { get: () => 240, configurable: true });
+    Object.defineProperty(v, 'currentTime', {
+      get: () => fakeTime,
+      set: val => { fakeTime = Number(val) || 0; },
+      configurable: true,
+    });
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'Rainy Tavern Ambience',
+        artist: 'Ambient Studio',
+        artwork: [{ src: location.origin + '/thumb.svg', sizes: '160x90', type: 'image/svg+xml' }],
+      });
+    }
+  </script>
+</body>
+</html>`);
+});
+
+await new Promise(resolve => mockServer.listen(0, '127.0.0.1', resolve));
+const mockPort = mockServer.address().port;
+const MOCK_URL = `http://127.0.0.1:${mockPort}/watch?v=dQw4w9WgXcQ`;
+
+function copyDir(src, dst) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const d of fs.readdirSync(src, { withFileTypes: true })) {
+        const s = path.join(src, d.name), t = path.join(dst, d.name);
+        if (d.isDirectory()) copyDir(s, t);
+        else fs.copyFileSync(s, t);
+    }
+}
+
+function seed(enabled) {
+    fs.rmSync(DATA, { recursive: true, force: true });
+    const extDst = path.join(DATA, 'extensions', 'youtube-studio');
+    copyDir(ADDON_SRC, extDst);
+    fs.writeFileSync(path.join(extDst, 'data.json'), JSON.stringify({
+        testAllowedHosts: ['127.0.0.1'],
+        settings: { lastUrl: MOCK_URL },
+    }, null, 2));
+    fs.writeFileSync(path.join(DATA, 'settings.json'), JSON.stringify({
+        ...TEST_SETTINGS,
+        sillytavernPath: CLONE,
+        desktopExtensions: enabled,
+    }));
+}
+
+const VIEWS = `(() => {
+    const { BaseWindow, BrowserWindow } = require('electron');
+    const w = BaseWindow.getAllWindows().find(x => !(x instanceof BrowserWindow) && x.contentView.children.length > 1);
+    if (!w) return null;
+    const [width, height] = w.getContentSize();
+    const views = w.contentView.children.map((v, idx) => ({
+        idx,
+        url: v.webContents.getURL(),
+        id: v.webContents.id,
+        visible: v.getVisible(),
+        ...v.getBounds(),
+    }));
+    return { width, height, views };
+})()`;
+
+const views = a => a.main.ev(VIEWS);
+const tabView = v => v?.views.find(x => x.visible && /localhost:8123/.test(x.url));
+const mockView = v => v?.views.find(x => x.url.startsWith(`http://127.0.0.1:${mockPort}`));
+const until = async (fn, ms = 20000) => {
+    const end = Date.now() + ms;
+    let r;
+    while (Date.now() < end) {
+        r = await fn();
+        if (r) return r;
+        await sleep(250);
+    }
+    return r;
+};
+
+try {
+    // 1. Control: add-on OFF -> no bar button, no pill, no media view
+    seed({});
+    let a = await launch({ name: NAME, keep: true });
+    await a.launcher.ev(`await D.startServer(); 'ok'`);
+    let bar = await a.page('stbar.html');
+    await until(() => views(a).then(tabView));
+    let st = await a.page('localhost:8123/');
+    await sleep(600);
+    check('off: no top-bar button', await bar.ev(`document.querySelectorAll('#addonBarBtns button').length === 0`));
+    check('off: no floating pill in ST', await st.ev(`!document.getElementById('st-yt-studio-pill')`));
+    check('off: no media view', !(await views(a).then(mockView)));
+    st.close(); bar.close();
+    await a.quit();
+    await sleep(900);
+
+    // 2. Add-on ON: top-bar button + floating pill + 5 zero-reload modes + playback control
+    mockLoads = 0;
+    seed({ 'youtube-studio': true });
+    a = await launch({ name: NAME, keep: true });
+    await a.launcher.ev(`await D.startServer(); 'ok'`);
+    bar = await a.page('stbar.html');
+    await until(() => views(a).then(tabView));
+    st = await a.page('localhost:8123/');
+
+    const hasBarBtn = await until(() => bar.ev(`!!document.querySelector('#addonBarBtns button[data-ext-id="youtube-studio"]')`), 10000);
+    check('on: top-bar button shows', hasBarBtn);
+
+    const hasPill = await until(() => st.ev(`!!document.getElementById('st-yt-studio-pill')`), 10000);
+    check('on: floating Liquid Glass pill shows in ST tab', hasPill);
+
+    // Lazy creation: still 0 mock loads until user clicks top-bar button / opens player
+    check('on: lazy webview (0 loads before opening)', mockLoads === 0, `loads=${mockLoads}`);
+
+    // Click top-bar button -> opens in PiP mode
+    await bar.ev(`document.querySelector('#addonBarBtns button[data-ext-id="youtube-studio"]').click(); 'ok'`);
+    let v = await until(async () => {
+        const x = await views(a);
+        const mv = mockView(x);
+        return mv && mv.visible ? x : null;
+    }, 15000);
+    const mvPip = mockView(v);
+    const tvPip = tabView(v);
+    check('pip: webview opened floating above ST tab', Boolean(mvPip && tvPip && mvPip.idx > tvPip.idx && mvPip.width === 380 && mvPip.height === 214),
+        JSON.stringify({ mvPip, tvPip }));
+    check('pip: top-bar button marked active', await until(() => bar.ev(`document.querySelector('#addonBarBtns button[data-ext-id="youtube-studio"]')?.classList.contains('on')`), 5000));
+
+    // Wait for bridge metadata to sync into the floating pill
+    const pillTitle = await until(() => st.ev(`(() => { const t = document.querySelector('#st-yt-studio-pill .ytp-title')?.textContent; return t && t.includes('Rainy Tavern') ? t : null; })()`), 10000);
+    check('bridge: video title synced into ST pill', Boolean(pillTitle), String(pillTitle));
+
+    // Playback control from inside ST pill -> plays mock <video>
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="playMain"]').click(); 'ok'`);
+    const isPlaying = await until(() => st.ev(`document.querySelector('#st-yt-studio-pill [data-act="playMain"]')?.textContent?.includes('⏸') || false`), 8000);
+    check('controls: Play button starts video and updates pill', isPlaying);
+    check('controls: top-bar shows playing dot', await until(() => bar.ev(`!!document.querySelector('#addonBarBtns button[data-ext-id="youtube-studio"] .play-dot')`), 5000));
+
+    // Seek + Loop round-trip
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="loop"]').click(); 'ok'`);
+    check('controls: loop toggles on', await until(() => st.ev(`document.querySelector('#st-yt-studio-pill [data-act="loop"]')?.classList.contains('on')`), 5000));
+
+    if (SHOT_DIR) {
+        fs.mkdirSync(SHOT_DIR, { recursive: true });
+        await until(() => st.ev(`(() => { const p = document.getElementById('preloader'); return !p || getComputedStyle(p).display === 'none' || getComputedStyle(p).opacity === '0'; })()`), 12000);
+        await sleep(300);
+        // Cropped top bar screenshot
+        const barShot = await bar.send('Page.captureScreenshot', { format: 'png' });
+        if (barShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'bar-yt-button.png'), Buffer.from(barShot.result.data, 'base64'));
+        // Cropped floating pill screenshot
+        const pillRect = await st.ev(`(() => { const r = document.getElementById('st-yt-studio-pill').getBoundingClientRect(); return { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: r.width + 16, height: r.height + 16, scale: 1 }; })()`);
+        const pillShot = await st.send('Page.captureScreenshot', { format: 'png', clip: pillRect });
+        if (pillShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'st-floating-pill.png'), Buffer.from(pillShot.result.data, 'base64'));
+    }
+
+    // Mode 2: Split right
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-mode="split"]').click(); 'ok'`);
+    v = await until(async () => {
+        const x = await views(a);
+        const mv = mockView(x), tv = tabView(x);
+        return mv && tv && mv.x === tv.width && mv.height === tv.height ? x : null;
+    }, 8000);
+    check('split: docks beside ST tab cleanly', Boolean(v), v && JSON.stringify({ tv: tabView(v), mv: mockView(v) }));
+
+    // Mode 3: Full browse
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-mode="full"]').click(); 'ok'`);
+    v = await until(async () => {
+        const x = await views(a);
+        const mv = mockView(x), tv = tabView(x);
+        return mv && tv && mv.width === x.width && mv.idx > tv.idx ? x : null;
+    }, 8000);
+    check('full: fills window below top bar', Boolean(v), v && JSON.stringify({ mv: mockView(v), W: v.width }));
+
+    // Mode 4: Video Background behind transparent ST tab
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-mode="background"]').click(); 'ok'`);
+    v = await until(async () => {
+        const x = await views(a);
+        const mv = mockView(x), tv = tabView(x);
+        return mv && tv && mv.idx === 0 && tv.idx > mv.idx && mv.visible ? x : null;
+    }, 8000);
+    check('background: media view sits at z-index 0 behind ST view', Boolean(v), v && JSON.stringify({ mv: mockView(v), tv: tabView(v) }));
+    check('background: ST page activates transparent background class', await until(() => st.ev(`document.documentElement.classList.contains('st-yt-bg-active')`), 5000));
+    const ytPage = await a.page('watch?v=dQw4w9WgXcQ');
+    check('background: YouTube chrome hidden via injected bg style', await until(() => ytPage.ev(`!!document.getElementById('yt-studio-bg-mode-css')`), 5000));
+
+    // Mode 5: Audio-Only (hidden)
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-mode="hidden"]').click(); 'ok'`);
+    v = await until(async () => {
+        const x = await views(a);
+        const mv = mockView(x);
+        return mv && mv.visible === false ? x : null;
+    }, 8000);
+    check('audio-only: media view hidden without destroying', Boolean(v));
+    check('audio-only: ST transparent background class removed', await until(() => st.ev(`!document.documentElement.classList.contains('st-yt-bg-active')`), 5000));
+    check('audio-only: YouTube chrome style removed', await until(() => ytPage.ev(`!document.getElementById('yt-studio-bg-mode-css')`), 5000));
+
+    // Zero reloads across ALL 5 mode switches!
+    const seqAfter = await ytPage.ev(`window.__mockLoadSeq`);
+    check('zero reloads across all 5 mode switches', mockLoads === 1 && seqAfter === 1, `mockLoads=${mockLoads}, seq=${seqAfter}`);
+    ytPage.close();
+
+    // Side panel opens and responds
+    await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="panel"]').click(); 'ok'`);
+    const panel = await a.page('youtube-studio/panel.html');
+    const panelOk = await until(() => panel.ev(`document.getElementById('nowTitle')?.textContent?.includes('Rainy Tavern')`).catch(() => false), 10000);
+    check('side panel: shows live Now Playing metadata', panelOk);
+    if (SHOT_DIR) {
+        const panelShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (panelShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-yt-studio.png'), Buffer.from(panelShot.result.data, 'base64'));
+    }
+    panel.close();
+
+    // Disable add-on -> clean teardown (Off means off)
+    await a.launcher.ev(`await D.extSetEnabled('youtube-studio', false); 'ok'`);
+    check('disable: top-bar button removed', await until(() => bar.ev(`document.querySelectorAll('#addonBarBtns button').length === 0`), 8000));
+    check('disable: floating pill removed from ST', await until(() => st.ev(`!document.getElementById('st-yt-studio-pill')`), 8000));
+    check('disable: media view destroyed', await until(async () => !(await views(a).then(mockView)), 8000));
+
+    st.close();
+    bar.close();
+    await a.quit();
+} finally {
+    mockServer.closeAllConnections?.();
+    mockServer.close();
+}
+
+finish();

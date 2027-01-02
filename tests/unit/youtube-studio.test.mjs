@@ -1,0 +1,69 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const H = require('../../addons/youtube-studio/helpers.cjs');
+
+describe('youtube-studio helpers', () => {
+    it('extracts video IDs from all YouTube URL shapes and bare IDs', () => {
+        assert.equal(H.extractVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://youtu.be/dQw4w9WgXcQ?si=abc'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://www.youtube.com/live/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('https://www.youtube.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+        assert.equal(H.extractVideoId('not a video id'), '');
+        assert.equal(H.extractVideoId('https://example.com/watch?v=dQw4w9WgXcQ'), '');
+    });
+
+    it('normalizes URLs, video IDs, search queries, and rejects disallowed hosts', () => {
+        assert.equal(H.normalizeTargetUrl('', 'youtube'), 'https://www.youtube.com/');
+        assert.equal(H.normalizeTargetUrl('', 'music'), 'https://music.youtube.com/');
+        assert.equal(H.normalizeTargetUrl('dQw4w9WgXcQ', 'youtube'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+        assert.equal(H.normalizeTargetUrl('dQw4w9WgXcQ', 'music'), 'https://music.youtube.com/watch?v=dQw4w9WgXcQ');
+        assert.equal(H.normalizeTargetUrl('lofi rain study', 'youtube'), 'https://www.youtube.com/results?search_query=lofi%20rain%20study');
+        assert.equal(H.normalizeTargetUrl('lofi rain study', 'music'), 'https://music.youtube.com/search?q=lofi%20rain%20study');
+        assert.equal(H.normalizeTargetUrl('youtube.com/watch?v=dQw4w9WgXcQ'), 'https://youtube.com/watch?v=dQw4w9WgXcQ');
+        assert.equal(H.normalizeTargetUrl('https://evil.example.com/phish'), null);
+        assert.equal(H.normalizeTargetUrl('http://127.0.0.1:9999/mock'), null);
+        assert.equal(
+            H.normalizeTargetUrl('http://127.0.0.1:9999/mock', 'youtube', { extraHosts: ['127.0.0.1'] }),
+            'http://127.0.0.1:9999/mock',
+        );
+    });
+
+    it('detects youtube vs youtube music site', () => {
+        assert.equal(H.detectSite('https://music.youtube.com/watch?v=dQw4w9WgXcQ'), 'music');
+        assert.equal(H.detectSite('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'youtube');
+        assert.equal(H.detectSite('invalid'), 'youtube');
+    });
+
+    it('formats durations cleanly', () => {
+        assert.equal(H.formatTime(0), '0:00');
+        assert.equal(H.formatTime(65), '1:05');
+        assert.equal(H.formatTime(3661), '1:01:01');
+        assert.equal(H.formatTime(-5), '0:00');
+        assert.equal(H.formatTime(NaN), '0:00');
+    });
+
+    it('clamps and sanitizes persisted settings', () => {
+        const s = H.mergeSettings({
+            site: 'music',
+            mode: 'bogus',
+            lastVisibleMode: 'background',
+            pip: { corner: 'tl', width: 9999, height: 10 },
+            split: { side: 'top', size: 50 },
+            bg: { dim: 5, blur: 99, fit: 'contain' },
+            pill: { visible: false, collapsed: true, x: 120.6, y: 80.2 },
+        });
+        assert.equal(s.site, 'music');
+        assert.equal(s.mode, 'hidden');
+        assert.equal(s.lastVisibleMode, 'background');
+        assert.deepEqual(s.pip, { corner: 'tl', width: 800, height: 124 });
+        assert.deepEqual(s.split, { side: 'top', size: 180 });
+        assert.deepEqual(s.bg, { dim: 0.9, blur: 24, fit: 'contain' });
+        assert.deepEqual(s.pill, { visible: false, collapsed: true, x: 121, y: 80 });
+    });
+});
