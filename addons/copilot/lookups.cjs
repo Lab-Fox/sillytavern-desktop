@@ -37,7 +37,10 @@ const SUMMARY = {
     read_story: () => 'Read the story so far',
     read_sent_prompt: a => `Looked at what ${a.index != null ? `reply ${a.index}` : 'the last reply'} was made from${a.part ? ` (${a.part})` : ''}`,
     check_lorebook_keys: a => `Checked the lorebook keys against the whole chat${a.name ? ` (${a.name})` : ''}`,
-    test_lorebooks: a => (a.uid != null ? `Tested entry ${a.uid} of ${a.name}` : 'Tested which lorebook entries fire'),
+    read_next_prompt: () => 'Looked at what the chat\'s AI would get now',
+    chat_stats: () => 'Counted how the replies of the chat look',
+    try_reply: () => 'Let the chat\'s AI write a test reply',
+    test_lorebooks: a => (a.keys?.length ? `Tested keys: ${a.keys.slice(0, 5).join(', ')}` : a.uid != null ? `Tested entry ${a.uid} of ${a.name}` : 'Tested which lorebook entries fire'),
     chat_details: () => 'Looked at what else shapes this chat',
     read_lorebook_entry: a => `Read entry ${a.uid} of ${a.name}`,
     count_tokens: () => 'Counted tokens',
@@ -69,7 +72,7 @@ const SUMMARY = {
 // doesn't come back here: what is in lookup results is material, a playbook isn't.
 // held(kind, name): what the user left out and doesn't want looked up, as (key, off) => true; null: nothing.
 const LEFT = 'left out by the user, who doesn\'t want it looked up: ask them to tick it if you need it';
-async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, room = MAX_RESULT, held = () => null, store = null, checkUp = null, together = null, online = null } = {}) {
+async function runOne(api, tool, a, { playbook = null, signal = null, textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, room = MAX_RESULT, pageRoom = undefined, held = () => null, store = null, checkUp = null, together = null, online = null, tests = null } = {}) {
     const page = (n, x) => api.sillytavern.page(n, x);
     switch (tool) {
         case 'list_characters': {
@@ -139,7 +142,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             if (!a.prompts?.length) return { head, parts, skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read them with "prompts".)` };
             const no = a.prompts.find(id => !parts.some(x => x[0] === id));
             if (no !== undefined) throw new Error(`The preset "${p.name}" has no prompt "${no.slice(0, 60)}". Its prompts: ${parts.map(x => x[0]).join(', ')}.`);
-            return { head: `name: ${p.name}`, parts: parts.filter(x => a.prompts.includes(x[0])), skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read fewer at once.)` };
+            return { head, parts: parts.filter(x => a.prompts.includes(x[0])), skip: true, more: left => `(No room for the prompts: ${left.join(', ')}. Read fewer at once.)` };
         }
         case 'list_personas': return { personas: (await page('lists')).personas };
         case 'read_persona': return show.persona(await page('persona', { avatar: a.avatar ?? null }));
@@ -163,6 +166,23 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             return { head: `${found.length} entr${found.length === 1 ? 'y' : 'ies'} with that text in ${books.map(b => `"${b}"`).join(', ')}.`, parts: found.slice(0, MAX_FOUND), more: left => `(${left.length} more: search for something more exact.)`, rest: found.slice(MAX_FOUND).map(x => x[0]) };
         }
         case 'chat_details': return show.details(await page('chatDetails'));
+        case 'chat_stats': {
+            const all = []; for (let from = 0; ;) { const r = await page('chatMessages', { from, to: from + 499 }); all.push(...r.messages); from += 500; if (!r.messages.length || from >= r.total) break; }
+            return require('./stats.cjs').text(all, a);
+        }
+        case 'read_next_prompt': {
+            if (held('card') || held('preset') || held('lorebook') || held('persona')) throw new Error(`The whole prompt: ${LEFT}.`);
+            const r = await api.sillytavern.page('tryReply', { only: true }, { signal }), sizes = (await page('tokenCounts', { texts: r.sent.map(m => m.text) })).counts, n = r.sent.length;
+            // (the chat itself can be read elsewhere: each of its messages only as a line)
+            const t = r.sent.map((m, i) => `[${i + 1}] ${m.role}, ${sizes[i]} tokens${m.chat ? ' (the chat)' : ''}: ${m.chat && m.text.length > 160 ? `${m.text.slice(0, 160).replace(/\s+/g, ' ')}…` : m.text}`).join('\n\n');
+            const head = `What SillyTavern would send now, ${r.again ? 'for another version of the last reply' : 'for the next reply'}: ${n} messages, ${sizes.reduce((a, b) => a + b, 0).toLocaleString('en-US')} tokens (nothing was sent).`;
+            return `${head}\n${a.search != null && String(a.search).trim() ? texts.search(t, a.search) : texts.part(t, a.from || 0, Math.max(500, room - 300))}`;
+        }
+        case 'try_reply': {
+            if (!await tests?.()) throw new Error('The user doesn\'t want a test reply now. Go on without it, and say that it is untested.');
+            const r = await api.sillytavern.page('tryReply', {}, { signal });
+            return `A test reply by ${r.model || 'the chat\'s AI'}, ${r.again ? 'as another version of the last reply' : 'as the next reply'} (${r.messages} messages were sent${r.thinking ? `, and it thought for ${r.thinking.toLocaleString('en-US')} characters first` : ''}${r.finish === 'length' ? '; it was cut off at the longest reply the preset allows' : ''}). The chat is as it was:\n${r.text || '(nothing came)'}`;
+        }
         case 'check_lorebook_keys': {
             const lore = await page('loreEntries', { content: true }), list = a.name == null ? lore.entries : lore.entries.filter(e => e.book === a.name);
             if (!list.length) throw new Error(a.name == null ? 'No lorebook is active in this chat.' : `The lorebook ${a.name} isn't active in this chat. Active: ${[...new Set(lore.entries.map(e => e.book))].join(', ') || 'none'}.`);
@@ -172,7 +192,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         }
         case 'test_lorebooks': {
             if (a.name == null && a.uid != null) throw new Error('Give the lorebook\'s "name" with the "uid".');
-            const r = await page('loreScan', a.uid == null ? {} : { book: a.name, uid: a.uid });
+            const r = await page('loreScan', { ...(a.uid == null ? {} : { book: a.name, uid: a.uid }), ...(String(a.text ?? '').trim() ? { text: String(a.text).slice(0, 20000) } : {}), ...(a.keys?.length ? { keys: a.keys.slice(0, 40) } : {}) });
             return show.scan(r, a.uid == null ? a.name : null);
         }
         case 'read_story': {
@@ -184,7 +204,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
             if (part !== null && !sent.PARTS.includes(part)) throw new Error(`There is no part "${part.slice(0, 40)}". The parts: ${sent.PARTS.join(', ')}.`);
             // (the whole text of a card, preset or lorebook stands in there, too)
             if ({ card: held('card'), other: held('preset'), lorebooks: held('lorebook') }[part]) throw new Error(`The text of this part: ${LEFT}.`);
-            const g = await sent.gather(page, a.index ?? null, { compare: part === null });
+            const g = await sent.gather(page, a.index ?? null, { compare: part === null }).catch(e => { throw /no record/i.test(e.message) ? new Error(`${e.message} read_next_prompt shows what the AI would get now.`) : e; });
             if (part === null) return `${sent.text(g.analysis, g.tokens, g.before)}\n(The text of a part: read_sent_prompt with "index": ${g.index} and "part": ${g.analysis.parts.map(p => p.key).join(', ')}. Prompts of replies it can read: ${g.records.slice(-12).join(', ')}.)`;
             const p = g.analysis.parts.find(x => x.key === part), head = `${sent.sentLine(g.analysis)}\n${sent.LABEL[part]}, as sent for reply ${g.index}:`;
             if (!p) return `${head} not found in it as a part of its own (it may be empty, or stand inside another part: look at "other").`;
@@ -239,7 +259,7 @@ async function runOne(api, tool, a, { playbook = null, signal = null, textOf = n
         case 'web_search': case 'read_page': {
             const messages = await online?.(tool, a); // (the user's yes)
             if (!messages) throw new Error('The user doesn\'t want you to use the internet. Go on with what you have, and say what you couldn\'t check.');
-            return tool === 'web_search' ? web.search(api, a, { signal }) : build.hereToo(api.sillytavern.folder(), a.url, await web.read(api, a, { signal, messages, room }));
+            return tool === 'web_search' ? web.search(api, a, { signal }) : build.hereToo(api.sillytavern.folder(), a.url, await web.read(api, a, { signal, messages, room, page: pageRoom }));
         }
         case 'use_plugin': case 'try_plugin': case 'read_plugin': { if (!plugin) throw new Error('There are no plugins.'); return plugin(tool, a, signal, room); }
         case 'read_playbook_file': {
@@ -282,7 +302,7 @@ function assemble({ head, parts, more, skip = false, rest = [] }, room) {
 // limit: characters this step may read (what the turn has left); each result
 // gets an equal share, at most max. seen: what was looked up in this
 // turn already (kept by the caller between steps).
-async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, playbook = null, seen = new Map(), textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, held = undefined, store = null, checkUp = null, together = null, online = null } = {}) {
+async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, page = undefined, playbook = null, seen = new Map(), textOf = null, noteOf = null, past = null, bookFile = null, plugin = null, held = undefined, store = null, checkUp = null, together = null, online = null, tests = null } = {}) {
     const results = [], summary = [], read = []; // (read: marks of the messages that are whole in it)
     const each = Math.max(500, Math.min(max, Math.floor(limit / Math.max(1, lookups.length))));
     for (const { tool, args } of lookups) {
@@ -293,7 +313,7 @@ async function run(api, lookups, signal, { limit = Infinity, max = MAX_RESULT, p
         const same = JSON.stringify([tool, args]), named = /^try_/.test(tool) || web.TOOLS.includes(tool) ? tool : `${tool} ${JSON.stringify(args)}`; // (not its whole code once more; and an address the model wrote isn't one that was read)
         if (seen.get(same) >= each) { results.push(`${named}:\nERROR: you asked for this already in this turn: the result is above. Go on with what you have.`); summary.push(`${label}: asked twice`); continue; }
         try {
-            const got = await runOne(api, tool, args, { playbook, signal, textOf, noteOf, past, bookFile, plugin, room: each - 200, held, store, checkUp, together, online });
+            const got = await runOne(api, tool, args, { playbook, signal, textOf, noteOf, past, bookFile, plugin, room: each - 200, pageRoom: page, held, store, checkUp, together, online, tests });
             const made = got?.parts ? assemble(got, each) : null;
             if (got?.marks) read.push(...made.put.map(i => got.marks.get(i)).filter(Boolean));
             let text = made ? made.text : typeof got === 'string' ? got : JSON.stringify(got, null, 1);

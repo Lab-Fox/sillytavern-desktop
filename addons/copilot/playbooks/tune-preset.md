@@ -7,8 +7,8 @@ triggers: my preset, fix preset, change preset, explain preset, preset prompts, 
 Steps
 1. Read the preset (<now> says which one is selected; read_preset).
 2. Go through the prompts that are on, from top to bottom. Find the ones about the user's problem. A problem with two prompts that contradict or repeat each other is fixed in one place, not by adding a third prompt.
-3. Tell the user which prompt causes it, with a few words quoted, then propose the smallest change: edit_preset_prompt with "find" and "replace", one passage each.
-4. Say that a long chat outweighs the prompt: test it in a new chat, or the model keeps copying its old replies.
+3. Tell the user which prompt causes it, with a few words quoted, then propose the smallest change for each cause: edit_preset_prompt with "find" and "replace", one passage each. Two prompts that fight: fix it now, don't only mention it.
+4. Say that a long chat outweighs the prompt: the model keeps copying its old replies, so a new chat shows the change best. try_reply shows what it does in this one.
 
 How a preset works
 - The last text weighs most: jailbreak (Post-History Instructions) beats main. Put the one rule that is always broken there, in a sentence or two, and everything general in main.
@@ -22,4 +22,4 @@ Common complaints
 - Repeats itself, too wild, too dull: that is mostly the samplers (temperature, penalties), not the prompts.
 - Ignores the character: many rules between the card and the chat, or a card prompt that replaces main.
 
-Before bigger changes propose create_preset with a name like "House backup": a copy of the preset as it is. Then change the selected one, so that the chat shows the difference. A prompt that only does harm can be turned off (set_preset_prompt_option, key enabled) instead of rewritten: the text stays for later.
+Every change can be undone one by one, so no copy is needed first (only when the user wants one: create_preset). A prompt that only does harm can be turned off (set_preset_prompt_option, key enabled) instead of rewritten: the text stays for later.

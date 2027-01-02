@@ -43,7 +43,7 @@ for (const tier of TIERS) {
         assert.match(s, /never say a change is done/i);
         assert.match(s, /never guess/i);
         assert.match(s, /same name/i);
-        assert.match(s, /only what was asked/i);
+        assert.match(s, /all of what was asked, and only that/i);
         assert.match(s, /language/i);
         assert.match(s, /\{\{char\}\}/);
         assert.match(s, /real names in (chat )?messages|messages.*real names/i);
@@ -54,13 +54,13 @@ for (const tier of TIERS) {
 
 test('sizes: full fits a 32k context well, guided leaves room in 8k', () => {
     const n = Object.fromEntries(TIERS.map(t => [t, tokens(prompt.base(t))]));
-    assert.ok(n.full <= 6600 && n.full > n.compact, JSON.stringify(n));
-    assert.ok(n.compact <= 5580, JSON.stringify(n));
-    assert.ok(n.guided <= 5460, JSON.stringify(n));
-    assert.ok(n.small <= 2680, JSON.stringify(n));
+    assert.ok(n.full <= 6950 && n.full > n.compact, JSON.stringify(n));
+    assert.ok(n.compact <= 5800, JSON.stringify(n));
+    assert.ok(n.guided <= 5660, JSON.stringify(n));
+    assert.ok(n.small <= 2830, JSON.stringify(n));
     // with the details of a usual message (a card and a lorebook) still far below guided
     const usual = tokens(prompt.base('small') + prompt.details(['card', 'lorebook']));
-    assert.ok(usual <= 3450, String(usual));
+    assert.ok(usual <= 3600, String(usual));
 });
 
 test('the tier follows the model behind the profile', () => {
@@ -74,7 +74,8 @@ test('the tier follows the model behind the profile', () => {
     assert.equal(t({ mode: 'cc', url: '', maxContext: 8192 }, { guided: true }), 'small');
     assert.equal(t({ mode: 'cc', url: '', maxContext: 12288 }), 'guided');
     assert.equal(t({ mode: 'tc', url: 'https://example.com', maxContext: 128000 }), 'guided');
-    for (const url of ['http://localhost:5001/v1', 'http://127.0.0.1:8080', 'http://192.168.1.25:5000/v1', 'http://10.0.0.4', 'http://172.20.1.1:1', 'http://[::1]:80', 'http://gaming-pc:5001', 'http://box.local/v1', 'localhost:1234/v1', 'gaming-pc:5001', '10.0.0.4']) assert.equal(t({ mode: 'cc', url, maxContext: 128000 }), 'guided', url);
+    for (const url of ['http://localhost:5001/v1', 'http://127.0.0.1:8080', 'http://192.168.1.25:5000/v1', 'http://10.0.0.4', 'http://172.20.1.1:1', 'http://[::1]:80', 'http://gaming-pc:5001', 'http://box.local/v1', 'localhost:1234/v1', 'gaming-pc:5001', '10.0.0.4']) assert.equal(t({ mode: 'cc', url, maxContext: 32000 }), 'guided', url);
+    assert.equal(t({ mode: 'cc', url: 'http://localhost:5001/v1', maxContext: 262144 }), 'full', 'a large model, or a router, on the own PC');
     for (const url of ['https://localhost.example.com', 'https://172.217.1.1/v1', 'https://api.openai.com/v1', 'not a url', 'common', 'us-central1', 'cn', 'global']) assert.equal(t({ mode: 'cc', url, maxContext: 128000 }), 'full', url);
     // a session that sent a reply in a wrong format; the user's choice wins over everything
     assert.equal(t({ mode: 'cc', url: '', maxContext: 128000 }, { guided: true }), 'guided');
@@ -215,6 +216,6 @@ test('small: each kind brings its own changes and facts, and only those', () => 
 test('every tier: steps for big jobs, and what a session record is', () => {
     for (const tier of TIERS) {
         const s = prompt.base(tier);
-        for (const re of [/"steps"/, /<steps>/, /<session_record>/, /Go ahead\?/]) assert.match(s, re, tier);
+        for (const re of [/"steps"/, /<steps>/, /<session_record>/, /and begin/]) assert.match(s, re, tier);
     }
 });

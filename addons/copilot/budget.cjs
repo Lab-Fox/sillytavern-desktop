@@ -20,13 +20,27 @@ const buildRoom = (maxContext, maxReply = 0) => (maxContext ? Math.max(replyRoom
 // (own: a connection of the co-pilot's own has these in the panel)
 const moreRoom = (maxContext, wanted, had, own = false) => (maxContext && (had < wanted || had >= Math.floor(maxContext / 3))
     ? `raise the context ${own ? 'under "Settings for this model"' : 'size in the profile\'s preset'} if the model can take more` : own ? 'raise "Longest reply" under "Settings for this model"' : 'raise "Max Response Length" in the profile\'s preset');
-// Characters of lookup results one turn may read.
-const readBudget = maxContext => (maxContext ? Math.max(clamp(maxContext * 2, 8000, 80000), Math.min(Math.floor(maxContext / 2), 240000)) : 80000);
+// Characters of lookup results one turn may read: with a big context about two fifths of it.
+const readBudget = maxContext => (maxContext ? Math.max(clamp(maxContext * 2, 8000, 80000), Math.min(Math.floor(maxContext * 1.6), 1200000)) : 80000);
 // Characters of one result: more with a big context, so a long preset or lorebook is read in one go.
-const resultMax = maxContext => clamp(Math.floor((maxContext || 0) / 4), 20000, 60000);
+const resultMax = maxContext => clamp(Math.floor((maxContext || 0) / 4), 20000, 120000);
+// Characters of a web page at once.
+const pageMax = maxContext => clamp(Math.floor((maxContext || 0) / 10), 12000, 50000);
 // Characters of results from earlier messages that stay whole, so a follow-up doesn't read
-// everything again (none with a small context: there they go back as a line each).
-const keepResults = maxContext => (maxContext >= 32000 ? Math.min(60000, Math.floor(maxContext / 2)) : 0);
+// everything again: with a big context all of them, until the older part is summarized (none with
+// a small one: there they go back as a line each).
+const BIG = 100000;
+const keepResults = maxContext => (maxContext >= BIG ? Infinity : maxContext >= 32000 ? Math.min(60000, Math.floor(maxContext / 2)) : 0);
+
+// Tokens the older messages may take before they are summarized. at: how full the context may get, in
+// percent (the user's choice); left: the room there is for them; room: kept for the reply. What goes along
+// anyway counts, but a summary must always be worth it, and come before anything has to be left out.
+const AT = 80, ATS = [30, 40, 50, 60, 70, 80, 90];
+function olderMost(maxContext, { at = AT, left = Infinity, room = 0 } = {}) {
+    if (!maxContext || left === Infinity) return Infinity;
+    const fixed = maxContext * (1 - SPARE) - room - left;
+    return Math.floor(clamp(maxContext * (at / 100) - fixed, Math.min(left * 0.4, 12000), left * 0.9));
+}
 
 // A reply cut to what it said (its proposals and lookups were replayed as stubs already).
 // (of a reply with tool calls: its text; the results go with the calls)
@@ -102,4 +116,4 @@ function tooBigMessage(over, items = [], maxContext = 0, own = false) {
     return `This request is too big for the ${own ? 'model' : 'profile'}'s context (about ${n(over)} tokens over). Untick some items in the list below${which}.`;
 }
 
-module.exports = { textOf, MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };
+module.exports = { AT, ATS, BIG, pageMax, olderMost, textOf, MIN_ROOM, buildRoom, moreRoom, replyRoom, retryRoom, readBudget, resultMax, keepResults, resultRoom, fit, tooBigMessage };

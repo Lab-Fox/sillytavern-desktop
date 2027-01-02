@@ -39,7 +39,7 @@ const propose = async (w, id, value) => { const p = { op: 'change_setting', sett
 test('found by its name, by everyday words, in English beside another language, and by its id', on(async (w, api) => {
     const keys = async (search, place) => (await S.find(api, { search, place })).parts.map(x => x[0]);
     assert.deepEqual(await keys('post processing'), ['custom_prompt_post_processing']); assert.deepEqual(await keys('auto-scroll chat'), ['auto_scroll_chat_to_bottom']); assert.deepEqual(await keys('follow'), ['auto_scroll_chat_to_bottom']); assert.deepEqual(await keys('自動スクロール'), ['auto_scroll_chat_to_bottom']);
-    assert.deepEqual(await keys('temperature'), ['temp_openai', 'temp_textgenerationwebui'], 'the one that counts first'); assert.deepEqual(await keys('', 'my ext'), ['my_ext_size']);
+    assert.deepEqual(await keys('temperature'), ['temp_openai'], 'only the one that counts'); assert.match((await S.find(api, { search: 'temperature' })).head, /1 more belong to connections that aren't in use: temp_textgenerationwebui/); assert.deepEqual(await keys('', 'my ext'), ['my_ext_size']);
     assert.match(await S.find(api, { search: 'custom_prompt_post_processing' }), /"semi_tools" = Semi-strict/); assert.match(await S.find(api, {}), /User Settings \(2\)/); assert.match(await S.find(api, { search: 'zeppelin' }), /No setting fits/); await assert.rejects(S.find(api, { search: 'a', place: 'Nowhere' }), /no place/);
 }));
 test('a preset\'s own value is sent to the preset, not changed twice', on(async w => assert.match((await propose(w, 'temp_openai', 0.8)).shown.problem, /edit_preset_setting with the key temperature/)));

@@ -6,13 +6,13 @@
 const F = require('./fields.cjs');
 const R = require('./replace.cjs');
 
-const MAX_LOOKUPS = 8;
-const MAX_PROPOSALS = 20;
+const MAX_LOOKUPS = 16;
+const MAX_PROPOSALS = 40;
 const MAX_REMEMBER = 10;
 const MAX_PLAN = 12;         // steps of a big job
 const MAX_TEXT = 200000;
-const MAX_RAW = 64 * 1024;   // a reply longer than this isn't read (the main process would stall)
-const MAX_CHOICE = 80;       // a choice is a short answer, never an instruction
+const MAX_RAW = 400 * 1024;  // a reply longer than this isn't read (the main process would stall)
+const MAX_CHOICE = 160;      // a choice is a short answer, never an instruction
 const MAX_THINK = 2000;      // shown in the panel, never sent back
 const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
@@ -24,6 +24,8 @@ const TOOLS = {
     list_chats: { args: { avatar: 'string' }, about: 'the chat files of a character' },
     read_messages: { args: { from: 'int', to: 'int', thinking: 'bool?' }, about: 'messages of the open chat by index (thinking: and the AI\'s thoughts)' },
     search_messages: { args: { text: 'string', limit: 'int?' }, about: 'messages of the open chat containing the text' },
+    chat_stats: { args: { from: 'int?', to: 'int?' }, about: 'the whole chat in numbers (or a part of it): how long the replies are, how many end with a question, how they begin, phrases that come again and again', short: 'the chat in numbers: endings, repeated phrases' },
+    try_reply: { args: {}, about: 'lets the chat\'s AI write a test reply with everything as it is set now (another version of its last reply, or the next one). Nothing is added to the chat. It costs the user one reply, so they are asked first: use it to check a change of a prompt, a sampler or a card that they applied', short: 'a test reply of the chat\'s AI as it is set now (the user is asked first)' },
     list_presets: { args: {}, about: 'chat completion preset names' },
     read_preset: { args: { name: 'string', prompts: 'string[]?', regexes: 'string?' }, about: 'a chat completion preset: settings and prompts (all, or the identifiers named); or its regexes ("all": id and name; a word: whole, those with it)' },
     list_personas: { args: {}, about: 'personas (avatar + name)' },
@@ -32,10 +34,11 @@ const TOOLS = {
     read_lorebook: { args: { name: 'string', from: 'int?' }, about: 'a lorebook\'s entries (a long one in parts: go on with "from")' },
     search_lorebook: { args: { text: 'string', name: 'string?' }, about: 'entries with the text in title, keys or content (no name: in the active lorebooks)' },
     read_lorebook_entry: { args: { name: 'string', uid: 'int' }, about: 'one lorebook entry' },
-    test_lorebooks: { args: { name: 'string?', uid: 'int?' }, about: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t' },
+    test_lorebooks: { args: { name: 'string?', uid: 'int?', text: 'string?', keys: 'string[]?' }, about: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t. text: tested on this message instead of the chat; keys: would these keys fit, before you propose them', short: 'which entries would fire now, and why; with name and uid: why that one does or doesn\'t; text: on this message; keys: would they fit' },
     check_lorebook_keys: { args: { name: 'string?' }, about: 'which entries\' keys never come up in this whole chat, and which nearly always' },
     read_story: { args: {}, about: 'the story so far of this chat: its text, which messages it covers, what comes next' },
     read_sent_prompt: { args: { index: 'int?', part: 'string?' }, about: 'what the AI really got for a reply (default: the newest): messages, entries, tokens; part: the text of chat, card, persona, lorebooks, notes or other' },
+    read_next_prompt: { args: { from: 'int?', search: 'string?' }, about: 'what the AI would get now for its next reply, with everything as it is set: every message SillyTavern would send, in order (nothing is sent). For a chat without a record, or to check a change', short: 'what the AI would get now' },
     chat_details: { args: {}, about: 'where the chat\'s lorebooks come from, World Info settings, Author\'s and Character\'s Note, where the persona goes' },
     count_tokens: { args: { text: 'string' }, about: 'how many tokens a text is' },
     find_settings: { args: { search: 'string?', place: 'string?' }, about: 'settings of SillyTavern and its extensions: id, value now, choices. search: words of the name; place: a panel or an extension' },
@@ -666,6 +669,7 @@ function parse(text, template = {}, { maxRemember } = {}) {
         // Long "choices" are dropped: a click sends the choice as the user's answer.
         ask = { question: obj.ask.question, choices: (obj.ask.choices || []).filter(c => c.trim() && c.length <= MAX_CHOICE).slice(0, 8) };
     }
+    if (ask && (obj.ask.choices || []).some(c => c.length > MAX_CHOICE)) notes.push(`(A choice of more than ${MAX_CHOICE} characters wasn't shown: say it shorter next time.)`);
     notes.push(...unsaved);
     // Lookups with proposals or a question: the lookups run, the rest waits for their results.
     if (cleanLookups.length && (good.length || ask)) {
@@ -729,10 +733,12 @@ function targetText(x) {
         case 'edit_persona': return `persona ${x.avatar ?? '(in use)'}`;
         case 'create_preset': return `new preset "${x.name}"`;
         case 'edit_preset_setting': return `preset "${x.name}" ${x.key}`;
+        case 'set_preset_prompt_option': return `preset "${x.name}" ${x.identifier} ${x.key}`;
         case 'add_preset_prompt': return `new prompt${called(x.prompt?.name)} in preset "${x.name}"`;
         case 'add_preset_regex': return `new regex${called(x.title)} in preset "${x.name}"`;
         case 'edit_preset_regex': return `regex ${x.regex} in preset "${x.name}"`;
         case 'save_playbook': return `playbook ${x.name}`;
+        case 'install_extension': return `the extension "${x.shown?.title || x.shown?.name || x.shown?.folder || 'you tried last'}"`;
         case 'install_plugin': return `plugin ${x.shown?.plugin?.name || ''}`.trim();
         case 'change_setting': return `the setting ${x.setting}`;
         case 'switch_extension': return `the extension ${x.folder}`;
@@ -744,7 +750,13 @@ function targetText(x) {
 }
 const OUTCOME = x => ({ applied: x.edited ? 'applied, after the user changed its text' : 'applied', kept: 'applied', expired: 'applied', rejected: 'rejected by the user', undone: 'applied, then undone by the user', failed: `failed: ${x.error || 'unknown reason'}` })[x.state] || x.state;
 // Fields only the co-pilot sets: never sent back to the model.
-const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest', 'versions', 'reload']);
+// What was changed after a look-up, as far as its result speaks of it: the text in it is the one from before.
+function staleText(messages, i) {
+    const t = String(messages[i].content), done = messages.slice(i + 1).flatMap(m => m.proposals || []).filter(p => ['applied', 'kept', 'expired'].includes(p.state));
+    const about = p => (p.index != null || p.indexes ? /^read_messages |^search_messages /m.test(t) : [p.book, p.avatar, p.op.includes('preset') ? p.name : null, p.setting].some(n => n && t.includes(String(n))));
+    const l = [...new Set(done.filter(about).map(targetText))]; return l.length ? `\n(Changed since then, what stands above is from before: ${l.slice(-8).join('; ').replace(/</g, '‹')}${l.length > 8 ? `; and ${l.length - 8} more` : ''}.)` : '';
+}
+const INTERNAL = new Set(['id', 'state', 'change', 'error', 'conflict', 'undoError', 'undoNote', 'shown', 'outside', 'chainTo', 'stepId', 'edited', 'skip', 'note', 'undoRest', 'versions', 'reload', 'auto']);
 const EARLIER_ITEM = 200;
 const SAVED = x => ({ saved: x.forget ? 'forgotten' : `saved as ${x.itemId}${x.like ? ` (it looks like ${x.like.id}: if it replaces that one, forget ${x.like.id})` : ''}`, held: 'the user hasn\'t said yet whether to keep it', refused: `not saved: ${x.error}`, undone: 'the user took it back: don\'t send it again', dismissed: 'the user doesn\'t want this saved: don\'t send it again' })[x.state] || x.state;
 
@@ -764,6 +776,7 @@ function normalized(m, { code = true } = {}) {
             return { ...flat(open), ...(x.op === 'replace_in_chat' && x.shown?.hits ? { found: placesText(x).trim() } : {}), outcome: x.edited ? 'not decided yet (the user changed its text)' : 'not decided yet' };
         });
     }
+    for (const d of (m.dropped || []).filter(x => x.was)) (o.proposals ??= []).push({ ...flat(d.was), outcome: `refused, the user never saw it: ${d.error}` });
     if (m.ask) o.ask = m.ask;
     // (without the line itself: it may be changed or deleted since; what is kept is in <memory>)
     if (m.remembered?.length) o.remember = m.remembered.map(x => ({ ...(x.id ? { id: x.id } : { about: x.about }), outcome: SAVED(x) }));
@@ -789,12 +802,12 @@ function span(messages, { current = true, newest = false, whole = 0 } = {}) {
     return { turn, stay };
 }
 function history(messages, options = {}) {
-    const { turn, stay } = span(messages, options);
+    const { turn, stay } = span(messages, options), all = !!options.code;
     return messages.flatMap((m, i) => {
         if (m.role === 'user') return [{ role: 'user', content: m.content }];
         if (m.role === 'lookup') {
-            if (stay.has(i)) return [{ role: 'user', content: `${m.content}\n(Read for an earlier message of the user: look again if it may have changed since.)` }];
-            if (i > turn) return [{ role: 'user', content: m.content }];
+            if (stay.has(i)) return [{ role: 'user', content: `${m.content}\n(Read for an earlier message of the user: look again if it may have changed since.)${m.stale || ''}` }];
+            if (i > turn) return [{ role: 'user', content: `${m.content}${m.stale || ''}` }];
             // Older results only as a short, fenced summary (its arguments were the model's words).
             const items = (m.summary || []).map(s => String(s).slice(0, EARLIER_ITEM).replace(/</g, '‹'));
             return [{ role: 'user', content: `<earlier_lookups>\n${items.join('\n')}\n</earlier_lookups>\n(Results no longer shown: look again if you need them.)` }];
@@ -802,7 +815,7 @@ function history(messages, options = {}) {
         if (m.role === 'note') return [{ role: 'user', content: noteText(m, i > turn) }];
         if (m.role !== 'assistant' || m.error || m.invalid) return [];
         if (!m.content && !m.lookups?.length && !m.proposals?.length && !m.ask && !m.dropped?.length && !m.remembered?.length) return [];
-        const out = [{ role: 'assistant', content: normalized(m, { code: i > turn }) }];
+        const out = [{ role: 'assistant', content: normalized(m, { code: all || i > turn }) }];
         // What was dropped from the reply, so the model can send it again properly.
         const dropped = [...(m.notes || []), ...(m.dropped || []).map(d => `(Not shown: ${d.error})`)];
         if (dropped.length) out.push({ role: 'user', content: dropped.join('\n') });
@@ -899,4 +912,4 @@ const SCHEMA = obj({
     remember: list(obj({ about: text, text, details: text, until: text, id: text, forget: { type: 'boolean' }, avatar: text, name: text })), steps: list(obj({ text, state: text }, ['text'])),
 }, ['say']);
 
-module.exports = { systemNote, noteText, object, restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };
+module.exports = { systemNote, noteText, object, restOf, GO_ON, GO_ON_BROKE, saidWhole, salvage, shorter, SCHEMA, staleText, span, flat, noCode, foundText, INTERNAL, SAVED, TOOLS, OPS, CARD_FIELDS, ENTRY_FIELDS, PROMPT_FIELDS, PROMPT_OPTIONS, MAX_LOOKUPS, MAX_CHOICE, MAX_PROPOSALS, MAX_REMEMBER, MAX_PLAN, parse, problem: p => checkProposal(tidy(p), 0), tidy, clean, targetText, placesOf, messagesText, outcomeOf: OUTCOME, partialSay, proseOf, retryMessage, answerText, history };

@@ -84,7 +84,7 @@ function render() {
     if (!st.busy && msgs.length && st.available) items.push(turnActions(msgs));
     const upTo = st.current?.summary?.upTo;
     if (upTo > 0 && upTo <= msgs.length) items.splice(upTo, 0, divider());
-    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || st.busy.hint || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
+    if (busyHere) items.push(message({ role: 'assistant', content: st.busy.text || st.busy.hint || (st.busy.what === 'summary' ? 'Summarizing the older messages…' : st.busy.what === 'version' ? 'Writing another version…' : st.busy.what === 'wait' ? 'The provider is busy. Trying again in a moment…' : st.busy.what === 'reply' ? 'Waiting for a test reply…' : st.busy.what === 'try' ? 'Trying it in the test SillyTavern…' : st.busy.what === 'check' ? 'Checking your extensions in the test SillyTavern. This takes a minute or two…' : st.busy.asks ? 'May I use the internet?' : st.busy.what === 'web' ? 'Looking on the internet…' : '') }, true));
     if (busyHere) { showThinking(items.at(-1), st.busy.thinking); showAbout(items.at(-1), st.busy.note); }
     if (busyHere && st.busy.asks) items.push(askInternet(st.busy.asks));
     // Another session is answering: say which; Stop is only offered there.
@@ -259,6 +259,7 @@ $('#askOnly').addEventListener('change', e => P.invoke('setAskOnly', e.target.ch
 
 // The first time the co-pilot wants to go online.
 function askInternet(what) {
+    if (st.busy.asksKind === 'reply') { const d = el('div', 'ask net'), b = (t, yes, cls = '') => { const x = el('button', cls, t); x.addEventListener('click', () => { for (const y of d.querySelectorAll('button')) y.disabled = true; P.invoke('allowTest', yes).then(refresh, showError); }); return x; }; d.append(el('div', 'where', `It wants to ${what}, to see what its changes do.`), el('div', 'where', 'It costs as much as one reply in your chat. Nothing is added to the chat. Allowed until the end of this session.'), b('Allow', true, 'primary'), b('No', false)); return d; }
     const d = el('div', 'ask net'), b = (text, on, cls = '') => { const x = el('button', cls, text); x.addEventListener('click', () => { for (const y of d.querySelectorAll('button')) y.disabled = true; setOption('internet', on).then(refresh); }); return x; };
     d.append(el('div', 'where', `It wants to ${what}.`), el('div', 'where', 'It uses a hidden browser without your logins. It\'s free, and what it searches for leaves your PC. You can switch it off below the message box.'), b('Allow', true, 'primary'), b('No', false));
     return d;
@@ -1212,7 +1213,7 @@ async function loadTheme() {
 loadTheme();
 // Options: steady and the instructions are kept per profile.
 function renderOptions(o) {
-    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream; $('#toolsBox').checked = !!o.tools; $('#goingBox').checked = o.keepGoing !== false;
+    $('#steadyBox').checked = !!o.steady; $('#streamBox').checked = !!o.stream; $('#toolsBox').checked = !!o.tools; $('#goingBox').checked = o.keepGoing !== false; $('#autoBox').checked = !!o.autoApply;
     $('#inventoryBox').checked = !!o.inventory;
     $('#internetRow').hidden = !o.hasInternet; $('#internet').checked = o.internet === true;
     $('#storyBox').checked = !!o.storyLine;
@@ -1234,6 +1235,7 @@ $('#steadyBox').addEventListener('change', e => setOption('steady', e.target.che
 $('#streamBox').addEventListener('change', e => setOption('stream', e.target.checked));
 $('#toolsBox').addEventListener('change', e => setOption('tools', e.target.checked));
 $('#goingBox').addEventListener('change', e => setOption('keepGoing', e.target.checked));
+$('#autoBox').addEventListener('change', e => setOption('autoApply', e.target.checked));
 $('#tierSel').addEventListener('change', e => setOption('tier', e.target.value));
 $('#storyBox').addEventListener('change', async e => { await setOption('storyLine', e.target.checked); checkStory(); });
 $('#internet').addEventListener('change', e => setOption('internet', e.target.checked));
@@ -1352,7 +1354,7 @@ $('#trayBook .rm').addEventListener('click', () => {
 const slashOf = () => /^\/([\p{L}\p{N}-]*)$/u.exec($('#input').value)?.[1] ?? null;
 // Not playbooks: what the panel does itself.
 const COMMANDS = [{ name: 'remember', title: 'Save something to memory: /remember I like short greetings', description: '' }, { name: 'forget', title: 'See what is remembered, and delete lines', description: '' },
-    { name: 'compact', title: 'Summarize the older messages for the AI (you still see them)', description: '' }];
+    { name: 'compact', title: 'Summarize the older messages for the AI (you still see them)', description: 'You can write behind it what must not get lost.' }];
 const slashHits = q => [...COMMANDS, ...bookList].filter(b => !q || b.name.includes(q.toLowerCase()) || b.title.toLowerCase().includes(q.toLowerCase()));
 function hideSlash() { $('#slashList').hidden = true; }
 function renderSlash() {
@@ -1536,14 +1538,14 @@ refresh();
 
 // ---- memory and house rules ----
 // "/remember …" saves the line as it is typed, without asking the AI; "/forget" opens the view.
-// "/compact" summarizes the older part of the session now.
-async function compact() {
-    const job = P.invoke('compact', sid());
+// "/compact" summarizes the older part of the session now; what is written behind it is kept above all.
+async function compact(wish = '') {
+    const job = P.invoke('compact', sid(), wish);
     refresh();
     try { await job; } catch (e) { await refresh(); showError(e); }
 }
 async function command(text) {
-    if (/^\/compact\s*$/i.test(text)) { $('#input').value = ''; keepDraft(); hideSlash(); compact(); return true; }
+    const sum = /^\/compact(?:\s+([\s\S]+))?\s*$/i.exec(text); if (sum) { $('#input').value = ''; keepDraft(); hideSlash(); compact(sum[1] || ''); return true; }
     return memoryCommand(text);
 }
 
@@ -1955,12 +1957,19 @@ function renderTray(v) {
     const back = at && [...document.querySelectorAll('#trayList [data-at]')].find(n => n.dataset.at === at);
     if (back) { back.focus({ preventScroll: true }); if (sel !== null) back.setSelectionRange(sel, sel); }
 }
+// How full the context may get before the older messages become a summary.
+function drawCompact(v) {
+    const s = $('#compactAt'), key = `${v.maxContext}|${v.compactAt}`; $('#compactRow').hidden = !v.maxContext || !v.compactAt;
+    if (s.dataset.key === key) return;
+    s.dataset.key = key; s.replaceChildren(...[30, 40, 50, 60, 70, 80, 90].map(n => { const o = el('option', null, `${n}% of the context (${kilo(Math.round(v.maxContext * n / 100))} tokens)`); o.value = String(n); return o; })); s.value = String(v.compactAt);
+}
+$('#compactAt').addEventListener('change', e => setOption('compactAt', Number(e.target.value)).then(loadTray, showError));
 function drawTray(v) {
     const total = $('#trayTotal');
-    trayNow = v; drawUnder();
+    trayNow = v; drawUnder(); drawCompact(v);
     total.dataset.total = String(v.total);
     total.classList.toggle('over', !!v.over);
-    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this connection, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : ''}`;
+    total.textContent = `${fmt(v.total)} tokens${v.maxContext ? ` of ${fmt(v.maxContext)}` : ''}${v.over ? ': too much for this connection, untick something' : v.noMemory ? ': what it remembers will be left out to fit' : v.shortened ? ': the oldest messages will be left out to fit' : v.soon ? ': the older messages are summarized with your next one' : ''}`;
     $('#trayList').replaceChildren(...v.items.flatMap(it => {
         const row = el('div', `ctx${it.on ? '' : ' off'}`);
         row.dataset.id = it.id;

@@ -55,16 +55,34 @@ function follow(was, { find, replace }) {
 }
 
 const count = (text, rule) => (String(text ?? '').match(matcher(rule)) || []).length;
+// What goes with a passage that is taken out, so that nothing is left of it: the space beside it, marks around nothing (* *, " "), and
+// the line, when it held nothing else. least: where the passage before ended. → [from, to]
+const PAIRS = { '*': '*', _: '_', '~': '~', '"': '"', '“': '”', '„': '“', '«': '»', '(': ')' };
+function wider(text, from, to, least) {
+    const space = c => c === ' ' || c === '\t' || c === '\u00a0', edge = c => c === undefined || c === '\n' || c === '\r', opens = i => i < least || edge(text[i]) || space(text[i]) || Object.hasOwn(PAIRS, text[i]);
+    for (;;) {
+        // (marks that stand around it and nothing else)
+        let a = from, b = to; while (a > least && space(text[a - 1])) a--; while (space(text[b])) b++;
+        if (a > least && b < text.length && PAIRS[text[a - 1]] === text[b]) { from = a - 1; to = b + 1; continue; }
+        // (all there was in its line: the line goes, with the empty ones after it, or before it at the end)
+        if ((a === 0 || (a >= least && text[a - 1] === '\n')) && edge(text[b])) { let c = b; while (text[c] === '\n' || text[c] === '\r') c++; if (c < text.length) return [a, c]; while (a > least && (text[a - 1] === '\n' || text[a - 1] === '\r')) a--; return [a, b]; }
+        break;
+    }
+    if (space(text[to]) && opens(from - 1)) while (space(text[to])) to++;
+    else if (from > least && space(text[from - 1]) && (edge(text[to]) || /[.,;:!?…)*_~"”»]/.test(text[to]))) while (from > least && space(text[from - 1])) from--;
+    return [from, to];
+}
 // → { text, hits: [[place in the new text, length there, what stood there]] }
 function swap(text, rule) {
     const hits = [];
     let out = '', at = 0;
     for (const m of String(text ?? '').matchAll(matcher(rule))) {
-        out += text.slice(at, m.index);
-        const now = follow(m[0], rule);
-        hits.push([out.length, now.length, m[0]]);
+        if (m.index < at) continue;
+        const [from, to] = rule.replace === '' ? wider(text, m.index, m.index + m[0].length, at) : [m.index, m.index + m[0].length], now = follow(m[0], rule);
+        out += text.slice(at, from);
+        hits.push([out.length, now.length, text.slice(from, to)]);
         out += now;
-        at = m.index + m[0].length;
+        at = to;
     }
     return { text: out + String(text ?? '').slice(at), hits };
 }

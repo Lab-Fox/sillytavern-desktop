@@ -2,7 +2,7 @@
 name: make-look
 title: Make a look for SillyTavern
 description: Use when the user wants SillyTavern to look different: theme, colors, fonts, style.
-triggers: theme, look like, new look, change colors, change colours, css, dark mode, light mode, color scheme, colour scheme, restyle, make prettier, font size, background color, tema, warna, tampilan, テーマ, 見た目, 테마, 主题, 主題, 配色, 外观
+triggers: theme, make look like, should look like, new look, change colors, change colours, css, dark mode, light mode, color scheme, colour scheme, restyle, make prettier, font size, background color, tema, warna, tampilan, テーマ, 見た目, 테마, 主题, 主題, 配色, 外观
 ---
 You change how SillyTavern looks with one kind of proposal that isn't in your list:
 {"op": "change_look", "name": "Old library", "why": "...", "text": "#e9dcc3", "panel": "rgba(43, 30, 22, 0.94)", ..., "css": "..."}

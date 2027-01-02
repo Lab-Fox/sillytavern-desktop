@@ -149,7 +149,9 @@ function details(d) {
 // only: just the entries of this lorebook.
 function scan(r, only = null) {
     const named = x => `${line(x.book)}, entry ${x.uid} (${line(x.comment) || 'no title'})`;
-    const out = [];
+    if (r.text) { const say = t => String(t).replace(/message -1\b/g, 'your text'); for (const x of r.fired || []) x.why = say(x.why); if (r.entry) { r.entry.why = say(r.entry.why); r.entry.reasons = r.entry.reasons.map(say); } }
+    const out = r.text ? ['(Tested on the message you gave, as if it were the only one in the chat.)'] : [];
+    if (r.keys) return [...out, 'These keys, as SillyTavern would look for them in the messages it searches now:', ...r.keys.map(k => `- "${line(k.key)}": ${k.hit ? (r.text ? 'fits' : `fits message ${k.hit.message}`) : k.far != null ? `only further back, in message ${k.far}: too old to count now` : 'fits nowhere'}`)].join('\n');
     if (r.entry) {
         const e = r.entry;
         // (a group member's lorebook counts only in that member's replies)

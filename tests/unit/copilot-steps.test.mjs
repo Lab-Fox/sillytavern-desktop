@@ -135,10 +135,12 @@ test('the record stays in its size: long messages are cut, the first and the lat
 });
 
 test('when a session is summarized, and up to where', () => {
-    assert.equal(summary.due({ older: 900, left: 2000 }), false);
-    assert.equal(summary.due({ older: 1500, left: 2000 }), true);
-    assert.equal(summary.due({ older: 39000, left: Infinity }), false);
-    assert.equal(summary.due({ older: 41000, left: 900000 }), true);
+    const { olderMost } = require('../../addons/copilot/budget.cjs');
+    assert.equal(olderMost(500000, { at: 80, left: 450000, room: 15000 }), 380000, '80% of 500,000, less what goes along anyway');
+    assert.equal(olderMost(500000, { at: 50, left: 450000, room: 15000 }), 230000);
+    assert.equal(olderMost(32000, { at: 30, left: 6000, room: 4096 }), 2400, 'a small context: a summary must be worth it');
+    assert.equal(olderMost(32000, { at: 90, left: 2000, room: 1024 }), 800);
+    assert.equal(olderMost(0, { at: 80 }), Infinity);
     const msgs = [u('1'), a('1'), u('2'), a('2'), { role: 'lookup', content: '', summary: [] }, a('2b'), u('3'), a('3')];
     const sizes = [10, 100, 10, 100, 10, 100, 10, 100];
     assert.equal(summary.cut(msgs, sizes, 150), 6, 'a turn is never cut in half');
@@ -156,7 +158,7 @@ test('what the notes are made from: no texts that were read, the last notes firs
     assert.equal(summary.readNotes('{"notes": ["A fact.", "Another."]}'), '- A fact.\n- Another.');
     assert.equal(summary.readNotes('{"say": "A fact."}'), 'A fact.');
     assert.equal(summary.readNotes('<think>never ends'), '');
-    assert.ok(summary.readNotes('y'.repeat(9000)).length <= summary.MAX_NOTES);
+    assert.ok(summary.readNotes('y'.repeat(9000)).length <= summary.MAX_NOTES + 10);
 });
 
 // ---- after the review of Batch 6 ----

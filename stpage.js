@@ -132,13 +132,13 @@ export const FUNCTIONS = {
     }`,
     // What is open: the chat, its character, the user's name.
     context: `async () => {
-        const c = SillyTavern.getContext();
+        const c = SillyTavern.getContext(), up = Math.round(performance.now());
         const ch = c.characterId !== undefined ? c.characters[c.characterId] : null;
         return {
             chatId: c.getCurrentChatId?.() || null,
             characterAvatar: ch?.avatar || null, characterName: ch?.name || null,
             groupId: c.groupId || null, messageCount: Array.isArray(c.chat) ? c.chat.length : 0,
-            userName: String(c.name1 || ''),
+            userName: String(c.name1 || ''), up,
         };
     }`,
     // What is open and in use right now, in a few words (names only, no texts).
@@ -381,7 +381,8 @@ export const FUNCTIONS = {
     // SillyTavern's own lorebook scan for the next reply, as a dry run: which
     // entries would fire now. With book and uid: that entry, and what keeps
     // it from firing. Nothing is sent or saved.
-    loreScan: `async ({ book = null, uid = null } = {}) => {
+    // text: this message instead of the chat's; keys: only whether these would be found.
+    loreScan: `async ({ book = null, uid = null, text: given = null, keys = null } = {}) => {
         const wi = await import('/scripts/world-info.js'), S = await import('/script.js'), an = await import('/scripts/authors-note.js');
         for (const f of ['checkWorldInfo', 'getSortedEntries', 'loadWorldInfo']) if (typeof wi[f] !== 'function') throw new Error('Reload SillyTavern and try again (this version is not supported).');
         const c = SillyTavern.getContext();
@@ -391,7 +392,7 @@ export const FUNCTIONS = {
         const tame = t => String(t ?? '').replace(/{{\\s*(?:(?:set|add|inc|dec|delete|flush)(?:global)?var|[.$])/gi, '{{//');
         const sub = t => { try { return c.substituteParams(tame(t)); } catch { return String(t ?? ''); } };
         // The messages as SillyTavern scans them: newest first, hidden ones left out.
-        const seen = (c.chat || []).map((m, i) => ({ i, m })).filter(x => x.m && !x.m.is_system);
+        const seen = given ? [{ i: -1, m: { name: c.name1, mes: given } }] : (c.chat || []).map((m, i) => ({ i, m })).filter(x => x.m && !x.m.is_system);
         const lines = seen.map(x => (wi.world_info_include_names ? x.m.name + ': ' + x.m.mes : String(x.m.mes ?? ''))).reverse();
         const scanData = { personaDescription: sub(pu.persona_description), characterDescription: sub(d.description), characterPersonality: sub(d.personality), characterDepthPrompt: sub(d.extensions?.depth_prompt?.prompt),
             scenario: sub(d.scenario), creatorNotes: sub(d.creator_notes), trigger: 'normal' };
@@ -419,6 +420,7 @@ export const FUNCTIONS = {
             for (let k = n; k < lines.length; k++) if (test(lines[k])) return { message: seen[seen.length - 1 - k].i, tooFar: true };
             return null;
         };
+        if (keys) { const e = (uid !== null && all.find(x => x.world === book && x.uid === uid)) || {}; return { chatId: c.getCurrentChatId(), ...(given ? { text: true } : {}), keys: keys.map(k => { const h = hit(k, e); return { key: String(k), hit: h && !h.tooFar ? h : null, far: h?.tooFar ? h.message : null }; }) }; }
         // Sticky and cooldown: SillyTavern's dry run doesn't look at them, so they are
         // read here from what the chat keeps (book.uid: from which message to which).
         const timed = (kind, e) => {
@@ -446,7 +448,7 @@ export const FUNCTIONS = {
         const common = new Set([...(wi.selected_world_info || []), c.chatMetadata?.world_info, pu.persona_description_lorebook].filter(Boolean));
         const members = (group?.members || []).map(a => c.characters.find(x => x.avatar === a)).filter(Boolean).map(x => ({ name: String(x.name || ''),
             books: [...new Set([x.data?.extensions?.world, ...(wi.world_info?.charLore?.find(l => l.name === x.avatar.replace(/[.][^.]+$/, ''))?.extraBooks || [])])].filter(b => b && !common.has(b)).map(String) }));
-        const out = { ...(group ? { members } : {}), chatId: c.getCurrentChatId(), scanned: Math.min(wi.world_info_depth, lines.length), entries: all.length, fired: fired.map(e => ({ ...short(e), position: Number(e.position) || 0, why: why(e) })) };
+        const out = { ...(group ? { members } : {}), ...(given ? { text: true } : {}), chatId: c.getCurrentChatId(), scanned: Math.min(wi.world_info_depth, lines.length), entries: all.length, fired: fired.map(e => ({ ...short(e), position: Number(e.position) || 0, why: why(e) })) };
         if (book !== null && uid !== null) {
             if (!c.getWorldInfoNames().includes(book)) throw new Error('No such lorebook.');
             const e = Object.values((await wi.loadWorldInfo(book))?.entries || {}).find(x => x && x.uid === uid);
@@ -1233,6 +1235,29 @@ export const FUNCTIONS = {
     // own: a connection that is no profile and not the chat's (stown.js): { source, model, secretId, url, post, temperature, effort,
     // set }. Nothing of the chat's settings goes along with it.
     // toolCalls [{ id, name, args (JSON text or an object) }], finish ("length": cut off), usage.
+    // A reply of the chat's AI with everything as it is set, that goes nowhere: SillyTavern builds the prompt (a dry run), and it is sent
+    // the way SillyTavern sends its own. After a reply of the AI: as another version of it.
+    // only: what would be sent, and nothing is.
+    tryReply: `async ({ only = false } = {}, { signal } = {}) => {
+        const S = await import('/script.js'), O = await import('/scripts/openai.js'), R = await import('/scripts/reasoning.js'), c = SillyTavern.getContext();
+        if (c.mainApi !== 'openai') throw new Error('A test reply works only with a Chat Completion connection.');
+        if (!c.getCurrentChatId?.() || !c.chat.length) throw new Error('No chat is open.');
+        if (c.groupId) throw new Error('A test reply does not work in a group chat.');
+        if (!only && c.onlineStatus === 'no_connection') throw new Error('The chat has no connection to its AI.');
+        if (S.isGenerating?.()) throw new Error('SillyTavern is writing a reply: wait until it is done.');
+        if (typeof O.sendOpenAIRequest !== 'function') throw new Error('This version of SillyTavern is not supported.');
+        const last = c.chat.at(-1), again = !last.is_user && c.chat.length > 1, name = S.event_types.CHAT_COMPLETION_PROMPT_READY;
+        let got = null; const on = d => { if (d?.dryRun) got = d.chat; };
+        S.eventSource.on(name, on);
+        try { await S.Generate(again ? 'swipe' : 'normal', {}, true); } finally { S.eventSource.removeListener(name, on); }
+        if (!Array.isArray(got) || !got.length) throw new Error('SillyTavern built no prompt.');
+        // (which of them are the chat's own: by their text)
+        const plain = t => String(typeof t === 'string' ? t : Array.isArray(t) ? t.map(x => x?.text || '').join('\\n') : ''), said = new Set(c.chat.filter(m => !m.is_system).map(m => c.substituteParams(String(m.mes)).trim().slice(0, 200)));
+        if (only) return { again, sent: got.map(m => { const t = plain(m.content); return { role: String(m.role), text: t, chat: m.role !== 'system' && [...said].some(x => x && t.includes(x)) }; }) };
+        const stop = new AbortController(); signal?.addEventListener('abort', () => stop.abort(), { once: true });
+        const data = await O.sendOpenAIRequest('quiet', structuredClone(got), stop.signal), choice = data?.choices?.[0];
+        return { text: String(S.extractMessageFromData(data, 'openai') ?? ''), thinking: String(R.extractReasoningFromData?.(data, { mainApi: 'openai' }) || '').length, model: String(c.getChatCompletionModel?.() || ''), messages: got.length, again, finish: /length|max_tokens/i.test(choice?.finish_reason || data?.stop_reason || '') ? 'length' : '' };
+    }`,
     generate: `async ({ profileId = null, own = null, messages = [], tools = null, schema = null, maxTokens = 1024, stream = true, steady = false, overridePayload = {} } = {}, { chunk, signal }) => {
         const c = SillyTavern.getContext();
         if (!Array.isArray(messages) || !messages.length) throw new Error('No messages to send.');

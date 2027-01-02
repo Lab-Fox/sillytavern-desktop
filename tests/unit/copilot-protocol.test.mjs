@@ -91,11 +91,11 @@ test('partial say while streaming', () => {
 
 test('limits', () => {
     // too many lookups: the first ones run, and the model is told
-    const many = Array.from({ length: 9 }, () => ({ tool: 'list_lorebooks' }));
+    const many = Array.from({ length: 17 }, () => ({ tool: 'list_lorebooks' }));
     const r = p.parse(JSON.stringify({ say: '', lookups: many }));
-    assert.equal(r.reply.lookups.length, 8);
-    assert.match(r.notes.join(), /first 8 lookups/);
-    const props = Array.from({ length: 21 }, (_, i) => ({ op: 'create_lorebook', name: `B${i}`, why: 'x' }));
+    assert.equal(r.reply.lookups.length, 16);
+    assert.match(r.notes.join(), /first 16 lookups/);
+    const props = Array.from({ length: 41 }, (_, i) => ({ op: 'create_lorebook', name: `B${i}`, why: 'x' }));
     assert.equal(p.parse(JSON.stringify({ say: '', proposals: props })).ok, false);
 });
 
@@ -143,7 +143,7 @@ test('a huge or brace-filled reply is handled quickly', () => {
     assert.equal(p.parse('{"a":'.repeat(40000)).ok, false);
     assert.ok(Date.now() - t < 500, `${Date.now() - t} ms`);
     t = Date.now();
-    const big = JSON.stringify({ say: 'x'.repeat(100000) });
+    const big = JSON.stringify({ say: 'x'.repeat(500000) });
     const r = p.parse(big);
     assert.equal(r.ok, false);
     assert.match(r.error, /too long/i);
@@ -151,7 +151,7 @@ test('a huge or brace-filled reply is handled quickly', () => {
 
 test('choices are short answers, sent framed as answers', () => {
     const r = p.parse(JSON.stringify({ say: '', ask: { question: 'Which?', choices: ['Kit', 'x'.repeat(200), 'Ash'] } }));
-    assert.deepEqual(r.reply.ask.choices, ['Kit', 'Ash']);
+    assert.deepEqual(r.reply.ask.choices, ['Kit', 'Ash']); assert.match(r.notes.join(), /more than 160 characters wasn't shown/);
     assert.equal(p.answerText('Which card?', 'Kit'), '(My answer to "Which card?": Kit)');
 });
 

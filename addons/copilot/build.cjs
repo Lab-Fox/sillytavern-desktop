@@ -115,6 +115,9 @@ const HARNESS = `async (code, limit) => {
             if (faults) { faults--; return null; }
             throw new Error('No answer came' + (still ? '' : ' in 15 seconds') + '.' + (said ? ' The page says: ' + said.slice(0, 300) : '')); },
         answer: async s => { if (s?.error) faults++; console.debug(typeof s === 'string' ? '[bench answer]' + s : '[bench reply]' + JSON.stringify(s)); await sleep(120); },
+        swipe: async s => { const i = c().chat.length - 1; if (i < 1 || c().chat[i].is_user) throw new Error('The last message is not a reply: t.send first.'); if (s !== undefined) await t.answer(s); const was = c().chat[i].swipe_id ?? 0; await c().swipe.right(); await t.until(() => !c().isGenerating() && !document.body.dataset.generating && (c().chat[i].swipe_id ?? 0) > was && c().chat[i].mes, 15000); await sleep(400); return c().chat[i].mes; },
+        edit: async (i, s) => { const k = i < 0 ? c().chat.length + i : i, m = c().chat[k]; if (!m) throw new Error('There is no message ' + i); m.mes = String(s); if (Array.isArray(m.swipes)) m.swipes[m.swipe_id ?? 0] = m.mes; const { eventSource: ev, eventTypes: on } = c(); await ev.emit(on.MESSAGE_EDITED, k); c().updateMessageBlock(k, m); await ev.emit(on.MESSAGE_UPDATED, k); await sleep(200); },
+        remove: async () => { await c().deleteLastMessage(); await sleep(200); },
         openChat: async name => { const i = c().characters.findIndex(x => x.name === name); if (i < 0) throw new Error('No character ' + name); const there = () => c().name2 === name && c().chat.length; for (let k = 0; k < 4 && !there(); k++) { await c().selectCharacterById(i); await t.until(there, 2500).catch(() => {}); } if (!there()) throw new Error('The chat with ' + name + ' did not open.'); await sleep(400); } };
     let timer; const past = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The test took longer than ' + limit / 1000 + ' seconds.')), limit); });
     try { const f = new (Object.getPrototypeOf(async () => {}).constructor)('t', code), v = await Promise.race([f(t), past]); return { ok: true, value: v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v), log }; }
@@ -162,6 +165,7 @@ async function once(api, draft, test, more) {
     out.push(bad.length ? 'What went wrong:' : 'No errors.', ...errorLines(bad.slice(0, 12)));
     if (ran) { out.push(ran.ok ? `Your test ran to its end. It returned: ${ran.value.slice(0, 3000) || '(nothing)'}` : `Your test stopped: ${ran.error.slice(0, 800)}`); if (ran.log.length) out.push(`It logged: ${ran.log.slice(0, 20).join(' | ').slice(0, 2000)}`); } else out.push('(No test was sent.)');
     const sent = await b.sent?.(); if (sent?.length) out.push(`The made-up AI was asked ${sent.length} time${sent.length === 1 ? '' : 's'}. The end of what it got last: ${sent.at(-1).slice(-700)}`);
+    if (!ok) out.push('(Your files are kept as they are now: send only "edits", or the name and "test" alone to run it again.)');
     if (!ok || !test) out.push('', 'The page now:', (await b.run(OUTLINE).catch(() => '')).slice(0, 2500));
     void startErrors;
     return { ok, tested: !!ran, errors: bad.length, text: out.join('\n'), result: ran ? (ran.ok ? ran.value : ran.error).slice(0, 600) : '' };
@@ -185,7 +189,7 @@ async function tryIt(api, a, store) {
     try { r = await trial(api, d, a.test); }
     catch (e) { keep(store, { ...d, tried: null }); if (!e.benchDown) throw e; throw new Error(`${e.message}\nIt was already started again by itself, without luck. Your files are kept: to try the same again, send try_extension with the name and the test only. ${e.starting ? 'If that fails too, tell the user this reason, and that ⋯ → Test SillyTavern → Start anew may help.' : 'Something in the files or the test may end its server: try with less.'}`); }
     let picture = null; try { picture = await api.bench.picture({ width: 900 }); } catch { /* none */ }
-    keep(store, { ...d, tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
+    keep(store, { ...d, ...(a.test || (old?.folder === d.folder && old.test) ? { test: String(a.test || old.test) } : {}), tried: { ok: r.ok, tested: r.tested, errors: r.errors, result: r.result, at: Date.now() } }, picture);
     told.set(a, r.text);
     return r.text;
 }
@@ -220,9 +224,11 @@ function codeFiles(root) {
 }
 // The lines with it, where it is made first; and when it is a name that is made in one place, all of that function too
 function find(files, q, room) {
-    const hits = [], made = [], name = /^[A-Za-z_$][\w$]*$/.test(q) ? q.replace(/\$/g, '\\$') : '', def = name && new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:(?:async\\s+)?function\\s*\\*?\\s*${name}\\s*\\(|(?:const|let|var)\\s+${name}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|\\w+\\s*=>)|class\\s+${name}\\b)`);
-    for (const { f, text } of files) { if (!text.includes(q)) continue; const lines = text.split(/\r?\n/); let k = 0; lines.forEach((l, n) => { if (!l.includes(q) || l.length >= 1000) return; if (def && def.test(l)) made.push({ f, lines, n }); if (k++ < 6) hits.push(`${f}:${n + 1}: ${l.trim().slice(0, 180)}`); }); }
+    const hits = [], made = [], near = [], name = /^[A-Za-z_$][\w$]*$/.test(q) ? q.replace(/\$/g, '\\$') : '', def = name && new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:(?:async\\s+)?function\\s*\\*?\\s*${name}\\s*\\(|(?:const|let|var)\\s+${name}\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|\\w+\\s*=>)|class\\s+${name}\\b)`);
+    for (const { f, text } of files) { if (!text.includes(q)) continue; const lines = text.split(/\r?\n/); let k = 0; lines.forEach((l, n) => { if (!l.includes(q) || l.length >= 1000) return; if (def && def.test(l)) made.push({ f, lines, n }); if (k++ < 6) { hits.push(`${f}:${n + 1}: ${l.trim().slice(0, 180)}`); near.push({ f, lines, n }); } }); }
     if (!hits.length) return `"${q.slice(0, 60)}" isn't in SillyTavern's code.`;
+    // (few places: what stands around them, too)
+    if (!made.length && hits.length <= 3) return near.map(({ f, lines, n }) => `${f}:\n${lines.slice(Math.max(0, n - 4), n + 9).map((l, i) => `${Math.max(0, n - 4) + i + 1}: ${l.slice(0, 200)}`).join('\n')}`).join('\n\n').slice(0, room);
     const body = made.length === 1 ? bodyOf(made[0], Math.min(4500, Math.floor(room * 0.6))) : '';
     const out = []; let size = body.length; for (const h of hits.sort((a, b) => /export|function|=>/.test(b) - /export|function|=>/.test(a)).slice(0, 40)) { if (out.length && size + h.length > room) break; out.push(h); size += h.length + 1; }
     return out.join('\n') + (body ? `\n\n${body}` : '');
@@ -259,7 +265,7 @@ async function readOwn(api, a, store) {
     const x = want ? mine || have.find(e => e.folder === want) : d || (have.length === 1 ? have[0] : null);
     if (!x) return have.length ? `Extensions you made for the user: ${have.map(e => `"${e.name}"`).join(', ')}. Say which with "name".` : 'You made no extension yet that is installed.';
     if (x !== d) keep(store, { ...x, tried: x === mine ? x.tried : null });
-    return [`"${x.name}"${x === mine ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`)].join('\n');
+    return [`"${x.name}"${x === mine ? ', as you sent it last' : ', as it is installed'}. try_extension with "edits" changes these files.`, ...Object.entries(x.files).map(([f, t]) => `--- ${f}\n${t}`), ...(x.test ? [`--- (your last test of it, for "test")\n${x.test}`] : [])].join('\n');
 }
 
 const nowThere = async (api, folder) => readDir((await placeOf(api, folder)).dir);

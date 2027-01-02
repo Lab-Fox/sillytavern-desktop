@@ -187,4 +187,23 @@ Run `stale.mjs` before `suite.mjs` in a fresh test copy only if you restart in b
 
 `notes96` covers the chat width as one smooth scale (real mouse on the slider, typed numbers, a new start, **Automatic**), the X in every add-on panel, one that knows nothing of it too, and Scene Atmosphere (edit a built-in theme, undo it, how it works); `--shots` keeps pictures in `ST_RUNS`.
 
+### The seat test (`seat/`): an agent in the model's place
+
+Run it before and after every change to how Co-pilot works with a model (its instructions, tools, results, limits, summaries). Unit tests show that the code does what we meant. This shows what it is like for a model that knows nothing about it.
+
+    node tests/seat/run.mjs --seat <folder>             the app, a throwaway SillyTavern, and a user who writes seven messages in one session
+    node tests/seat/seat.mjs <folder> next              the agent: waits for the next request and prints what is new in it
+    node tests/seat/seat.mjs <folder> reply <file | ->  the agent: answers it
+
+`run.mjs` plays the user: it sends the messages of `world.mjs`, applies the cards, picks the first answer, and at the end checks in SillyTavern what is true now (`log.txt`, "9 of 12"). The requests are the real ones of the app. `--context` sets the size of the context (500,000), `--only 1,2` takes some of the messages, `--auto` switches on "Apply changes by itself". Nothing reaches an AI provider: the chat's own AI is made up, too.
+
+The agent must be a fresh one that hasn't seen this project: start it without project notes, and tell it only how to use `seat.mjs`, to do the user's jobs as well as it can, and to report at the end what confused it, held it back or was missing, with the number of the request. Give it no other tools and no hints. Then fix what it reports and run another fresh agent: one that has seen the first run knows too much.
+
+`agents.mjs` does all of it for several models, one after the other, and writes a table and their reports:
+
+    node tests/seat/agents.mjs --out <folder> --start "<a command that starts run.mjs with --seat {seat}, and returns>" claude:claude-opus-5-6:high claude:claude-haiku-5-5:high agy:gemini-helium-high
+
+`claude:<model>:<effort>` uses Claude Code without its customizations (`--safe-mode`), `agy:<model>` the Antigravity CLI (`--agy-settings` is a file that allows the command of the test). Each agent works in an empty folder of its own, with `prompt.md` as its only instructions. One that ends its turn too early is sent on, and the table says how often. Use a strong, a middle and a small model: each of them trips over other things.
+
+
 `node node_modules/electron/cli.js tests/sandbox/main.mjs` runs `sandbox.js` in a real Electron without the app, and tries to get out of it: a server on this PC stands for "outside" and must never be asked. In the app, `plugins92` covers a plugin from being made to being deleted, `skills91` skills in the open format, and `mem88` long notes, the size of memory and house rules.

@@ -2,7 +2,7 @@
 name: fix-lorebook
 title: Find out why a lorebook entry misbehaves
 description: Use when a lorebook entry never fires, fires too often, or is ignored.
-triggers: entry never, entry show, entry shows, entry firing, entry fire, entry fires, entry trigger, entry triggers, entry working, entry not work, entry isn't, entry doesn't, lorebook working, lorebook not work, world info isn't, world info doesn't, world info never, world info firing, world info triggering, lorebook isn't, lorebook doesn't, lorebook ignored, entry ignored, entri tidak, ロアブック 反応, ロアブック 出ない, 로어북 작동, 로어북 안, 世界书 触发, 世界書 觸發
+triggers: never fires, never fire, doesn't fire, not firing, won't fire, entry never, entry show, entry shows, entry firing, entry fire, entry fires, entry trigger, entry triggers, entry working, entry not work, entry isn't, entry doesn't, lorebook working, lorebook not work, world info isn't, world info doesn't, world info never, world info firing, world info triggering, lorebook isn't, lorebook doesn't, lorebook ignored, entry ignored, entri tidak, ロアブック 反応, ロアブック 出ない, 로어북 작동, 로어북 안, 世界书 触发, 世界書 觸發
 ---
 Steps
 1. Find the entry: search_lorebook with its subject (give "name" for a lorebook that isn't active here). Not there? Look in the others before you say it doesn't exist.

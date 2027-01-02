@@ -19,9 +19,9 @@ test('reply room by context size', () => {
     assert.equal(b.retryRoom(8192, 2048), 2730);
     assert.equal(b.retryRoom(0, 4096), 8192);
     // A big context reads more at once, and keeps what it read.
-    assert.deepEqual([64000, 200000, 1048576].map(b.readBudget), [80000, 100000, 240000]);
-    assert.deepEqual([0, 64000, 200000, 1048576].map(b.resultMax), [20000, 20000, 50000, 60000]);
-    assert.deepEqual([0, 16000, 64000, 1048576].map(b.keepResults), [0, 0, 32000, 60000]);
+    assert.deepEqual([64000, 200000, 1048576].map(b.readBudget), [102400, 320000, 1200000]);
+    assert.deepEqual([0, 64000, 200000, 1048576].map(b.resultMax), [20000, 20000, 50000, 120000]);
+    assert.deepEqual([0, 16000, 64000, 1048576].map(b.keepResults), [0, 0, 32000, Infinity]);
     // The preset's own limit counts when it is longer, up to a quarter of the context (a third for the retry).
     assert.equal(b.replyRoom(1048576, 90000), 90000);
     assert.equal(b.replyRoom(1048576, 300), 4096);

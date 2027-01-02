@@ -165,7 +165,7 @@ test('the start of the request stays the same from turn to turn', async () => {
 
 test('a small context: the oldest of the last 20 messages are left out, not the whole request', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: 8450, messages: 40, long: 130 });
+    Object.assign(world, { context: 8700, messages: 40, long: 130 });
     const r = await turn('What happened so far?', [{ say: 'A lot.' }]);
     const last = requests[0].at(-1).content;
     const view = await H.context();
@@ -174,7 +174,7 @@ test('a small context: the oldest of the last 20 messages are left out, not the 
     assert.ok(last.includes('#39 Me (user): Message 39.') && !last.includes('#20 Kit: Message 20.'), last.slice(0, 300));
     assert.match(last, /messages \d+–39 \(older ones left out/);
     const size = requests[0].reduce((n, m) => n + Math.ceil(m.content.length / 4), 0);
-    assert.ok(size + sentMax <= 8400, `${size} + ${sentMax}`);
+    assert.ok(size + sentMax <= 8650, `${size} + ${sentMax}`);
     assert.ok(sentMax >= 1024, 'less room for the reply before anything is refused, never under 1,024');
     assert.equal(view.over, false);
     assert.equal(view.shortened, true);
@@ -278,7 +278,7 @@ test('the user\'s own ones are named in the session part, and a new one is there
 
 test('no room: an automatic playbook goes before the request is refused, one picked by hand stays', async () => {
     await H.setOption('tier', 'guided');
-    Object.assign(world, { context: GUIDED + 1665, messages: 2, long: 0 });
+    Object.assign(world, { context: GUIDED + 1672, messages: 2, long: 0 });
     const a = await turn('Make a character card', [{ say: 'ok' }]);
     const got = lastOf(requests[0] || [{ content: '' }]);
     const b = await turn('/make-card a baker', [{ say: 'ok' }]);
@@ -396,7 +396,7 @@ test('review: a planted playbook keeps its warning whatever it is called', async
 
 test('review: no room for a playbook the model reads: the turn goes on without it, and it is told', async () => {
     await H.setOption('tier', 'guided');
-    world.context = GUIDED + 1720;
+    world.context = GUIDED + 1760;
     const r = await turn('What would you do?', [{ say: 'x', lookups: [{ tool: 'read_playbook', args: { name: 'fix-lorebook' } }] }, { say: 'Without it.' }]);
     world.context = 64000;
     assert.equal(r.msgs.at(-1).content, 'Without it.', JSON.stringify(r.msgs.at(-1)));
@@ -891,6 +891,35 @@ test('the notes can fail: the record goes without them', async () => {
     assert.ok(s.summary.upTo > 0 && !s.summary.notes);
     assert.equal(s.messages.at(-1).error, undefined);
     assert.match(all(requests.at(-1)), /<session_record>[\s\S]*Wish 0\./);
+});
+
+// (a token is four characters here)
+const FILLED = '<lookup_results>\n' + 'A fact about the mill. '.repeat(9000) + '\n</lookup_results>';
+async function longSession(context, rounds, at) {
+    Object.assign(world, { context }); await H.setOption('compactAt', at); await H.sessionNew(tab);
+    let sums = 0, first = 0, biggest = 0; const page1 = world.onPage;
+    for (let i = 0; i < rounds; i++) {
+        world.reply = q => (/helper's notes about that part/.test(q[0].content) ? (sums++, first ||= i, world.notesAsked = q, 'Where things are now: the mill is half done. uid 17 is its entry.') : { say: `Answer ${i}. ${'long '.repeat(3000)}` });
+        requests = []; const p = new Promise(r => { finished = r; }); await H.send(`Wish ${i}. ${'word '.repeat(3000)}`); await p;
+        biggest = Math.max(biggest, ...requests.map(tokensOf));
+    }
+    world.reply = null; world.onPage = page1; const s = (await H.state(tab)).current, last = requests.at(-1); Object.assign(world, { context: 64000 }); await H.setOption('compactAt', 80);
+    return { sums, first, biggest, s, last };
+}
+test('auto compact: a big context is used up to the percentage the user picked, not to a fixed size', async () => {
+    // (each turn is about 7,500 tokens)
+    let r = await longSession(500000, 14, 80); assert.equal(r.sums, 0, 'about 100,000 of 500,000: nothing is summarized'); assert.ok(r.biggest > 90000, String(r.biggest)); assert.match(all(r.last), /Wish 0\./);
+    r = await longSession(200000, 24, 60); assert.equal(r.sums, 1); assert.ok(r.biggest > 105000 && r.biggest < 130000, `${r.biggest} at 60% of 200,000`); assert.match(all(r.last), /half done\. uid 17/); assert.match(all(r.last), /Wish 23\./);
+    const early = await longSession(200000, 24, 30); assert.ok(early.first < r.first && early.biggest < 75000, `${early.first} ${early.biggest}`);
+    assert.match(all(world.notesAsked), /exact next step/); await assert.rejects(async () => H.setOption('compactAt', 5), /Unknown/);
+});
+test('a card nobody clicked is named with the next message, and one that is applied isn\'t', async () => {
+    const r = await turn('Scenario a boat', [{ say: 'x', proposals: [{ op: 'edit_card', avatar: 'kit.png', field: 'scenario', set: 'A boat.', why: 'x' }] }]);
+    await again('And now?', [{ say: 'ok' }]); assert.match(all(requests.at(-1)), /Still waiting for the user's click, so not applied: card kit\.png scenario/);
+    await H.reject(r.proposals[0].id); await again('And now?', [{ say: 'ok' }]); assert.doesNotMatch(all(requests.at(-1)), /Still waiting for/);
+});
+test('/compact with a wish: the notes keep it above all', async () => {
+    await turn('One', [{ say: 'First answer.' }]); await again('Two', [{ say: 'Second answer.' }]); replies = [NOTES]; requests = []; await H.compact(null, 'the names of the boats'); assert.match(requests[0][0].content, /kept above all[\s\S]*the names of the boats/);
 });
 
 test('/compact: on demand, says what it saved; the last turn stays as it is', async () => {
@@ -1904,10 +1933,12 @@ going('a connection that breaks in the middle is asked again', async () => {
     const was = api.sillytavern.page; api.sillytavern.page = (x, a, o) => { world.chunk = o?.onChunk; return gen(x, a); };
     try { const r = await turn('Hi', [{ say: 'Hello.' }]); assert.equal(n, 2); assert.equal(r.msgs.at(-1).content, 'Hello.'); assert.match(r.msgs.at(-1).told[0].show, /connection broke/); } finally { api.sillytavern.page = was; world.onPage = null; }
 });
-going('the last round of looking up: told to answer, and it does', async () => {
-    const look = i => ({ say: 'x', lookups: [{ tool: 'read_messages', args: { from: i % 2, to: i % 2 } }] }), ten = Array.from({ length: 10 }, (_, i) => look(i));
+going('looking up goes on as long as it finds something new; stuck, or after the last round, it is told to answer, and it does', async () => {
+    const look = i => ({ say: 'x', lookups: [{ tool: 'read_messages', args: { from: i % 2, to: i % 2 } }] }), ten = Array.from({ length: 5 }, (_, i) => look(i)), find = i => ({ say: 'x', lookups: [{ tool: 'search_messages', args: { text: `word ${i}` } }] });
+    const long = await turn('Read it all', [...Array.from({ length: 30 }, (_, i) => find(i)), { say: 'Done.' }]); assert.equal(long.msgs.at(-1).content, 'Done.'); assert.equal(requests.length, 31); assert.deepEqual(notes(long.msgs), []);
+    const most = await turn('Read it all', [...Array.from({ length: 60 }, (_, i) => find(i)), { say: 'Done.' }]); assert.equal(most.msgs.at(-1).content, 'Done.'); assert.deepEqual(notes(most.msgs), ['rounds']);
     let r = await turn('Read it all', [...ten, { say: 'This is what I have.' }]); assert.equal(r.msgs.at(-1).content, 'This is what I have.'); assert.deepEqual(notes(r.msgs), ['rounds']); assert.match(all(requests.at(-1)), /last look-up of this turn/);
-    r = await turn('Read it all', [...ten, look(1)]); assert.equal(r.msgs.at(-1).limit, true); assert.equal(requests.length, 11);
+    r = await turn('Read it all', [...ten, look(1)]); assert.equal(r.msgs.at(-1).limit, true); assert.equal(requests.length, 6);
 });
 going('a plan: after the click it goes on by itself, and stops when it is done; the turn is one answer', async () => {
     const plan = ['Make the lorebook', 'Write the scenario', 'Write the personality'];
@@ -1930,6 +1961,26 @@ going('a change that can\'t be applied goes back with the reason; switched off, 
         r = await turn('Scenario a boat', [{ say: 'Here.', proposals: [ED('scenario', 'A boat.'), ED('personality', 'Dry.')] }]); const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])), f = walk(path.join(W, 'user')).find(n => n.endsWith(`${r.s.id}.json`)), j = JSON.parse(fs.readFileSync(f, 'utf8')); Object.assign(j.messages.at(-1).proposals[0], { state: 'failed', error: 'It is already like that: nothing to change.' }); fs.writeFileSync(f, JSON.stringify(j)); requests = []; await H.reject(r.proposals[1].id); await new Promise(x => setTimeout(x, 40)); assert.equal(requests.length, 0);
         store.keepGoing = false; api.sillytavern.request = was; r = await turn('Scenario a boat', [{ say: 'Here.', proposals: [ED('scenario', 'A boat.')] }]); api.sillytavern.request = async () => { throw new Error('gone'); }; requests = []; await H.apply(r.proposals[0].id); await new Promise(x => setTimeout(x, 40)); assert.equal(requests.length, 0);
     } finally { api.sillytavern.request = was; }
+});
+going('changes applied by themselves: at once, the AI hears it and goes on; deletes and what wasn\'t asked for wait', async () => {
+    await H.setOption('autoApply', true);
+    try {
+        api.changes.record = async () => { throw new Error('no copy'); };
+        // (this stand-in writes no lorebooks: tried at once, and the AI hears that it failed. Applied for real: tests/app/seat95.mjs)
+        replies = [{ say: 'I make it.', proposals: [{ op: 'create_lorebook', name: 'Quays' }] }, { say: 'It is meant to be empty.' }, { say: 'It is there, and empty.' }]; requests = []; await H.sessionNew(tab); await H.send('Make an empty lorebook Quays');
+        let m = (await settled(3)).messages; const p = m.flatMap(x => x.proposals || [])[0];
+        assert.ok(p.auto && p.state === 'failed', JSON.stringify(p)); assert.equal(requests.length, 3); assert.deepEqual(notes(m), ['fix', 'failed']); assert.match(all(requests[0]), /Apply changes by itself/); assert.equal(m.at(-1).content, 'It is there, and empty.');
+        replies = [{ say: 'I also change the personality.', proposals: [ED('personality', 'Dry.')] }]; requests = []; await H.send('Make the lorebook entry about the mill longer'); await new Promise(r => setTimeout(r, 400));
+        m = (await H.state(tab)).current.messages; assert.equal(m.at(-1).proposals[0].state, 'pending', 'not asked for: waits'); assert.equal(requests.length, 1);
+    } finally { await H.setOption('autoApply', false); }
+});
+going('with tool calls: notes saved and the answer put off, it goes on; a whole answer is left alone', async () => {
+    Object.assign(world, { model: 'notes-first', tools: true }); await H.setOption('tools', true); const note = ['remember', { about: 'user', text: 'Likes short answers.' }];
+    try {
+        let r = await turn('Remember that I like short answers. And what is the scenario?', [calls('I save that. I\'ll answer your question once it is saved.', note), calls('A dock.')]);
+        assert.equal(requests.length, 2); assert.equal(r.msgs.at(-1).content, 'A dock.'); assert.match(all(requests[1]), /answer the rest of the user's message/);
+        r = await turn('Remember that I like short answers, please', [calls('Noted: short answers from now on.', note)]); assert.equal(requests.length, 1, 'and no request for nothing');
+    } finally { await H.setOption('tools', false); delete world.model; delete world.tools; }
 });
 going('a plan that is only talked about is gone on with once', async () => {
     const steps = [{ text: 'Scenario', state: 'doing' }, 'Personality']; let r = await turn('Scenario a boat, personality dry', [{ say: 'I start with the scenario.', steps }, { say: 'Here.', proposals: [ED('scenario', 'A boat.')] }]); assert.deepEqual(notes(r.msgs), ['plan']); assert.equal(r.proposals.length, 1);

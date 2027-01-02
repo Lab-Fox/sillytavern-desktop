@@ -20,7 +20,7 @@ What they do
 Symptom, first try
 - Nonsense, wrong words, other languages: temperature down by 0.2, or top_p 0.95.
 - Dull, always the same phrases: temperature up by 0.1 to 0.2.
-- The same sentences or gestures again and again: not the temperature, but frequency_penalty 0.2 (local: repetition_penalty 1.08). Old replies in the chat keep it going: tell the user that editing the repeated parts out helps, but don't propose that yourself.
+- The same sentences or gestures again and again: not the temperature, but frequency_penalty 0.2 (local: repetition_penalty 1.08). Old replies in the chat keep it going: ask whether you should take the repeated sentences out of them (replace_in_chat with an empty "replace").
 - Cut off: openai_max_tokens up.
 
 Say it when it applies

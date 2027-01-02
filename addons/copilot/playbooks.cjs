@@ -66,10 +66,13 @@ function problemFiles(files) {
 // ---- which one fits ----
 const words = t => guard.fold(t).split(/[^\p{L}\p{N}']+/u).filter(Boolean);
 const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
+// (the set, and the words in their order)
+const wordsIn = t => { const list = words(t); return Object.assign(new Set(list), { list }); };
 const PART = /\b(card|character|bot) (greeting|tag|description|personality|scenario|example|name|picture|avatar|first|message)/;
+const NEAR = 3; // so many words of the message for each word of a trigger
 const LOOK_AT = 3000; // characters of a message that are looked at
 // How well a trigger fits: the number of its words, all of which must be in
-// the message (in any order, a plural counts; Japanese, Korean and Chinese
+// the message, close together (in any order, a plural counts; Japanese, Korean and Chinese
 // ones inside words). "make:card": the message asks to make one.
 function fits(trigger, text, has) {
     const make = /^make:(\w+)$/.exec(trigger);
@@ -77,7 +80,13 @@ function fits(trigger, text, has) {
     if (make) return guard.makesA(text, make[1]) && !(make[1] === 'card' && PART.test(text)) ? 3 : 0;
     const parts = trigger.split(' ').map(w => guard.fold(w).trim()).filter(Boolean);
     const inside = w => (CJK.test(w.normalize('NFC')) ? text.includes(w) : has.has(w) || has.has(`${w}s`) || has.has(`${w}es`));
-    return parts.length && parts.every(inside) ? parts.length : 0;
+    if (!parts.length || !parts.every(inside)) return 0;
+    // ("what did you change? Check if everything is right" doesn't ask to change everything)
+    const all = [...has.list || []], is = (w, x) => x === w || x === `${w}s` || x === `${w}es`, mine = parts.filter(w => !CJK.test(w.normalize('NFC')));
+    if (mine.length < 2 || !all.length) return parts.length;
+    // (of two that fit, not the one whose words stand far apart)
+    for (let room = mine.length; room <= mine.length * NEAR; room++) if (all.some((_, i) => { const near = all.slice(i, i + room); return mine.every(w => near.some(x => is(w, x))); })) return parts.length - (room > mine.length * 2 ? 0.1 : 0);
+    return 0;
 }
 
 const fileList = p => (p.files?.length ? `\n(Files of this playbook, read when you need one with the lookup read_playbook_file(name, file, from? (number), search?): ${p.files.map(f => `${f.path} (${f.chars.toLocaleString('en-US')})`).join(', ')})` : '');
@@ -165,14 +174,14 @@ function open(dir, { more = () => [] } = {}) {
                 if (t === named[0]) throw new Error(`There is no skill "${named[1]}". Type / to see them.`);
             }
             if (!auto) return null;
-            const part = t.slice(0, LOOK_AT), folded = guard.fold(part), has = new Set(words(part));
+            const part = t.slice(0, LOOK_AT), folded = guard.fold(part), has = wordsIn(part);
             let best = null, top = 0;
             for (const p of list()) for (const trigger of p.triggers) { const n = fits(trigger, folded, has); if (n > top) { top = n; best = p; } }
             return best ? { name: best.name, title: best.title, by: 'auto' } : null;
         },
         // Does a certain one fit too, whichever was picked?
         matches(text, name) {
-            const part = String(text ?? '').slice(0, LOOK_AT), folded = guard.fold(part), has = new Set(words(part));
+            const part = String(text ?? '').slice(0, LOOK_AT), folded = guard.fold(part), has = wordsIn(part);
             return !!get(name)?.triggers.some(t => fits(t, folded, has) > 0);
         },
         // ---- one the model proposed (save_playbook) ----

@@ -67,10 +67,11 @@ async function find(api, { search: text = '', place = '' } = {}) {
     if (!inPlace.length) throw new Error(`There is no place "${String(place).slice(0, 60)}". There are: ${where}.`);
     const one = inPlace.find(r => r.key === String(text).trim());
     if (one) return line(about(api, (await call(api, { op: 'get', key: one.key })).row), { whole: true });
-    const found = search(inPlace, text);
+    // (what the connection in use doesn't show counts for nothing: named in one line, unless nothing else fits)
+    const hits = search(inPlace, text), used = hits.filter(r => !r.off), found = used.length && String(text).trim() ? used : hits.length > 8 && !used.length ? hits.filter(r => r.preset).concat(hits.filter(r => !r.preset)).slice(0, 8) : hits, gone = hits.filter(r => !found.includes(r));
     if (!found.length) return `No setting fits "${String(text).slice(0, 80)}"${place ? ` in ${place}` : ''}. Try another word for it, or look through a place: ${where}.`;
     const parts = found.slice(0, String(text).trim() ? MOST : 80).map(r => [r.key, line(r)]), rest = found.slice(parts.length).map(r => r.key);
-    return { head: `${found.length} setting${found.length === 1 ? '' : 's'} (id [place] "name": value now):`, parts, rest, more: left => `(${left.length} more: use more exact words.)` };
+    return { head: `${found.length} setting${found.length === 1 ? '' : 's'} (id [place] "name": value now)${gone.length ? `. ${gone.length} more belong to connections that aren't in use: ${gone.slice(0, 12).map(r => r.key).join(', ')}${gone.length > 12 ? ', …' : ''}` : ''}:`, parts, rest, more: left => `(${left.length} more: use more exact words.)` };
 }
 
 // ---- the change ----

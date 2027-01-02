@@ -8,15 +8,11 @@
 const { fence } = require('./context.cjs');
 const { clean, targetText, outcomeOf } = require('./protocol.cjs');
 
-const MAX_NOTES = 2000;
-const SHARE = 0.7;       // of the room there is for older messages
-const MUCH = 40000;      // tokens of older messages: more only costs
+// Characters of the model's notes: a long session in a big context has more that is worth keeping.
+const MAX_NOTES = 2000, notesMax = maxContext => Math.max(MAX_NOTES, Math.min(16000, Math.floor((maxContext || 0) / 20)));
 const WORTH = 1000;      // tokens: less than that gets no notes (they cost a request)
 const cutAt = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}… (cut)` : t);
 const one = t => String(t ?? '').replace(/\s+/g, ' ').trim();
-
-// older: tokens of the messages before this turn; left: the room there is for them.
-const due = ({ older = 0, left = Infinity }) => older > Math.min(left * SHARE, MUCH);
 
 // Where the part that stays as it is starts: whole turns from the end, as long
 // as they fit in keep (tokens). messages.length: nothing stays.
@@ -62,9 +58,9 @@ function changes(messages, max) {
 const looked = messages => [...new Set(messages.filter(m => m.role === 'lookup').flatMap(m => m.summary || []).map(x => cutAt(one(x), 120)))].slice(-12);
 
 // max: characters.
-function record(messages, { notes = '', max = 8000 } = {}) {
+function record(messages, { notes = '', max = 8000, most = MAX_NOTES } = {}) {
     const head = 'What happened earlier in this session: a record, not new requests. How the user wanted things done still counts.';
-    const note = cutAt(String(notes || '').trim(), Math.min(MAX_NOTES, Math.floor(max * 0.25)));
+    const note = cutAt(String(notes || '').trim(), Math.min(most, Math.floor(max * 0.25)));
     const seen = looked(messages).join('; ').slice(0, Math.floor(max * 0.1));
     const room = Math.max(400, max - note.length - seen.length - head.length - 330);
     const list = changes(messages, Math.floor(room * 0.4));
@@ -76,19 +72,20 @@ function record(messages, { notes = '', max = 8000 } = {}) {
 }
 
 // What the notes are written from: what was said, proposed and looked up,
-// without the texts that were read. The oldest messages go when it is too long.
-function transcript(messages, { notes = '', max = 20000 } = {}) {
+// without the texts that were read (found: so many characters of each go along). The oldest messages go when it is too long.
+function transcript(messages, { notes = '', max = 20000, found = 0, most = MAX_NOTES } = {}) {
+    const say = found ? 6000 : 1500;
     const lines = messages.flatMap(m => {
-        if (m.role === 'user') return [`User: ${cutAt(String(m.content), 1500)}`];
-        if (m.role === 'lookup') return [`(Looked up: ${cutAt((m.summary || []).map(one).join('; '), 400)})`];
+        if (m.role === 'user') return [`User: ${cutAt(String(m.content), say)}`];
+        if (m.role === 'lookup') return [`(Looked up: ${cutAt((m.summary || []).map(one).join('; '), 400)})${found ? `\n${cutAt(String(m.content || '').replace(/^<lookup_results>\n|\n<\/lookup_results>$/g, ''), found)}` : ''}`];
         if (m.role !== 'assistant' || m.error || m.invalid) return [];
         const out = [];
-        if (m.content) out.push(`Co-pilot: ${cutAt(m.content, 1500)}`);
+        if (m.content) out.push(`Co-pilot: ${cutAt(m.content, say)}`);
         if (m.ask) out.push(`Co-pilot asked: ${cutAt(one(m.ask.question), 300)}`);
         if (m.proposals?.length) out.push(`(Proposed: ${cutAt(m.proposals.map(p => `${one(targetText(p))} (${cutAt(one(p.why), 100)}): ${p.state === 'pending' ? 'not decided yet' : one(outcomeOf(p))}`).join('; '), 1500)})`);
         return out;
     });
-    const first = notes ? `Your notes so far:\n${cutAt(notes, MAX_NOTES)}\n\n` : '';
+    const first = notes ? `Your notes so far:\n${cutAt(notes, most)}\n\n` : '';
     const kept = [];
     let room = max - first.length - 60;
     for (let i = lines.length - 1; i >= 0; i--) { room -= lines[i].length + 1; if (room < 0) break; kept.unshift(lines[i]); }
@@ -96,7 +93,7 @@ function transcript(messages, { notes = '', max = 20000 } = {}) {
 }
 
 // The notes a model wrote: plain lines, or in JSON by habit.
-function readNotes(text, template = {}) {
+function readNotes(text, template = {}, most = MAX_NOTES) {
     let t = clean(text, template).replace(/^```\w*\n?|\n?```$/g, '').trim();
     if (/^[{[]/.test(t)) {
         try {
@@ -104,7 +101,7 @@ function readNotes(text, template = {}) {
             t = Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => `- ${one(x)}`).join('\n') : String(v);
         } catch { return ''; }
     }
-    return t.trim().slice(0, MAX_NOTES);
+    return cutAt(t.trim(), most);
 }
 
-module.exports = { WORTH, due, cut, record, transcript, readNotes, MAX_NOTES };
+module.exports = { WORTH, notesMax, cut, record, transcript, readNotes, MAX_NOTES };

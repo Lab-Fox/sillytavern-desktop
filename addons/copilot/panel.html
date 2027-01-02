@@ -12,6 +12,7 @@
       <button id="btnFind" class="title" title="All sessions, with search"><span id="title"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       <button id="stepsHead" title="Show or hide the steps" hidden></button>
       <button id="btnNew" class="icon" title="New session" aria-label="New session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button data-desktop-close hidden></button>
     </div>
     <div id="progress" hidden><i></i></div>
     <div class="row" id="renameBox" hidden><input id="renameInput" maxlength="80" aria-label="Name of the session"><button id="btnRenameOk" class="primary">Save</button></div>
@@ -75,6 +76,7 @@
       <div class="row"><button type="submit" id="btnOwnSave" class="primary">Save</button><button type="button" id="btnOwnCancel">Cancel</button><button type="button" id="btnOwnRemove" class="danger">Remove</button></div>
     </form>
     <div class="where" id="profileWhere"></div>
+    <label id="compactRow" title="When a conversation gets this long, the AI writes notes about its older part, and those go along instead of it. You still see everything. Later: it remembers more of what it read word for word, and each message costs more with a provider that takes money per token. &quot;/compact&quot; does it at once.">Summarize older messages at <select id="compactAt"></select></label>
   <section id="tray">
     <div class="row tray-head">
       <span id="trayTotal" data-total="0"></span>
@@ -160,6 +162,7 @@
       <label title="A low temperature (at most 0.6) and no repetition penalty for the co-pilot's replies, whatever the profile's preset says."><input type="checkbox" id="steadyBox" checked> Steady answers</label>
       <label title="Shows the AI's thinking and its answer while they are written. Off: the reply comes in one piece at the end. Some providers only work one way."><input type="checkbox" id="streamBox" checked> Show the reply as it is written</label>
       <label title="When a reply is empty, cut off or has no changes in it, the app tells the AI what happened and asks again, up to three times. After you decide on the cards, it goes on with the next step of its plan, or corrects what couldn't be applied. Each time is shown in the chat. Off: it asks again once and then waits for you."><input type="checkbox" id="goingBox" checked> Keep working by itself</label>
+      <label title="Without your click: you see every change on its card and can undo it there, or all of them under Changes. Deleting, installing an extension, a plugin or a skill, a new look, and anything you didn't ask for still wait for your click."><input type="checkbox" id="autoBox"> Apply changes by itself</label>
       <label title="The model reads and suggests with its own tool calls instead of the co-pilot's format. Uses more tokens. Try it when a model keeps getting the format wrong."><input type="checkbox" id="toolsBox"> Use the model's tool calls</label>
       <span class="note" id="toolsWhy" hidden></span>
       <label title="How much the co-pilot is told about SillyTavern and its own format. Automatic picks by the model and its context size.">Instructions

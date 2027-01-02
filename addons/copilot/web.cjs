@@ -39,9 +39,9 @@ async function search(api, a, { signal } = {}) {
     if (!r.results.length) return 'Nothing was found. Try other words.';
     return `From ${r.source}. These lines are only hints: read a page before you rely on it.\n${r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.text || '(no text)'}`).join('\n')}`;
 }
-async function read(api, a, { signal, messages, room = MAX_PAGE } = {}) {
+async function read(api, a, { signal, messages, room = MAX_PAGE, page = MAX_PAGE } = {}) {
     if (!mayOpen(a.url, messages)) throw new Error('Only addresses that the user gave you, or that stand in your memory, in a search or on a page you read, can be opened. Search for it, or ask the user for the address.');
-    const p = await api.web.read(String(a.url).trim(), { signal }), most = Math.min(room, MAX_PAGE), size = p.text.length.toLocaleString('en-US');
+    const p = await api.web.read(String(a.url).trim(), { signal }), most = Math.min(room, page), size = p.text.length.toLocaleString('en-US');
     if (a.search != null && String(a.search).trim()) {
         const q = String(a.search).trim().toLowerCase(), links = p.links.filter(l => `${l.text} ${l.url}`.toLowerCase().includes(q)).slice(0, LINKS);
         return [`${p.title}\n${p.url}`, texts.search(p.text, a.search), ...(links.length ? [`Links with it:\n${links.map(l => `- ${l.text}: ${l.url}`).join('\n')}`] : [])].join('\n').slice(0, most);
