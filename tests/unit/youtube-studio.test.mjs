@@ -8,6 +8,7 @@ const H = require('../../addons/youtube-studio/helpers.cjs');
 const L = require('../../addons/youtube-studio/library.cjs');
 const P = require('../../addons/youtube-studio/powerpack.cjs');
 const A = require('../../addons/youtube-studio/audio-lyrics.cjs');
+const U = require('../../addons/youtube-studio/userscripts.cjs');
 
 describe('youtube-studio helpers', () => {
     it('extracts video IDs from all YouTube URL shapes and bare IDs', () => {
@@ -285,6 +286,107 @@ describe('youtube-studio audio, glass & synced lyrics (Batch 4)', () => {
             assert.equal(lyr?.synced, true);
             assert.equal(lyr?.lines.length, 2);
             assert.equal(lyr?.lines[1].text, 'Firelight warms');
+        } finally {
+            srv.close();
+        }
+    });
+});
+
+describe('youtube-studio userscripts manager (Batch 5)', () => {
+    it('parses Tampermonkey metadata headers accurately', () => {
+        const sample = `// ==UserScript==
+// @name         Return YT Classic UI
+// @version      2.3.1
+// @description  Tweaks YouTube layout cleanly
+// @author       Fox
+// @match        https://www.youtube.com/*
+// @include      *://music.youtube.com/*
+// @exclude      https://www.youtube.com/embed/*
+// @run-at       document-end
+// @grant        GM_addStyle
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @grant        GM_xmlhttpRequest
+// ==/UserScript==
+console.log('hi');`;
+        const meta = U.parseMetadata(sample);
+        assert.equal(meta.name, 'Return YT Classic UI');
+        assert.equal(meta.version, '2.3.1');
+        assert.equal(meta.description, 'Tweaks YouTube layout cleanly');
+        assert.equal(meta.author, 'Fox');
+        assert.deepEqual(meta.match, ['https://www.youtube.com/*']);
+        assert.deepEqual(meta.include, ['*://music.youtube.com/*']);
+        assert.deepEqual(meta.exclude, ['https://www.youtube.com/embed/*']);
+        assert.equal(meta.runAt, 'document-end');
+        assert.deepEqual(meta.grant, ['GM_addStyle', 'GM_setValue', 'GM_getValue', 'GM_xmlhttpRequest']);
+    });
+
+    it('evaluates @match, @include, @exclude, regex, ports, and default YouTube matching', () => {
+        assert.equal(U.matchPattern('*://*.youtube.com/*', 'https://www.youtube.com/watch?v=123'), true);
+        assert.equal(U.matchPattern('*://*.youtube.com/*', 'https://music.youtube.com/watch?v=123'), true);
+        assert.equal(U.matchPattern('*://*.youtube.com/*', 'https://example.com/watch?v=123'), false);
+        assert.equal(U.matchPattern('http://127.0.0.1:*/*', 'http://127.0.0.1:54321/watch?v=abc'), true);
+        assert.equal(U.matchPattern('/watch\\?v=abc/i', 'https://www.youtube.com/watch?v=ABC'), true);
+
+        const s = U.normalizeScript({
+            code: `// ==UserScript==\n// @name Test\n// @match *://*.youtube.com/*\n// @exclude *://*.youtube.com/embed/*\n// ==/UserScript==\n1;`,
+        });
+        assert.equal(U.matchesUrl(s, 'https://www.youtube.com/watch?v=abc'), true);
+        assert.equal(U.matchesUrl(s, 'https://www.youtube.com/embed/abc'), false);
+        assert.equal(U.matchesUrl({ ...s, enabled: false }, 'https://www.youtube.com/watch?v=abc'), false);
+
+        // No @match/@include defaults to YouTube + YouTube Music
+        const noHeader = U.normalizeScript({ code: 'console.log(1);' });
+        assert.equal(U.matchesUrl(noHeader, 'https://music.youtube.com/'), true);
+        assert.equal(U.matchesUrl(noHeader, 'https://example.com/'), false);
+    });
+
+    it('upserts, toggles, removes scripts and builds isolated GM_* runner code', () => {
+        let r = U.upsertScript([], { code: '// ==UserScript==\n// @name A\n// ==/UserScript==\n1;', sourceUrl: 'https://example.com/a.user.js' });
+        assert.equal(r.ok, true);
+        assert.equal(r.list.length, 1);
+        const id = r.script.id;
+
+        // Deduplicates by sourceUrl on update
+        r = U.upsertScript(r.list, { code: '// ==UserScript==\n// @name A v2\n// ==/UserScript==\n2;', sourceUrl: 'https://example.com/a.user.js' });
+        assert.equal(r.list.length, 1);
+        assert.equal(r.list[0].id, id);
+        assert.equal(r.list[0].meta.name, 'A v2');
+
+        // Editing by id without passing sourceUrl preserves existing sourceUrl
+        r = U.upsertScript(r.list, { id, code: '// ==UserScript==\n// @name A v3\n// ==/UserScript==\n3;' });
+        assert.equal(r.list[0].sourceUrl, 'https://example.com/a.user.js');
+        assert.equal(r.list[0].meta.name, 'A v3');
+
+        const toggled = U.toggleScript(r.list, id, false);
+        assert.equal(toggled.list[0].enabled, false);
+
+        const runner = U.buildRunnerCode(r.list[0], { theme: 'dark' }, 'secret-tok');
+        assert.ok(runner.includes('GM_addStyle'));
+        assert.ok(runner.includes('GM_xmlhttpRequest'));
+        assert.ok(runner.includes('window.__ytStudioScriptErrors'));
+        assert.ok(runner.includes('"theme":"dark"'));
+        assert.ok(runner.includes('"secret-tok"'));
+
+        const rm = U.removeScript(toggled.list, id);
+        assert.equal(rm.removed, true);
+        assert.equal(rm.list.length, 0);
+    });
+
+    it('fetches .user.js over mock HTTP when allowLocal is true and rejects plain HTTP otherwise', async () => {
+        const scriptBody = '// ==UserScript==\n// @name Mock Script\n// @version 1.2\n// ==/UserScript==\nwindow.__ok = true;';
+        const srv = http.createServer((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/javascript' });
+            res.end(scriptBody);
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+        const url = `http://127.0.0.1:${srv.address().port}/mock.user.js`;
+        try {
+            await assert.rejects(() => U.fetchScriptFromUrl(url), /https:\/\//);
+            const fetched = await U.fetchScriptFromUrl(url, { allowLocal: true });
+            assert.equal(fetched.meta.name, 'Mock Script');
+            assert.equal(fetched.meta.version, '1.2');
+            assert.ok(fetched.code.includes('window.__ok = true'));
         } finally {
             srv.close();
         }

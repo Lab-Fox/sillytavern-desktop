@@ -60,6 +60,33 @@ const mockServer = http.createServer((req, res) => {
         }));
         return;
     }
+    if (req.url === '/us-ping') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ pong: true, source: 'main-xhr' }));
+        return;
+    }
+    if (req.url === '/mock-script.user.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+        res.end(`// ==UserScript==
+// @name         YT Mock Enhancer
+// @version      1.0.0
+// @description  Injects custom badge, persists GM value, and tests GM_xmlhttpRequest
+// @match        http://127.0.0.1:*/*
+// @grant        GM_addStyle
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @grant        GM_xmlhttpRequest
+// ==/UserScript==
+GM_addStyle('#yt-us-marker { color: #90e0ef; }');
+GM_setValue('greeting', 'hello-from-us');
+window.__usResult = { got: GM_getValue('greeting'), xhr: null };
+GM_xmlhttpRequest({
+    method: 'GET',
+    url: location.origin + '/us-ping',
+    onload(r) { window.__usResult.xhr = r.responseText; },
+});`);
+        return;
+    }
     const isSecond = req.url?.includes('abcdefghijk');
     const title = isSecond ? 'Tavern Fireplace OST' : 'Rainy Tavern Ambience';
     mockLoads += 1;
@@ -452,15 +479,77 @@ try {
     check('batch4 lyrics: clicking lyric line seeks video to 30s', await until(() => ytResumed.ev(`Math.floor(document.getElementById('v')?.currentTime || 0) === 30`), 6000));
     await st.ev(`document.querySelector('#st-yt-studio-pill [data-act="lyricsDrawer"]').click(); 'ok'`);
 
-    // 7) Hotkey Alt+Shift+B toggles Video Background Mode
+    // 7) Hotkey Alt+Shift+B toggles Video Background Mode, but NOT when typing in an input
+    await st.ev(`(() => { const inp = document.createElement('input'); inp.id = 'yt-test-inp'; document.body.appendChild(inp); inp.focus(); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', altKey: true, shiftKey: true, bubbles: true })); inp.remove(); })()`);
+    await sleep(250);
+    check('bug-hunt hotkey: ignored inside focused text input', await st.ev(`!document.documentElement.classList.contains('st-yt-bg-active')`));
     await st.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', altKey: true, shiftKey: true, bubbles: true })); 'ok'`);
     check('batch4 hotkey: Alt+Shift+B toggles background mode', await until(() => st.ev(`document.documentElement.classList.contains('st-yt-bg-active')`), 6000));
+
+    // Bug-hunt: bg.autoMute + pauseWhenMuted does NOT pause the background video
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'setBg', { autoMute: true })`);
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'cmd', 'play')`);
+    await sleep(600);
+    check('bug-hunt bg-mute: pauseWhenMuted does not pause silent background video', await ytResumed.ev(`document.getElementById('v')?.muted === true && document.getElementById('v')?.paused === false`));
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'setBg', { autoMute: false })`);
 
     if (SHOT_DIR) {
         await sleep(250);
         const auShot = await panel.send('Page.captureScreenshot', { format: 'png' });
         if (auShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-audio-tab.png'), Buffer.from(auShot.result.data, 'base64'));
     }
+
+    // ---------- Batch 5: Chrome Extensions Bridge + Built-in Userscript Manager ----------
+    await panel.ev(`document.querySelector('#panelTabs [data-tab="ext"]').click(); 'ok'`);
+
+    // 1) Chrome extensions list is exposed in state
+    const extState = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'state')`);
+    check('batch5 crx: chromeExtensions list exposed in state', Array.isArray(extState?.chromeExtensions));
+
+    // 2) Fetch .user.js preview from mock URL
+    const preview = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usFetchPreview', ${JSON.stringify(`http://127.0.0.1:${mockPort}/mock-script.user.js`)})`);
+    check('batch5 us: URL fetch preview parses @name and @grant', preview?.meta?.name === 'YT Mock Enhancer' && preview?.meta?.grant?.includes('GM_xmlhttpRequest'), JSON.stringify(preview?.meta));
+
+    // 3) Install fetched userscript -> GM_addStyle + GM_setValue/GM_getValue + GM_xmlhttpRequest all run
+    const afterInstall = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usSave', ${JSON.stringify({ code: preview.code, sourceUrl: preview.sourceUrl, enabled: true })})`);
+    const usId = afterInstall?.userscripts?.find(x => x.meta?.name === 'YT Mock Enhancer')?.id;
+    check('batch5 us: installed script saved and active', Boolean(usId));
+    check('batch5 us: GM_addStyle injected style tag into YouTube view', await until(() => ytResumed.ev(`!!document.querySelector('style[data-yt-studio-us]')`), 5000));
+    const usRes = await until(() => ytResumed.ev(`window.__usResult && window.__usResult.xhr ? window.__usResult : null`), 6000);
+    check('batch5 us: GM_getValue & GM_xmlhttpRequest work end-to-end', Boolean(usRes?.got === 'hello-from-us' && String(usRes?.xhr || '').includes('"pong":true')), JSON.stringify(usRes));
+    // Verify GM_setValue persisted to data.json
+    const persistedUs = await until(async () => {
+        try {
+            const raw = JSON.parse(fs.readFileSync(path.join(DATA, 'extensions', 'youtube-studio', 'data.json'), 'utf8'));
+            return raw?.usStorage?.[usId]?.greeting === 'hello-from-us';
+        } catch { return false; }
+    }, 5000);
+    check('batch5 us: GM_setValue persisted to add-on storage', persistedUs);
+
+    // 4) Broken userscript is isolated (reports error status, player keeps working)
+    const brokenCode = `// ==UserScript==\n// @name Broken Test Script\n// @match http://127.0.0.1:*/*\n// ==/UserScript==\nthrow new Error('broken_script_boom');`;
+    const afterBroken = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usSave', ${JSON.stringify({ code: brokenCode, enabled: true })})`);
+    const brokenScript = afterBroken?.userscripts?.find(x => x.meta?.name === 'Broken Test Script');
+    check('batch5 us: broken script error isolated & reported in state', Boolean(brokenScript?.status === 'error' && String(brokenScript?.error || '').includes('broken_script_boom')), JSON.stringify(brokenScript));
+    check('batch5 us: YouTube player bridge unaffected after broken script', await ytResumed.ev(`Boolean(window.__ytStudio?.readState?.()?.ok)`));
+
+    if (SHOT_DIR) {
+        await sleep(250);
+        const extShot = await panel.send('Page.captureScreenshot', { format: 'png' });
+        if (extShot?.result?.data) fs.writeFileSync(path.join(SHOT_DIR, 'panel-ext-tab.png'), Buffer.from(extShot.result.data, 'base64'));
+    }
+
+    // 4b) Security: raw page script cannot invoke gm:xhr without per-session token
+    const spoofXhr = await ytResumed.ev(`await window.__stAddonWebview.invoke('gm:xhr', 'wrong-token', ${JSON.stringify(usId)}, { url: location.origin + '/us-ping' })`);
+    check('bug-hunt sec: unauthorized gm:xhr from page rejected', spoofXhr?.ok === false && String(spoofXhr?.error || '').includes('Unauthorized'), JSON.stringify(spoofXhr));
+
+    // 5) Toggle off disables script & removes injected <style>, remove deletes cleanly
+    const afterToggle = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usToggle', ${JSON.stringify(usId)}, false)`);
+    check('batch5 us: toggle off disables script', afterToggle?.userscripts?.find(x => x.id === usId)?.enabled === false);
+    check('bug-hunt us: toggle off removes injected GM_addStyle tag', await until(() => ytResumed.ev(`!document.querySelector('style[data-yt-studio-us="${usId}"]')`), 4000));
+    await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usRemove', ${JSON.stringify(usId)})`);
+    const afterRemove = await st.ev(`await window.SillyTavernDesktop.invoke('youtube-studio', 'usRemove', ${JSON.stringify(brokenScript?.id || '')})`);
+    check('batch5 us: remove deletes scripts cleanly', (afterRemove?.userscripts?.length || 0) === 0);
 
     ytResumed.close();
 

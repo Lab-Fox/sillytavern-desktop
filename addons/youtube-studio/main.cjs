@@ -1,12 +1,14 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { globalShortcut } = require('electron');
+const { dialog, globalShortcut } = require('electron');
 const H = require('./helpers.cjs');
 const L = require('./library.cjs');
 const P = require('./powerpack.cjs');
 const A = require('./audio-lyrics.cjs');
+const U = require('./userscripts.cjs');
 
 let api = null;
 let view = null;
@@ -22,6 +24,11 @@ let pins = L.defaultPins();
 let resume = L.defaultResume();
 let abLoops = {};
 let bookmarks = {};
+let userscripts = [];
+let usStorage = {};
+let usStatus = {}; // id -> { status: 'ran'|'idle'|'error', error: '' }
+let chromeExtensionsList = [];
+let gmToken = '';
 
 // Batch 4 runtime: sleep timer, auto-duck, synced lyrics, media keys
 let sleepEndsAt = 0;
@@ -82,6 +89,8 @@ function persistPins() { try { api?.storage?.set('pins', pins); } catch { /* ign
 function persistResume() { try { api?.storage?.set('resume', resume); } catch { /* ignore */ } }
 function persistABLoops() { try { api?.storage?.set('abLoops', abLoops); } catch { /* ignore */ } }
 function persistBookmarks() { try { api?.storage?.set('bookmarks', bookmarks); } catch { /* ignore */ } }
+function persistUserscripts() { try { api?.storage?.set('userscripts', userscripts); } catch { /* ignore */ } }
+function persistUsStorage() { try { api?.storage?.set('usStorage', usStorage); } catch { /* ignore */ } }
 
 function sameMediaUrl(a, b) {
     if (!a || !b) return false;
@@ -147,6 +156,16 @@ function publicState() {
         sbToast: sbToast ? { ...sbToast } : null,
         abLoop: currentABLoop(),
         bookmarks: currentBookmarks(),
+        chromeExtensions: chromeExtensionsList.slice(),
+        userscripts: userscripts.map(s => ({
+            id: s.id,
+            enabled: s.enabled,
+            meta: s.meta,
+            sourceUrl: s.sourceUrl,
+            code: s.code,
+            status: usStatus[s.id]?.status || 'idle',
+            error: usStatus[s.id]?.error || '',
+        })),
         favorites: favorites.slice(),
         pins: L.listPins(pins),
         context: { ...stContext },
@@ -308,6 +327,140 @@ async function setTtsSpeaking(speaking) {
     return broadcastState();
 }
 
+async function refreshChromeExtensions() {
+    try {
+        const list = await api?.chromeExtensions?.list?.();
+        chromeExtensionsList = Array.isArray(list) ? list.map(e => ({
+            id: String(e?.id || ''),
+            name: String(e?.name || e?.id || ''),
+            version: String(e?.version || ''),
+            enabled: e?.enabled !== false,
+            missing: Array.isArray(e?.missing) ? e.missing.map(String) : [],
+        })) : [];
+    } catch {
+        chromeExtensionsList = [];
+    }
+    return chromeExtensionsList;
+}
+
+function isMediaUrl(rawUrl) {
+    try {
+        const u = new URL(String(rawUrl || ''));
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+        const h = u.hostname.toLowerCase();
+        if (h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be' || h.endsWith('.youtu.be')) {
+            return h !== 'accounts.youtube.com' && h !== 'consent.youtube.com';
+        }
+        return extraAllowedHosts.some(r => {
+            const k = String(r || '').toLowerCase();
+            return k && (h === k || h.endsWith(`.${k}`));
+        });
+    } catch {
+        return false;
+    }
+}
+
+async function cleanupUserscriptDom(scriptId) {
+    if (!view || !scriptId) return;
+    const sid = JSON.stringify(String(scriptId));
+    await view.executeJavaScript(`(() => {
+        const id = ${sid};
+        for (const el of document.querySelectorAll('style[data-yt-studio-us]')) {
+            if (el.dataset.ytStudioUs === id) el.remove();
+        }
+        if (window.__ytStudioRanScripts) {
+            for (const k of Object.keys(window.__ytStudioRanScripts)) {
+                if (k.startsWith(id + '@')) delete window.__ytStudioRanScripts[k];
+            }
+        }
+    })();`).catch(() => {});
+}
+
+async function injectUserscripts(stage = 'document-idle') {
+    if (!view || !userscripts.length) return;
+    const curUrl = view.url();
+    if (!curUrl || !/^https?:\/\//i.test(curUrl)) return;
+    let changed = false;
+    for (const s of userscripts) {
+        if (!s.enabled) {
+            if (usStatus[s.id]?.status !== 'disabled') { usStatus[s.id] = { status: 'disabled', error: '' }; changed = true; }
+            continue;
+        }
+        if (!U.matchesUrl(s, curUrl)) {
+            if (!usStatus[s.id] || usStatus[s.id].status !== 'idle') { usStatus[s.id] = { status: 'idle', error: '' }; changed = true; }
+            continue;
+        }
+        const want = s.meta?.runAt || 'document-idle';
+        if (stage === 'dom-ready' && want === 'document-idle') continue;
+        try {
+            const runner = U.buildRunnerCode(s, usStorage[s.id] || {}, gmToken);
+            const out = await view.executeJavaScript(runner);
+            if (typeof out === 'string' && out.startsWith('error:')) {
+                usStatus[s.id] = { status: 'error', error: out.slice(6) };
+            } else {
+                usStatus[s.id] = { status: 'ran', error: '' };
+            }
+            changed = true;
+        } catch (err) {
+            usStatus[s.id] = { status: 'error', error: String(err?.message || err) };
+            changed = true;
+        }
+    }
+    if (changed) broadcastState();
+}
+
+const MAX_GM_XHR_BYTES = 5 * 1024 * 1024; // 5 MiB
+
+async function handleGmXhr(scriptId, details = {}) {
+    const sc = userscripts.find(x => x.id === String(scriptId || '') && x.enabled);
+    const grants = Array.isArray(sc?.meta?.grant) ? sc.meta.grant : [];
+    if (!sc || (!grants.includes('GM_xmlhttpRequest') && !grants.includes('GM.xmlHttpRequest'))) {
+        return { ok: false, status: 0, error: 'Script does not declare @grant GM_xmlhttpRequest.' };
+    }
+    let u;
+    try { u = new URL(String(details.url || '')); } catch { return { ok: false, status: 0, error: 'Invalid URL' }; }
+    const allowLocal = extraAllowedHosts.includes('127.0.0.1') || extraAllowedHosts.includes('localhost');
+    const isLocal = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+    if (u.protocol !== 'https:' && !(allowLocal && isLocal && u.protocol === 'http:')) {
+        return { ok: false, status: 0, error: 'GM_xmlhttpRequest only allows https:// URLs.' };
+    }
+    const method = String(details.method || 'GET').toUpperCase();
+    if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].includes(method)) {
+        return { ok: false, status: 0, error: `Unsupported HTTP method: ${method}` };
+    }
+    const ctl = new AbortController();
+    const ms = Math.max(1000, Math.min(30000, Number(details.timeout) || 15000));
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+        const res = await fetch(u.href, {
+            method,
+            headers: (details.headers && typeof details.headers === 'object') ? details.headers : {},
+            body: ['GET', 'HEAD'].includes(method) ? undefined : (details.data ?? undefined),
+            signal: ctl.signal,
+        });
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > MAX_GM_XHR_BYTES) {
+            return { ok: false, status: res.status, error: 'GM_xmlhttpRequest response exceeded 5 MB limit.' };
+        }
+        const responseText = buf.toString('utf8');
+        const hdrs = [];
+        res.headers.forEach((v, k) => hdrs.push(`${k}: ${v}`));
+        return {
+            ok: true,
+            status: res.status,
+            statusText: res.statusText,
+            responseText,
+            response: responseText,
+            responseHeaders: hdrs.join('\r\n'),
+            finalUrl: res.url,
+        };
+    } catch (err) {
+        return { ok: false, status: 0, error: String(err?.message || err) };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function injectBridge() {
     if (!view) return;
     try {
@@ -325,6 +478,8 @@ async function refreshVideoExtras(vid) {
     currentDeArrow = null;
     sbToast = null;
     dismissedSbUuids.clear();
+    // Clear previous video's SponsorBlock/DeArrow state in the bridge immediately
+    await syncBridgeConfig();
 
     const sbBase = testApiBases.sponsorBlock || 'https://sponsor.ajay.app';
     const rydBase = testApiBases.returnDislike || 'https://returnyoutubedislikeapi.com';
@@ -349,7 +504,7 @@ async function applyBackgroundAudio(entering) {
     if (entering) {
         if (!preBgAudio) preBgAudio = { volume: playback.volume, muted: playback.muted };
         if (settings.bg.autoMute) {
-            await view.executeJavaScript(`(() => { const v = document.querySelector('video'); if (v) v.muted = true; })()`).catch(() => {});
+            await view.executeJavaScript(`window.__ytStudio?.cmd?.('setMuted', { muted: true, silentBg: true })`).catch(() => {});
         } else if (settings.bg.ambientVolume !== null) {
             const vol = H.clampNumber(settings.bg.ambientVolume, 0, 1, 0.25);
             await view.executeJavaScript(`window.__ytStudio?.cmd?.('setVolume', { volume: ${vol} })`).catch(() => {});
@@ -358,7 +513,8 @@ async function applyBackgroundAudio(entering) {
         const prev = preBgAudio;
         preBgAudio = null;
         if (settings.bg.autoMute || settings.bg.ambientVolume !== null) {
-            await view.executeJavaScript(`(() => { const v = document.querySelector('video'); if (!v) return; v.volume = ${H.clampNumber(prev.volume, 0, 1, 1)}; v.muted = ${Boolean(prev.muted)}; })()`).catch(() => {});
+            const vol = H.clampNumber(prev.volume, 0, 1, 1);
+            await view.executeJavaScript(`window.__ytStudio?.cmd?.('setVolume', { volume: ${vol} }); window.__ytStudio?.cmd?.('setMuted', { muted: ${Boolean(prev.muted)}, silentBg: false });`).catch(() => {});
         }
     }
 }
@@ -366,7 +522,7 @@ async function applyBackgroundAudio(entering) {
 function updateResumeSnapshot(force = false) {
     if (!resume.enabled || !view) return;
     const url = playback.url || settings.lastUrl;
-    if (!url || !/^https?:\/\//i.test(url)) return;
+    if (!isMediaUrl(url)) return;
     const now = Date.now();
     if (!force && now - lastResumeSaveAt < 5000) return;
     lastResumeSaveAt = now;
@@ -418,7 +574,7 @@ async function pollPlayback() {
             || res.videoId !== playback.videoId
             || Math.abs((res.currentTime || 0) - (playback.currentTime || 0)) >= 0.8;
         playback = { ...playback, ...res };
-        if (res.url && /^https?:/i.test(res.url)) {
+        if (isMediaUrl(res.url)) {
             settings.lastUrl = res.url;
             settings.site = H.detectSite(res.url);
         }
@@ -478,10 +634,33 @@ function ensureView(initialUrl = null) {
         }
         return null;
     });
-    view.on('dom-ready', () => { void injectBridge(); });
-    view.on('did-finish-load', () => { void injectBridge().then(pollPlayback); });
+    view.handle('gm:setValue', (tok, scriptId, key, val) => {
+        if (!gmToken || tok !== gmToken) throw new Error('Unauthorized userscript bridge call.');
+        const sid = String(scriptId || '');
+        if (!sid || !userscripts.some(x => x.id === sid && x.enabled)) return false;
+        if (!usStorage[sid] || typeof usStorage[sid] !== 'object') usStorage[sid] = {};
+        usStorage[sid][String(key)] = val;
+        persistUsStorage();
+        return true;
+    });
+    view.handle('gm:deleteValue', (tok, scriptId, key) => {
+        if (!gmToken || tok !== gmToken) throw new Error('Unauthorized userscript bridge call.');
+        const sid = String(scriptId || '');
+        if (usStorage[sid] && typeof usStorage[sid] === 'object') {
+            delete usStorage[sid][String(key)];
+            persistUsStorage();
+        }
+        return true;
+    });
+    view.handle('gm:xhr', (tok, scriptId, details) => {
+        if (!gmToken || tok !== gmToken) return { ok: false, status: 0, error: 'Unauthorized userscript bridge call.' };
+        return handleGmXhr(scriptId, details);
+    });
+
+    view.on('dom-ready', () => { void injectBridge().then(() => injectUserscripts('dom-ready')); });
+    view.on('did-finish-load', () => { void injectBridge().then(() => injectUserscripts('document-idle')).then(pollPlayback); });
     view.on('did-navigate', navUrl => {
-        if (navUrl && /^https?:/i.test(navUrl)) {
+        if (isMediaUrl(navUrl)) {
             settings.lastUrl = navUrl;
             settings.site = H.detectSite(navUrl);
             persistSettings();
@@ -490,13 +669,20 @@ function ensureView(initialUrl = null) {
         void injectBridge();
     });
     view.on('did-navigate-in-page', navUrl => {
-        if (navUrl && /^https?:/i.test(navUrl)) {
+        if (isMediaUrl(navUrl)) {
             settings.lastUrl = navUrl;
             settings.site = H.detectSite(navUrl);
             persistSettings();
             updateResumeSnapshot(true);
         }
+        void injectUserscripts('document-idle');
         void pollPlayback();
+    });
+    view.on('window-detached', () => {
+        settings.mode = 'hidden';
+        persistSettings();
+        if (view) void view.executeJavaScript(`window.__ytStudio?.cmd?.('pause')`).catch(() => {});
+        broadcastState();
     });
     view.on('media-started-playing', () => { void pollPlayback(); });
     view.on('media-paused', () => { void pollPlayback(); });
@@ -909,6 +1095,63 @@ function registerHandlers(target) {
     target.handle('sleepCancel', () => sleepCancel());
     target.handle('ttsSpeaking', (a, b) => setTtsSpeaking(arg0(a, b)));
     target.handle('lyricsRefresh', () => refreshLyrics(true));
+    target.handle('openChromeStore', () => Boolean(api?.chromeExtensions?.openStore?.()));
+    target.handle('refreshChromeExtensions', async () => {
+        await refreshChromeExtensions();
+        return broadcastState();
+    });
+    target.handle('usFetchPreview', async (a, b) => {
+        const allowLocal = extraAllowedHosts.includes('127.0.0.1') || extraAllowedHosts.includes('localhost');
+        return U.fetchScriptFromUrl(arg0(a, b), { allowLocal });
+    });
+    target.handle('usImportFile', async () => {
+        const res = await dialog.showOpenDialog({
+            title: 'Import Userscript (.user.js)',
+            properties: ['openFile'],
+            filters: [{ name: 'Userscripts', extensions: ['js'] }],
+        });
+        if (res.canceled || !res.filePaths?.[0]) return null;
+        const code = fs.readFileSync(res.filePaths[0], 'utf8');
+        return { code, meta: U.parseMetadata(code), sourceUrl: '' };
+    });
+    target.handle('usSave', async (a, b) => {
+        const raw = arg0(a, b) || {};
+        const r = U.upsertScript(userscripts, raw);
+        if (!r.ok) throw new Error(r.error);
+        userscripts = r.list;
+        usStatus[r.script.id] = { status: 'idle', error: '' };
+        persistUserscripts();
+        if (view) {
+            await cleanupUserscriptDom(r.script.id);
+            await injectUserscripts('document-idle');
+        }
+        return broadcastState();
+    });
+    target.handle('usToggle', async (a, b, c) => {
+        const id = String(arg0(a, b) || '');
+        const en = Boolean(arg1(a, b, c));
+        userscripts = U.toggleScript(userscripts, id, en).list;
+        usStatus[id] = { status: en ? 'idle' : 'disabled', error: '' };
+        persistUserscripts();
+        if (view) {
+            await cleanupUserscriptDom(id);
+            if (en) await injectUserscripts('document-idle');
+        }
+        return broadcastState();
+    });
+    target.handle('usRemove', async (a, b) => {
+        const id = String(arg0(a, b) || '');
+        const r = U.removeScript(userscripts, id);
+        if (r.removed) {
+            userscripts = r.list;
+            delete usStorage[id];
+            delete usStatus[id];
+            persistUserscripts();
+            persistUsStorage();
+            await cleanupUserscriptDom(id);
+        }
+        return broadcastState();
+    });
     target.handle('favSaveCurrent', (a, b) => favSaveCurrent(arg0(a, b) || {}));
     target.handle('favAdd', (a, b) => favAdd(arg0(a, b) || {}));
     target.handle('favRemove', (a, b) => favRemove(arg0(a, b)));
@@ -949,6 +1192,11 @@ exports.activate = function activate(addonApi) {
     const savedAB = api.storage.get('abLoops', {});
     abLoops = savedAB && typeof savedAB === 'object' ? savedAB : {};
     bookmarks = P.normalizeBookmarksMap(api.storage.get('bookmarks', {}));
+    userscripts = U.normalizeScriptsList(api.storage.get('userscripts', []));
+    const savedUsStore = api.storage.get('usStorage', {});
+    usStorage = savedUsStore && typeof savedUsStore === 'object' ? savedUsStore : {};
+    usStatus = {};
+    gmToken = crypto.randomBytes(16).toString('hex');
 
     stContext = { avatar: '', charName: '', chatId: '' };
     pinSuggestion = null;
@@ -986,7 +1234,11 @@ exports.activate = function activate(addonApi) {
     registerHandlers(api.sidepanel);
     api.sidepanel.onOpen(() => {
         api.sidepanel.send({ type: 'state', state: publicState() });
+        void refreshChromeExtensions().then(() => {
+            try { api?.sidepanel?.send({ type: 'state', state: publicState() }); } catch { /* ignore */ }
+        });
     });
+    void refreshChromeExtensions();
 
     barBtn = api.bar.button({
         id: 'yt-studio',
@@ -1019,6 +1271,8 @@ exports.deactivate = function deactivate() {
     if (reqFilterHandle) { try { reqFilterHandle.remove(); } catch { /* ignore */ } reqFilterHandle = null; }
     if (view) { try { view.destroy(); } catch { /* ignore */ } view = null; }
     try { api?.pages?.run('window.__stYtStudioPage?.destroy?.();'); } catch { /* ignore */ }
+    gmToken = '';
+    chromeExtensionsList = [];
     barBtn = null;
     api = null;
 };

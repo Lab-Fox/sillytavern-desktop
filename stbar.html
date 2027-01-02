@@ -392,7 +392,8 @@
       list.setAttribute('alignment', 'bottom left');
       box.replaceChildren(list);
     }
-    if (list.getAttribute('tab') !== String(s.active)) list.setAttribute('tab', String(s.active));
+    const tabId = s.chromeTabId ?? s.active;
+    if (tabId != null && list.getAttribute('tab') !== String(tabId)) list.setAttribute('tab', String(tabId));
   }
 </script>
 <script src="bar-guide.js"></script>

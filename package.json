@@ -101,6 +101,7 @@
       "bar-preload.cjs",
       "sidepanel.js",
       "mediaview.js",
+      "mediaview-preload.cjs",
       "stconsole.js",
       "console.html",
       "console-preload.cjs",

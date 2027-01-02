@@ -39,6 +39,7 @@
     const audioGraphs = new WeakMap();
     let gainFactor = 1;
     let preGainVolume = null;
+    let bgAutoMuted = false;
     let accentCache = { key: '', color: '' };
 
     function getVideo() {
@@ -58,10 +59,19 @@
         return '';
     }
 
+    function canUseWebAudio(v) {
+        if (!v) return false;
+        if (v.srcObject) return true;
+        const src = String(v.currentSrc || v.src || '');
+        if (!src || src.startsWith('blob:') || src.startsWith(location.origin)) return true;
+        return v.crossOrigin === 'anonymous' || v.crossOrigin === 'use-credentials';
+    }
+
     function ensureAudioGraph(v) {
         if (!v) return null;
         const existing = audioGraphs.get(v);
         if (existing) return existing;
+        if (!canUseWebAudio(v)) return null;
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return null;
         try {
@@ -90,6 +100,10 @@
             node.connect(comp);
             comp.connect(gain);
             gain.connect(ctx.destination);
+
+            v.addEventListener('play', () => {
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            });
 
             const graph = { ctx, src, filters, comp, gain };
             audioGraphs.set(v, graph);
@@ -266,8 +280,8 @@
         if (v && vid) applyPerVideoDefaults(v, vid);
         if (v) applyAudioConfig(v);
 
-        // 0) Pause When Muted
-        if (cfg.audio?.pauseWhenMuted && v && v.muted && !v.paused && !preAdState) {
+        // 0) Pause When Muted (skip when muted intentionally by Video Background auto-mute)
+        if (cfg.audio?.pauseWhenMuted && v && v.muted && !v.paused && !preAdState && !bgAutoMuted) {
             try { v.pause(); } catch { /* ignore */ }
         }
 
@@ -479,8 +493,15 @@
             }
             case 'toggleMute':
                 if (!v) return false;
+                bgAutoMuted = false;
                 v.muted = !v.muted;
                 if (v.muted && cfg.audio?.pauseWhenMuted && !v.paused) v.pause();
+                return true;
+            case 'setMuted':
+                if (!v) return false;
+                bgAutoMuted = Boolean(payload.muted && payload.silentBg);
+                v.muted = Boolean(payload.muted);
+                if (v.muted && !bgAutoMuted && cfg.audio?.pauseWhenMuted && !v.paused) v.pause();
                 return true;
             case 'setSpeed': {
                 if (!v) return false;

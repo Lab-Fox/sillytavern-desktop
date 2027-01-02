@@ -4008,6 +4008,10 @@ if (gotLock) {
                 create: (extId, opts) => media.createMediaView(extId, opts),
                 destroyForExtension: extId => media.destroyForExtension(extId),
             },
+            chromeExtensions: {
+                list: () => crx.list(),
+                openStore: () => { openChromeStore(); return true; },
+            },
             sidepanelSend: (id, message) => side.send(id, message),
             launcherPageSend: (id, message) => toLauncher('ext-page-message', id, JSON.parse(JSON.stringify(message ?? null))),
             sidepanelOpen: id => {

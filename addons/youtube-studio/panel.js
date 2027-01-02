@@ -5,6 +5,15 @@
     let state = null;
     let activeTab = 'player';
     let favFilter = 'all';
+    let editingScriptId = '';
+    let pendingPreview = null;
+    const listSigs = {};
+    const changedSig = (key, data) => {
+        const sig = JSON.stringify(data);
+        if (listSigs[key] === sig) return false;
+        listSigs[key] = sig;
+        return true;
+    };
 
     function showErr(e) {
         $('errText').textContent = e ? String(e.message || e) : '';
@@ -18,6 +27,7 @@
         for (const p of document.querySelectorAll('.tab-pane')) {
             p.hidden = p.id !== `tab-${tab}`;
         }
+        if (tab === 'ext') inv('refreshChromeExtensions').then(render).catch(() => {});
     }
 
     function fmt(sec) {
@@ -70,8 +80,9 @@
         }
 
         const box = $('bmList');
-        box.replaceChildren();
         const bms = Array.isArray(s.bookmarks) ? s.bookmarks : [];
+        if (!changedSig('bm', bms)) return;
+        box.replaceChildren();
         if (!bms.length) {
             const empty = document.createElement('div');
             empty.className = 'status';
@@ -139,8 +150,9 @@
         $('chkMediaKeys').checked = Boolean(v.mediaKeysEnabled);
 
         const box = $('panelLyricsList');
-        box.replaceChildren();
         const lyr = s.lyrics;
+        if (!changedSig('lyrics', lyr ? [lyr.trackName, lyr.activeIndex, lyr.lines?.length || 0, lyr.lines?.[0]?.text || ''] : null)) return;
+        box.replaceChildren();
         if (!lyr || !Array.isArray(lyr.lines) || !lyr.lines.length) {
             const empty = document.createElement('div');
             empty.className = 'status';
@@ -165,6 +177,88 @@
         });
     }
 
+    function renderExtensions(s) {
+        const crxBox = $('crxList');
+        const exts = Array.isArray(s.chromeExtensions) ? s.chromeExtensions : [];
+        if (changedSig('crx', exts)) {
+            crxBox.replaceChildren();
+            if (!exts.length) {
+                const empty = document.createElement('div');
+                empty.className = 'status';
+                empty.textContent = 'No Chrome Web Store extensions installed yet.';
+                crxBox.appendChild(empty);
+            } else {
+                for (const ext of exts) {
+                    const row = document.createElement('div');
+                    row.className = 'item';
+                    const meta = document.createElement('div');
+                    meta.className = 'item-meta';
+                    const t = document.createElement('div');
+                    t.className = 'item-title';
+                    t.textContent = ext.name || ext.id;
+                    const sub = document.createElement('div');
+                    sub.className = 'item-sub';
+                    sub.textContent = `v${ext.version || '?'} • ${ext.enabled ? 'Mirrored to YouTube' : 'Turned off'}`;
+                    meta.append(t, sub);
+                    const chip = document.createElement('span');
+                    chip.className = 'chip';
+                    chip.textContent = ext.enabled ? 'On' : 'Off';
+                    row.append(meta, chip);
+                    crxBox.appendChild(row);
+                }
+            }
+        }
+
+        const usBox = $('usList');
+        const scripts = Array.isArray(s.userscripts) ? s.userscripts : [];
+        if (!changedSig('us', scripts.map(x => [x.id, x.enabled, x.meta?.name, x.meta?.version, x.status, x.error]))) return;
+        usBox.replaceChildren();
+        if (!scripts.length) {
+            const empty = document.createElement('div');
+            empty.className = 'status';
+            empty.textContent = 'No userscripts installed yet. Paste, import, or fetch a .user.js above.';
+            usBox.appendChild(empty);
+            return;
+        }
+        for (const sc of scripts) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const t = document.createElement('div');
+            t.className = 'item-title';
+            t.textContent = `${sc.meta?.name || sc.id} (v${sc.meta?.version || '1.0'})`;
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = sc.error
+                ? `Error: ${sc.error}`
+                : (sc.status === 'ran' ? 'Active on current page' : (sc.enabled ? 'Ready (waiting for match)' : 'Disabled'));
+            meta.append(t, sub);
+            const bTog = document.createElement('button');
+            bTog.type = 'button';
+            bTog.className = 'sm' + (sc.enabled ? ' on' : '');
+            bTog.textContent = sc.enabled ? 'On' : 'Off';
+            bTog.onclick = () => inv('usToggle', sc.id, !sc.enabled).then(render, showErr);
+            const bEdit = document.createElement('button');
+            bEdit.type = 'button';
+            bEdit.className = 'sm';
+            bEdit.textContent = 'Edit';
+            bEdit.onclick = () => {
+                const fresh = state?.userscripts?.find(u => u.id === sc.id) || sc;
+                editingScriptId = fresh.id;
+                $('usCodeIn').value = fresh.code || '';
+                $('usEditorWrap').hidden = false;
+            };
+            const bDel = document.createElement('button');
+            bDel.type = 'button';
+            bDel.className = 'sm';
+            bDel.textContent = '×';
+            bDel.onclick = () => inv('usRemove', sc.id).then(render, showErr);
+            row.append(meta, bTog, bEdit, bDel);
+            usBox.appendChild(row);
+        }
+    }
+
     function renderPins(s) {
         const ctx = s.context || {};
         if (ctx.avatar) {
@@ -182,8 +276,9 @@
         }
 
         const box = $('pinList');
-        box.replaceChildren();
         const items = Array.isArray(s.pins) ? s.pins : [];
+        if (!changedSig('pins', items)) return;
+        box.replaceChildren();
         if (!items.length) {
             const empty = document.createElement('div');
             empty.className = 'status';
@@ -221,9 +316,10 @@
 
     function renderFavorites(s) {
         const box = $('favList');
-        box.replaceChildren();
         const all = Array.isArray(s.favorites) ? s.favorites : [];
         const items = favFilter === 'all' ? all : all.filter(x => x.tag === favFilter);
+        if (!changedSig('favs', [favFilter, items.map(x => [x.id, x.title, x.site, x.tag, x.preferredMode])])) return;
+        box.replaceChildren();
         if (!items.length) {
             const empty = document.createElement('div');
             empty.className = 'status';
@@ -319,6 +415,7 @@
         renderAudio(s);
         renderPins(s);
         renderFavorites(s);
+        renderExtensions(s);
     }
 
     $('panelTabs').addEventListener('click', e => {
@@ -433,6 +530,56 @@
     $('chkHotkeys').addEventListener('change', () => inv('setVisual', { hotkeysEnabled: $('chkHotkeys').checked }).then(render, showErr));
     $('chkMediaKeys').addEventListener('change', () => inv('setVisual', { mediaKeysEnabled: $('chkMediaKeys').checked }).then(render, showErr));
     $('btnLyricsRefresh').onclick = () => inv('lyricsRefresh').then(render, showErr);
+
+    // Chrome Web Store & Userscript Manager handlers
+    $('btnRefreshCrx').onclick = () => inv('refreshChromeExtensions').then(render, showErr);
+    $('btnOpenStore').onclick = () => inv('openChromeStore').catch(showErr);
+    $('usUrlForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        showErr('');
+        try {
+            const prev = await inv('usFetchPreview', $('usUrlIn').value);
+            pendingPreview = prev;
+            const m = prev.meta || {};
+            $('usPreviewMeta').textContent = `${m.name} v${m.version} • Matches: ${(m.match || []).concat(m.include || []).join(', ') || 'YouTube'} • Grants: ${(m.grant || []).join(', ') || 'none'}`;
+            $('usPreviewBox').hidden = false;
+        } catch (err) { showErr(err); }
+    });
+    $('btnUsConfirm').onclick = async () => {
+        if (!pendingPreview) return;
+        showErr('');
+        try {
+            render(await inv('usSave', { code: pendingPreview.code, sourceUrl: pendingPreview.sourceUrl, enabled: true }));
+            pendingPreview = null;
+            $('usPreviewBox').hidden = true;
+            $('usUrlIn').value = '';
+        } catch (err) { showErr(err); }
+    };
+    $('btnUsCancel').onclick = () => { pendingPreview = null; $('usPreviewBox').hidden = true; };
+    $('btnUsImport').onclick = async () => {
+        showErr('');
+        try {
+            const picked = await inv('usImportFile');
+            if (!picked) return;
+            editingScriptId = '';
+            $('usCodeIn').value = picked.code;
+            $('usEditorWrap').hidden = false;
+        } catch (err) { showErr(err); }
+    };
+    $('btnUsNew').onclick = () => {
+        editingScriptId = '';
+        $('usCodeIn').value = `// ==UserScript==\n// @name         My YouTube Tweak\n// @version      1.0\n// @match        *://*.youtube.com/*\n// @grant        GM_addStyle\n// ==/UserScript==\n\nGM_addStyle('/* your CSS here */');\n`;
+        $('usEditorWrap').hidden = false;
+    };
+    $('btnUsSave').onclick = async () => {
+        showErr('');
+        try {
+            render(await inv('usSave', { id: editingScriptId || undefined, code: $('usCodeIn').value, enabled: true }));
+            editingScriptId = '';
+            $('usEditorWrap').hidden = true;
+        } catch (err) { showErr(err); }
+    };
+    $('btnUsCloseEdit').onclick = () => { editingScriptId = ''; $('usEditorWrap').hidden = true; };
 
     $('pinBehBtns').addEventListener('click', e => { const b = e.target.closest('[data-pbeh]'); if (b) inv('setPinBehavior', b.dataset.pbeh).then(render, showErr); });
     $('btnPinChar').onclick = () => { showErr(''); inv('pinCurrent', { scope: 'character', mode: $('selPinMode').value }).then(render, showErr); };

@@ -17,6 +17,10 @@
     let lastCtxKey = '';
     let ctxHooked = false;
     let offChatChanged = null;
+    let markersSig = '';
+    let favSig = '';
+    let lyricsSig = '';
+    let lastScrolledLyricKey = '';
 
     function fmt(sec) {
         const n = Number(sec);
@@ -259,7 +263,11 @@
         });
 
         const scrub = el.querySelector('.ytp-scrub');
+        const endScrub = () => { scrubbing = false; };
         scrub.addEventListener('pointerdown', () => { scrubbing = true; });
+        scrub.addEventListener('pointerup', endScrub);
+        scrub.addEventListener('pointercancel', endScrub);
+        scrub.addEventListener('blur', endScrub);
         scrub.addEventListener('change', () => {
             scrubbing = false;
             invoke('cmd', 'seek', { fraction: Number(scrub.value) / 1000 }).then(render).catch(() => {});
@@ -287,8 +295,11 @@
     function renderMarkers(el, s) {
         const box = el.querySelector('.ytp-markers');
         if (!box) return;
-        box.replaceChildren();
         const dur = Number(s?.playback?.duration) || 0;
+        const sig = `${Math.round(dur)}|${JSON.stringify(s.segments || [])}|${JSON.stringify(s.abLoop || null)}`;
+        if (sig === markersSig) return;
+        markersSig = sig;
+        box.replaceChildren();
         if (dur <= 0) return;
         for (const seg of (s.segments || [])) {
             const left = Math.max(0, Math.min(100, (seg.start / dur) * 100));
@@ -341,6 +352,9 @@
         if (!favOpen) return;
         const list = el.querySelector('.ytp-fav-list');
         const favs = Array.isArray(s.favorites) ? s.favorites : [];
+        const sig = JSON.stringify(favs.slice(0, 12).map(x => [x.id, x.title, x.tag]));
+        if (sig === favSig) return;
+        favSig = sig;
         list.replaceChildren();
         if (!favs.length) {
             const empty = document.createElement('div');
@@ -372,6 +386,9 @@
         drawer.hidden = !lyricsOpen;
         if (!lyricsOpen) return;
         const lyr = s.lyrics;
+        const sig = lyr ? `${lyr.trackName}|${lyr.activeIndex}|${lyr.lines?.length || 0}|${lyr.lines?.[0]?.text || ''}` : 'none';
+        if (sig === lyricsSig) return;
+        lyricsSig = sig;
         drawer.replaceChildren();
         if (!lyr || !Array.isArray(lyr.lines) || !lyr.lines.length) {
             const empty = document.createElement('div');
@@ -389,8 +406,10 @@
             drawer.appendChild(row);
             if (idx === lyr.activeIndex) activeNode = row;
         });
-        if (activeNode && typeof activeNode.scrollIntoView === 'function') {
-            activeNode.scrollIntoView({ block: 'nearest' });
+        const scrollKey = `${lyr.trackName}|${lyr.activeIndex}`;
+        if (activeNode && scrollKey !== lastScrolledLyricKey) {
+            lastScrolledLyricKey = scrollKey;
+            drawer.scrollTop = Math.max(0, activeNode.offsetTop - drawer.clientHeight / 2 + activeNode.offsetHeight / 2);
         }
     }
 
@@ -487,6 +506,8 @@
     function onHotkey(e) {
         if (!state?.visual?.hotkeysEnabled) return;
         if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+        const tgt = e.target;
+        if (tgt && typeof tgt.closest === 'function' && tgt.closest('input, textarea, select, [contenteditable="true"]')) return;
         const k = String(e.key || '').toLowerCase();
         if (k === 'p') { e.preventDefault(); invoke('cmd', 'togglePlay').then(render).catch(() => {}); }
         else if (k === 'b') { e.preventDefault(); invoke('setMode', state.mode === 'background' ? 'hidden' : 'background').then(render).catch(() => {}); }
@@ -495,7 +516,11 @@
         else if (k === 'u') { e.preventDefault(); invoke('cmd', 'toggleMute').then(render).catch(() => {}); }
         else if (k === 'l') { e.preventDefault(); lyricsOpen = !lyricsOpen; if (lyricsOpen) favOpen = false; render(state); }
     }
+    function onResize() {
+        if (pillEl && state?.pill) applyPosition(pillEl, state.pill);
+    }
     window.addEventListener('keydown', onHotkey);
+    window.addEventListener('resize', onResize);
 
     async function refresh() {
         hookStContext();
@@ -511,6 +536,7 @@
         clearInterval(pollTimer);
         pollTimer = null;
         window.removeEventListener('keydown', onHotkey);
+        window.removeEventListener('resize', onResize);
         if (offChatChanged) { offChatChanged(); offChatChanged = null; }
         document.documentElement.classList.remove('st-yt-bg-active', 'st-yt-bg-sides');
         document.documentElement.style.removeProperty('--st-yt-bg-dim');

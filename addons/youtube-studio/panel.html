@@ -16,10 +16,17 @@
     padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px;
   }
   h2 { font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
-  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
-  .tabs button { padding: 0 4px; font-size: 11.5px; }
-  .tab-pane[hidden] { display: none !important; }
+  .tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+  .tabs button { padding: 0 3px; font-size: 11px; }
+  textarea {
+    width: 100%; min-height: 110px; padding: 7px 8px; resize: vertical;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: #10121a; color: var(--text);
+    font: 11.5px/1.35 Consolas, "Courier New", monospace;
+  }
+  [hidden] { display: none !important; }
   .tab-pane { display: flex; flex-direction: column; gap: 10px; }
+  .us-editor { display: flex; flex-direction: column; gap: 6px; }
   .card {
     background: var(--panel); border: 1px solid var(--border);
     border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
@@ -84,6 +91,7 @@
     <button type="button" data-tab="audio">Audio</button>
     <button type="button" data-tab="bg">BG</button>
     <button type="button" data-tab="library">Library</button>
+    <button type="button" data-tab="ext">Ext</button>
   </div>
 
   <!-- TAB 1: PLAYER -->
@@ -417,6 +425,50 @@
         <button type="button" class="sm" data-ftag="video">Video</button>
       </div>
       <div class="list" id="favList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 6: CHROME EXTENSIONS & USERSCRIPTS -->
+  <div class="tab-pane" id="tab-ext" hidden>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <span class="label">Chrome Web Store Extensions</span>
+        <div class="row">
+          <button type="button" class="sm" id="btnRefreshCrx">Refresh</button>
+          <button type="button" class="sm" id="btnOpenStore">Open Store</button>
+        </div>
+      </div>
+      <div class="note">
+        Extensions installed from ST-Desktop's Chrome Web Store are mirrored automatically into YouTube Studio's isolated session. Content-script extensions generally work; APIs Electron does not implement (like <code>declarativeNetRequest</code> or <code>chrome.userScripts</code>) are covered by the built-in Ad Blocker and Userscript Manager below.
+      </div>
+      <div class="list" id="crxList"></div>
+    </div>
+
+    <div class="card">
+      <div class="label">Built-in Userscripts (.user.js / Tampermonkey)</div>
+      <form class="row" id="usUrlForm">
+        <input type="text" id="usUrlIn" placeholder="Install from https://… .user.js URL">
+        <button type="submit" class="sm">Fetch</button>
+      </form>
+      <div class="note" id="usPreviewBox" hidden>
+        <div id="usPreviewMeta" style="margin-bottom:6px"></div>
+        <div class="row">
+          <button type="button" class="sm on" id="btnUsConfirm">Install Script</button>
+          <button type="button" class="sm" id="btnUsCancel">Cancel</button>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" class="sm" id="btnUsImport" style="flex:1">Import .user.js File</button>
+        <button type="button" class="sm" id="btnUsNew" style="flex:1">New / Paste Script</button>
+      </div>
+      <div id="usEditorWrap" class="us-editor" hidden>
+        <textarea id="usCodeIn" spellcheck="false"></textarea>
+        <div class="row">
+          <button type="button" class="sm on" id="btnUsSave" style="flex:1">Save &amp; Run</button>
+          <button type="button" class="sm" id="btnUsCloseEdit">Cancel</button>
+        </div>
+      </div>
+      <div class="list" id="usList"></div>
     </div>
   </div>
 

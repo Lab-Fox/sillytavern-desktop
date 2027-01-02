@@ -5,6 +5,8 @@ const ALLOWED_HOSTS = Object.freeze([
     'youtu.be',
     'music.youtube.com',
     'accounts.google.com',
+    'myaccount.google.com',
+    'gds.google.com',
     'consent.youtube.com',
     'consent.google.com',
     'gstatic.com',

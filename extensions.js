@@ -399,6 +399,11 @@ function makeApi(id, entry) {
                 return host.webview.create(id, opts);
             },
         }),
+        // Chrome Web Store extensions installed in ST-Desktop (chromeext.js).
+        chromeExtensions: Object.freeze({
+            list: () => (host.chromeExtensions?.list ? host.chromeExtensions.list() : []),
+            openStore: () => Boolean(host.chromeExtensions?.openStore?.()),
+        }),
         // Called from the extension's launcher panel with ext.invoke(channel, ...args).
         handle(channel, fn) { reg.handlers.set(String(channel), fn); },
     });

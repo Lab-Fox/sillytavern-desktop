@@ -6,17 +6,34 @@
 //
 // Everything created by an add-on is torn down automatically when the add-on
 // turns off (extensions.js undo).
-import { WebContentsView, session } from 'electron';
+import { WebContentsView, ipcMain, session } from 'electron';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VALID_MODES = new Set(['hidden', 'background', 'pip', 'split', 'full']);
 const SAFE_PARTITION = /^[a-zA-Z0-9._-]{1,64}$/;
 
 let host = null;
 const views = new Map(); // id -> entry
+const byWcId = new Map(); // webContents.id -> entry
+let ipcWired = false;
 
 // host: { getWindows() -> StWindow[], attachChrome(ses, partition), registerChromeTab(wc, win),
 //         openExternal(url), log(msg) }
-export function initMediaViews(h) { host = h; }
+export function initMediaViews(h) {
+    host = h;
+    if (!ipcWired) {
+        ipcWired = true;
+        ipcMain.handle('mediaview:invoke', async (event, channel, ...args) => {
+            const entry = byWcId.get(event.sender.id);
+            if (!entry || entry.destroyed) throw new Error('Unknown webview.');
+            const fn = entry.handlers.get(String(channel || ''));
+            if (!fn) throw new Error(`No webview handler for "${channel}".`);
+            return fn(...args);
+        });
+    }
+}
 
 function pickWindow(preferred = null) {
     if (preferred && !preferred.isDestroyed() && !preferred.hidden) return preferred;
@@ -97,6 +114,7 @@ export function createMediaView(extId, opts = {}) {
 
     const view = new WebContentsView({
         webPreferences: {
+            preload: path.join(__dirname, 'mediaview-preload.cjs'),
             partition,
             contextIsolation: true,
             nodeIntegration: false,
@@ -126,9 +144,11 @@ export function createMediaView(extId, opts = {}) {
         chromeExtensions: !!opts.chromeExtensions,
         destroyed: false,
         listeners: new Map(),
+        handlers: new Map(),
         filters: new Set(),
         cssKeys: new Set(),
     };
+    byWcId.set(wc.id, entry);
 
     const emit = (ev, ...args) => {
         const set = entry.listeners.get(ev);
@@ -202,10 +222,12 @@ export function createMediaView(extId, opts = {}) {
         if (entry.destroyed) return;
         entry.destroyed = true;
         views.delete(id);
+        byWcId.delete(wc.id);
         const set = sessionFilters.get(ses);
         if (set) for (const f of entry.filters) set.delete(f);
         entry.filters.clear();
         entry.listeners.clear();
+        entry.handlers.clear();
         if (entry.win && !entry.win.isDestroyed()) {
             entry.win.setMediaView(null, entry.id);
         }
@@ -297,6 +319,12 @@ export function createMediaView(extId, opts = {}) {
             entry.listeners.get(ev).add(fn);
             return () => { entry.listeners.get(ev)?.delete(fn); };
         },
+        handle: (channel, fn) => {
+            if (entry.destroyed || typeof fn !== 'function') return () => {};
+            const ch = String(channel || '');
+            entry.handlers.set(ch, fn);
+            return () => { if (entry.handlers.get(ch) === fn) entry.handlers.delete(ch); };
+        },
         reload: () => { if (!entry.destroyed && !wc.isDestroyed()) wc.reload(); },
         goBack: () => { if (!entry.destroyed && !wc.isDestroyed() && wc.navigationHistory?.canGoBack?.()) wc.navigationHistory.goBack(); },
         goForward: () => { if (!entry.destroyed && !wc.isDestroyed() && wc.navigationHistory?.canGoForward?.()) wc.navigationHistory.goForward(); },
@@ -318,7 +346,10 @@ export function onWindowClosed(stWin) {
     for (const entry of views.values()) {
         if (entry.win === stWin) {
             entry.win = null;
-            entry.syncWindow();
+            if (!entry.syncWindow()) {
+                entry.mode = 'hidden';
+                entry.emit?.('window-detached');
+            }
         }
     }
 }

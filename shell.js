@@ -336,15 +336,22 @@ export class StWindow {
         const b = this.win.getContentBounds();
         return x >= b.x && x < b.x + b.width - CONTROLS_W && y >= b.y - 8 && y < b.y + BAR_H + 12;
     }
+    isBgTransparentTab(tab) {
+        return Boolean(this.media?.mode === 'background' && tab === this.active && !tab?.instance?.anyWeb);
+    }
+
     activate(tab) {
         if (!tab) return;
         const prev = this.active;
-        if (prev && prev !== tab && this.ask && !prev.view.webContents.isDestroyed()) {
-            pagekit.setGuideAsk(prev.view.webContents, false).catch(() => {});
+        if (prev && prev !== tab) {
+            prev.view.setBackgroundColor(this.opts.colors.bg);
+            if (this.ask && !prev.view.webContents.isDestroyed()) {
+                pagekit.setGuideAsk(prev.view.webContents, false).catch(() => {});
+            }
         }
         this.active?.view.setVisible(false);
         this.active = tab;
-        tab.view.setBackgroundColor(this.media?.mode === 'background' ? '#00000000' : this.opts.colors.bg);
+        tab.view.setBackgroundColor(this.isBgTransparentTab(tab) ? '#00000000' : this.opts.colors.bg);
         tab.view.setVisible(true);
         if (this.media) this.syncMediaOrder();
         if (!tab.view.webContents.isDestroyed()) pagekit.setGuideAsk(tab.view.webContents, this.ask).catch(() => {});
@@ -420,9 +427,8 @@ export class StWindow {
             try { this.win.contentView.removeChildView(old); } catch { /* gone */ }
         }
         this.media = spec;
-        const bgMode = spec.mode === 'background';
         for (const tab of this.tabs) {
-            tab.view.setBackgroundColor(bgMode && tab === this.active ? '#00000000' : this.opts.colors.bg);
+            tab.view.setBackgroundColor(this.isBgTransparentTab(tab) ? '#00000000' : this.opts.colors.bg);
         }
         spec.view.setVisible(spec.mode !== 'hidden');
         this.syncMediaOrder();
@@ -589,6 +595,9 @@ export class StWindow {
             chromePartition: (this.media?.mode === 'full' && this.media?.chromePartition)
                 ? this.media.chromePartition
                 : (this.active ? this.opts.chromePartition?.(this.active.view.webContents) ?? null : null),
+            chromeTabId: (this.media?.mode === 'full' && this.media?.chromePartition && !this.media.view.webContents.isDestroyed())
+                ? this.media.view.webContents.id
+                : (this.active?.id ?? null),
         });
     }
     // at: { x, y } in window coordinates; default is the mouse position.
